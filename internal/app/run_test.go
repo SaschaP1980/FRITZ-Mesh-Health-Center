@@ -7,36 +7,64 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
-type mock struct{calls []string;fail bool}
-func(m *mock)Address()netip.Addr{return netip.MustParseAddr("10.123.0.1")}
-func(m *mock)Close(){}
-func(m *mock)Describe(context.Context)(tr064.DeviceDescription,[]byte,error){
-	if m.fail{return tr064.DeviceDescription{},nil,tr064.ErrTransport}
-	return tr064.DeviceDescription{Model:"FRITZ!Box 5690 Pro",UDN:"mock-private-uid",Services:[]tr064.Service{{Type:"urn:dslforum-org:service:DeviceInfo:1"},{Type:"urn:dslforum-org:service:DeviceConfig:1"},{Type:"urn:dslforum-org:service:Hosts:1"}}},nil,nil
+
+type mock struct {
+	calls []string
+	fail  bool
 }
-func(m *mock)DescribeService(_ context.Context,s tr064.Service)([]tr064.Action,[]byte,error){
-	switch s.Type{case "urn:dslforum-org:service:DeviceInfo:1":return []tr064.Action{{Name:"GetInfo"},{Name:"GetUnknownSecret"}},nil,nil;case "urn:dslforum-org:service:DeviceConfig:1":return []tr064.Action{{Name:"Reboot"},{Name:"FactoryReset"}},nil,nil;case "urn:dslforum-org:service:Hosts:1":return []tr064.Action{{Name:"X_AVM-DE_GetMeshListPath"}},nil,nil}
-	return nil,nil,errors.New("unexpected")
+
+func (m *mock) Address() netip.Addr { return netip.MustParseAddr("10.123.0.1") }
+func (m *mock) Close()              {}
+func (m *mock) Describe(context.Context) (tr064.DeviceDescription, []byte, error) {
+	if m.fail {
+		return tr064.DeviceDescription{}, nil, tr064.ErrTransport
+	}
+	return tr064.DeviceDescription{Model: "FRITZ!Box 5690 Pro", UDN: "mock-private-uid", Services: []tr064.Service{{Type: "urn:dslforum-org:service:DeviceInfo:1"}, {Type: "urn:dslforum-org:service:DeviceConfig:1"}, {Type: "urn:dslforum-org:service:Hosts:1"}}}, nil, nil
 }
-func(m *mock)Read(_ context.Context,s tr064.Service,a string)(map[string]string,[]byte,error){
-	m.calls=append(m.calls,a);return map[string]string{"NewModelName":"FRITZ!Box 5690 Pro","NewSoftwareVersion":"8.25","NewUpTime":"3600","NewProvisioningCode":"secret-123"},nil,nil
+func (m *mock) DescribeService(_ context.Context, s tr064.Service) ([]tr064.Action, []byte, error) {
+	switch s.Type {
+	case "urn:dslforum-org:service:DeviceInfo:1":
+		return []tr064.Action{{Name: "GetInfo"}, {Name: "GetUnknownSecret"}}, nil, nil
+	case "urn:dslforum-org:service:DeviceConfig:1":
+		return []tr064.Action{{Name: "Reboot"}, {Name: "FactoryReset"}}, nil, nil
+	case "urn:dslforum-org:service:Hosts:1":
+		return []tr064.Action{{Name: "X_AVM-DE_GetMeshListPath"}}, nil, nil
+	}
+	return nil, nil, errors.New("unexpected")
 }
-func(m *mock)ReadMesh(context.Context,tr064.Service)([]byte,error){
-	m.calls=append(m.calls,"X_AVM-DE_GetMeshListPath")
-	return []byte(`{"schema_version":"8.7","nodes":[{"uid":"master","device_model":"FRITZ!Box 5690 Pro","mesh_role":"master","ip_addresses":[{"value":"10.123.0.1/24"}]},{"uid":"second","device_model":"FRITZ!Repeater 6000","mesh_role":"slave","ip_addresses":[{"value":"10.123.0.2/24"}]}]}`),nil
+func (m *mock) Read(_ context.Context, s tr064.Service, a string) (map[string]string, []byte, error) {
+	m.calls = append(m.calls, a)
+	return map[string]string{"NewModelName": "FRITZ!Box 5690 Pro", "NewSoftwareVersion": "8.25", "NewUpTime": "3600", "NewProvisioningCode": "secret-123"}, nil, nil
 }
-func TestRunReadOnlyAndNoAutoProbe(t *testing.T){
-	m:=&mock{};factories:=0
-	e:=NewEngine(make([]byte,32),"0.1.0","unknown");e.Factory=func(context.Context,Target)(Transport,error){factories++;return m,nil}
-	r:=e.Run(context.Background(),Config{Confirmed:true,Targets:[]Target{{Endpoint:"https://10.123.0.1:49443",Username:"test",Password:"secret-123"}}},nil)
-	if factories!=1||len(r.Report.Devices)!=2||len(r.Candidates)!=2{t.Fatalf("unexpected run: %d devices=%d candidates=%d",factories,len(r.Report.Devices),len(r.Candidates))}
-	if strings.Join(m.calls,",")!="GetInfo,X_AVM-DE_GetMeshListPath"{t.Fatalf("unexpected calls %v",m.calls)}
-	b,err:=report.JSON(r.Report);if err!=nil||strings.Contains(string(b),"secret-123")||strings.Contains(string(b),"10.123."){t.Fatal("shareable report leak")}
+func (m *mock) ReadMesh(context.Context, tr064.Service) ([]byte, error) {
+	m.calls = append(m.calls, "X_AVM-DE_GetMeshListPath")
+	return []byte(`{"schema_version":"8.7","nodes":[{"uid":"master","device_model":"FRITZ!Box 5690 Pro","mesh_role":"master","ip_addresses":[{"value":"10.123.0.1/24"}]},{"uid":"second","device_model":"FRITZ!Repeater 6000","mesh_role":"slave","ip_addresses":[{"value":"10.123.0.2/24"}]}]}`), nil
 }
-func TestRunRequiresConfirmation(t *testing.T){
-	e:=NewEngine(make([]byte,32),"0.1.0","unknown");e.Factory=func(context.Context,Target)(Transport,error){t.Fatal("unconfirmed request");return nil,nil}
-	r:=e.Run(context.Background(),Config{Targets:[]Target{{Endpoint:"not-approved"}}},nil);if r.Report.CompletionStatus!="failed"{t.Fatal("unconfirmed run")}
+func TestRunReadOnlyAndNoAutoProbe(t *testing.T) {
+	m := &mock{}
+	factories := 0
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { factories++; return m, nil }
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443", Username: "test", Password: "secret-123"}}}, nil)
+	if factories != 1 || len(r.Report.Devices) != 2 || len(r.Candidates) != 2 {
+		t.Fatalf("unexpected run: %d devices=%d candidates=%d", factories, len(r.Report.Devices), len(r.Candidates))
+	}
+	if strings.Join(m.calls, ",") != "GetInfo,X_AVM-DE_GetMeshListPath" {
+		t.Fatalf("unexpected calls %v", m.calls)
+	}
+	b, err := report.JSON(r.Report)
+	if err != nil || strings.Contains(string(b), "secret-123") || strings.Contains(string(b), "10.123.") {
+		t.Fatal("shareable report leak")
+	}
+}
+func TestRunRequiresConfirmation(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { t.Fatal("unconfirmed request"); return nil, nil }
+	r := e.Run(context.Background(), Config{Targets: []Target{{Endpoint: "not-approved"}}}, nil)
+	if r.Report.CompletionStatus != "failed" {
+		t.Fatal("unconfirmed run")
+	}
 }

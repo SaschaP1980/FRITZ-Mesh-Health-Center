@@ -39,6 +39,7 @@ type Client struct {
 	http        *http.Client
 	ip          netip.Addr
 	credentials Credentials
+	lastRequest time.Time
 }
 
 func localAddress(ip netip.Addr) bool {
@@ -123,6 +124,21 @@ func (c *Client) resolve(path string) (*url.URL, error) {
 	return v, nil
 }
 
+// do spaces sequential request starts, including digest retries, to limit device load.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if wait := time.Until(c.lastRequest.Add(100 * time.Millisecond)); wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	}
+	c.lastRequest = time.Now()
+	return c.http.Do(req)
+}
+
 func (c *Client) request(ctx context.Context, method, path, soapAction string, payload []byte, auth bool) ([]byte, error) {
 	u, err := c.resolve(path)
 	if err != nil {
@@ -143,7 +159,7 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.http.Do(req)
+	res, err := c.do(req)
 	if err != nil {
 		return nil, ErrTransport
 	}
@@ -159,7 +175,7 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 			return nil, ErrAuth
 		}
 		req.Header.Set("Authorization", header)
-		res, err = c.http.Do(req)
+		res, err = c.do(req)
 		if err != nil {
 			return nil, ErrTransport
 		}

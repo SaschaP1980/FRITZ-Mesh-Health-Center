@@ -53,18 +53,6 @@ jobs:
               if current!=formatted:
                   print('FMHC_FORMAT_JSON='+json.dumps({'path':str(p),'content':formatted.decode('utf-8')}))
           PY
-      - name: Native smoke
-        if: success() && runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $v = (Get-Content VERSION -Raw).Trim()
-          $env:CGO_ENABLED = "0"
-          go build -trimpath -buildvcs=false -ldflags "-X main.version=$v -X main.commit=$env:GITHUB_SHA" -o "$env:RUNNER_TEMP\fmhc.exe" ./cmd/fmhc
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $actual = & "$env:RUNNER_TEMP\fmhc.exe" --version
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "FMHC $v $env:GITHUB_SHA") { exit 1 }
-          & "$env:RUNNER_TEMP\fmhc.exe" --self-test
-          if ($LASTEXITCODE -ne 0) { exit 1 }
   package:
     needs: test
     runs-on: ubuntu-latest
@@ -84,3 +72,38 @@ jobs:
           path: ${{ runner.temp }}/fmhc-dist/*
           if-no-files-found: error
           retention-days: 14
+
+  native-package:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: fmhc-qualified-package-${{ github.sha }}
+          path: ${{ runner.temp }}/fmhc-dist
+      - name: Verify and execute the exact packaged Windows EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dist = Join-Path $env:RUNNER_TEMP 'fmhc-dist'
+          $manifest = Get-Content (Join-Path $dist 'SHA256SUMS.txt')
+          if ($manifest.Count -ne 2) { throw 'Unexpected checksum manifest' }
+          foreach ($line in $manifest) {
+            if ($line -notmatch '^([a-f0-9]{64})  (fritz-mesh-health-center-v[0-9.]+-(windows-x64|source)\.zip)$') { throw 'Invalid checksum entry' }
+            $hash = $Matches[1]
+            $file = Join-Path $dist $Matches[2]
+            if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Package hash mismatch' }
+          }
+          $zip = @(Get-ChildItem $dist -Filter '*-windows-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one Windows ZIP' }
+          $unpack = Join-Path $env:RUNNER_TEMP 'fmhc-unpack'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpack
+          $meta = Get-Content (Join-Path $unpack 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($meta.source_commit -ne $env:GITHUB_SHA -or $meta.toolchain -ne 'go1.27.5' -or $meta.goarch -ne 'amd64' -or $meta.goos -ne 'windows') { throw 'Wrong build metadata' }
+          $exe = Join-Path $unpack 'FRITZ-Mesh-Health-Center.exe'
+          $actual = & $exe --version
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "FMHC $($meta.version) $env:GITHUB_SHA") { throw 'Wrong executable version' }
+          & $exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Native smoke failed' }
+          Write-Host "FMHC_PACKAGED_EXE_SHA256=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant())"
+          Write-Host 'FMHC_NATIVE_PACKAGE_SMOKE=PASS'

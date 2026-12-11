@@ -26,9 +26,9 @@ type Candidate struct {
 
 type Mesh struct {
 	LocalEvidence json.RawMessage
-	Schema     string
-	Devices    []model.Device
-	Candidates []Candidate
+	Schema        string
+	Devices       []model.Device
+	Candidates    []Candidate
 }
 
 type meshNode struct {
@@ -123,7 +123,9 @@ func ParseMesh(data, key []byte, now time.Time) (Mesh, error) {
 		raw.Schema = "unknown"
 	}
 	local, err := json.Marshal(raw)
-	if err != nil { return Mesh{}, errors.New("mesh_projection_failed") }
+	if err != nil {
+		return Mesh{}, errors.New("mesh_projection_failed")
+	}
 	out := Mesh{Schema: raw.Schema, LocalEvidence: local}
 	nodes := map[string]meshNode{}
 	ids := map[string]string{}

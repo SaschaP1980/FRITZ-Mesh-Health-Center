@@ -22,244 +22,468 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
-type Target struct{
-	Endpoint string `json:"endpoint"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+type Target struct {
+	Endpoint    string `json:"endpoint"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
 	Fingerprint string `json:"fingerprint"`
 }
-type Config struct{
-	Targets []Target `json:"targets"`
-	Confirmed bool `json:"confirmed"`
-	Probe bool `json:"probe"`
+type Config struct {
+	Targets   []Target `json:"targets"`
+	Confirmed bool     `json:"confirmed"`
+	Probe     bool     `json:"probe"`
 }
-type LocalInventory struct{
-	DeviceID string `json:"device_id"`
-	Address string `json:"address,omitempty"`
+type LocalInventory struct {
+	DeviceID string         `json:"device_id"`
+	Address  string         `json:"address,omitempty"`
 	Services []LocalService `json:"services"`
 }
-type LocalService struct{
-	Type string `json:"type"`
-	Actions []string `json:"actions"`
-	Status model.Status `json:"status"`
+type LocalService struct {
+	Type    string       `json:"type"`
+	Actions []string     `json:"actions"`
+	Status  model.Status `json:"status"`
 }
-type LocalEvidence struct{
-	Mesh json.RawMessage `json:"mesh,omitempty"`
+type LocalEvidence struct {
+	Mesh      json.RawMessage  `json:"mesh,omitempty"`
 	Inventory []LocalInventory `json:"inventory"`
 }
-type Result struct{
-	Report model.Report `json:"report"`
+type Result struct {
+	Report     model.Report          `json:"report"`
 	Candidates []discovery.Candidate `json:"candidates"`
-	Local LocalEvidence `json:"-"`
+	Local      LocalEvidence         `json:"-"`
 }
-type Progress struct{
-	Completed int `json:"completed"`
-	Total int `json:"total"`
-	Phase string `json:"phase"`
+type Progress struct {
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+	Phase     string `json:"phase"`
 }
 
-type Transport interface{
-	Describe(context.Context)(tr064.DeviceDescription,[]byte,error)
-	DescribeService(context.Context,tr064.Service)([]tr064.Action,[]byte,error)
-	Read(context.Context,tr064.Service,string)(map[string]string,[]byte,error)
-	ReadMesh(context.Context,tr064.Service)([]byte,error)
-	Address()netip.Addr
+type Transport interface {
+	Describe(context.Context) (tr064.DeviceDescription, []byte, error)
+	DescribeService(context.Context, tr064.Service) ([]tr064.Action, []byte, error)
+	Read(context.Context, tr064.Service, string) (map[string]string, []byte, error)
+	ReadMesh(context.Context, tr064.Service) ([]byte, error)
+	Address() netip.Addr
 	Close()
 }
-type Factory func(context.Context,Target)(Transport,error)
-type Engine struct{
-	Key []byte
-	Version string
+type Factory func(context.Context, Target) (Transport, error)
+type Engine struct {
+	Key          []byte
+	Version      string
 	SourceCommit string
-	Factory Factory
-	Echo probe.Echo
+	Factory      Factory
+	Echo         probe.Echo
 }
 
-func NewEngine(key []byte,version,commit string)*Engine{
-	return &Engine{Key:key,Version:version,SourceCommit:commit,Factory:func(ctx context.Context,t Target)(Transport,error){
-		return tr064.New(ctx,t.Endpoint,tr064.Credentials{Username:t.Username,Password:t.Password},t.Fingerprint)
-	},Echo:probe.NativeEcho}
+func NewEngine(key []byte, version, commit string) *Engine {
+	return &Engine{Key: key, Version: version, SourceCommit: commit, Factory: func(ctx context.Context, t Target) (Transport, error) {
+		return tr064.New(ctx, t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint)
+	}, Echo: probe.NativeEcho}
 }
 
-func ValidateConfig(cfg Config)error{
-	if !cfg.Confirmed||len(cfg.Targets)<1||len(cfg.Targets)>16{return errors.New("confirm_own_network_and_targets")}
-	for _,t:=range cfg.Targets{
-		if len(t.Endpoint)<1||len(t.Endpoint)>256||len(t.Username)>128||len(t.Password)>256||len(t.Fingerprint)>128{return errors.New("target_input_invalid")}
-		if (t.Username=="")!=(t.Password==""){return errors.New("provide_both_username_and_password_or_neither")}
-		if strings.ContainsAny(t.Endpoint,"\r\n\x00")||strings.ContainsAny(t.Username,"\r\n\x00"){return errors.New("target_input_invalid")}
+func ValidateConfig(cfg Config) error {
+	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
+		return errors.New("confirm_own_network_and_targets")
+	}
+	for _, t := range cfg.Targets {
+		if len(t.Endpoint) < 1 || len(t.Endpoint) > 256 || len(t.Username) > 128 || len(t.Password) > 256 || len(t.Fingerprint) > 128 {
+			return errors.New("target_input_invalid")
+		}
+		if (t.Username == "") != (t.Password == "") {
+			return errors.New("provide_both_username_and_password_or_neither")
+		}
+		if strings.ContainsAny(t.Endpoint, "\r\n\x00") || strings.ContainsAny(t.Username, "\r\n\x00") {
+			return errors.New("target_input_invalid")
+		}
 	}
 	return nil
 }
 
-func errClass(err error)string{
-	for _,e:=range []error{tr064.ErrTarget,tr064.ErrTransport,tr064.ErrResponse,tr064.ErrAuth,tr064.ErrDenied,tr064.ErrLimit}{if errors.Is(err,e){return e.Error()}}
-	if errors.Is(err,context.Canceled){return "cancelled"}
-	if errors.Is(err,context.DeadlineExceeded){return "budget_exceeded"}
+func errClass(err error) string {
+	for _, e := range []error{tr064.ErrTarget, tr064.ErrTransport, tr064.ErrResponse, tr064.ErrAuth, tr064.ErrDenied, tr064.ErrLimit} {
+		if errors.Is(err, e) {
+			return e.Error()
+		}
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "budget_exceeded"
+	}
 	return "invalid_response"
 }
-func errorStatus(err error)model.Status{if errors.Is(err,tr064.ErrAuth)||errors.Is(err,tr064.ErrTarget)||errors.Is(err,tr064.ErrTransport){return model.Inaccessible};return model.Error}
-
-func (e *Engine) Run(ctx context.Context,cfg Config,progress func(Progress))Result{
-	ctx,cancel:=context.WithTimeout(ctx,12*time.Minute);defer cancel()
-	r:=Result{Report:model.Report{SchemaVersion:1,ToolVersion:e.Version,SourceCommit:e.SourceCommit,StartedAt:time.Now().UTC(),CompletionStatus:"partial"}}
-	defer func(){for i:=range cfg.Targets{cfg.Targets[i].Password="";cfg.Targets[i].Username="";cfg.Targets[i].Fingerprint=""}}()
-	runID:=make([]byte,16);if _,err:=rand.Read(runID);err==nil{r.Report.RunID=hex.EncodeToString(runID)}else{r.Report.RunID="unknown"}
-	if ValidateConfig(cfg)!=nil||len(e.Key)<32||e.Factory==nil{r.Report.CompletionStatus="failed";r.Report.EndedAt=time.Now().UTC();r.Report=report.Sanitize(r.Report);return r}
-	if progress==nil{progress=func(Progress){}}
-	partial:=false
-	seen:=map[string]bool{}
-	for i,t:=range cfg.Targets{
-		if ctx.Err()!=nil{partial=true;break}
-		progress(Progress{i,len(cfg.Targets),"device_discovery"})
-		dctx,dcancel:=context.WithTimeout(ctx,2*time.Minute)
-		d,inv,mesh,measurement,ok:=e.inspect(dctx,t,i==0,r.Candidates,cfg.Probe,seen)
-		dcancel()
-		if !ok{partial=true}
-		if mesh!=nil{
-			r.Report.MeshSchema=mesh.Schema
-			r.Candidates=mesh.Candidates
-			r.Local.Mesh=mesh.LocalEvidence
-			r.Report.Devices=append(r.Report.Devices,mesh.Devices...)
-			for _,x:=range mesh.Devices{if x.Role=="master"&&x.Model==d.Model{d.ID=x.ID;inv.DeviceID=x.ID;if measurement!=nil{measurement.DeviceID=x.ID};break}}
-		}
-		merged:=false
-		for j:=range r.Report.Devices{if r.Report.Devices[j].ID==d.ID{
-			old:=r.Report.Devices[j]
-			old.Capabilities=append(old.Capabilities,d.Capabilities...)
-			old.Reachability=d.Reachability
-			if d.Model!="unknown"{old.Model=d.Model};if d.Firmware!="unknown"{old.Firmware=d.Firmware}
-			r.Report.Devices[j]=old;merged=true;break
-		}}
-		if !merged{r.Report.Devices=append(r.Report.Devices,d)}
-		r.Local.Inventory=append(r.Local.Inventory,inv)
-		if measurement!=nil{r.Report.Measurements=append(r.Report.Measurements,*measurement)}
-		progress(Progress{i+1,len(cfg.Targets),"device_complete"})
+func errorStatus(err error) model.Status {
+	if errors.Is(err, tr064.ErrAuth) || errors.Is(err, tr064.ErrTarget) || errors.Is(err, tr064.ErrTransport) {
+		return model.Inaccessible
 	}
-	if ctx.Err()!=nil{r.Report.CompletionStatus="cancelled"}else if partial{r.Report.CompletionStatus="partial"}else{r.Report.CompletionStatus="complete"}
-	r.Report.EndedAt=time.Now().UTC()
-	r.Report=report.Sanitize(r.Report)
-	return r
+	return model.Error
 }
 
-func (e *Engine) inspect(ctx context.Context,t Target,master bool,candidates []discovery.Candidate,doProbe bool,seen map[string]bool)(model.Device,LocalInventory,*discovery.Mesh,*model.Measurement,bool){
-	d:=model.Device{ID:discovery.Pseudonym(e.Key,"unverified_target",t.Endpoint),Model:"unknown",Firmware:"unknown",Role:"manual",Reachability:model.Unknown,Uplink:"unknown",ParentEvidence:"unknown"}
-	if master{d.Role="master"}
-	inv:=LocalInventory{DeviceID:d.ID}
-	c,err:=e.Factory(ctx,t)
-	if err!=nil{d.Reachability=errorStatus(err);d.Capabilities=append(d.Capabilities,capability("TR064","inventory","auth_transport",d.Reachability,errClass(err)));return d,inv,nil,nil,false}
-	defer c.Close()
-	addr:=c.Address();inv.Address=addr.String()
-	if seen[addr.String()]{d.Capabilities=append(d.Capabilities,capability("TR064","inventory","auth_transport",model.Error,"identity_conflict"));return d,inv,nil,nil,false}
-	seen[addr.String()]=true
-	desc,_,err:=c.Describe(ctx)
-	if err!=nil{d.Reachability=errorStatus(err);d.Capabilities=append(d.Capabilities,capability("TR064","inventory","service_description",d.Reachability,errClass(err)));return d,inv,nil,nil,false}
-	d.Reachability=model.VerifiedRead;d.Model=discovery.Product(desc.Model)
-	if desc.UDN!=""{d.ID=discovery.Pseudonym(e.Key,"udn",desc.UDN)}
-	if !master{
-		matches:=0;matchID:=""
-		for _,x:=range candidates{if x.Address==addr.String()&&x.Model!="unknown"&&x.Model==d.Model{matches++;matchID=x.ID}}
-		if matches==1{d.ID=matchID}
-	}
-	inv.DeviceID=d.ID
-	services:=desc.AllServices()
-	sort.SliceStable(services,func(i,j int)bool{return servicePriority(services[i].Type)<servicePriority(services[j].Type)})
-	partial:=false
-	var mesh *discovery.Mesh
-	for i,s:=range services{
-		if ctx.Err()!=nil{partial=true;break}
-		name:=e.serviceName(s.Type)
-		instance:=discovery.Pseudonym(e.Key,"service_instance",fmt.Sprintf("%s|%d",d.ID,i))
-		actions,_,err:=c.DescribeService(ctx,s)
-		local:=LocalService{Type:s.Type,Status:model.Advertised}
-		if err!=nil{
-			local.Status=errorStatus(err);inv.Services=append(inv.Services,local)
-			q:=capability(name,"inventory","service_description",local.Status,errClass(err));q.Instance=instance;d.Capabilities=append(d.Capabilities,q);partial=true;continue
+func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) Result {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
+	defer cancel()
+	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
+	defer func() {
+		for i := range cfg.Targets {
+			cfg.Targets[i].Password = ""
+			cfg.Targets[i].Username = ""
+			cfg.Targets[i].Fingerprint = ""
 		}
-		s.Actions=actions
-		local.Status=model.VerifiedRead
-		for _,a:=range actions{
-			local.Actions=append(local.Actions,a.Name)
-			an:=e.actionName(a.Name)
-			q:=capability(name,an,"",model.Advertised,"");q.Source="tr064_description";q.Instance=instance
-			q.Limits="not_executed"
-			if tr064.ReadAllowed(s.Type,a.Name)&&a.Name!="X_AVM-DE_GetHostListPath"{
-				if a.Name=="X_AVM-DE_GetMeshListPath"{
-					if master&&mesh==nil{
-						raw,re:=c.ReadMesh(ctx,s)
-						if re!=nil{q.Status=errorStatus(re);q.ErrorClass=errClass(re);partial=true}else{
-							parsed,pe:=discovery.ParseMesh(raw,e.Key,time.Now().UTC())
-							if pe!=nil{q.Status=model.Error;q.ErrorClass="mesh_schema_invalid";partial=true}else{mesh=&parsed;q.Status=model.VerifiedRead;q.Source="tr064_soap";q.Limits=""}
-						}
-					}
-				}else{
-					values,_,re:=c.Read(ctx,s,a.Name)
-					if re!=nil{q.Status=errorStatus(re);q.ErrorClass=errClass(re);partial=true}else{
-						q.Status=model.VerifiedRead;q.Source="tr064_soap";q.Limits=""
-						e.extract(&d,name,a.Name,instance,values)
+	}()
+	runID := make([]byte, 16)
+	if _, err := rand.Read(runID); err == nil {
+		r.Report.RunID = hex.EncodeToString(runID)
+	} else {
+		r.Report.RunID = "unknown"
+	}
+	if ValidateConfig(cfg) != nil || len(e.Key) < 32 || e.Factory == nil {
+		r.Report.CompletionStatus = "failed"
+		r.Report.EndedAt = time.Now().UTC()
+		r.Report = report.Sanitize(r.Report)
+		return r
+	}
+	if progress == nil {
+		progress = func(Progress) {}
+	}
+	partial := false
+	seen := map[string]bool{}
+	for i, t := range cfg.Targets {
+		if ctx.Err() != nil {
+			partial = true
+			break
+		}
+		progress(Progress{i, len(cfg.Targets), "device_discovery"})
+		dctx, dcancel := context.WithTimeout(ctx, 2*time.Minute)
+		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0, r.Candidates, cfg.Probe, seen)
+		dcancel()
+		if !ok {
+			partial = true
+		}
+		if mesh != nil {
+			r.Report.MeshSchema = mesh.Schema
+			r.Candidates = mesh.Candidates
+			r.Local.Mesh = mesh.LocalEvidence
+			r.Report.Devices = append(r.Report.Devices, mesh.Devices...)
+			matches := 0
+			matchID := ""
+			for _, candidate := range mesh.Candidates {
+				if candidate.Address != inv.Address || candidate.Model != d.Model || d.Model == "unknown" {
+					continue
+				}
+				for _, x := range mesh.Devices {
+					if x.ID == candidate.ID && x.Role == "master" {
+						matches++
+						matchID = x.ID
 					}
 				}
 			}
-			d.Capabilities=append(d.Capabilities,q)
+			if matches == 1 {
+				d.ID = matchID
+				inv.DeviceID = matchID
+				if measurement != nil {
+					measurement.DeviceID = matchID
+				}
+			} else {
+				partial = true
+				d.Capabilities = append(d.Capabilities, capability("MeshTopology", "inventory", "master_identity", model.Unknown, "identity_conflict"))
+			}
 		}
-		inv.Services=append(inv.Services,local)
+		merged := false
+		for j := range r.Report.Devices {
+			if r.Report.Devices[j].ID == d.ID {
+				old := r.Report.Devices[j]
+				old.Capabilities = append(old.Capabilities, d.Capabilities...)
+				old.Reachability = d.Reachability
+				if d.Model != "unknown" {
+					old.Model = d.Model
+				}
+				if d.Firmware != "unknown" {
+					old.Firmware = d.Firmware
+				}
+				r.Report.Devices[j] = old
+				merged = true
+				break
+			}
+		}
+		if !merged {
+			r.Report.Devices = append(r.Report.Devices, d)
+		}
+		r.Local.Inventory = append(r.Local.Inventory, inv)
+		if measurement != nil {
+			r.Report.Measurements = append(r.Report.Measurements, *measurement)
+		}
+		progress(Progress{i + 1, len(cfg.Targets), "device_complete"})
 	}
-	for _,field:=range []string{"cpu_load","retries","iperf_protocol","actual_goodput"}{
-		q:=capability("Throughput","inventory",field,model.NotTested,"");q.Source="local_policy";q.Limits="not_verified_on_device"
-		if field=="actual_goodput"{q.Limits="no_load_test"}
-		d.Capabilities=append(d.Capabilities,q)
+	if ctx.Err() != nil {
+		r.Report.CompletionStatus = "cancelled"
+	} else if partial {
+		r.Report.CompletionStatus = "partial"
+	} else {
+		r.Report.CompletionStatus = "complete"
+	}
+	r.Report.EndedAt = time.Now().UTC()
+	r.Report = report.Sanitize(r.Report)
+	return r
+}
+
+func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates []discovery.Candidate, doProbe bool, seen map[string]bool) (model.Device, LocalInventory, *discovery.Mesh, *model.Measurement, bool) {
+	d := model.Device{ID: discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint), Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
+	if master {
+		d.Role = "master"
+	}
+	inv := LocalInventory{DeviceID: d.ID}
+	c, err := e.Factory(ctx, t)
+	if err != nil {
+		d.Reachability = errorStatus(err)
+		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "auth_transport", d.Reachability, errClass(err)))
+		return d, inv, nil, nil, false
+	}
+	defer c.Close()
+	addr := c.Address()
+	inv.Address = addr.String()
+	if seen[addr.String()] {
+		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "auth_transport", model.Error, "identity_conflict"))
+		return d, inv, nil, nil, false
+	}
+	seen[addr.String()] = true
+	desc, _, err := c.Describe(ctx)
+	if err != nil {
+		d.Reachability = errorStatus(err)
+		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "service_description", d.Reachability, errClass(err)))
+		return d, inv, nil, nil, false
+	}
+	d.Reachability = model.VerifiedRead
+	d.Model = discovery.Product(desc.Model)
+	if desc.UDN != "" {
+		d.ID = discovery.Pseudonym(e.Key, "udn", desc.UDN)
+	}
+	if !master {
+		matches := 0
+		matchID := ""
+		for _, x := range candidates {
+			if x.Address == addr.String() && x.Model != "unknown" && x.Model == d.Model {
+				matches++
+				matchID = x.ID
+			}
+		}
+		if matches == 1 {
+			d.ID = matchID
+		}
+	}
+	inv.DeviceID = d.ID
+	services := desc.AllServices()
+	sort.SliceStable(services, func(i, j int) bool { return servicePriority(services[i].Type) < servicePriority(services[j].Type) })
+	partial := false
+	var mesh *discovery.Mesh
+	for i, s := range services {
+		if ctx.Err() != nil {
+			partial = true
+			break
+		}
+		name := e.serviceName(s.Type)
+		instance := discovery.Pseudonym(e.Key, "service_instance", fmt.Sprintf("%s|%d", d.ID, i))
+		actions, _, err := c.DescribeService(ctx, s)
+		local := LocalService{Type: s.Type, Status: model.Advertised}
+		if err != nil {
+			local.Status = errorStatus(err)
+			inv.Services = append(inv.Services, local)
+			q := capability(name, "inventory", "service_description", local.Status, errClass(err))
+			q.Instance = instance
+			d.Capabilities = append(d.Capabilities, q)
+			partial = true
+			continue
+		}
+		s.Actions = actions
+		local.Status = model.VerifiedRead
+		for _, a := range actions {
+			local.Actions = append(local.Actions, a.Name)
+			an := e.actionName(a.Name)
+			q := capability(name, an, "", model.Advertised, "")
+			q.Source = "tr064_description"
+			q.Instance = instance
+			q.Limits = "not_executed"
+			if tr064.ReadAllowed(s.Type, a.Name) && a.Name != "X_AVM-DE_GetHostListPath" {
+				if a.Name == "X_AVM-DE_GetMeshListPath" {
+					if master && mesh == nil {
+						raw, re := c.ReadMesh(ctx, s)
+						if re != nil {
+							q.Status = errorStatus(re)
+							q.ErrorClass = errClass(re)
+							partial = true
+						} else {
+							parsed, pe := discovery.ParseMesh(raw, e.Key, time.Now().UTC())
+							if pe != nil {
+								q.Status = model.Error
+								q.ErrorClass = "mesh_schema_invalid"
+								partial = true
+							} else {
+								mesh = &parsed
+								q.Status = model.VerifiedRead
+								q.Source = "tr064_soap"
+								q.Limits = ""
+							}
+						}
+					}
+				} else {
+					values, _, re := c.Read(ctx, s, a.Name)
+					if re != nil {
+						q.Status = errorStatus(re)
+						q.ErrorClass = errClass(re)
+						partial = true
+					} else {
+						q.Status = model.VerifiedRead
+						q.Source = "tr064_soap"
+						q.Limits = ""
+						e.extract(&d, name, a.Name, instance, values)
+					}
+				}
+			}
+			d.Capabilities = append(d.Capabilities, q)
+		}
+		inv.Services = append(inv.Services, local)
+	}
+	for _, field := range []string{"cpu_load", "retries", "iperf_protocol", "actual_goodput"} {
+		q := capability("Throughput", "inventory", field, model.NotTested, "")
+		q.Source = "local_policy"
+		q.Limits = "not_verified_on_device"
+		if field == "actual_goodput" {
+			q.Limits = "no_load_test"
+		}
+		d.Capabilities = append(d.Capabilities, q)
 	}
 	var measurement *model.Measurement
-	if doProbe&&e.Echo!=nil&&ctx.Err()==nil{
-		m:=probe.Measure(ctx,d.ID,addr,e.Echo,10,time.Second);measurement=&m
-		if m.Status!=model.VerifiedRead{partial=true}
-	}
-	if master&&mesh==nil{partial=true}
-	return d,inv,mesh,measurement,!partial
-}
-
-func servicePriority(s string)int{switch s{case "urn:dslforum-org:service:DeviceInfo:1":return 0;case "urn:dslforum-org:service:Hosts:1":return 1;case "urn:dslforum-org:service:DeviceConfig:1":return 2;case "urn:dslforum-org:service:X_AVM-DE_Speedtest:1":return 3};if strings.Contains(s,":WLANConfiguration:"){return 4};return 5}
-
-func (e *Engine) serviceName(s string)string{
-	for _,n:=range []string{"DeviceInfo","DeviceConfig","Hosts","WLANConfiguration","LANEthernetInterfaceConfig","X_AVM-DE_Speedtest"}{
-		for _,v:=range []string{"1","2","3"}{if s=="urn:dslforum-org:service:"+n+":"+v{return n}}
-	}
-	return "service-"+strings.TrimPrefix(discovery.Pseudonym(e.Key,"service",s),"dev-")
-}
-func (e *Engine) actionName(s string)string{
-	for _,n:=range []string{"GetInfo","GetStatistics","GetDeviceLog","GetSecurityPort","GetTotalAssociations","GetHostNumberOfEntries","X_AVM-DE_GetMeshListPath","X_AVM-DE_GetHostListPath","Reboot","SetConfig","ResetStatistics","FactoryReset"}{if s==n{return n}}
-	return "action-"+strings.TrimPrefix(discovery.Pseudonym(e.Key,"action",s),"dev-")
-}
-func capability(s,a,f string,st model.Status,err string)model.Capability{return model.Capability{Service:s,Action:a,Field:f,Status:st,ErrorClass:err,Source:"tr064_description",ObservedAt:time.Now().UTC()}}
-func (e *Engine) extract(d *model.Device,service,action,instance string,v map[string]string){
-	add:=func(field,unit,dir,key,limit string){
-		q:=capability(service,action,field,model.Unknown,"");q.Source="tr064_soap";q.Instance=instance;q.Unit=unit;q.Direction=dir;q.Limits=limit
-		if n,err:=strconv.ParseFloat(v[key],64);err==nil&&!math.IsNaN(n)&&!math.IsInf(n,0)&&n>=0{q.Status=model.VerifiedRead;q.Value=&n}
-		d.Capabilities=append(d.Capabilities,q)
-	}
-	if service=="DeviceInfo"&&action=="GetInfo"{
-		if m:=discovery.Product(v["NewModelName"]);m!="unknown"{d.Model=m}
-		if fw:=discovery.Firmware(v["NewSoftwareVersion"]);fw!="unknown"{d.Firmware=fw}
-		add("uptime","seconds","local","NewUpTime","")
-	}
-	if service=="DeviceInfo"&&action=="GetDeviceLog"{
-		q:=capability(service,action,"device_log_lines",model.Unknown,"");q.Source="tr064_soap";q.Instance=instance;q.Unit="count";q.Limits="content_withheld"
-		if log,ok:=v["NewDeviceLog"];ok{n:=0;for _,line:=range strings.Split(log,"\n"){if strings.TrimSpace(line)!=""{n++}};f:=float64(n);q.Status=model.VerifiedRead;q.Value=&f}
-		d.Capabilities=append(d.Capabilities,q)
-	}
-	if service=="DeviceInfo"&&action=="GetSecurityPort"{add("security_port","port","local","NewSecurityPort","")}
-	if service=="WLANConfiguration"&&action=="GetInfo"{add("channel","channel","local","NewChannel","")}
-	if service=="WLANConfiguration"&&action=="GetTotalAssociations"{add("total_associations","count","local","NewTotalAssociations","")}
-	if (service=="WLANConfiguration"||service=="LANEthernetInterfaceConfig")&&action=="GetStatistics"{
-		for _,f:=range []struct{name,unit,dir,key string}{{"total_packets_sent","packets","tx","NewTotalPacketsSent"},{"total_packets_received","packets","rx","NewTotalPacketsReceived"},{"total_bytes_sent","bytes","tx","NewTotalBytesSent"},{"total_bytes_received","bytes","rx","NewTotalBytesReceived"},{"errors_sent","count","tx","NewErrorsSent"},{"errors_received","count","rx","NewErrorsReceived"}}{add(f.name,f.unit,f.dir,f.key,"not_goodput")}
-	}
-	if service=="X_AVM-DE_Speedtest"&&action=="GetInfo"{
-		for _,f:=range []struct{name,key string}{{"enabled_tcp","NewEnableTcp"},{"enabled_udp","NewEnableUdp"},{"enabled_udp_bidirect","NewEnableUdpBidirect"}}{
-			q:=capability(service,action,f.name,model.Unknown,"");q.Source="tr064_soap";q.Instance=instance;q.Limits="no_load_test"
-			x:=strings.ToLower(v[f.key]);if x=="1"||x=="true"||x=="0"||x=="false"{s:="disabled";if x=="1"||x=="true"{s="enabled"};q.Text=&s;q.Status=model.VerifiedRead};d.Capabilities=append(d.Capabilities,q)
+	if doProbe && e.Echo != nil && ctx.Err() == nil {
+		m := probe.Measure(ctx, d.ID, addr, e.Echo, 10, time.Second)
+		measurement = &m
+		if m.Status != model.VerifiedRead {
+			partial = true
 		}
-		for _,f:=range []struct{name,key string}{{"port_tcp","NewPortTcp"},{"port_udp","NewPortUdp"},{"port_udp_bidirect","NewPortUdpBidirect"}}{add(f.name,"port","local",f.key,"no_load_test")}
 	}
-	if service=="X_AVM-DE_Speedtest"&&action=="GetStatistics"{
-		for _,f:=range []struct{name,unit,key string}{{"speedtest_byte_count","bytes","NewByteCount"},{"speedtest_packet_count","packets","NewPacketCount"},{"speedtest_kbits_current","kbit/s","NewKbitsCurrent"},{"speedtest_kbits_avg","kbit/s","NewKbitsAvg"},{"speedtest_pps_current","packets/s","NewPPSCurrent"},{"speedtest_pps_avg","packets/s","NewPPSAvg"}}{add(f.name,f.unit,"rx",f.key,"historical_speedtest_only")}
+	if master && mesh == nil {
+		partial = true
+	}
+	return d, inv, mesh, measurement, !partial
+}
+
+func servicePriority(s string) int {
+	switch s {
+	case "urn:dslforum-org:service:DeviceInfo:1":
+		return 0
+	case "urn:dslforum-org:service:Hosts:1":
+		return 1
+	case "urn:dslforum-org:service:DeviceConfig:1":
+		return 2
+	case "urn:dslforum-org:service:X_AVM-DE_Speedtest:1":
+		return 3
+	}
+	if strings.Contains(s, ":WLANConfiguration:") {
+		return 4
+	}
+	return 5
+}
+
+func (e *Engine) serviceName(s string) string {
+	for _, n := range []string{"DeviceInfo", "DeviceConfig", "Hosts", "WLANConfiguration", "LANEthernetInterfaceConfig", "X_AVM-DE_Speedtest"} {
+		for _, v := range []string{"1", "2", "3"} {
+			if s == "urn:dslforum-org:service:"+n+":"+v {
+				return n
+			}
+		}
+	}
+	return "service-" + strings.TrimPrefix(discovery.Pseudonym(e.Key, "service", s), "dev-")
+}
+func (e *Engine) actionName(s string) string {
+	for _, n := range []string{"GetInfo", "GetStatistics", "GetDeviceLog", "GetSecurityPort", "GetTotalAssociations", "GetHostNumberOfEntries", "X_AVM-DE_GetMeshListPath", "X_AVM-DE_GetHostListPath", "Reboot", "SetConfig", "ResetStatistics", "FactoryReset"} {
+		if s == n {
+			return n
+		}
+	}
+	return "action-" + strings.TrimPrefix(discovery.Pseudonym(e.Key, "action", s), "dev-")
+}
+func capability(s, a, f string, st model.Status, err string) model.Capability {
+	return model.Capability{Service: s, Action: a, Field: f, Status: st, ErrorClass: err, Source: "tr064_description", ObservedAt: time.Now().UTC()}
+}
+func (e *Engine) extract(d *model.Device, service, action, instance string, v map[string]string) {
+	add := func(field, unit, dir, key, limit string) {
+		q := capability(service, action, field, model.Unknown, "")
+		q.Source = "tr064_soap"
+		q.Instance = instance
+		q.Unit = unit
+		q.Direction = dir
+		q.Limits = limit
+		if n, err := strconv.ParseFloat(v[key], 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 {
+			q.Status = model.VerifiedRead
+			q.Value = &n
+		}
+		d.Capabilities = append(d.Capabilities, q)
+	}
+	if service == "DeviceInfo" && action == "GetInfo" {
+		if m := discovery.Product(v["NewModelName"]); m != "unknown" {
+			d.Model = m
+		}
+		if fw := discovery.Firmware(v["NewSoftwareVersion"]); fw != "unknown" {
+			d.Firmware = fw
+		}
+		add("uptime", "seconds", "local", "NewUpTime", "")
+	}
+	if service == "DeviceInfo" && action == "GetDeviceLog" {
+		q := capability(service, action, "device_log_lines", model.Unknown, "")
+		q.Source = "tr064_soap"
+		q.Instance = instance
+		q.Unit = "count"
+		q.Limits = "content_withheld"
+		if log, ok := v["NewDeviceLog"]; ok {
+			n := 0
+			for _, line := range strings.Split(log, "\n") {
+				if strings.TrimSpace(line) != "" {
+					n++
+				}
+			}
+			f := float64(n)
+			q.Status = model.VerifiedRead
+			q.Value = &f
+		}
+		d.Capabilities = append(d.Capabilities, q)
+	}
+	if service == "DeviceInfo" && action == "GetSecurityPort" {
+		add("security_port", "port", "local", "NewSecurityPort", "")
+	}
+	if service == "WLANConfiguration" && action == "GetInfo" {
+		add("channel", "channel", "local", "NewChannel", "")
+	}
+	if service == "WLANConfiguration" && action == "GetTotalAssociations" {
+		add("total_associations", "count", "local", "NewTotalAssociations", "")
+	}
+	if (service == "WLANConfiguration" || service == "LANEthernetInterfaceConfig") && action == "GetStatistics" {
+		for _, f := range []struct{ name, unit, dir, key string }{{"total_packets_sent", "packets", "tx", "NewTotalPacketsSent"}, {"total_packets_received", "packets", "rx", "NewTotalPacketsReceived"}, {"total_bytes_sent", "bytes", "tx", "NewTotalBytesSent"}, {"total_bytes_received", "bytes", "rx", "NewTotalBytesReceived"}, {"errors_sent", "count", "tx", "NewErrorsSent"}, {"errors_received", "count", "rx", "NewErrorsReceived"}} {
+			add(f.name, f.unit, f.dir, f.key, "not_goodput")
+		}
+	}
+	if service == "X_AVM-DE_Speedtest" && action == "GetInfo" {
+		for _, f := range []struct{ name, key string }{{"enabled_tcp", "NewEnableTcp"}, {"enabled_udp", "NewEnableUdp"}, {"enabled_udp_bidirect", "NewEnableUdpBidirect"}} {
+			q := capability(service, action, f.name, model.Unknown, "")
+			q.Source = "tr064_soap"
+			q.Instance = instance
+			q.Limits = "no_load_test"
+			x := strings.ToLower(v[f.key])
+			if x == "1" || x == "true" || x == "0" || x == "false" {
+				s := "disabled"
+				if x == "1" || x == "true" {
+					s = "enabled"
+				}
+				q.Text = &s
+				q.Status = model.VerifiedRead
+			}
+			d.Capabilities = append(d.Capabilities, q)
+		}
+		for _, f := range []struct{ name, key string }{{"port_tcp", "NewPortTcp"}, {"port_udp", "NewPortUdp"}, {"port_udp_bidirect", "NewPortUdpBidirect"}} {
+			add(f.name, "port", "local", f.key, "no_load_test")
+		}
+	}
+	if service == "X_AVM-DE_Speedtest" && action == "GetStatistics" {
+		for _, f := range []struct{ name, unit, key string }{{"speedtest_byte_count", "bytes", "NewByteCount"}, {"speedtest_packet_count", "packets", "NewPacketCount"}, {"speedtest_kbits_current", "kbit/s", "NewKbitsCurrent"}, {"speedtest_kbits_avg", "kbit/s", "NewKbitsAvg"}, {"speedtest_pps_current", "packets/s", "NewPPSCurrent"}, {"speedtest_pps_avg", "packets/s", "NewPPSAvg"}} {
+			add(f.name, f.unit, "rx", f.key, "historical_speedtest_only")
+		}
 	}
 }
