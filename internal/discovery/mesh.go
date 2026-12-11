@@ -72,7 +72,7 @@ type meshLink struct {
 	TXRSNI *float64 `json:"tx_rsni"`
 }
 
-var versionPattern=regexp.MustCompile(`^[0-9]{1,3}(\\.[0-9]{1,3}){1,3}(-[0-9]{1,8})?$`)
+var versionPattern=regexp.MustCompile("^[0-9]{1,3}([.][0-9]{1,3}){1,3}(-[0-9]{1,8})?$")
 var productPattern=regexp.MustCompile(`^FRITZ!?(Box|Repeater|Powerline)( [0-9]{3,4})( (AX|Pro|Cable|Fiber|LTE|5G|International))?$`)
 
 func Product(s string) string {
