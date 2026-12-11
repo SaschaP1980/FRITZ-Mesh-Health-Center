@@ -40,10 +40,15 @@ jobs:
           [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$SOURCE" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          test -s PRIVATE-USE.txt
+          test -s THIRD-PARTY-NOTICES.txt
           test "$VERSION" = "$(cat VERSION)"
           test "$SOURCE" = "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)"
           # Require success of the actual CI workflow for this exact main SHA.
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SOURCE&branch=main&event=push&status=success" --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' | grep -Fx "$SOURCE"
+      - name: Notice packaging contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Rebuild and verify
         run: python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

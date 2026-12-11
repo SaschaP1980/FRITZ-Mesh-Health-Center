@@ -26,6 +26,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automat
 - Planungs-Issue: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) (Implementierung am 2026-12-11 autorisiert; nativer Status Backlog wegen fehlendem Status-Write); [technische Spezifikation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624691132).
 - Architektur für FMHC-1 freigegeben: Go, lokales Webinterface, eigenständige Neuentwicklung ohne Übernahme des früheren Mesh Ping Monitor. Siehe Issue-Body und ARCHITECTURE.md.
 - Technische Details freigegeben: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Repository-Struktur nach Clean Code/SOLID/pragmatischem DRY, GitHub Actions für CI/Tests/Release-Qualifikation, reproduzierbare ZIP-Artefakte mit SHA-256. Wörtlicher Freigabenachweis im Issue-Body; [Detailplan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061).
+- Nutzungsentscheidung 2026-12-11: ausschließlich private Eigennutzung, keine öffentliche Weiterverbreitung oder Open-Source-Freigabe. Wortlaut im Issue; PRIVATE-USE.txt und THIRD-PARTY-NOTICES.txt im Work-Path. Drittanbieterhinweise bleiben verbindlich.
 - Aktives Implementierungs-Issue: FMHC-1; [kanonisches Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7625100414).
 - Work-Branch: work/FMHC-1. Aktuellen Head, Checkpoints, Actions und Ledger bei Bootstrap direkt prüfen.
 - Nächste Aktion: FMHC-1 im Work-Path gemäß aktuell verifiziertem Rolling Comment fortsetzen.
@@ -41,7 +42,7 @@ Read-only Capability Discovery (FMHC-1) ist spezifiziert; die drei grundlegenden
 
 ## Offene Punkte und Grenzen
 
-Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Ausführungsdetails (z. B. Workflow-Trigger, Build-Flags, Modulpfade), Lizenz, tatsächliche Toolchain-/Runner-Verfügbarkeit, Reproduzierbarkeit und verbindliche Grenzwerte offen.
+Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Ausführungsdetails (z. B. Workflow-Trigger, Build-Flags, Modulpfade), tatsächliche Toolchain-/Runner-Verfügbarkeit, Reproduzierbarkeit und verbindliche Grenzwerte offen.
 
 ## Einstieg für neue Chats/Agenten
 

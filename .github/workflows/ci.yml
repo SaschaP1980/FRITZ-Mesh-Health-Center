@@ -55,6 +55,8 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - name: Notice packaging contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Deterministic clean builds and packaging
         run: python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -91,6 +93,25 @@ jobs:
           Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpack
           $meta = Get-Content (Join-Path $unpack 'BUILD-INFO.json') -Raw | ConvertFrom-Json
           if ($meta.source_commit -ne $env:GITHUB_SHA -or $meta.toolchain -ne 'go1.27.5' -or $meta.goarch -ne 'amd64' -or $meta.goos -ne 'windows') { throw 'Wrong build metadata' }
+          if ($meta.usage_policy -ne 'private_personal_use_only' -or $meta.goexperiment -ne '' -or $meta.cgo_enabled -ne $false) { throw 'Wrong build policy' }
+          foreach ($name in @('PRIVATE-USE.txt', 'THIRD-PARTY-NOTICES.txt')) {
+            if (!(Test-Path -LiteralPath (Join-Path $unpack $name) -PathType Leaf)) { throw "Missing policy: $name" }
+          }
+          $notices = @($meta.third_party_notices.PSObject.Properties)
+          if ($notices.Count -ne 10) { throw 'Incorrect notice count' }
+          $noticePaths = @('licenses/go/LICENSE', 'licenses/go/PATENTS')
+          foreach ($mod in @('crypto', 'net', 'sys', 'text')) {
+            $noticePaths += "licenses/go/src/vendor/golang.org/x/$mod/LICENSE"
+            $noticePaths += "licenses/go/src/vendor/golang.org/x/$mod/PATENTS"
+          }
+          foreach ($notice in $notices) {
+            if ($notice.Name -cnotin $noticePaths -or $notice.Value -cnotmatch '^[0-9a-f]{64}$') { throw 'Unapproved notice path or hash' }
+            $actualNotice = (Get-FileHash -LiteralPath (Join-Path $unpack $notice.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualNotice -ne $notice.Value) { throw 'Notice hash mismatch' }
+          }
+          $actualNoticeCount = @(Get-ChildItem (Join-Path $unpack 'licenses/go') -File -Recurse).Count
+          if ($actualNoticeCount -ne 10) { throw 'Unexpected notice files' }
+          Write-Host 'FMHC_NATIVE_NOTICE_VERIFICATION=PASS count=10'
           $exe = Join-Path $unpack 'FRITZ-Mesh-Health-Center.exe'
           $actual = & $exe --version
           if ($LASTEXITCODE -ne 0 -or $actual -ne "FMHC $($meta.version) $env:GITHUB_SHA") { throw 'Wrong executable version' }
