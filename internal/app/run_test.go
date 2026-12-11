@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
@@ -144,5 +145,52 @@ func TestReportScopeAndEvidence(t *testing.T) {
 	}
 	if !strings.Contains(string(report.Markdown(r.Report)), "directly verified members=1/2") {
 		t.Fatal("coverage missing from Markdown")
+	}
+}
+
+func TestWLANPacketCountersFirmwareBoundary(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	for _, tc := range []struct {
+		firmware string
+		status   model.Status
+	}{
+		{"8.09", model.VerifiedRead},
+		{"8.10", model.Unsupported},
+		{"8.25", model.Unsupported},
+		{"9.00", model.Unsupported},
+		{"unknown", model.Unknown},
+	} {
+		d := model.Device{Firmware: tc.firmware}
+		e.extract(&d, "WLANConfiguration", "GetStatistics", "", map[string]string{"NewTotalPacketsSent": "0", "NewTotalPacketsReceived": "0"})
+		clean := report.Sanitize(model.Report{Devices: []model.Device{d}}).Devices[0]
+		found := 0
+		for _, c := range clean.Capabilities {
+			if c.Field != "total_packets_sent" && c.Field != "total_packets_received" {
+				continue
+			}
+			found++
+			if c.Status != tc.status || (c.Value != nil) != (tc.status == model.VerifiedRead) {
+				t.Errorf("firmware %s: %s has status %s, expected %s", tc.firmware, c.Field, c.Status, tc.status)
+			}
+		}
+		if found != 2 {
+			t.Fatal("packet counter fields missing")
+		}
+	}
+}
+
+func TestSpeedtestWANFlagsReadOnlyEvidence(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	d := model.Device{}
+	e.extract(&d, "X_AVM-DE_Speedtest", "GetInfo", "", map[string]string{"NewWANEnableTcp": "1", "NewWANEnableUdp": "0"})
+	clean := report.Sanitize(model.Report{Devices: []model.Device{d}}).Devices[0]
+	seen := map[string]string{}
+	for _, c := range clean.Capabilities {
+		if c.Status == model.VerifiedRead && c.Text != nil {
+			seen[c.Field] = *c.Text
+		}
+	}
+	if seen["wan_enabled_tcp"] != "enabled" || seen["wan_enabled_udp"] != "disabled" {
+		t.Fatal("documented WAN speedtest flags missing")
 	}
 }
