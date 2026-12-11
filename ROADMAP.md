@@ -15,12 +15,12 @@ Stand 2026-12-11. Phasen sind Planungsentwurf; keine Phase implementiert. Überg
 
 ## Nächster Arbeitsschritt
 
-Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 ist in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) spezifiziert. Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Offene Details klären; erst nach ausdrücklicher Implementierungsfreigabe entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
+Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 ist in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) spezifiziert. Go, lokales Webinterface und eigenständige Neuentwicklung sowie Go 1.27.5, Windows x64, portable EXE, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256 sind für FMHC-1 freigegeben. Erst nach ausdrücklicher Implementierungsfreigabe entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
 
 ## Offene Entscheidungen
 
 - Monitoring-Host: vorhandene FRITZ!Box 7362 SL mit OpenWrt als Kandidat, Alternativen bei unzureichenden Ressourcen.
-- Konkrete Toolchain, Windows-Ziel/Packaging und Build-/Versionskonzept für FMHC-1; finaler Dauerbetriebs-Stack, Datenbank, Deployment und Benachrichtigungskanal für spätere Phasen.
+- Konkrete Ausführungsdetails im freigegebenen Toolchain-/Packaging-/Versionsrahmen für FMHC-1; finaler Dauerbetriebs-Stack, Datenbank, Deployment und Benachrichtigungskanal für spätere Phasen.
 - LAN-/WLAN-Uplinks, FRITZ!OS-Versionen, nachgewiesene Schnittstellen und tatsächliche Messgrenzen.
 - Messintervalle, Baseline-Lernzeit, Schwellenwerte, Fehlerbudget und Recovery-Policy anhand realer Daten.
 - Lizenz und konkrete Release-/CI-Implementierung; bei Bedarf eigener qualifizierter Recovery-Ledger-Writer und native Issue-Status-Automation (derzeit manueller Prozess).

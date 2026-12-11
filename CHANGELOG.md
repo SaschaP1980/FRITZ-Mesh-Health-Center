@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- Sieben technische Detailentscheidungen für FMHC-1 freigegeben und dokumentiert: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Noch keine Implementierungs-/Build-Freigabe.
 - FMHC-1 als Planungs-Issue mit technischer Spezifikation; Nutzerentscheidung für Go, lokales Webinterface und eigenständige Neuentwicklung dokumentiert. Keine Implementierungs- oder Build-Freigabe.
 - Single Entry Point docs/INITIAL_PROMPT.md mit Bootstrap Completion Gate, Markdown-Katalog und GitHub-only Continuity.
 - Adaptierte Engineering-, GitHub-, Release- und Reporting-Richtlinien aus Lenovo Boot Selector; Issue-basierter Work-Path, Rolling Comment, Chat-Provenienz, Archive-first- und Checkpoint-Verfahren. Keine Workflow-Implementierung.

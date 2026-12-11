@@ -25,9 +25,10 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automat
 - Einstieg für jeden Chat: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
 - Planungs-Issue: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) (Backlog, keine Implementierungsfreigabe); [technische Spezifikation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624691132).
 - Architektur für FMHC-1 freigegeben: Go, lokales Webinterface, eigenständige Neuentwicklung ohne Übernahme des früheren Mesh Ping Monitor. Siehe Issue-Body und ARCHITECTURE.md.
+- Technische Details freigegeben: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Repository-Struktur nach Clean Code/SOLID/pragmatischem DRY, GitHub Actions für CI/Tests/Release-Qualifikation, reproduzierbare ZIP-Artefakte mit SHA-256. Wörtlicher Freigabenachweis im Issue-Body; [Detailplan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061).
 - Aktives Implementierungs-Issue: keines.
 - Work-Branch / Rolling Comment / Checkpoint / Actions-Run: keiner für aktive Implementierung bekannt; bei Bootstrap direkt prüfen.
-- Nächste Aktion: Offene Toolchain-/Build-/Versionsdetails für FMHC-1 klären und ausdrückliche Implementierungsfreigabe abwarten; danach als Issue-backed Work-Path beginnen. Keine eigenmächtige Implementierung.
+- Nächste Aktion: Ausdrückliche Implementierungs-/Build-Freigabe für FMHC-1 abwarten; danach als Issue-backed Work-Path beginnen, Verfügbarkeit/Sicherheitslage der gepinnten Toolchain prüfen und genehmigten Rahmen in konkrete Implementierungsschritte übersetzen. Keine eigenmächtige Implementierung.
 - Bei künftig aktivem Issue hier Issue-URL und Ledger-Link sowie Projektphase erfassen; laufende Details ausschließlich im Rolling Comment/Archiv und Git-Checkpoints, keine Heartbeat-Commits.
 
 ## Was bereits vorliegt
@@ -36,11 +37,11 @@ Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/G
 
 ## Nächster Schritt
 
-Read-only Capability Discovery (FMHC-1) ist spezifiziert, die drei grundlegenden Architekturentscheidungen sind getroffen. Noch nicht bauen; zunächst offene Detailentscheidungen klären und Implementierungsfreigabe abwarten. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
+Read-only Capability Discovery (FMHC-1) ist spezifiziert; die drei grundlegenden Architekturentscheidungen und sieben technischen Detailentscheidungen sind freigegeben. Noch nicht bauen; ausdrückliche Implementierungsfreigabe abwarten. Zielversion v0.1.0 ist nicht veröffentlicht. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
 
 ## Offene Punkte und Grenzen
 
-Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Toolchain-/Build-/Versionsdetails für Phase 0 und verbindliche Grenzwerte offen.
+Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Ausführungsdetails (z. B. Workflow-Trigger, Build-Flags, Modulpfade), Lizenz, tatsächliche Toolchain-/Runner-Verfügbarkeit, Reproduzierbarkeit und verbindliche Grenzwerte offen.
 
 ## Einstieg für neue Chats/Agenten
 

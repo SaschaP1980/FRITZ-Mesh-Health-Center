@@ -74,8 +74,22 @@ Am 2026-12-11 vom Projektverantwortlichen ausdrücklich freigegeben, dokumentier
 
 Die Freigabe gilt für den Capability Explorer (Phase 0), nicht automatisch für alle späteren Phasen. Der übrige technische Entwurf bleibt ein Vorschlag. Keine Implementierungs-, Build- oder Geräteoperationsfreigabe.
 
+## Bestätigte technische Detailentscheidungen für FMHC-1
+
+Am 2026-12-11 vom Projektverantwortlichen freigegeben, mit wörtlichem Nachweis in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) und zugehörigem [Detailplan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061):
+
+- Go **1.27.5**, exakt versionierte Toolchain. Sicherheitslage vor Umsetzung prüfen; Änderungen an der freigegebenen Version erneut abstimmen.
+- Windows x64 (windows/amd64) als erste Zielplattform.
+- Portable EXE mit integriertem lokalem Webinterface ohne separate Sprachruntime.
+- Semantische Versionierung (MAJOR.MINOR.PATCH), erste Zielversion **v0.1.0** (noch nicht gebaut oder veröffentlicht).
+- Modulare Repository-Struktur nach Clean Code, SOLID und pragmatischem DRY.
+- GitHub Actions für CI, automatisierte Tests und Release-Qualifikation.
+- Reproduzierbare Release-Artefakte als ZIP-Dateien mit SHA-256-Prüfsummen.
+
+Die Detailfreigabe gilt für FMHC-1. Konkrete Modulpfade, Build-Flags, Workflow-Trigger, Dateinamen und weitere Ausführungsdetails des verlinkten Plans bleiben Umsetzungsvorschläge im genehmigten Rahmen. Keine Implementierungs-, Build-, Publikations- oder Geräteoperationsfreigabe.
+
 ## Offene technische Entscheidungen
 
-Zentraler Host möglichst per LAN am Master. Kandidat: ungenutzte FRITZ!Box 7362 SL mit OpenWrt, abhängig von praktischem Ressourcen-/Durchsatztest. SQLite und OpenWrt procd bleiben Vorschläge für spätere Phasen. Portables Windows-x64-Ziel, konkrete Go-Toolchain, Webserver- und Frontend-Details, Versionsschema sowie Build-/CI-Konzept sind noch nicht endgültig festgelegt. Deployment, Benachrichtigungen, Datenmodell, Sicherheitsdetails und endgültige Stack-Auswahl für den Dauerbetrieb bleiben offen.
+Zentraler Host möglichst per LAN am Master. Kandidat: ungenutzte FRITZ!Box 7362 SL mit OpenWrt, abhängig von praktischem Ressourcen-/Durchsatztest. SQLite und OpenWrt procd bleiben Vorschläge für spätere Phasen. Die grundlegende Toolchain, Windows-Zielplattform, Packaging-, Versions- und CI-Strategie für FMHC-1 sind bestätigt; konkrete Implementierungsdetails bleiben auszuarbeiten. Deployment, Benachrichtigungen, Datenmodell, Sicherheitsdetails und endgültige Stack-Auswahl für den Dauerbetrieb bleiben offen.
 
 Herstellerreferenz: [FRITZ! Interfaces](https://fritz.com/en/pages/interfaces). Tatsächliche Unterstützung muss je Gerät/Firmware geprüft werden.

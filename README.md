@@ -10,7 +10,7 @@ Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte se
 
 ## Status
 
-**Phase 0 – Capability Discovery (Planung, [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1)).** Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Implementierung noch nicht freigegeben. Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
+**Phase 0 – Capability Discovery (Planung, [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1)).** Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Bestätigter technischer Rahmen: Go 1.27.5, Windows x64, portable EXE ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Implementierung noch nicht freigegeben. Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
 
 ## Geplanter Funktionsumfang
 
