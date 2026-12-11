@@ -21,12 +21,12 @@ import (
 const maxBody = 4 << 20
 
 var (
-	ErrTarget = errors.New("target_not_approved")
+	ErrTarget    = errors.New("target_not_approved")
 	ErrTransport = errors.New("transport_error")
-	ErrResponse = errors.New("invalid_response")
-	ErrAuth = errors.New("authentication_required_or_rejected")
-	ErrDenied = errors.New("action_not_allowlisted")
-	ErrLimit = errors.New("response_limit")
+	ErrResponse  = errors.New("invalid_response")
+	ErrAuth      = errors.New("authentication_required_or_rejected")
+	ErrDenied    = errors.New("action_not_allowlisted")
+	ErrLimit     = errors.New("response_limit")
 )
 
 type Credentials struct {
@@ -35,9 +35,9 @@ type Credentials struct {
 }
 
 type Client struct {
-	base *url.URL
-	http *http.Client
-	ip netip.Addr
+	base        *url.URL
+	http        *http.Client
+	ip          netip.Addr
 	credentials Credentials
 }
 
@@ -53,12 +53,18 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != "" {
 		return nil, ErrTarget
 	}
-	if credentials.Password!="" && u.Scheme!="https" { return nil,ErrAuth }
+	if credentials.Password != "" && u.Scheme != "https" {
+		return nil, ErrAuth
+	}
 	if !(u.Scheme == "http" && u.Port() == "49000" || u.Scheme == "https" && u.Port() == "49443") {
 		return nil, ErrTarget
 	}
-	if credentials.Username!="" && u.Scheme!="https" {return nil,ErrAuth}
-	if fingerprint != "" && u.Scheme != "https" { return nil, ErrTarget }
+	if credentials.Username != "" && u.Scheme != "https" {
+		return nil, ErrAuth
+	}
+	if fingerprint != "" && u.Scheme != "https" {
+		return nil, ErrTarget
+	}
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", u.Hostname())
 	if err != nil || len(addrs) != 1 || !localAddress(addrs[0].Unmap()) {
 		return nil, ErrTarget
@@ -67,67 +73,110 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}
 	if fingerprint != "" {
 		pin, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
-		if err != nil || len(pin) != sha256.Size { return nil, ErrTarget }
+		if err != nil || len(pin) != sha256.Size {
+			return nil, ErrTarget
+		}
 		// Explicit out-of-band pin verification replaces PKI validation for this single target.
 		tlsConfig.InsecureSkipVerify = true
 		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 { return ErrTarget }
+			if len(cs.PeerCertificates) == 0 {
+				return ErrTarget
+			}
 			leaf := cs.PeerCertificates[0]
 			sum := sha256.Sum256(leaf.Raw)
-			if subtle.ConstantTimeCompare(pin, sum[:]) != 1 || time.Now().Before(leaf.NotBefore) || time.Now().After(leaf.NotAfter) { return ErrTarget }
+			if subtle.ConstantTimeCompare(pin, sum[:]) != 1 || time.Now().Before(leaf.NotBefore) || time.Now().After(leaf.NotAfter) {
+				return ErrTarget
+			}
 			return nil
 		}
 	}
-	dialer := &net.Dialer{Timeout: 3*time.Second}
+	dialer := &net.Dialer{Timeout: 3 * time.Second}
 	tr := &http.Transport{
-		Proxy: nil, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: 4*time.Second,
-		ResponseHeaderTimeout: 5*time.Second, MaxResponseHeaderBytes: 64<<10,
+		Proxy: nil, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: 4 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second, MaxResponseHeaderBytes: 64 << 10,
 		DisableCompression: true, MaxConnsPerHost: 1,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn,error) {
-			if addr != u.Host { return nil, ErrTarget }
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(),u.Port()))
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if addr != u.Host {
+				return nil, ErrTarget
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), u.Port()))
 		},
 	}
-	return &Client{base:u, ip:ip, credentials:credentials, http:&http.Client{
-		Transport:tr, Timeout:8*time.Second,
-		CheckRedirect:func(*http.Request, []*http.Request) error { return ErrTarget },
-	}},nil
+	return &Client{base: u, ip: ip, credentials: credentials, http: &http.Client{
+		Transport: tr, Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTarget },
+	}}, nil
 }
 
-func (c *Client) Close() { c.http.CloseIdleConnections() }
+func (c *Client) Close()              { c.http.CloseIdleConnections() }
 func (c *Client) Address() netip.Addr { return c.ip }
 
-func (c *Client) resolve(path string) (*url.URL,error) {
-	u,err:=url.Parse(path)
-	if err!=nil || u.User!=nil || u.Fragment!="" || u.Opaque!="" || strings.Contains(path,"\\") {return nil,ErrTarget}
-	v:=c.base.ResolveReference(u)
-	if v.Scheme!=c.base.Scheme || v.Host!=c.base.Host || !strings.HasPrefix(v.Path,"/") {return nil,ErrTarget}
-	return v,nil
+func (c *Client) resolve(path string) (*url.URL, error) {
+	u, err := url.Parse(path)
+	if err != nil || u.User != nil || u.Fragment != "" || u.Opaque != "" || strings.Contains(path, "\\") {
+		return nil, ErrTarget
+	}
+	v := c.base.ResolveReference(u)
+	if v.Scheme != c.base.Scheme || v.Host != c.base.Host || !strings.HasPrefix(v.Path, "/") {
+		return nil, ErrTarget
+	}
+	return v, nil
 }
 
-func (c *Client) request(ctx context.Context, method,path,soapAction string, payload []byte, auth bool) ([]byte,error) {
-	u,err:=c.resolve(path);if err!=nil{return nil,err}
-	makeRequest:=func() (*http.Request,error) {
-		req,err:=http.NewRequestWithContext(ctx,method,u.String(),bytes.NewReader(payload))
-		if err!=nil{return nil,ErrTarget}
-		if soapAction!="" {req.Header.Set("SOAPAction",soapAction);req.Header.Set("Content-Type","text/xml; charset=utf-8")}
-		return req,nil
+func (c *Client) request(ctx context.Context, method, path, soapAction string, payload []byte, auth bool) ([]byte, error) {
+	u, err := c.resolve(path)
+	if err != nil {
+		return nil, err
 	}
-	req,err:=makeRequest();if err!=nil{return nil,err}
-	res,err:=c.http.Do(req);if err!=nil{return nil,ErrTransport}
-	if res.StatusCode==http.StatusUnauthorized && auth && c.credentials.Username!="" {
-		challenge:=res.Header.Get("WWW-Authenticate")
+	makeRequest := func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(payload))
+		if err != nil {
+			return nil, ErrTarget
+		}
+		if soapAction != "" {
+			req.Header.Set("SOAPAction", soapAction)
+			req.Header.Set("Content-Type", "text/xml; charset=utf-8")
+		}
+		return req, nil
+	}
+	req, err := makeRequest()
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if res.StatusCode == http.StatusUnauthorized && auth && c.credentials.Username != "" {
+		challenge := res.Header.Get("WWW-Authenticate")
 		res.Body.Close()
-		req,err=makeRequest();if err!=nil{return nil,err}
-		header,err:=digestHeader(challenge,method,u.RequestURI(),c.credentials)
-		if err!=nil{return nil,ErrAuth}
-		req.Header.Set("Authorization",header)
-		res,err=c.http.Do(req);if err!=nil{return nil,ErrTransport}
+		req, err = makeRequest()
+		if err != nil {
+			return nil, err
+		}
+		header, err := digestHeader(challenge, method, u.RequestURI(), c.credentials)
+		if err != nil {
+			return nil, ErrAuth
+		}
+		req.Header.Set("Authorization", header)
+		res, err = c.http.Do(req)
+		if err != nil {
+			return nil, ErrTransport
+		}
 	}
 	defer res.Body.Close()
-	if res.StatusCode==401 || res.StatusCode==403{return nil,ErrAuth}
-	if res.StatusCode!=200{return nil,ErrResponse}
-	body,err:=io.ReadAll(io.LimitReader(res.Body,maxBody+1))
-	if err!=nil{return nil,ErrTransport};if len(body)>maxBody{return nil,ErrLimit}
-	return body,nil
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		return nil, ErrAuth
+	}
+	if res.StatusCode != 200 {
+		return nil, ErrResponse
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if len(body) > maxBody {
+		return nil, ErrLimit
+	}
+	return body, nil
 }

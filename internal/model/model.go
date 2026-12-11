@@ -6,71 +6,71 @@ import "time"
 type Status string
 
 const (
-	Unknown Status = "unknown"
-	Advertised Status = "advertised"
+	Unknown      Status = "unknown"
+	Advertised   Status = "advertised"
 	VerifiedRead Status = "verified_read"
-	Unsupported Status = "unsupported"
+	Unsupported  Status = "unsupported"
 	Inaccessible Status = "inaccessible"
-	Error Status = "error"
-	NotTested Status = "not_tested"
+	Error        Status = "error"
+	NotTested    Status = "not_tested"
 )
 
 type Capability struct {
-	Service string `json:"service"`
-	Action string `json:"action"`
-	Field string `json:"field,omitempty"`
-	Source string `json:"source,omitempty"`
-	Instance string `json:"instance,omitempty"`
-	Text *string `json:"text,omitempty"`
-	Limits string `json:"limits,omitempty"`
-	Status Status `json:"status"`
-	Value *float64 `json:"value,omitempty"`
-	Unit string `json:"unit,omitempty"`
-	Direction string `json:"direction,omitempty"`
+	Service    string    `json:"service"`
+	Action     string    `json:"action"`
+	Field      string    `json:"field,omitempty"`
+	Source     string    `json:"source,omitempty"`
+	Instance   string    `json:"instance,omitempty"`
+	Text       *string   `json:"text,omitempty"`
+	Limits     string    `json:"limits,omitempty"`
+	Status     Status    `json:"status"`
+	Value      *float64  `json:"value,omitempty"`
+	Unit       string    `json:"unit,omitempty"`
+	Direction  string    `json:"direction,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
-	ErrorClass string `json:"error_class,omitempty"`
+	ErrorClass string    `json:"error_class,omitempty"`
 }
 
 type Device struct {
-	ID string `json:"id"`
-	Model string `json:"model"`
-	Firmware string `json:"firmware"`
-	Role string `json:"role"`
-	Reachability Status `json:"reachability"`
-	ParentID string `json:"parent_id,omitempty"`
-	Uplink string `json:"uplink"`
-	ParentEvidence string `json:"parent_evidence"`
-	Capabilities []Capability `json:"capabilities"`
+	ID             string       `json:"id"`
+	Model          string       `json:"model"`
+	Firmware       string       `json:"firmware"`
+	Role           string       `json:"role"`
+	Reachability   Status       `json:"reachability"`
+	ParentID       string       `json:"parent_id,omitempty"`
+	Uplink         string       `json:"uplink"`
+	ParentEvidence string       `json:"parent_evidence"`
+	Capabilities   []Capability `json:"capabilities"`
 }
 
 type Measurement struct {
-	DeviceID string `json:"device_id"`
-	Metric string `json:"metric"`
-	Unit string `json:"unit"`
-	Status Status `json:"status"`
-	Sent int `json:"sent"`
-	Received int `json:"received"`
-	Timeouts int `json:"timeouts"`
-	Samples []float64 `json:"samples"`
-	Attempted int `json:"attempted"`
-	Errors int `json:"errors"`
-	LossPercent *float64 `json:"loss_percent,omitempty"`
-	MeanRTT *float64 `json:"mean_rtt_ms,omitempty"`
-	MeanAdjacentVariation *float64 `json:"mean_adjacent_variation_ms,omitempty"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt time.Time `json:"ended_at"`
+	DeviceID              string    `json:"device_id"`
+	Metric                string    `json:"metric"`
+	Unit                  string    `json:"unit"`
+	Status                Status    `json:"status"`
+	Sent                  int       `json:"sent"`
+	Received              int       `json:"received"`
+	Timeouts              int       `json:"timeouts"`
+	Samples               []float64 `json:"samples"`
+	Attempted             int       `json:"attempted"`
+	Errors                int       `json:"errors"`
+	LossPercent           *float64  `json:"loss_percent,omitempty"`
+	MeanRTT               *float64  `json:"mean_rtt_ms,omitempty"`
+	MeanAdjacentVariation *float64  `json:"mean_adjacent_variation_ms,omitempty"`
+	StartedAt             time.Time `json:"started_at"`
+	EndedAt               time.Time `json:"ended_at"`
 }
 
 type Report struct {
-	SchemaVersion int `json:"schema_version"`
-	RunID string `json:"run_id"`
-	ToolVersion string `json:"tool_version"`
-	SourceCommit string `json:"source_commit"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt time.Time `json:"ended_at"`
-	CompletionStatus string `json:"completion_status"`
-	Devices []Device `json:"devices"`
-	Measurements []Measurement `json:"measurements"`
-	Limitations []string `json:"limitations"`
-	MeshSchema string `json:"mesh_schema,omitempty"`
+	SchemaVersion    int           `json:"schema_version"`
+	RunID            string        `json:"run_id"`
+	ToolVersion      string        `json:"tool_version"`
+	SourceCommit     string        `json:"source_commit"`
+	StartedAt        time.Time     `json:"started_at"`
+	EndedAt          time.Time     `json:"ended_at"`
+	CompletionStatus string        `json:"completion_status"`
+	Devices          []Device      `json:"devices"`
+	Measurements     []Measurement `json:"measurements"`
+	Limitations      []string      `json:"limitations"`
+	MeshSchema       string        `json:"mesh_schema,omitempty"`
 }
