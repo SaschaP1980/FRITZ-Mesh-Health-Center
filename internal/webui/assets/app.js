@@ -42,17 +42,38 @@ async function request(path,method='GET',body){
 }
 function table(headers,rows){const wrap=node('div',undefined,'scroll'),t=node('table'),thead=node('thead'),hr=node('tr');headers.forEach(x=>hr.append(node('th',x)));thead.append(hr);t.append(thead);const body=node('tbody');rows.forEach(row=>{const tr=node('tr');row.forEach((value,i)=>{const td=node('td',value??'—');if(value==='verified_read')td.className='verified_read';if(value==='error'||value==='inaccessible')td.className='inaccessible';tr.append(td)});body.append(tr)});t.append(body);wrap.append(t);return wrap}
 function stat(label,value){const n=node('div',undefined,'stat');n.append(node('strong',value),node('span',label));return n}
+function renderLinksAndRadios(ds){
+ const labels=new Map(ds.map(d=>[d.id,d.model+' · '+d.id]));
+ const links=new Map(),radios=new Map(),interfaces=new Map();
+ for(const d of ds)for(const c of d.capabilities||[]){
+  if(c.peer_id&&c.instance){
+   const key=d.id+'|'+c.instance,entry=links.get(key)||{device:d.id,peer:c.peer_id,id:c.instance,medium:c.link_medium,fields:{},ctx:c.interface,conflict:false};
+   entry.fields[c.field]=c.status==='verified_read'?c.value??null:null;
+   entry.conflict ||= c.limits==='conflicting_link_evidence';links.set(key,entry)
+  }
+  if(c.interface&&!c.peer_id){
+   const key=d.id+'|'+c.interface.id,entry=interfaces.get(key)||{device:d.id,ctx:c.interface,fields:{}};
+   entry.fields[c.field]=c.status==='verified_read'?c.value??c.text??null:null;interfaces.set(key,entry);
+   for(const id of c.interface.radio_ids||[]){const rk=d.id+'|'+id,group=radios.get(rk)||{device:d.id,id,members:new Set()};group.members.add(c.interface.id);radios.set(rk,group)}
+  }
+ }
+ const rate=v=>typeof v==='number'?(v/1000).toFixed(1):'—';
+ $('links').replaceChildren(table(['Gerät','Gegenstelle','Medium / Link','TX Mbit/s','RX Mbit/s','RCPI dBm','RSNI dB','Funkband / Evidenz'],[...links.values()].map(l=>[labels.get(l.device)||l.device,labels.get(l.peer)||l.peer,l.medium+' · '+l.id,rate(l.fields.current_link_rate_tx),rate(l.fields.current_link_rate_rx),l.fields.rcpi,l.fields.rsni,[l.ctx?.band,l.conflict?'Widersprüchliche Linkdaten':''].filter(Boolean).join(' · ')||'—'])));
+ $('radios').replaceChildren(table(['Gerät','Gemeldete Radio-ID','Zugeordnete logische Schnittstellen'],[...radios.values()].map(g=>[labels.get(g.device)||g.device,g.id,[...g.members].join(', ')])),table(['Gerät','Logische Schnittstelle','Modus','Radio-Zuordnung','Band / Kontext','Kanal','Auslastung %','Breite'],[...interfaces.values()].map(i=>[labels.get(i.device)||i.device,i.ctx.id,i.ctx.mode,(i.ctx.radio_ids||[]).join(', ')||'unbekannt',i.ctx.band+' / '+i.ctx.channel_context,i.fields.current_channel,i.fields.channel_utilization,i.fields.channel_width])));
+}
 function render(result){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];if(r.run_id===lastRun)return;lastRun=r.run_id;
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');$('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Geräte',ds.length),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
+ $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
+ renderLinksAndRadios(ds);
  $('devices').replaceChildren();
  for(const d of ds){
   const detail=node('details'),s=node('summary',(d.model||'unknown')+' · '+d.role+' · '+d.reachability+' · '+d.id);
   const b=node('div',undefined,'body');b.append(node('p','Firmware: '+d.firmware+' · Parent: '+(d.parent_id||'—')+' · Uplink: '+d.uplink+' · Evidenz: '+d.parent_evidence,'muted'));
-  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
+  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class,c.peer_id,c.interface?.mode,c.interface?.band].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
  }
  $('candidates').replaceChildren();
  for(const c of result.candidates||[]){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running){addTarget('https://'+c.address+':49443');$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'})}};row.append(label,b);$('candidates').append(row)}

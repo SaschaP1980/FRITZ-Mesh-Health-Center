@@ -72,3 +72,53 @@ func TestMesh95InvalidChannelContext(t *testing.T) {
 		t.Fatal("valid zero utilization not retained")
 	}
 }
+
+func TestMeshRadioAssociationsAndPairedLinkContext(t *testing.T) {
+	raw := []byte(`{"schema_version":"9.5","future_field":true,"nodes":[{"uid":"m","mesh_role":"master","device_model":"FRITZ!Box 5690 Pro","node_interfaces":[{"uid":"ap","type":"WLAN","radio_id":[1],"opmode":"AP","current_channel":36,"current_channel_info":{"primary_freq":5180000},"node_links":[{"uid":"l","type":"WLAN","state":"CONNECTED","node_1_uid":"m","node_2_uid":"s","node_interface_1_uid":"ap","node_interface_2_uid":"sta","cur_data_rate_tx":2000,"cur_data_rate_rx":1000}]},{"uid":"guest","type":"WLAN","radio_id":[1],"opmode":"AP_GUEST"}]},{"uid":"s","mesh_role":"slave","device_model":"FRITZ!Box 7590 (UI)","node_interfaces":[{"uid":"sta","type":"WLAN","radio_id":[3],"opmode":"STATION","current_channel":36,"current_channel_info":{"primary_freq":5180000}}]}]}`)
+	m, err := ParseMesh(raw, make([]byte, 32), time.Now())
+	if err != nil || m.Compatibility != "observed_subset" {
+		t.Fatalf("compatibility: %v", err)
+	}
+	radioCount := map[string]int{}
+	pairCount := 0
+	for _, d := range m.Devices {
+		for _, c := range d.Capabilities {
+			if c.Field == "current_channel" && d.Role == "master" && c.Interface != nil {
+				for _, id := range c.Interface.RadioIDs {
+					radioCount[id]++
+				}
+			}
+			if c.Field == "current_link_rate_tx" {
+				if c.PeerID == "" || c.Interface == nil || c.LinkMedium != "WLAN" || c.Value == nil {
+					t.Fatal("paired link context missing")
+				}
+				want := 2000.0
+				if d.Role == "slave" {
+					want = 1000
+				}
+				if *c.Value != want {
+					t.Fatal("direction swapped incorrectly")
+				}
+				pairCount++
+			}
+		}
+	}
+	if pairCount != 2 || len(radioCount) != 1 {
+		t.Fatal("link or radio grouping incorrect")
+	}
+	for _, count := range radioCount {
+		if count != 2 {
+			t.Fatal("logical interfaces not retained")
+		}
+	}
+}
+
+func TestDuplicateLinkConflictingRatesRemainUnknown(t *testing.T) {
+	a, b := 1000.0, 2000.0
+	conflict := map[string]bool{}
+	l := mergeLink(meshLink{RateRX: &a}, meshLink{RateRX: &b}, conflict)
+	l = mergeLink(l, meshLink{RateRX: &a}, conflict)
+	if l.RateRX != nil || !conflict["rx"] {
+		t.Fatal("conflicting observation silently selected")
+	}
+}

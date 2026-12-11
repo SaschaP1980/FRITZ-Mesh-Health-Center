@@ -15,21 +15,32 @@ const (
 	NotTested    Status = "not_tested"
 )
 
+type InterfaceContext struct {
+	ID             string   `json:"id"`
+	RadioIDs       []string `json:"radio_ids,omitempty"`
+	Mode           string   `json:"mode"`
+	Band           string   `json:"band"`
+	ChannelContext string   `json:"channel_context"`
+}
+
 type Capability struct {
-	Service     string    `json:"service"`
-	Action      string    `json:"action"`
-	Field       string    `json:"field,omitempty"`
-	Source      string    `json:"source,omitempty"`
-	Instance    string    `json:"instance,omitempty"`
-	Text        *string   `json:"text,omitempty"`
-	Limits      string    `json:"limits,omitempty"`
-	Status      Status    `json:"status"`
-	Value       *float64  `json:"value,omitempty"`
-	Unit        string    `json:"unit,omitempty"`
-	Direction   string    `json:"direction,omitempty"`
-	ObservedAt  time.Time `json:"observed_at"`
-	ErrorClass  string    `json:"error_class,omitempty"`
-	EvidenceRef string    `json:"evidence_ref,omitempty"`
+	Service     string            `json:"service"`
+	Action      string            `json:"action"`
+	Field       string            `json:"field,omitempty"`
+	Source      string            `json:"source,omitempty"`
+	Instance    string            `json:"instance,omitempty"`
+	Text        *string           `json:"text,omitempty"`
+	Limits      string            `json:"limits,omitempty"`
+	Status      Status            `json:"status"`
+	Value       *float64          `json:"value,omitempty"`
+	Unit        string            `json:"unit,omitempty"`
+	Direction   string            `json:"direction,omitempty"`
+	ObservedAt  time.Time         `json:"observed_at"`
+	ErrorClass  string            `json:"error_class,omitempty"`
+	EvidenceRef string            `json:"evidence_ref,omitempty"`
+	PeerID      string            `json:"peer_id,omitempty"`
+	LinkMedium  string            `json:"link_medium,omitempty"`
+	Interface   *InterfaceContext `json:"interface,omitempty"`
 }
 
 type Device struct {
@@ -80,17 +91,18 @@ type ProbeParameters struct {
 }
 
 type Report struct {
-	SchemaVersion    int             `json:"schema_version"`
-	RunID            string          `json:"run_id"`
-	ToolVersion      string          `json:"tool_version"`
-	SourceCommit     string          `json:"source_commit"`
-	StartedAt        time.Time       `json:"started_at"`
-	EndedAt          time.Time       `json:"ended_at"`
-	CompletionStatus string          `json:"completion_status"`
-	Devices          []Device        `json:"devices"`
-	Measurements     []Measurement   `json:"measurements"`
-	Limitations      []string        `json:"limitations"`
-	MeshSchema       string          `json:"mesh_schema,omitempty"`
-	TargetScope      TargetScope     `json:"target_scope"`
-	ProbeParameters  ProbeParameters `json:"probe_parameters"`
+	SchemaVersion           int             `json:"schema_version"`
+	RunID                   string          `json:"run_id"`
+	ToolVersion             string          `json:"tool_version"`
+	SourceCommit            string          `json:"source_commit"`
+	StartedAt               time.Time       `json:"started_at"`
+	EndedAt                 time.Time       `json:"ended_at"`
+	CompletionStatus        string          `json:"completion_status"`
+	Devices                 []Device        `json:"devices"`
+	Measurements            []Measurement   `json:"measurements"`
+	Limitations             []string        `json:"limitations"`
+	MeshSchema              string          `json:"mesh_schema,omitempty"`
+	TargetScope             TargetScope     `json:"target_scope"`
+	ProbeParameters         ProbeParameters `json:"probe_parameters"`
+	MeshSchemaCompatibility string          `json:"mesh_schema_compatibility,omitempty"`
 }

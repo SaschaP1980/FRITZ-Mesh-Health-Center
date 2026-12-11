@@ -159,6 +159,10 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 				meshIDs[member.ID] = true
 			}
 			r.Report.MeshSchema = mesh.Schema
+			r.Report.MeshSchemaCompatibility = mesh.Compatibility
+			if mesh.Compatibility == "unverified_subset" {
+				partial = true
+			}
 			r.Candidates = mesh.Candidates
 			r.Local.Mesh = mesh.LocalEvidence
 			r.Report.Devices = append(r.Report.Devices, mesh.Devices...)
