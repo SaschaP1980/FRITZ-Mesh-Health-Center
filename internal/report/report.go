@@ -58,7 +58,7 @@ func cleanCapability(c model.Capability) model.Capability {
 		Status:  status(c.Status), ObservedAt: c.ObservedAt.UTC(),
 		Unit:       allowed(c.Unit, "", "kbit/s", "percent", "channel", "kHz", "dBm", "dB", "seconds", "count", "bytes", "packets", "packets/s", "port"),
 		Direction:  allowed(c.Direction, "", "rx", "tx", "local"),
-		ErrorClass: allowed(c.ErrorClass, "", "target_not_approved", "transport_error", "invalid_response", "authentication_required_or_rejected", "action_not_allowlisted", "response_limit", "cancelled", "budget_exceeded", "not_advertised", "mesh_schema_invalid", "identity_conflict", "unsupported_protocol"),
+		ErrorClass: allowed(c.ErrorClass, "", "target_not_approved", "transport_error", "invalid_response", "authentication_required_or_rejected", "action_not_allowlisted", "response_limit", "cancelled", "budget_exceeded", "not_advertised", "mesh_schema_invalid", "identity_conflict", "unsupported_protocol", "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_handshake_error", "tls_pin_invalid", "tls_pin_mismatch", "transport_timeout", "tcp_connection_refused", "dns_resolution_error", "http_redirect_denied", "http_client_error", "http_server_error", "http_unexpected_status"),
 		Limits:     allowed(c.Limits, "", "management_plane_only", "not_goodput", "historical_speedtest_only", "not_executed", "unknown_semantics", "not_advertised", "content_withheld", "no_load_test", "not_verified_on_device", "firmware_counter_unavailable", "firmware_unknown"),
 	}
 	if c.Instance != "" {
@@ -77,7 +77,7 @@ func cleanCapability(c model.Capability) model.Capability {
 		x.Value = finite(c.Value)
 	}
 	if c.Text != nil && x.Status == model.VerifiedRead {
-		v := allowed(*c.Text, "20 MHz", "40 MHz", "80 MHz", "160 MHz", "80+80 MHz", "320 MHz", "enabled", "disabled", "http_unauthenticated", "https")
+		v := allowed(*c.Text, "20 MHz", "40 MHz", "80 MHz", "160 MHz", "80+80 MHz", "320 MHz", "enabled", "disabled", "http_unauthenticated", "https", "https_pki", "https_pinned")
 		if v != "unknown" {
 			x.Text = &v
 		}

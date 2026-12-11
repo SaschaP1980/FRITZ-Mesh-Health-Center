@@ -67,7 +67,10 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 		return nil, ErrTarget
 	}
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", u.Hostname())
-	if err != nil || len(addrs) != 1 || !localAddress(addrs[0].Unmap()) {
+	if err != nil {
+		return nil, TransportClass(err)
+	}
+	if len(addrs) != 1 || !localAddress(addrs[0].Unmap()) {
 		return nil, ErrTarget
 	}
 	ip := addrs[0].Unmap()
@@ -75,18 +78,21 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	if fingerprint != "" {
 		pin, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
 		if err != nil || len(pin) != sha256.Size {
-			return nil, ErrTarget
+			return nil, ErrPinInvalid
 		}
 		// Explicit out-of-band pin verification replaces PKI validation for this single target.
 		tlsConfig.InsecureSkipVerify = true
 		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
-				return ErrTarget
+				return ErrTLSCertificate
 			}
 			leaf := cs.PeerCertificates[0]
 			sum := sha256.Sum256(leaf.Raw)
-			if subtle.ConstantTimeCompare(pin, sum[:]) != 1 || time.Now().Before(leaf.NotBefore) || time.Now().After(leaf.NotAfter) {
-				return ErrTarget
+			if subtle.ConstantTimeCompare(pin, sum[:]) != 1 {
+				return ErrPinMismatch
+			}
+			if time.Now().Before(leaf.NotBefore) || time.Now().After(leaf.NotAfter) {
+				return ErrTLSCertificate
 			}
 			return nil
 		}
@@ -105,7 +111,7 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	}
 	return &Client{base: u, ip: ip, credentials: credentials, http: &http.Client{
 		Transport: tr, Timeout: 8 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTarget },
+		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect },
 	}}, nil
 }
 
@@ -161,7 +167,7 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 	}
 	res, err := c.do(req)
 	if err != nil {
-		return nil, ErrTransport
+		return nil, TransportClass(err)
 	}
 	if res.StatusCode == http.StatusUnauthorized && auth && c.credentials.Username != "" {
 		challenge := res.Header.Get("WWW-Authenticate")
@@ -177,7 +183,7 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 		req.Header.Set("Authorization", header)
 		res, err = c.do(req)
 		if err != nil {
-			return nil, ErrTransport
+			return nil, TransportClass(err)
 		}
 	}
 	defer res.Body.Close()
@@ -185,11 +191,20 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 		return nil, ErrAuth
 	}
 	if res.StatusCode != 200 {
-		return nil, ErrResponse
+		switch {
+		case res.StatusCode >= 300 && res.StatusCode < 400:
+			return nil, ErrRedirect
+		case res.StatusCode >= 400 && res.StatusCode < 500:
+			return nil, ErrHTTPClient
+		case res.StatusCode >= 500 && res.StatusCode < 600:
+			return nil, ErrHTTPServer
+		default:
+			return nil, ErrHTTPUnexpected
+		}
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil {
-		return nil, ErrTransport
+		return nil, TransportClass(err)
 	}
 	if len(body) > maxBody {
 		return nil, ErrLimit

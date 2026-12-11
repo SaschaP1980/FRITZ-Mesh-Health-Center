@@ -104,6 +104,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v := s.state
 		s.mu.Unlock()
 		writeJSON(w, v)
+	case "POST /api/inspect-certificate":
+		var req struct {
+			Data []byte `json:"data"`
+		}
+		if decode(w, r, &req) != nil {
+			http.Error(w, "Ungültige Zertifikatsdatei", 400)
+			return
+		}
+		info, err := inspectCertificate(req.Data, time.Now())
+		if err != nil {
+			http.Error(w, "Zertifikat ungültig, mehrdeutig oder außerhalb der Gültigkeit", 400)
+			return
+		}
+		writeJSON(w, info)
 	case "POST /api/start":
 		var cfg app.Config
 		if decode(w, r, &cfg) != nil || app.ValidateConfig(cfg) != nil {

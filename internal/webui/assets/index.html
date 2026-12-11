@@ -14,7 +14,7 @@
 <section class="panel"><div class="section-title"><div><div class="eyebrow">01 · Ziele</div><h2>Geräte und Zugang</h2></div><button id="add" class="secondary">+ Gerät hinzufügen</button></div>
 <p class="muted">Das erste Gerät ist der von dir bestätigte Mesh Master. Weitere Geräte werden erst nach ausdrücklicher Aufnahme in diese Liste abgefragt. Für jedes Gerät sind eigene Zugangsdaten möglich.</p>
 <div id="targets"></div>
-<p class="hint">HTTPS: Port 49443, normale Zertifikatsprüfung oder ein zuvor unabhängig verifizierter SHA-256-Zertifikatsfingerabdruck. HTTP: Port 49000, ausschließlich ohne Zugangsdaten. Kein automatischer TLS-Downgrade. Bei Zertifikatsfehlern nicht ungeprüft fortfahren.</p>
+<p class="hint">HTTPS: Port 49443, normale Zertifikatsprüfung oder ein zuvor unabhängig verifizierter SHA-256-Zertifikatsfingerabdruck. HTTP: Port 49000, ausschließlich ohne Zugangsdaten. Kein automatischer TLS-Downgrade. Bei Zertifikatsfehlern nicht ungeprüft fortfahren. Einzeln heruntergeladene, unabhängig bestätigte Zertifikate können je Ziel als DER oder PEM importiert werden. Der Pin bleibt nur in diesem Browser-Tab; bei Zieländerung wird er verworfen.</p>
 <label class="check"><input id="probe" type="checkbox" checked> Begrenzte ICMP-Messungen (Windows)</label>
 <label class="check"><input id="confirm" type="checkbox"> Ich bestätige, dass alle eingetragenen Ziele zu meinem eigenen lokalen Netzwerk gehören und ich sie lesend untersuchen darf.</label>
 <div class="actions"><button id="start" disabled>Discovery starten</button><button id="cancel" class="secondary" disabled>Abbrechen</button><button id="exit" class="secondary">Anwendung beenden</button></div>

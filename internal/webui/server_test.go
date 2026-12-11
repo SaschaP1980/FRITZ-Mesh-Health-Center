@@ -40,6 +40,15 @@ func TestHTTPBoundary(t *testing.T) {
 	if req("GET", "/api/status", host, "", "", "").Code != 403 {
 		t.Fatal("token boundary")
 	}
+	if req("POST", "/api/inspect-certificate", host, origin, "", `{"data":"AAAA"}`).Code != 403 {
+		t.Fatal("certificate token boundary")
+	}
+	if req("POST", "/api/inspect-certificate", host, "http://evil.test", s.token, `{"data":"AAAA"}`).Code != 403 {
+		t.Fatal("certificate origin boundary")
+	}
+	if req("POST", "/api/inspect-certificate", host, origin, s.token, `{"data":"AAAA"}`).Code != 400 {
+		t.Fatal("invalid certificate accepted")
+	}
 	body := `{"confirmed":true,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`
 	if req("POST", "/api/start", host, "http://evil.test", s.token, body).Code != 403 {
 		t.Fatal("origin boundary")

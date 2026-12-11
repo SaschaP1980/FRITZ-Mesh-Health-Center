@@ -10,9 +10,25 @@ function addTarget(endpoint='',master=false){
  head.append(node('strong',master?'Mesh Master':'Weiteres Gerät'));
  if(!master){const remove=node('button','Entfernen','secondary');remove.type='button';remove.onclick=()=>row.remove();head.append(remove)}
  const inputs=node('div',undefined,'inputs'),e=field('TR-064-Endpunkt','text','https://fritz.box:49443',endpoint),u=field('Benutzername','text','optional'),p=field('Kennwort','password','optional'),f=field('Verifizierter SHA-256-Fingerabdruck (optional)','text','64 Hex-Zeichen, nur für HTTPS');
- inputs.append(e.label,u.label,p.label,f.label);row.append(head,inputs);$('targets').append(row);
+ const certLabel=node('label','Zertifikat aus vertrauter Geräteoberfläche importieren'),file=node('input');file.type='file';file.accept='.cer,.crt,.der,.pem';certLabel.append(file);
+ const note=node('p','Nur ein zuvor unabhängig bestätigtes Gerätezertifikat auswählen. Kein automatischer Vertrauensaufbau.','hint');
+ e.input.addEventListener('input',()=>{f.input.value='';file.value='';note.textContent='Endpunkt geändert: Zertifikat erneut bestätigen.'});
+ f.input.addEventListener('input',()=>{note.textContent='Manueller Fingerabdruck: nur nach unabhängiger Bestätigung verwenden.'});
+ file.addEventListener('change',async()=>{
+  const selected=file.files[0],endpointAtImport=e.input.value.trim();file.value='';
+  if(!selected)return;
+  if(running||!endpointAtImport.startsWith('https://')||selected.size<1||selected.size>32768){err('Nur ein einzelnes HTTPS-Gerätezertifikat bis 32 KiB importieren.');return}
+  try{
+   const bytes=new Uint8Array(await selected.arrayBuffer());
+   const info=await(await request('/api/inspect-certificate','POST',{data:btoa(String.fromCharCode(...bytes))})).json();
+   if(running||!row.isConnected||e.input.value.trim()!==endpointAtImport)return;
+   if(!confirm('Ziel: '+endpointAtImport+'\nSHA-256: '+info.fingerprint+'\nGültig bis: '+info.not_after+'\nBestätige nur, wenn du dieses Zertifikat unabhängig für genau dieses Gerät geprüft hast.'))return;
+   f.input.value=info.fingerprint;note.textContent='Für diesen Endpunkt im laufenden Browser-Tab bestätigt. Serveridentität wird beim Verbindungsaufbau geprüft.';
+  }catch(e){err('Zertifikat konnte nicht importiert werden. Nur gültiges einzelnes DER-/PEM-Zertifikat verwenden.')}
+ });
+ inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,note);$('targets').append(row);
  row.getTarget=()=>({endpoint:e.input.value.trim(),username:u.input.value,password:p.input.value,fingerprint:f.input.value.trim()});
- row.clearSecret=()=>{p.input.value='';u.input.value='';f.input.value=''};
+ row.clearSecret=()=>{p.input.value='';u.input.value=''};
  if(running)toggle(true);
 }
 function toggle(v){running=v;$('start').disabled=v||!$('confirm').checked||!token;$('cancel').disabled=!v;$('add').disabled=v;

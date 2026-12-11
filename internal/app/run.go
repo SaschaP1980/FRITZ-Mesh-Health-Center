@@ -100,22 +100,10 @@ func ValidateConfig(cfg Config) error {
 	return nil
 }
 
-func errClass(err error) string {
-	for _, e := range []error{tr064.ErrTarget, tr064.ErrTransport, tr064.ErrResponse, tr064.ErrAuth, tr064.ErrDenied, tr064.ErrLimit} {
-		if errors.Is(err, e) {
-			return e.Error()
-		}
-	}
-	if errors.Is(err, context.Canceled) {
-		return "cancelled"
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "budget_exceeded"
-	}
-	return "invalid_response"
-}
+func errClass(err error) string { return tr064.Code(err) }
+
 func errorStatus(err error) model.Status {
-	if errors.Is(err, tr064.ErrAuth) || errors.Is(err, tr064.ErrTarget) || errors.Is(err, tr064.ErrTransport) {
+	if tr064.AccessError(err) {
 		return model.Inaccessible
 	}
 	return model.Error
@@ -281,6 +269,16 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	}
 	d.Reachability = model.VerifiedRead
 	d.Model = discovery.Product(desc.Model)
+	mode := "https_pki"
+	if strings.HasPrefix(t.Endpoint, "http://") {
+		mode = "http_unauthenticated"
+	} else if t.Fingerprint != "" {
+		mode = "https_pinned"
+	}
+	trust := capability("TR064", "inventory", "auth_transport", model.VerifiedRead, "")
+	trust.Source = "local_policy"
+	trust.Text = &mode
+	d.Capabilities = append(d.Capabilities, trust)
 	if desc.UDN != "" {
 		d.ID = discovery.Pseudonym(e.Key, "udn", desc.UDN)
 	}
