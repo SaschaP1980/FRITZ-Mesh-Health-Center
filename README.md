@@ -22,10 +22,20 @@ Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte se
 - Kontrollierte Recovery, Vorher-/Nachher-Messungen und Langzeithistorie
 - Lokale Bedienoberfläche und Benachrichtigungen (geplant)
 
+## Einstieg in einen neuen Entwicklungs-Chat
+
+**[INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md)** ist der einzige Einstiegspunkt. Er rekonstruiert den aktuellen GitHub-Stand einschließlich aktiver Issues, Rolling Comments, Work-Branches, Checkpoints und verfügbarer CI-Evidenz. Keine früheren Chats oder Source-ZIPs erforderlich.
+
 ## Dokumentation
 
 | Datei | Zweck |
 |---|---|
+| [Initial Prompt](docs/INITIAL_PROMPT.md) | Verbindlicher Bootstrap und Chat-Fortsetzung |
+| [Development Guidelines](docs/DEVELOPMENT_GUIDELINES.md) | Engineering und Validierung |
+| [GitHub How-To](docs/GITHUB_HOWTO.md) | Issues, Rolling Comment, Git-Operationen |
+| [Release Process](docs/RELEASE_PROCESS.md) | Qualifikation und Veröffentlichung |
+| [Rolling Comment Template](docs/templates/WORK_PATH_ROLLING_COMMENT.md) | Aktives Issue-Ledger und Chat-Provenienz |
+| [Build Reporting](docs/BUILD_DEPLOYMENT_REPORTING.md) | Build-/Release-Berichte |
 | [AGENTS.md](AGENTS.md) | Entwicklungs- und Sicherheitsregeln |
 | [ROADMAP.md](ROADMAP.md) | Phasen und Abnahmekriterien |
 | [HANDOVER.md](HANDOVER.md) | Kanonischer aktueller Projektstand |

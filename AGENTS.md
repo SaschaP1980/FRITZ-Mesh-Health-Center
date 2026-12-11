@@ -2,6 +2,10 @@
 
 Geltungsbereich: gesamtes Repository. Initiale Arbeitsregeln vom 2026-12-11; vom Projektziel abgeleitete Sicherheitsregeln und vorgeschlagene Engineering-Konventionen. Der Projektverantwortliche kann diese ausdrücklich ändern.
 
+## Verbindlicher Session-Einstieg
+
+[docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) ist der einzige Bootstrap-Einstieg. Vor Arbeit das dortige Gate erfüllen. [Development Guidelines](docs/DEVELOPMENT_GUIDELINES.md), [GitHub How-To](docs/GITHUB_HOWTO.md), [Release Process](docs/RELEASE_PROCESS.md) und [Rolling-Comment-Template](docs/templates/WORK_PATH_ROLLING_COMMENT.md) sind die zugehörigen Prozessverträge. Keine alte Chat-Historie als Voraussetzung; laufenden Issue-Stand im kanonischen Rolling Comment und Work-Branch halten. Die Safety-Regeln unten bleiben vorrangige Produktgrenzen.
+
 ## Arbeitsweise
 
 - Vor Änderungen README, HANDOVER, REQUIREMENTS, ROADMAP und relevante Architektur-/Diagnosedokumente lesen; tatsächlichen Git-Stand prüfen.

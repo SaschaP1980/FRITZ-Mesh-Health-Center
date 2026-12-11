@@ -1,0 +1,24 @@
+# Release Process – initialer Vertrag
+
+Stand 2026-12-11. Adaptiert aus [Lenovo Release Process](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/RELEASE_PROCESS.md) und [Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md). Es existiert noch kein Build-/Release-Workflow, Versionsinput, Candidate-Automation oder Updater in FMHC. Dieses Dokument definiert Grundsätze, keine bereits implementierten Gates. Konkrete automatisierte Verträge nach Stack-Auswahl gesondert freigeben, implementieren und qualifizieren.
+
+## Entwicklungsabschluss und Veröffentlichung
+
+Dokumentations-only: atomarer verifizierter main-Commit, kein Produktrelease. Für ausführbare Änderungen Scope, Zielversion (erst nach Versionsschema-Entscheidung), Issue, Testplan, erlaubte/geschützte Dateien dokumentieren. Major/Minor/Patch grundsätzlich Issue-backed, eng begrenzter Hotfix kann nach expliziter Freigabe direkt erfolgen; Root cause, RED/GREEN und Release-Evidenz dennoch dauerhaft festhalten. Work-Path für riskante/mehrphasige Arbeiten; normale kleine Patches atomar.
+
+Vor Candidate-/Release-Exposition:
+- exakter finaler Quell-SHA, aktueller main und intendierter Diff;
+- fokussierte RED→GREEN Regressionen, relevante Syntax-/Contract-/Boundary-/Integration-/Safety-Checks;
+- komplette anwendbare Pflichtmatrix auf exaktem finalen SHA (Development Completion);
+- deterministische Generierung, saubere Artefakte, keine privaten Konfigurationen, Logs oder Secrets;
+- Dokumentation, Changelog, Migration-/Kompatibilitätsangaben konsistent.
+
+Candidate ist release-ready, kein absichtlich fehlerhafter Testträger. Bei fehlender Pflichtqualifikation BLOCKED. Falls später Candidate/Release-Refs und gehostete Pipelines eingerichtet werden: exakte SHA-Bindung, keine unkontrollierten Änderungen nach Qualifikation, bei Drift neu qualifizieren. Automatisierte Gates müssen tatsächliche Tests ausführen, nicht bloß Text/Behauptungen prüfen.
+
+## Verifikation und Abnahme
+
+Vor erfolgreicher Meldung tatsächlichen Publikationsstand, finalen main, PR/Merge falls genutzt, Tag/Commit, Assets, Größen/Hashes, Test-/Workflow-Resultate, ggf. reproduzierbaren Clean-Rebuild und autorisierte Branch-Bereinigung prüfen. Nicht verfügbare Evidenz kennzeichnen; keine hypothetischen Statuskontexte. Keine doppelte Validierung ohne distinct risk.
+
+Technische Veröffentlichung und Issue-spezifische Nutzer-/Native-/Geräteabnahme getrennt führen. Nach freigegebener technischer Veröffentlichung kann erforderliche Nutzerabnahme folgen; Issue offen lassen, bis diese nachgewiesen ist. Dies erlaubt keinesfalls produktive FRITZ!-Recovery vor der dafür erforderlichen gesonderten Freigabe und Sicherheitsqualifikation. Kein reales Reboot allein zur Build-Verifikation.
+
+Fehler nach Publikation klassifizieren (Produkt, Pipeline, externe Infrastruktur, Umgebung/Toollimitation), tatsächlichen Zustand direkt lesen und nur den fehlenden/fehlerhaften Schritt korrigieren. Keine blind neuen Releases/Tags oder unkontrollierten Retry-Schleifen. Genaue Evidenz in Rolling Comment oder dauerhafter Release-Historie. Abschlussformat siehe BUILD_DEPLOYMENT_REPORTING.

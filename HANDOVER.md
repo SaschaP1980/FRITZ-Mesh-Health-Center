@@ -20,9 +20,17 @@ Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.co
 
 Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automatisierte Messung verifiziert. LAN-/WLAN-Verbindungsarten und FRITZ!OS-Versionen noch unbekannt. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
 
+## Aktive Arbeit / Resume-Index
+
+- Einstieg für jeden Chat: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
+- Aktives Implementierungs-Issue: keines (offene Issues bei dieser Richtlinieninitialisierung geprüft).
+- Work-Branch / Rolling Comment / Checkpoint / Actions-Run: keiner für aktive Implementierung bekannt; bei Bootstrap direkt prüfen.
+- Nächste Aktion: Phase 0 spezifizieren und nach Freigabe als Issue-backed Work-Path beginnen. Keine eigenmächtige Implementierung.
+- Bei künftig aktivem Issue hier Issue-URL und Ledger-Link sowie Projektphase erfassen; laufende Details ausschließlich im Rolling Comment/Archiv und Git-Checkpoints, keine Heartbeat-Commits.
+
 ## Was bereits vorliegt
 
-Initiale Projektdokumentation und Ausschlussregeln. Noch kein Quellcode, kein Build, kein Release, keine CI und keine realen Geräteprüfungen. Älteres Projekt FRITZ!Box Mesh Ping Monitor Portable ist eine mögliche Referenz; dessen Quellcode wurde für diese Initialisierung weder importiert noch geprüft.
+Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/GitHub-/Release-/Reporting-Verträge mit Single Entry Point und Rolling-Comment-Template. Manueller Archive-first-Prozess definiert, noch nicht praktisch an einem Issue getestet; kein automatisierter Ledger-Writer. Noch kein Quellcode, kein Build, kein Release, keine CI und keine realen Geräteprüfungen. Älteres Projekt FRITZ!Box Mesh Ping Monitor Portable ist eine mögliche Referenz; dessen Quellcode wurde für diese Initialisierung weder importiert noch geprüft.
 
 ## Nächster Schritt
 
@@ -34,4 +42,4 @@ Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine be
 
 ## Einstieg für neue Chats/Agenten
 
-Aktuellen main-Commit lesen, AGENTS.md und REQUIREMENTS.md beachten, ROADMAP und ARCHITECTURE prüfen. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.
+Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuelle Issue-/Ref-/CI-Evidenz gemäß dortigem Gate rekonstruieren. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.

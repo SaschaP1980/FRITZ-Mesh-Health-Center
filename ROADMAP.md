@@ -15,7 +15,7 @@ Stand 2026-12-11. Phasen sind Planungsentwurf; keine Phase implementiert. Überg
 
 ## Nächster Arbeitsschritt
 
-Phase 0 detaillieren und ein read-only Discovery-Werkzeug entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
+Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 detaillieren und ein read-only Discovery-Werkzeug entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
 
 ## Offene Entscheidungen
 
@@ -23,6 +23,6 @@ Phase 0 detaillieren und ein read-only Discovery-Werkzeug entwickeln. Siehe [CAP
 - Technologie-Stack, Datenbank, Deployment, Benutzeroberfläche, Benachrichtigungskanal.
 - LAN-/WLAN-Uplinks, FRITZ!OS-Versionen, nachgewiesene Schnittstellen und tatsächliche Messgrenzen.
 - Messintervalle, Baseline-Lernzeit, Schwellenwerte, Fehlerbudget und Recovery-Policy anhand realer Daten.
-- Lizenz und Release-/CI-Konventionen.
+- Lizenz und konkrete Release-/CI-Implementierung; bei Bedarf eigener qualifizierter Recovery-Ledger-Writer und native Issue-Status-Automation (derzeit manueller Prozess).
 
 Priorität: Präventive Erkennung und möglichst Wiederherstellung vor einer Nutzerstörung, nicht bloß eine hohe Anzahl von Messwerten oder Neustarts.

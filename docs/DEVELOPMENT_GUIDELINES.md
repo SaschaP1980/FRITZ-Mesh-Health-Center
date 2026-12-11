@@ -1,0 +1,43 @@
+# Development Guidelines
+
+Stand 2026-12-11. Normativer Engineering-Vertrag, adaptiert aus [Lenovo Boot Selector Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md) und [Initial Prompt](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/INITIAL_PROMPT.md). FRITZ!-Sicherheitsinvarianten in [AGENTS.md](../AGENTS.md) bleiben uneingeschränkt wirksam.
+
+## Scope und Freigabe
+
+Bootstrap nach INITIAL_PROMPT vor jedem Auftrag. Zuerst Dokumentation/Planung vs. ausführbare Änderung klassifizieren, dann Entwicklungsweg. Keine automatische Umsetzung von Backlog oder Analyse. Materielle Entscheidungen zu Defaults, Datenmigration, Kompatibilität, Persistenz, destruktiven Aktionen, Authentifizierung oder Recovery-Sicherheit vor Implementierung klären und dauerhaft erfassen. Tests ersetzen keine Produktentscheidung.
+
+- Documentation-only: Markdown/Issue-Metadaten ohne Änderung von Runtime, Tests, Workflows, maschinenverarbeiteten Release-Inputs oder Paketinhalt. Ein atomarer Commit auf verifiziertem main, keine Produktversion, keine Work-Branch/Candidate/Release.
+- Work-Path: größere, mehrphasige oder riskante ausführbare Arbeit, Architektur, Migration, Recovery, Safety, Major/Minor sowie ausdrücklich mehrphasige Patch/Hotfix-Arbeit. Issue und Work-Branch plus Rolling Comment verpflichtend. Bei unklarer Dauer oder realistischer Chat-Übertragung Work-Path bevorzugen.
+- Atomic Fast-Path: klar begrenzte, kurze Patch/Hotfix-Änderungen mit atomarem Diff und fokussierter Validierung, sofern keine Work-Path-Risiken bestehen. Bei zunehmendem Umfang vor weiteren Änderungen zu Work-Path eskalieren und Begründung festhalten. Kein Versionsschema oder Release-Verfahren als bereits eingerichtet behaupten.
+
+## Engineering-Prinzipien
+
+Clean Code, SOLID und pragmatisches DRY: kleine kohäsive Module, Domänennamen, explizite Abhängigkeiten, schmale Schnittstellen, testbare Verträge. Core/Health-Entscheidungen von Geräte-IO, Datenhaltung, Orchestrierung, Recovery-Policy, Ausführung und UI trennen. Single Responsibility, stabile Erweiterungspunkte ohne spekulative Frameworks, substituierbare Implementierungen, Interface Segregation, Dependency Inversion wo sinnvoll.
+
+Gleiche Verantwortung und gleiche Regel zentralisieren; ähnliche Syntax allein ist kein Grund für eine gemeinsame Abstraktion. Unterschiedliche Sicherheitsgrenzen, Lebenszyklen, Failure-Semantik oder Änderungsgründe getrennt halten. Kleine explizite Duplikation ist besser als falsche Kopplung. Keine stilistische Refaktorierung, die Safety oder deterministische Builds schwächt.
+
+Stabile Geräte-/Schema-/Konfigurationsidentitäten und Migrationen explizit berücksichtigen. Neue persistierte Felder: Default, Validierung, Altbestand, Upgrade/Rollback, Diagnose und Datenintegrität prüfen. Keine unbekannte Messgröße als Null oder Gesund interpretieren. Keine Rohdaten/Secrets ins Repository oder in Issue-Kommentare.
+
+## Work-Path und Checkpoints
+
+Issue-Namenskonvention und Status siehe GITHUB_HOWTO. Vor substantieller Arbeit freigegebenen Scope, erlaubte/geschützte Pfade, Validation Plan, Zielversion (sofern definiert), Work-Path-Grund, Base-main und Start-Work-Head in einem Rolling Comment dokumentieren. Work-Chat-ID sichtbar ausgeben und dort erfassen.
+
+Checkpoint = kohärenter persistierter Quellstand, nicht zwingend releasefähig. Möglichst höchstens 10–15 Minuten substantiell abgeschlossener Arbeit nur in flüchtigem Kontext halten; zusätzlich vor langer/riskanter Sequenz. Keine rein zeitgesteuerten Git-Commits. Ein Commit pro sinnvoller Phase inklusive Checkpoint-Body; fokussierte Tests vor/as part of checkpoint, sofern ausführbar. Ein bewusst RED-Test oder noch offene Matrix ist zulässig, wenn ausdrücklich markiert. Nicht die gesamte Matrix pro Zwischencommit wiederholen. Checkpoint-Overhead möglichst gering (Lenovo-Richtwert ca. 1–2 Minuten exklusive Test-/Queuezeit).
+
+Commit-Body: Issue, Base-main, Phase/Checkpoint, erledigt, tatsächlich ausgeführte Tests und Resultate, nicht ausgeführte Tests, offene Arbeit, Entscheidungen/Blocker, exakte nächste Aktion. Ref-Readback und Ledger aktualisieren. Checkpoint ist Persistenzgate, kein Stoppsignal; im selben Turn autorisierte Arbeit soweit möglich fortführen. Kein Versprechen über Weiterarbeit zwischen Turns.
+
+## Test-first und Validation Ownership
+
+Bei bestätigtem Bug/Regression fokussierten permanenten Test für erwartetes Verhalten erstellen, auf ungefixter kanonischer Basis RED aus dem richtigen fachlichen Grund nachweisen, kleinsten Fix implementieren, denselben Test GREEN. Keine absichtlich fehlerhafte Release-Candidate als RED-Test. Ist RED-Ausführung technisch nicht möglich, BLOCKED/NOT RUN dokumentieren, nicht erfinden; keine unqualifizierte Release-Freigabe.
+
+Für Features vor Umsetzung Akzeptanzfälle, Failure-Pfade, Test-Owner und betroffene Verträge definieren. Syntax/Lint, Unit-/Contract-/Integration-/Security-/Regressionstests nach Risiko; bei IO, CLI und Tooländerungen reale nicht destruktive Smoke-Aufrufe, nicht nur Quelltextprüfung. Bei Schema/Policy/Identifier-Änderungen Contract-Propagation-Sweep (alle Produzenten/Consumer/Tests/Dokumente) und Change-Impact-Matrix (Verantwortung, geschützte Pfade, betroffene Systeme, Testnachweis). Relevante Tests nicht doppelt ohne Grund ausführen. Deterministische Generierung und saubere Diffs bei generierten Artefakten prüfen. Unerwartet große Diffs, Löschungen, Encoding-/Line-ending-Änderungen und Safety-Änderungen vor Veröffentlichung untersuchen.
+
+Testzustände PASS / FAIL / BLOCKED / NOT RUN / N/A (mit Begründung), genaue passed/expected-Zahlen soweit verfügbar, SHA, Umgebung und Beleg. Simulation, Hosted CI und tatsächliche FRITZ!-Geräteprüfung strikt trennen.
+
+## Development Completion
+
+Vor releasefähiger Candidate den finalen exakten Work-SHA mit vollständigem relevanten Testumfang qualifizieren. Keine fehlenden oder veralteten Pflichtnachweise als N/A deklarieren. Bei geänderter Basis/Tree betroffene Evidenz neu ermitteln. Erst dann releasefähigen Stand nach RELEASE_PROCESS vorbereiten. Aktuell existieren noch keine automatisierten Pflichtvalidatoren oder Release-Workflows; deren Einführung ist gesonderte Arbeit. Dokumentationsänderungen benötigen nur passende Dokument-/Diff-Validierung.
+
+## Kommunikation
+
+Bei längerer Arbeit nach sinnvollen Meilensteinen und spätestens etwa alle 5 Minuten einen nutzerseitigen Fortschrittsstand mit tatsächlichen Ergebnissen/Blockern geben. Rolling-Comment-Heartbeat separat ca. 3 Minuten; nicht durch Chatnachrichten ersetzen. Bei Chat-Abbruch nur den letzten verifizierten persistierten Stand voraussetzen. Abschlussbericht siehe BUILD_DEPLOYMENT_REPORTING.

@@ -5,6 +5,8 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- Single Entry Point docs/INITIAL_PROMPT.md mit Bootstrap Completion Gate, Markdown-Katalog und GitHub-only Continuity.
+- Adaptierte Engineering-, GitHub-, Release- und Reporting-Richtlinien aus Lenovo Boot Selector; Issue-basierter Work-Path, Rolling Comment, Chat-Provenienz, Archive-first- und Checkpoint-Verfahren. Keine Workflow-Implementierung.
 - Initiale Projektbeschreibung und Zielsetzung für präventives, autonomes FRITZ!Mesh-Monitoring.
 - Dokumentierte, vom Nutzer bestätigte Ausgangstopologie.
 - Anforderungen, Architekturentwurf, Roadmap und read-only Capability-Discovery-Plan.
