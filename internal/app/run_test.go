@@ -84,3 +84,30 @@ func TestMasterIdentityMismatchRemainsPartial(t *testing.T) {
 		t.Fatalf("unverified merge or completion: status=%s devices=%d", r.Report.CompletionStatus, len(r.Report.Devices))
 	}
 }
+
+func TestUninspectedMeshNodeRemainsPartial(t *testing.T) {
+	m := &mock{}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443"}}}, nil)
+	if r.Report.CompletionStatus != "partial" {
+		t.Fatalf("uninspected mesh member reported as %s", r.Report.CompletionStatus)
+	}
+}
+
+func TestFailedTargetDoesNotAbortRemainingTargets(t *testing.T) {
+	m := &mock{}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	calls := 0
+	e.Factory = func(context.Context, Target) (Transport, error) {
+		calls++
+		if calls == 1 {
+			return nil, tr064.ErrTransport
+		}
+		return m, nil
+	}
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.9:49443"}, {Endpoint: "https://10.123.0.1:49443"}}}, nil)
+	if calls != 2 || r.Report.CompletionStatus != "partial" || len(r.Report.Devices) != 2 {
+		t.Fatal("failure isolation lost")
+	}
+}

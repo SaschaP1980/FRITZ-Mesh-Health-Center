@@ -110,3 +110,30 @@ func TestReadMock(t *testing.T) {
 		t.Fatal("unexpected network request")
 	}
 }
+
+func TestEncodedControlPathRejected(t *testing.T) {
+	base, _ := url.Parse("https://example.test:49443")
+	c := &Client{base: base}
+	for _, path := range []string{"/upnp%2fcontrol/deviceinfo", "/upnp/control/%64eviceinfo", "/upnp/control/%2e%2e/deviceinfo"} {
+		if _, err := c.resolve(path); !errors.Is(err, ErrTarget) {
+			t.Fatalf("encoded path accepted: %s", path)
+		}
+	}
+}
+
+func TestResponseSizeAndCancellation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(strings.Repeat("x", maxBody+1)))
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	c := &Client{base: u, http: srv.Client()}
+	if _, err := c.request(context.Background(), "GET", "/tr64desc.xml", "", nil, false); !errors.Is(err, ErrLimit) {
+		t.Fatalf("oversized response: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.request(ctx, "GET", "/tr64desc.xml", "", nil, false); err == nil {
+		t.Fatal("cancelled request succeeded")
+	}
+}
