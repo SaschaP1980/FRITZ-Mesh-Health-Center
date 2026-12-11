@@ -1,7 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
 Stand: 2026-12-11
-Projektphase: Initialisierung, vor Phase 0
+Projektphase: Phase 0 – Planung, vor Implementierung
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main, privat.
 
 ## Bestätigter Ausgangspunkt
@@ -23,22 +23,24 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automat
 ## Aktive Arbeit / Resume-Index
 
 - Einstieg für jeden Chat: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
-- Aktives Implementierungs-Issue: keines (offene Issues bei dieser Richtlinieninitialisierung geprüft).
+- Planungs-Issue: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) (Backlog, keine Implementierungsfreigabe); [technische Spezifikation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624691132).
+- Architektur für FMHC-1 freigegeben: Go, lokales Webinterface, eigenständige Neuentwicklung ohne Übernahme des früheren Mesh Ping Monitor. Siehe Issue-Body und ARCHITECTURE.md.
+- Aktives Implementierungs-Issue: keines.
 - Work-Branch / Rolling Comment / Checkpoint / Actions-Run: keiner für aktive Implementierung bekannt; bei Bootstrap direkt prüfen.
-- Nächste Aktion: Phase 0 spezifizieren und nach Freigabe als Issue-backed Work-Path beginnen. Keine eigenmächtige Implementierung.
+- Nächste Aktion: Offene Toolchain-/Build-/Versionsdetails für FMHC-1 klären und ausdrückliche Implementierungsfreigabe abwarten; danach als Issue-backed Work-Path beginnen. Keine eigenmächtige Implementierung.
 - Bei künftig aktivem Issue hier Issue-URL und Ledger-Link sowie Projektphase erfassen; laufende Details ausschließlich im Rolling Comment/Archiv und Git-Checkpoints, keine Heartbeat-Commits.
 
 ## Was bereits vorliegt
 
-Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/GitHub-/Release-/Reporting-Verträge mit Single Entry Point und Rolling-Comment-Template. Manueller Archive-first-Prozess definiert, noch nicht praktisch an einem Issue getestet; kein automatisierter Ledger-Writer. Noch kein Quellcode, kein Build, kein Release, keine CI und keine realen Geräteprüfungen. Älteres Projekt FRITZ!Box Mesh Ping Monitor Portable ist eine mögliche Referenz; dessen Quellcode wurde für diese Initialisierung weder importiert noch geprüft.
+Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/GitHub-/Release-/Reporting-Verträge mit Single Entry Point und Rolling-Comment-Template. Manueller Archive-first-Prozess definiert, noch nicht praktisch an einem Issue getestet; kein automatisierter Ledger-Writer. Noch kein Quellcode, kein Build, kein Release, keine CI und keine realen Geräteprüfungen. FMHC-1 wird eigenständig neu entwickelt; alter Ping-Monitor-Code wurde weder importiert noch geprüft.
 
 ## Nächster Schritt
 
-Read-only Capability Discovery spezifizieren, dann nach Freigabe implementieren. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
+Read-only Capability Discovery (FMHC-1) ist spezifiziert, die drei grundlegenden Architekturentscheidungen sind getroffen. Noch nicht bauen; zunächst offene Detailentscheidungen klären und Implementierungsfreigabe abwarten. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
 
 ## Offene Punkte und Grenzen
 
-Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung und verbindliche Grenzwerte offen.
+Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Toolchain-/Build-/Versionsdetails für Phase 0 und verbindliche Grenzwerte offen.
 
 ## Einstieg für neue Chats/Agenten
 

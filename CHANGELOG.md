@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- FMHC-1 als Planungs-Issue mit technischer Spezifikation; Nutzerentscheidung für Go, lokales Webinterface und eigenständige Neuentwicklung dokumentiert. Keine Implementierungs- oder Build-Freigabe.
 - Single Entry Point docs/INITIAL_PROMPT.md mit Bootstrap Completion Gate, Markdown-Katalog und GitHub-only Continuity.
 - Adaptierte Engineering-, GitHub-, Release- und Reporting-Richtlinien aus Lenovo Boot Selector; Issue-basierter Work-Path, Rolling Comment, Chat-Provenienz, Archive-first- und Checkpoint-Verfahren. Keine Workflow-Implementierung.
 - Initiale Projektbeschreibung und Zielsetzung für präventives, autonomes FRITZ!Mesh-Monitoring.

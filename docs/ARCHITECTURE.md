@@ -1,6 +1,6 @@
 # Architekturentwurf
 
-Stand 2026-12-11. Logischer Entwurf, keine implementierte oder endgültig freigegebene technische Architektur.
+Stand 2026-12-11. Logischer Gesamtentwurf, noch nicht implementiert. Die ausdrücklich freigegebenen Architekturentscheidungen für FMHC-1 stehen unten.
 
 ## Bestätigte Ausgangstopologie
 
@@ -64,8 +64,18 @@ Healthy / Unknown / Suspect / Degraded → Diagnose → Recovery empfohlen → P
 
 Policy prüft aktuelle Störung, Ziel, Parent/Child-Auswirkung, Datenfrische, Wartungsfenster oder Benutzerfreigabe, Cooldown und ggf. erkennbare Netzlast. Ein Reboot ist eine Unterbrechung; aktive Calls lassen sich nicht garantiert erkennen. Büro-Recovery kann den Keller mit unterbrechen. Automatischer Master-Reboot standardmäßig ausgeschlossen. Vorher-/Nachher-Evidenz und Audit Trail; keine Wiederholungsschleifen.
 
+## Bestätigte Architekturentscheidungen für FMHC-1
+
+Am 2026-12-11 vom Projektverantwortlichen ausdrücklich freigegeben, dokumentiert in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1):
+
+- Programmiersprache: **Go**.
+- Benutzeroberfläche: **lokales Webinterface**.
+- Entwicklungsbasis: **eigenständige Neuentwicklung**, keine Übernahme des bestehenden FRITZ!Box Mesh Ping Monitor Portable.
+
+Die Freigabe gilt für den Capability Explorer (Phase 0), nicht automatisch für alle späteren Phasen. Der übrige technische Entwurf bleibt ein Vorschlag. Keine Implementierungs-, Build- oder Geräteoperationsfreigabe.
+
 ## Offene technische Entscheidungen
 
-Zentraler Host möglichst per LAN am Master. Kandidat: ungenutzte FRITZ!Box 7362 SL mit OpenWrt, abhängig von praktischem Ressourcen-/Durchsatztest. Go, SQLite, lokaler Webserver und OpenWrt procd sind Vorschläge, keine Festlegungen. Ein Windows-Prototyp und Wiederverwendung des früheren Mesh Ping Monitor sind Optionen; alter Code wurde noch nicht geprüft. Deployment, Benachrichtigungen, CI, Datenmodell, Sicherheitsdetails und endgültige Stack-Auswahl folgen nach Discovery.
+Zentraler Host möglichst per LAN am Master. Kandidat: ungenutzte FRITZ!Box 7362 SL mit OpenWrt, abhängig von praktischem Ressourcen-/Durchsatztest. SQLite und OpenWrt procd bleiben Vorschläge für spätere Phasen. Portables Windows-x64-Ziel, konkrete Go-Toolchain, Webserver- und Frontend-Details, Versionsschema sowie Build-/CI-Konzept sind noch nicht endgültig festgelegt. Deployment, Benachrichtigungen, Datenmodell, Sicherheitsdetails und endgültige Stack-Auswahl für den Dauerbetrieb bleiben offen.
 
 Herstellerreferenz: [FRITZ! Interfaces](https://fritz.com/en/pages/interfaces). Tatsächliche Unterstützung muss je Gerät/Firmware geprüft werden.

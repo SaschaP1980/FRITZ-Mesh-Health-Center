@@ -10,7 +10,7 @@ Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte se
 
 ## Status
 
-**Initialisierung / Phase 0 – Capability Discovery (geplant).** Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
+**Phase 0 – Capability Discovery (Planung, [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1)).** Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Implementierung noch nicht freigegeben. Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
 
 ## Geplanter Funktionsumfang
 
@@ -46,6 +46,6 @@ Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte se
 
 ## Betrieb und Datenschutz
 
-Ein zentraler, dauerhaft erreichbarer Monitoring-Host ist vorgesehen; seine Hardware und der Technologie-Stack sind noch nicht beschlossen. Keine Zugangsdaten, unbereinigten Supportdaten, privaten Gerätekennungen oder realen Messdaten in Git speichern. Das Repository ist privat; eine Lizenzentscheidung steht aus.
+Ein zentraler, dauerhaft erreichbarer Monitoring-Host ist vorgesehen; seine Hardware und der endgültige Technologie-Stack für den Dauerbetrieb sind noch nicht beschlossen. Keine Zugangsdaten, unbereinigten Supportdaten, privaten Gerätekennungen oder realen Messdaten in Git speichern. Das Repository ist privat; eine Lizenzentscheidung steht aus.
 
 Herstellerreferenz: [FRITZ! Interfaces](https://fritz.com/en/pages/interfaces).
