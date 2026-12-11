@@ -12,12 +12,18 @@ import (
 )
 
 type mock struct {
-	calls []string
-	fail  bool
+	calls    []string
+	fail     bool
+	mismatch bool
 }
 
-func (m *mock) Address() netip.Addr { return netip.MustParseAddr("10.123.0.1") }
-func (m *mock) Close()              {}
+func (m *mock) Address() netip.Addr {
+	if m.mismatch {
+		return netip.MustParseAddr("10.123.0.9")
+	}
+	return netip.MustParseAddr("10.123.0.1")
+}
+func (m *mock) Close() {}
 func (m *mock) Describe(context.Context) (tr064.DeviceDescription, []byte, error) {
 	if m.fail {
 		return tr064.DeviceDescription{}, nil, tr064.ErrTransport
@@ -66,5 +72,15 @@ func TestRunRequiresConfirmation(t *testing.T) {
 	r := e.Run(context.Background(), Config{Targets: []Target{{Endpoint: "not-approved"}}}, nil)
 	if r.Report.CompletionStatus != "failed" {
 		t.Fatal("unconfirmed run")
+	}
+}
+
+func TestMasterIdentityMismatchRemainsPartial(t *testing.T) {
+	m := &mock{mismatch: true}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.9:49443"}}}, nil)
+	if r.Report.CompletionStatus != "partial" || len(r.Report.Devices) != 3 {
+		t.Fatalf("unverified merge or completion: status=%s devices=%d", r.Report.CompletionStatus, len(r.Report.Devices))
 	}
 }
