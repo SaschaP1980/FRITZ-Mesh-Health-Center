@@ -23,7 +23,7 @@ func TestAllowlist(t *testing.T){
 
 func TestPrivateAddresses(t *testing.T){
 	for _,s:=range []string{"127.0.0.1","8.8.8.8","169.254.169.254","0.0.0.0","224.0.0.1","::1"}{if localAddress(netip.MustParseAddr(s)){t.Fatal(s)}}
-	if !localAddress(netip.MustParseAddr("192.0.2.1")) && !localAddress(netip.MustParseAddr("10.0.0.1")) {t.Fatal("private denied")}
+	if !localAddress(netip.MustParseAddr("10.0.0.1")) {t.Fatal("private denied")}
 }
 
 func TestUnknownActionNeverReachesNetwork(t *testing.T){
@@ -65,7 +65,7 @@ func TestReadMock(t *testing.T){
 	}));defer srv.Close()
 	u,_:=url.Parse(srv.URL)
 	c:=&Client{base:u,http:srv.Client()}
-	s:=Service{Type:service,ControlURL:"/control",Actions:[]Action{{Name:"GetInfo"}}}
+	s:=Service{Type:service,ControlURL:"/upnp/control/deviceinfo",Actions:[]Action{{Name:"GetInfo"}}}
 	m,_,e:=c.Read(context.Background(),s,"GetInfo")
 	if e!=nil||m["NewUpTime"]!="123"||calls!=1{t.Fatalf("read failed %v",e)}
 	_,_,e=c.Read(context.Background(),s,"Reboot");if !errors.Is(e,ErrDenied)||calls!=1{t.Fatal("unexpected network request")}

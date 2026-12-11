@@ -19,6 +19,10 @@ type Capability struct {
 	Service string `json:"service"`
 	Action string `json:"action"`
 	Field string `json:"field,omitempty"`
+	Source string `json:"source,omitempty"`
+	Instance string `json:"instance,omitempty"`
+	Text *string `json:"text,omitempty"`
+	Limits string `json:"limits,omitempty"`
 	Status Status `json:"status"`
 	Value *float64 `json:"value,omitempty"`
 	Unit string `json:"unit,omitempty"`
@@ -35,6 +39,7 @@ type Device struct {
 	Reachability Status `json:"reachability"`
 	ParentID string `json:"parent_id,omitempty"`
 	Uplink string `json:"uplink"`
+	ParentEvidence string `json:"parent_evidence"`
 	Capabilities []Capability `json:"capabilities"`
 }
 
@@ -47,6 +52,11 @@ type Measurement struct {
 	Received int `json:"received"`
 	Timeouts int `json:"timeouts"`
 	Samples []float64 `json:"samples"`
+	Attempted int `json:"attempted"`
+	Errors int `json:"errors"`
+	LossPercent *float64 `json:"loss_percent,omitempty"`
+	MeanRTT *float64 `json:"mean_rtt_ms,omitempty"`
+	MeanAdjacentVariation *float64 `json:"mean_adjacent_variation_ms,omitempty"`
 	StartedAt time.Time `json:"started_at"`
 	EndedAt time.Time `json:"ended_at"`
 }
@@ -62,4 +72,5 @@ type Report struct {
 	Devices []Device `json:"devices"`
 	Measurements []Measurement `json:"measurements"`
 	Limitations []string `json:"limitations"`
+	MeshSchema string `json:"mesh_schema,omitempty"`
 }

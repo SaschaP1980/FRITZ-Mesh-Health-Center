@@ -34,6 +34,22 @@ jobs:
         run: |
           set -e
           test -z "$(gofmt -l .)"
-          go vet ./...
+      - name: Static analysis
+        if: always()
+        run: go vet ./...
       - name: Unit and contract tests
+        if: always()
         run: go test -count=1 -v ./...
+      - name: Temporary format evidence (read-only)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          for p in sorted(pathlib.Path('.').rglob('*.go')):
+              if '.git' in p.parts: continue
+              current=p.read_bytes()
+              formatted=subprocess.check_output(['gofmt',str(p)])
+              if current!=formatted:
+                  print('FMHC_FORMAT_JSON='+json.dumps({'path':str(p),'content':formatted.decode('utf-8')}))
+          PY

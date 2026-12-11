@@ -53,11 +53,13 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != "" {
 		return nil, ErrTarget
 	}
+	if credentials.Password!="" && u.Scheme!="https" { return nil,ErrAuth }
 	if !(u.Scheme == "http" && u.Port() == "49000" || u.Scheme == "https" && u.Port() == "49443") {
 		return nil, ErrTarget
 	}
+	if credentials.Username!="" && u.Scheme!="https" {return nil,ErrAuth}
 	if fingerprint != "" && u.Scheme != "https" { return nil, ErrTarget }
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", u.Hostname())
 	if err != nil || len(addrs) != 1 || !localAddress(addrs[0].Unmap()) {
 		return nil, ErrTarget
 	}
