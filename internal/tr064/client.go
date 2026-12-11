@@ -114,7 +114,7 @@ func (c *Client) Address() netip.Addr { return c.ip }
 
 func (c *Client) resolve(path string) (*url.URL, error) {
 	u, err := url.Parse(path)
-	if err != nil || u.User != nil || u.Fragment != "" || u.Opaque != "" || strings.Contains(path, "\\") {
+	if err != nil || u.User != nil || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || strings.ContainsAny(u.Path, "%\\") {
 		return nil, ErrTarget
 	}
 	v := c.base.ResolveReference(u)

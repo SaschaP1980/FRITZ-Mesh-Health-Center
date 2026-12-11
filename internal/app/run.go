@@ -215,6 +215,19 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		}
 		progress(Progress{i + 1, len(cfg.Targets), "device_complete"})
 	}
+	// A topology snapshot is not a direct inspection of the devices it lists.
+	for i := range r.Report.Devices {
+		d := &r.Report.Devices[i]
+		if d.Reachability != model.VerifiedRead {
+			partial = true
+			if d.Reachability == model.Unknown {
+				q := capability("TR064", "inventory", "service_description", model.NotTested, "")
+				q.Source = "local_policy"
+				q.Limits = "not_verified_on_device"
+				d.Capabilities = append(d.Capabilities, q)
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		r.Report.CompletionStatus = "cancelled"
 	} else if partial {
@@ -356,11 +369,11 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	if doProbe && e.Echo != nil && ctx.Err() == nil {
 		m := probe.Measure(ctx, d.ID, addr, e.Echo, 10, time.Second)
 		measurement = &m
-		if m.Status != model.VerifiedRead {
+		if m.Status != model.VerifiedRead || m.Attempted != 10 || m.Errors != 0 {
 			partial = true
 		}
 	}
-	if master && mesh == nil {
+	if (master && mesh == nil) || ctx.Err() != nil || len(services) == 0 {
 		partial = true
 	}
 	return d, inv, mesh, measurement, !partial
