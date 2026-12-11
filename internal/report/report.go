@@ -64,6 +64,15 @@ func cleanCapability(c model.Capability) model.Capability {
 	if c.Instance != "" {
 		x.Instance = id(c.Instance)
 	}
+	switch x.Source {
+	case "manufacturer_mesh_schema":
+		x.EvidenceRef = "mesh_snapshot"
+	case "tr064_description", "tr064_soap":
+		x.EvidenceRef = "local_inventory"
+		if idPattern.MatchString(x.Instance) {
+			x.EvidenceRef = x.Instance
+		}
+	}
 	if x.Status == model.VerifiedRead && x.Field != "unknown" && x.Field != "" {
 		x.Value = finite(c.Value)
 	}
@@ -80,6 +89,8 @@ func cleanCapability(c model.Capability) model.Capability {
 // serial numbers, SOAP output maps, or credential fields.
 func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
+	out.TargetScope = r.TargetScope
+	out.ProbeParameters = r.ProbeParameters
 	if runPattern.MatchString(r.RunID) {
 		out.RunID = r.RunID
 	}
@@ -131,12 +142,17 @@ func Markdown(r model.Report) []byte {
 	r = Sanitize(r)
 	var b strings.Builder
 	fmt.Fprintf(&b, "# FMHC Capability Discovery\n\nVersion: %s · Source: %s\n\nRun: %s · Status: %s · Mesh schema: %s\n\n", r.ToolVersion, r.SourceCommit, r.RunID, r.CompletionStatus, r.MeshSchema)
+	fmt.Fprintf(&b, "Started: %s · Ended: %s\n\n", r.StartedAt.Format("2006-01-02T15:04:05Z"), r.EndedAt.Format("2006-01-02T15:04:05Z"))
+	s := r.TargetScope
+	fmt.Fprintf(&b, "Target scope: confirmed=%t, requested=%d, attempted=%d; mesh snapshot=%t, directly verified members=%d/%d.\n\n", s.Confirmed, s.Requested, s.Attempted, s.MeshSnapshotAvailable, s.DirectlyVerifiedMeshMembers, s.MeshMembers)
+	p := r.ProbeParameters
+	fmt.Fprintf(&b, "ICMP requested=%t; configured count=%d, interval=%d ms, timeout=%d ms, payload=%d bytes.\n\n", p.Enabled, p.Count, p.IntervalMS, p.TimeoutMS, p.PayloadBytes)
 	b.WriteString("| Device | Model | Firmware | Role | Parent | Uplink | Evidence | Reachability |\n|---|---|---|---|---|---|---|---|\n")
 	for _, d := range r.Devices {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", d.ID, d.Model, d.Firmware, d.Role, d.ParentID, d.Uplink, d.ParentEvidence, d.Reachability)
 	}
 	for _, d := range r.Devices {
-		fmt.Fprintf(&b, "\n## %s\n\n| Service | Action | Field | Status | Value | Unit | Instance |\n|---|---|---|---|---|---|---|\n", d.ID)
+		fmt.Fprintf(&b, "\n## %s\n\n| Service | Action | Field | Status | Value | Unit | Direction | Source | Observed (UTC) | Evidence | Error / limits |\n|---|---|---|---|---|---|---|---|---|---|---|\n", d.ID)
 		for _, c := range d.Capabilities {
 			v := "—"
 			if c.Value != nil {
@@ -144,10 +160,10 @@ func Markdown(r model.Report) []byte {
 			} else if c.Text != nil {
 				v = *c.Text
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", c.Service, c.Action, c.Field, c.Status, v, c.Unit, c.Instance)
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", c.Service, c.Action, c.Field, c.Status, v, c.Unit, c.Direction, c.Source, c.ObservedAt.Format("2006-01-02T15:04:05Z"), c.EvidenceRef, strings.TrimSpace(c.ErrorClass+" "+c.Limits))
 		}
 	}
-	b.WriteString("\n## Measurements\n\n| Device | Metric | Sent | Received | Timeouts | Errors | Mean RTT (ms) | Loss (%) |\n|---|---|---:|---:|---:|---:|---:|---:|\n")
+	b.WriteString("\n## Measurements\n\n| Device | Metric | Status | Attempted | Sent | Received | Timeouts | Errors | Mean RTT (ms) | Loss (%) | Mean adjacent variation (ms) |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	value := func(v *float64) string {
 		if v == nil {
 			return "—"
@@ -155,7 +171,7 @@ func Markdown(r model.Report) []byte {
 		return fmt.Sprintf("%.2f", *v)
 	}
 	for _, m := range r.Measurements {
-		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %d | %s | %s |\n", m.DeviceID, m.Metric, m.Sent, m.Received, m.Timeouts, m.Errors, value(m.MeanRTT), value(m.LossPercent))
+		fmt.Fprintf(&b, "| %s | %s | %s | %d | %d | %d | %d | %d | %s | %s | %s |\n", m.DeviceID, m.Metric, m.Status, m.Attempted, m.Sent, m.Received, m.Timeouts, m.Errors, value(m.MeanRTT), value(m.LossPercent), value(m.MeanAdjacentVariation))
 	}
 	b.WriteString("\n## Limits\n")
 	for _, l := range r.Limitations {

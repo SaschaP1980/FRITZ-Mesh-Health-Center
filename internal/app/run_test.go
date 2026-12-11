@@ -111,3 +111,38 @@ func TestFailedTargetDoesNotAbortRemainingTargets(t *testing.T) {
 		t.Fatal("failure isolation lost")
 	}
 }
+
+func TestReportScopeAndEvidence(t *testing.T) {
+	m := &mock{}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443"}}}, nil)
+	s := r.Report.TargetScope
+	if !s.Confirmed || s.Requested != 1 || s.Attempted != 1 || !s.MeshSnapshotAvailable || s.MeshMembers != 2 || s.DirectlyVerifiedMeshMembers != 1 {
+		t.Fatalf("incorrect target scope: %+v", s)
+	}
+	p := r.Report.ProbeParameters
+	if p.Enabled || p.Count != 10 || p.IntervalMS != 1000 || p.TimeoutMS != 2000 || p.PayloadBytes != 16 {
+		t.Fatalf("incorrect probe configuration: %+v", p)
+	}
+	refs := map[string]bool{}
+	for _, inv := range r.Local.Inventory {
+		for _, svc := range inv.Services {
+			refs[svc.Instance] = true
+		}
+	}
+	found := false
+	for _, d := range r.Report.Devices {
+		for _, c := range d.Capabilities {
+			if c.Field == "uptime" && c.Status == "verified_read" && refs[c.EvidenceRef] {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing local evidence reference")
+	}
+	if !strings.Contains(string(report.Markdown(r.Report)), "directly verified members=1/2") {
+		t.Fatal("coverage missing from Markdown")
+	}
+}

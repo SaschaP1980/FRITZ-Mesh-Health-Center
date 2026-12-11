@@ -8,6 +8,13 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 )
 
+const (
+	MaxCount            = 10
+	MinInterval         = time.Second
+	TimeoutMilliseconds = 2000
+	PayloadBytes        = 16
+)
+
 type Outcome int
 
 const (
@@ -21,7 +28,7 @@ type Echo func(context.Context, netip.Addr) (float64, Outcome)
 
 func Measure(ctx context.Context, id string, ip netip.Addr, echo Echo, count int, interval time.Duration) model.Measurement {
 	m := model.Measurement{DeviceID: id, Metric: "icmp_rtt", Unit: "ms", Status: model.NotTested, StartedAt: time.Now().UTC()}
-	if count < 1 || count > 10 || interval < time.Second || !ip.IsPrivate() || !ip.Is4() {
+	if count < 1 || count > MaxCount || interval < MinInterval || !ip.IsPrivate() || !ip.Is4() {
 		m.EndedAt = time.Now().UTC()
 		return m
 	}

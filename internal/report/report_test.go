@@ -8,7 +8,7 @@ import (
 
 func TestShareableReportRejectsArbitraryStrings(t *testing.T) {
 	secret := "password-test 10.1.2.3 AA:BB:CC:DD:EE:FF sid=secret"
-	r := model.Report{RunID: secret, ToolVersion: secret, SourceCommit: secret, CompletionStatus: secret, Limitations: []string{secret}, Devices: []model.Device{{ID: secret, Model: secret, Firmware: secret, ParentID: secret, Uplink: secret, Role: secret, ParentEvidence: secret, Capabilities: []model.Capability{{Service: secret, Action: secret, Field: secret, Source: secret, Text: &secret, ErrorClass: secret, Instance: secret, Limits: secret, Unit: secret, Direction: secret, Status: model.VerifiedRead}}}}}
+	r := model.Report{RunID: secret, ToolVersion: secret, SourceCommit: secret, CompletionStatus: secret, Limitations: []string{secret}, Devices: []model.Device{{ID: secret, Model: secret, Firmware: secret, ParentID: secret, Uplink: secret, Role: secret, ParentEvidence: secret, Capabilities: []model.Capability{{Service: secret, Action: secret, Field: secret, Source: secret, Text: &secret, ErrorClass: secret, Instance: secret, EvidenceRef: secret, Limits: secret, Unit: secret, Direction: secret, Status: model.VerifiedRead}}}}}
 	for _, b := range [][]byte{Markdown(r), mustJSON(t, r)} {
 		for _, needle := range []string{"password-test", "10.1.2.3", "AA:BB:CC", "sid=secret"} {
 			if bytes.Contains(b, []byte(needle)) {

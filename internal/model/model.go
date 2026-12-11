@@ -16,19 +16,20 @@ const (
 )
 
 type Capability struct {
-	Service    string    `json:"service"`
-	Action     string    `json:"action"`
-	Field      string    `json:"field,omitempty"`
-	Source     string    `json:"source,omitempty"`
-	Instance   string    `json:"instance,omitempty"`
-	Text       *string   `json:"text,omitempty"`
-	Limits     string    `json:"limits,omitempty"`
-	Status     Status    `json:"status"`
-	Value      *float64  `json:"value,omitempty"`
-	Unit       string    `json:"unit,omitempty"`
-	Direction  string    `json:"direction,omitempty"`
-	ObservedAt time.Time `json:"observed_at"`
-	ErrorClass string    `json:"error_class,omitempty"`
+	Service     string    `json:"service"`
+	Action      string    `json:"action"`
+	Field       string    `json:"field,omitempty"`
+	Source      string    `json:"source,omitempty"`
+	Instance    string    `json:"instance,omitempty"`
+	Text        *string   `json:"text,omitempty"`
+	Limits      string    `json:"limits,omitempty"`
+	Status      Status    `json:"status"`
+	Value       *float64  `json:"value,omitempty"`
+	Unit        string    `json:"unit,omitempty"`
+	Direction   string    `json:"direction,omitempty"`
+	ObservedAt  time.Time `json:"observed_at"`
+	ErrorClass  string    `json:"error_class,omitempty"`
+	EvidenceRef string    `json:"evidence_ref,omitempty"`
 }
 
 type Device struct {
@@ -61,16 +62,35 @@ type Measurement struct {
 	EndedAt               time.Time `json:"ended_at"`
 }
 
+type TargetScope struct {
+	Confirmed                   bool `json:"confirmed"`
+	Requested                   int  `json:"requested"`
+	Attempted                   int  `json:"attempted"`
+	MeshSnapshotAvailable       bool `json:"mesh_snapshot_available"`
+	MeshMembers                 int  `json:"mesh_members"`
+	DirectlyVerifiedMeshMembers int  `json:"directly_verified_mesh_members"`
+}
+
+type ProbeParameters struct {
+	Enabled      bool `json:"enabled"`
+	Count        int  `json:"count"`
+	IntervalMS   int  `json:"interval_ms"`
+	TimeoutMS    int  `json:"timeout_ms"`
+	PayloadBytes int  `json:"payload_bytes"`
+}
+
 type Report struct {
-	SchemaVersion    int           `json:"schema_version"`
-	RunID            string        `json:"run_id"`
-	ToolVersion      string        `json:"tool_version"`
-	SourceCommit     string        `json:"source_commit"`
-	StartedAt        time.Time     `json:"started_at"`
-	EndedAt          time.Time     `json:"ended_at"`
-	CompletionStatus string        `json:"completion_status"`
-	Devices          []Device      `json:"devices"`
-	Measurements     []Measurement `json:"measurements"`
-	Limitations      []string      `json:"limitations"`
-	MeshSchema       string        `json:"mesh_schema,omitempty"`
+	SchemaVersion    int             `json:"schema_version"`
+	RunID            string          `json:"run_id"`
+	ToolVersion      string          `json:"tool_version"`
+	SourceCommit     string          `json:"source_commit"`
+	StartedAt        time.Time       `json:"started_at"`
+	EndedAt          time.Time       `json:"ended_at"`
+	CompletionStatus string          `json:"completion_status"`
+	Devices          []Device        `json:"devices"`
+	Measurements     []Measurement   `json:"measurements"`
+	Limitations      []string        `json:"limitations"`
+	MeshSchema       string          `json:"mesh_schema,omitempty"`
+	TargetScope      TargetScope     `json:"target_scope"`
+	ProbeParameters  ProbeParameters `json:"probe_parameters"`
 }

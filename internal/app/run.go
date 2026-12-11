@@ -39,9 +39,10 @@ type LocalInventory struct {
 	Services []LocalService `json:"services"`
 }
 type LocalService struct {
-	Type    string       `json:"type"`
-	Actions []string     `json:"actions"`
-	Status  model.Status `json:"status"`
+	Type     string       `json:"type"`
+	Actions  []string     `json:"actions"`
+	Status   model.Status `json:"status"`
+	Instance string       `json:"instance"`
 }
 type LocalEvidence struct {
 	Mesh      json.RawMessage  `json:"mesh,omitempty"`
@@ -124,6 +125,8 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 	defer cancel()
 	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
+	r.Report.TargetScope = model.TargetScope{Confirmed: cfg.Confirmed, Requested: len(cfg.Targets)}
+	r.Report.ProbeParameters = model.ProbeParameters{Enabled: cfg.Probe, Count: probe.MaxCount, IntervalMS: int(probe.MinInterval.Milliseconds()), TimeoutMS: probe.TimeoutMilliseconds, PayloadBytes: probe.PayloadBytes}
 	defer func() {
 		for i := range cfg.Targets {
 			cfg.Targets[i].Password = ""
@@ -148,11 +151,13 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	partial := false
 	seen := map[string]bool{}
+	meshIDs := map[string]bool{}
 	for i, t := range cfg.Targets {
 		if ctx.Err() != nil {
 			partial = true
 			break
 		}
+		r.Report.TargetScope.Attempted++
 		progress(Progress{i, len(cfg.Targets), "device_discovery"})
 		dctx, dcancel := context.WithTimeout(ctx, 2*time.Minute)
 		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0, r.Candidates, cfg.Probe, seen)
@@ -161,6 +166,10 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			partial = true
 		}
 		if mesh != nil {
+			r.Report.TargetScope.MeshSnapshotAvailable = true
+			for _, member := range mesh.Devices {
+				meshIDs[member.ID] = true
+			}
 			r.Report.MeshSchema = mesh.Schema
 			r.Candidates = mesh.Candidates
 			r.Local.Mesh = mesh.LocalEvidence
@@ -215,9 +224,13 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		}
 		progress(Progress{i + 1, len(cfg.Targets), "device_complete"})
 	}
+	r.Report.TargetScope.MeshMembers = len(meshIDs)
 	// A topology snapshot is not a direct inspection of the devices it lists.
 	for i := range r.Report.Devices {
 		d := &r.Report.Devices[i]
+		if meshIDs[d.ID] && d.Reachability == model.VerifiedRead {
+			r.Report.TargetScope.DirectlyVerifiedMeshMembers++
+		}
 		if d.Reachability != model.VerifiedRead {
 			partial = true
 			if d.Reachability == model.Unknown {
@@ -297,7 +310,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		name := e.serviceName(s.Type)
 		instance := discovery.Pseudonym(e.Key, "service_instance", fmt.Sprintf("%s|%d", d.ID, i))
 		actions, _, err := c.DescribeService(ctx, s)
-		local := LocalService{Type: s.Type, Status: model.Advertised}
+		local := LocalService{Type: s.Type, Status: model.Advertised, Instance: instance}
 		if err != nil {
 			local.Status = errorStatus(err)
 			inv.Services = append(inv.Services, local)
@@ -309,6 +322,9 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		}
 		s.Actions = actions
 		local.Status = model.VerifiedRead
+		q := capability(name, "inventory", "service_description", model.VerifiedRead, "")
+		q.Instance = instance
+		d.Capabilities = append(d.Capabilities, q)
 		for _, a := range actions {
 			local.Actions = append(local.Actions, a.Name)
 			an := e.actionName(a.Name)
@@ -367,9 +383,9 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	}
 	var measurement *model.Measurement
 	if doProbe && e.Echo != nil && ctx.Err() == nil {
-		m := probe.Measure(ctx, d.ID, addr, e.Echo, 10, time.Second)
+		m := probe.Measure(ctx, d.ID, addr, e.Echo, probe.MaxCount, probe.MinInterval)
 		measurement = &m
-		if m.Status != model.VerifiedRead || m.Attempted != 10 || m.Errors != 0 {
+		if m.Status != model.VerifiedRead || m.Attempted != probe.MaxCount || m.Errors != 0 {
 			partial = true
 		}
 	}

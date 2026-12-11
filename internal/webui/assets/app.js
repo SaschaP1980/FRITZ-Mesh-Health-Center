@@ -31,11 +31,12 @@ function render(result){
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');$('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Geräte',ds.length),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
+ const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('devices').replaceChildren();
  for(const d of ds){
   const detail=node('details'),s=node('summary',(d.model||'unknown')+' · '+d.role+' · '+d.reachability+' · '+d.id);
   const b=node('div',undefined,'body');b.append(node('p','Firmware: '+d.firmware+' · Parent: '+(d.parent_id||'—')+' · Uplink: '+d.uplink+' · Evidenz: '+d.parent_evidence,'muted'));
-  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.instance,c.limits,c.error_class].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
+  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
  }
  $('candidates').replaceChildren();
  for(const c of result.candidates||[]){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running){addTarget('https://'+c.address+':49443');$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'})}};row.append(label,b);$('candidates').append(row)}

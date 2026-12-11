@@ -28,9 +28,9 @@ func NativeEcho(ctx context.Context, ip netip.Addr) (float64, Outcome) {
 	defer closeICMP.Call(h)
 	a := ip.As4()
 	addr := binary.LittleEndian.Uint32(a[:])
-	payload := [16]byte{}
+	payload := [PayloadBytes]byte{}
 	var reply [1024]byte
-	n, _, err := send.Call(h, uintptr(addr), uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)), 0, uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)), 2000)
+	n, _, err := send.Call(h, uintptr(addr), uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)), 0, uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)), TimeoutMilliseconds)
 	if n == 0 {
 		if err == syscall.Errno(11010) {
 			return 0, Timeout
