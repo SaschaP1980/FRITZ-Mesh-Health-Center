@@ -433,6 +433,31 @@ func (e *Engine) actionName(s string) string {
 func capability(s, a, f string, st model.Status, err string) model.Capability {
 	return model.Capability{Service: s, Action: a, Field: f, Status: st, ErrorClass: err, Source: "tr064_description", ObservedAt: time.Now().UTC()}
 }
+// wlanPacketCounterStatus describes the metric, not the success of the SOAP action.
+// Manufacturer WLANConfiguration §2.27/2.28: packet counters are fixed zero
+// from FRITZ!OS 8.10. Mesh schema documents hardware-prefixed firmware strings.
+func wlanPacketCounterStatus(firmware string) model.Status {
+	if discovery.Firmware(firmware) == "unknown" {
+		return model.Unknown
+	}
+	parts := strings.Split(strings.SplitN(firmware, "-", 2)[0], ".")
+	if len(parts) == 3 && len(parts[0]) == 3 {
+		parts = parts[1:]
+	}
+	if len(parts) != 2 || len(parts[0]) > 2 || len(parts[1]) != 2 {
+		return model.Unknown
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return model.Unknown
+	}
+	if major > 8 || (major == 8 && minor >= 10) {
+		return model.Unsupported
+	}
+	return model.VerifiedRead
+}
+
 func (e *Engine) extract(d *model.Device, service, action, instance string, v map[string]string) {
 	add := func(field, unit, dir, key, limit string) {
 		q := capability(service, action, field, model.Unknown, "")
@@ -444,6 +469,18 @@ func (e *Engine) extract(d *model.Device, service, action, instance string, v ma
 		if n, err := strconv.ParseFloat(v[key], 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 {
 			q.Status = model.VerifiedRead
 			q.Value = &n
+		}
+		if service == "WLANConfiguration" && (field == "total_packets_sent" || field == "total_packets_received") {
+			switch wlanPacketCounterStatus(d.Firmware) {
+			case model.Unsupported:
+				q.Status = model.Unsupported
+				q.Value = nil
+				q.Limits = "firmware_counter_unavailable"
+			case model.Unknown:
+				q.Status = model.Unknown
+				q.Value = nil
+				q.Limits = "firmware_unknown"
+			}
 		}
 		d.Capabilities = append(d.Capabilities, q)
 	}
@@ -490,7 +527,7 @@ func (e *Engine) extract(d *model.Device, service, action, instance string, v ma
 		}
 	}
 	if service == "X_AVM-DE_Speedtest" && action == "GetInfo" {
-		for _, f := range []struct{ name, key string }{{"enabled_tcp", "NewEnableTcp"}, {"enabled_udp", "NewEnableUdp"}, {"enabled_udp_bidirect", "NewEnableUdpBidirect"}} {
+		for _, f := range []struct{ name, key string }{{"enabled_tcp", "NewEnableTcp"}, {"enabled_udp", "NewEnableUdp"}, {"enabled_udp_bidirect", "NewEnableUdpBidirect"}, {"wan_enabled_tcp", "NewWANEnableTcp"}, {"wan_enabled_udp", "NewWANEnableUdp"}} {
 			q := capability(service, action, f.name, model.Unknown, "")
 			q.Source = "tr064_soap"
 			q.Instance = instance

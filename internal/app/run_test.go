@@ -158,6 +158,10 @@ func TestWLANPacketCountersFirmwareBoundary(t *testing.T) {
 		{"8.10", model.Unsupported},
 		{"8.25", model.Unsupported},
 		{"9.00", model.Unsupported},
+		{"154.08.09-57341", model.VerifiedRead},
+		{"154.08.10-57341", model.Unsupported},
+		{"154.08.25", model.Unsupported},
+		{"8.10.1", model.Unknown},
 		{"unknown", model.Unknown},
 	} {
 		d := model.Device{Firmware: tc.firmware}
