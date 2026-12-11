@@ -40,6 +40,7 @@ type Client struct {
 	ip          netip.Addr
 	credentials Credentials
 	lastRequest time.Time
+	trustMode   string
 }
 
 func localAddress(ip netip.Addr) bool {
@@ -75,7 +76,12 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	}
 	ip := addrs[0].Unmap()
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}
+	mode := "https_pki"
+	if u.Scheme == "http" {
+		mode = "http_unauthenticated"
+	}
 	if fingerprint != "" {
+		mode = "https_pinned"
 		pin, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
 		if err != nil || len(pin) != sha256.Size {
 			return nil, ErrPinInvalid
@@ -109,7 +115,7 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), u.Port()))
 		},
 	}
-	return &Client{base: u, ip: ip, credentials: credentials, http: &http.Client{
+	return &Client{base: u, ip: ip, credentials: credentials, trustMode: mode, http: &http.Client{
 		Transport: tr, Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect },
 	}}, nil
@@ -117,6 +123,7 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 
 func (c *Client) Close()              { c.http.CloseIdleConnections() }
 func (c *Client) Address() netip.Addr { return c.ip }
+func (c *Client) TrustMode() string   { return c.trustMode }
 
 func (c *Client) resolve(path string) (*url.URL, error) {
 	u, err := url.Parse(path)

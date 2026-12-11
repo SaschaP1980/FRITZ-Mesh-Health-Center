@@ -2,6 +2,9 @@ package webui
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,6 +51,14 @@ func TestHTTPBoundary(t *testing.T) {
 	}
 	if req("POST", "/api/inspect-certificate", host, origin, s.token, `{"data":"AAAA"}`).Code != 400 {
 		t.Fatal("invalid certificate accepted")
+	}
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer fixture.Close()
+	der := fixture.Certificate().Raw
+	hash := sha256.Sum256(der)
+	imported := req("POST", "/api/inspect-certificate", host, origin, s.token, `{"data":"`+base64.StdEncoding.EncodeToString(der)+`"}`)
+	if imported.Code != 200 || !strings.Contains(imported.Body.String(), hex.EncodeToString(hash[:])) {
+		t.Fatal("certificate import route failed")
 	}
 	body := `{"confirmed":true,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`
 	if req("POST", "/api/start", host, "http://evil.test", s.token, body).Code != 403 {

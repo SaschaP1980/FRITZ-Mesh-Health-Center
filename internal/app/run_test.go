@@ -24,7 +24,8 @@ func (m *mock) Address() netip.Addr {
 	}
 	return netip.MustParseAddr("10.123.0.1")
 }
-func (m *mock) Close() {}
+func (m *mock) Close()            {}
+func (m *mock) TrustMode() string { return "https_pinned" }
 func (m *mock) Describe(context.Context) (tr064.DeviceDescription, []byte, error) {
 	if m.fail {
 		return tr064.DeviceDescription{}, nil, tr064.ErrTransport
@@ -214,5 +215,30 @@ func TestLANStatisticsDocumentedArgumentNames(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("documented LAN fields not extracted: %v", want)
+	}
+}
+
+func TestTypedTransportEvidenceSurvivesSanitization(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return nil, tr064.ErrPinMismatch }
+	cfg := Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443", Fingerprint: strings.Repeat("a", 64)}}}
+	r := e.Run(context.Background(), cfg, nil)
+	if len(r.Report.Devices) != 1 || r.Report.Devices[0].Reachability != model.Inaccessible || r.Report.Devices[0].Capabilities[0].ErrorClass != "tls_pin_mismatch" {
+		t.Fatal("typed transport failure lost")
+	}
+	e.Factory = func(context.Context, Target) (Transport, error) { return &mock{}, nil }
+	cfg.Targets[0].Fingerprint = strings.Repeat("a", 64)
+	r = e.Run(context.Background(), cfg, nil)
+	found := false
+	for _, d := range r.Report.Devices {
+		for _, c := range d.Capabilities {
+			if c.Field == "auth_transport" && c.Status == model.VerifiedRead && c.Text != nil && *c.Text == "https_pinned" {
+				found = true
+			}
+		}
+	}
+	b, err := report.JSON(r.Report)
+	if !found || err != nil || strings.Contains(string(b), strings.Repeat("a", 64)) {
+		t.Fatal("trust-mode evidence lost or pin leaked")
 	}
 }

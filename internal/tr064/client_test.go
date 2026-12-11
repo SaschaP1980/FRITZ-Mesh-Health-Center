@@ -3,6 +3,7 @@ package tr064
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -200,11 +202,13 @@ func TestProductionTLSAndDigestBoundaryWithLoopbackFixture(t *testing.T) {
 		return c
 	}
 	s := Service{Type: service, ControlURL: "/upnp/control/deviceinfo", Actions: []Action{{Name: "GetInfo"}}}
-	for _, pin := range []string{"", strings.Repeat("0", 64)} {
-		c := newFixtureClient(pin)
-		if _, _, err := c.Read(ctx, s, "GetInfo"); err == nil {
-			t.Fatal("untrusted TLS accepted")
-		}
+	cUntrusted := newFixtureClient("")
+	if _, _, err := cUntrusted.Read(ctx, s, "GetInfo"); !errors.Is(err, ErrTLSUntrusted) && !errors.Is(err, ErrTLSHostname) && !errors.Is(err, ErrTLSCertificate) {
+		t.Fatalf("untrusted TLS classification: %v", err)
+	}
+	cMismatch := newFixtureClient(strings.Repeat("0", 64))
+	if _, _, err := cMismatch.Read(ctx, s, "GetInfo"); !errors.Is(err, ErrPinMismatch) {
+		t.Fatalf("pin mismatch classification: %v", err)
 	}
 	if challenges.Load() != 0 || authenticated.Load() != 0 {
 		t.Fatal("HTTP reached untrusted peer")
@@ -214,8 +218,11 @@ func TestProductionTLSAndDigestBoundaryWithLoopbackFixture(t *testing.T) {
 	if err != nil || m["NewUpTime"] != "123" || challenges.Load() != 1 || authenticated.Load() != 1 {
 		t.Fatalf("pinned digest read failed: %v", err)
 	}
-	if _, err := c.request(ctx, "GET", "/tr64desc.xml", "", nil, false); err == nil {
-		t.Fatal("redirect accepted")
+	if c.TrustMode() != "https_pinned" {
+		t.Fatal("wrong trust mode")
+	}
+	if _, err := c.request(ctx, "GET", "/tr64desc.xml", "", nil, false); !errors.Is(err, ErrRedirect) {
+		t.Fatalf("redirect classification: %v", err)
 	}
 	if redirects.Load() != 1 || followed.Load() != 0 {
 		t.Fatal("redirect destination reached")
@@ -249,9 +256,34 @@ func TestHTTPFailureClassAndRedirect(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 	h := srv.Client()
-	h.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrTarget }
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirect }
 	c := &Client{base: u, http: h}
 	if _, err := c.request(context.Background(), "GET", "/tr64desc.xml", "", nil, false); err == nil || err.Error() != "http_server_error" {
 		t.Errorf("HTTP failure classification: %v", err)
+	}
+	if _, err := c.request(context.Background(), "GET", "/redirect.xml", "", nil, false); !errors.Is(err, ErrRedirect) {
+		t.Fatalf("redirect classification: %v", err)
+	}
+}
+
+func TestTransportClassFixedVocabulary(t *testing.T) {
+	cases := []struct {
+		input error
+		want  error
+	}{
+		{x509.UnknownAuthorityError{}, ErrTLSUntrusted},
+		{x509.HostnameError{}, ErrTLSHostname},
+		{x509.CertificateInvalidError{}, ErrTLSCertificate},
+		{context.DeadlineExceeded, ErrTimeout},
+		{context.Canceled, context.Canceled},
+		{&net.DNSError{Err: "secret host", Name: "secret.local"}, ErrDNS},
+		{&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, ErrRefused},
+		{&url.Error{Op: "Get", URL: "https://secret.local", Err: ErrPinMismatch}, ErrPinMismatch},
+		{errors.New("secret unknown transport error"), ErrTransport},
+	}
+	for i, tc := range cases {
+		if got := TransportClass(tc.input); got != tc.want {
+			t.Fatalf("case %d: unexpected classification %v", i, got)
+		}
 	}
 }

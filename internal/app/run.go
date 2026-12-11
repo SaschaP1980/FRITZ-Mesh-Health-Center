@@ -65,6 +65,7 @@ type Transport interface {
 	Read(context.Context, tr064.Service, string) (map[string]string, []byte, error)
 	ReadMesh(context.Context, tr064.Service) ([]byte, error)
 	Address() netip.Addr
+	TrustMode() string
 	Close()
 }
 type Factory func(context.Context, Target) (Transport, error)
@@ -273,16 +274,13 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	}
 	d.Reachability = model.VerifiedRead
 	d.Model = discovery.Product(desc.Model)
-	mode := "https_pki"
-	if strings.HasPrefix(t.Endpoint, "http://") {
-		mode = "http_unauthenticated"
-	} else if t.Fingerprint != "" {
-		mode = "https_pinned"
+	mode := c.TrustMode()
+	if mode == "https_pki" || mode == "https_pinned" || mode == "http_unauthenticated" {
+		trust := capability("TR064", "inventory", "auth_transport", model.VerifiedRead, "")
+		trust.Source = "local_policy"
+		trust.Text = &mode
+		d.Capabilities = append(d.Capabilities, trust)
 	}
-	trust := capability("TR064", "inventory", "auth_transport", model.VerifiedRead, "")
-	trust.Source = "local_policy"
-	trust.Text = &mode
-	d.Capabilities = append(d.Capabilities, trust)
 	if desc.UDN != "" {
 		d.ID = discovery.Pseudonym(e.Key, "udn", desc.UDN)
 	}

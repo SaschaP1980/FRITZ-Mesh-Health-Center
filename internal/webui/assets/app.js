@@ -42,6 +42,24 @@ async function request(path,method='GET',body){
 }
 function table(headers,rows){const wrap=node('div',undefined,'scroll'),t=node('table'),thead=node('thead'),hr=node('tr');headers.forEach(x=>hr.append(node('th',x)));thead.append(hr);t.append(thead);const body=node('tbody');rows.forEach(row=>{const tr=node('tr');row.forEach((value,i)=>{const td=node('td',value??'—');if(value==='verified_read')td.className='verified_read';if(value==='error'||value==='inaccessible')td.className='inaccessible';tr.append(td)});body.append(tr)});t.append(body);wrap.append(t);return wrap}
 function stat(label,value){const n=node('div',undefined,'stat');n.append(node('strong',value),node('span',label));return n}
+const diagnosticText={
+ tls_untrusted_root:'Zertifikat nicht vertrauenswürdig. Zertifikat aus der vertrauten Geräteoberfläche importieren.',
+ tls_hostname_mismatch:'Zertifikat passt nicht zum Zielnamen. Endpunkt und unabhängig bestätigtes Gerätezertifikat prüfen.',
+ tls_certificate_invalid:'Zertifikat ungültig oder abgelaufen. Datum und Gerätezertifikat prüfen.',
+ tls_pin_invalid:'Fingerabdruck ungültig. SHA-256 oder Zertifikatsdatei prüfen.',
+ tls_pin_mismatch:'Gerätezertifikat stimmt nicht mit dem bestätigten Fingerabdruck überein. Nicht ungeprüft erneut bestätigen.',
+ tls_handshake_error:'TLS-Handshake fehlgeschlagen.',
+ tcp_connection_refused:'TCP-Verbindung abgewiesen. Lokalen Endpunkt prüfen.',
+ transport_timeout:'Zeitlimit bei der Kommunikation überschritten.',
+ dns_resolution_error:'Lokaler Zielname konnte nicht aufgelöst werden.',
+ http_redirect_denied:'HTTP-Weiterleitung wurde blockiert.',
+ http_client_error:'HTTP-Clientfehler beim Lesezugriff.',
+ http_server_error:'Gerät meldet einen HTTP-Serverfehler.',
+ http_unexpected_status:'Unerwarteter HTTP-Status.',
+ authentication_required_or_rejected:'Lesezugriff nicht autorisiert. Zugangsdaten und vorhandene Berechtigungen prüfen.',
+ target_not_approved:'Ziel oder Lese-Pfad nicht zugelassen.',
+ transport_error:'Nicht näher klassifizierter Transportfehler.'
+};
 function renderLinksAndRadios(ds){
  const labels=new Map(ds.map(d=>[d.id,d.model+' · '+d.id]));
  const links=new Map(),radios=new Map(),interfaces=new Map();
@@ -73,6 +91,7 @@ function render(result){
  for(const d of ds){
   const detail=node('details'),s=node('summary',(d.model||'unknown')+' · '+d.role+' · '+d.reachability+' · '+d.id);
   const b=node('div',undefined,'body');b.append(node('p','Firmware: '+d.firmware+' · Parent: '+(d.parent_id||'—')+' · Uplink: '+d.uplink+' · Evidenz: '+d.parent_evidence,'muted'));
+  const failures=[...new Set((d.capabilities||[]).map(c=>c.error_class).filter(x=>diagnosticText[x]))];for(const code of failures)b.append(node('p',diagnosticText[code]+' ('+code+')','hint'));
   b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class,c.peer_id,c.interface?.mode,c.interface?.band].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
  }
  $('candidates').replaceChildren();
