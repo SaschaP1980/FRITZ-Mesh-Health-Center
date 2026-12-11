@@ -198,3 +198,21 @@ func TestSpeedtestWANFlagsReadOnlyEvidence(t *testing.T) {
 		t.Fatal("documented WAN speedtest flags missing")
 	}
 }
+
+func TestLANStatisticsDocumentedArgumentNames(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	d := model.Device{Firmware: "8.25"}
+	e.extract(&d, "LANEthernetInterfaceConfig", "GetStatistics", "", map[string]string{
+		"NewBytesSent": "1000", "NewBytesReceived": "2000", "NewPacketsSent": "3", "NewPacketsReceived": "4",
+	})
+	clean := report.Sanitize(model.Report{Devices: []model.Device{d}}).Devices[0]
+	want := map[string]float64{"total_bytes_sent": 1000, "total_bytes_received": 2000, "total_packets_sent": 3, "total_packets_received": 4}
+	for _, c := range clean.Capabilities {
+		if v, ok := want[c.Field]; ok && c.Status == model.VerifiedRead && c.Value != nil && *c.Value == v {
+			delete(want, c.Field)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("documented LAN fields not extracted: %v", want)
+	}
+}

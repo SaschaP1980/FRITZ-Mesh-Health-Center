@@ -137,3 +137,13 @@ func TestResponseSizeAndCancellation(t *testing.T) {
 		t.Fatal("cancelled request succeeded")
 	}
 }
+
+func TestLANControlPathMatchesAdvertisedEndpoint(t *testing.T) {
+	const service = "urn:dslforum-org:service:LANEthernetInterfaceConfig:1"
+	if !controlAllowed(service, "/upnp/control/lanethernetifcfg") {
+		t.Fatal("documented LAN service endpoint rejected")
+	}
+	if controlAllowed(service, "/upnp/control/deviceconfig") {
+		t.Fatal("unrelated control endpoint accepted")
+	}
+}
