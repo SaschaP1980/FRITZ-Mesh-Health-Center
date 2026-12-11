@@ -198,7 +198,7 @@ func controlAllowed(service, path string) bool {
 	case "urn:dslforum-org:service:WLANConfiguration:1", "urn:dslforum-org:service:WLANConfiguration:2", "urn:dslforum-org:service:WLANConfiguration:3":
 		return wlanControlPath.MatchString(path)
 	case "urn:dslforum-org:service:LANEthernetInterfaceConfig:1":
-		return path == "/upnp/control/lanethifconfig"
+		return path == "/upnp/control/lanethernetifcfg"
 	case "urn:dslforum-org:service:X_AVM-DE_Speedtest:1":
 		return path == "/upnp/control/x_speedtest"
 	default:

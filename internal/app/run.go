@@ -522,10 +522,15 @@ func (e *Engine) extract(d *model.Device, service, action, instance string, v ma
 	if service == "WLANConfiguration" && action == "GetTotalAssociations" {
 		add("total_associations", "count", "local", "NewTotalAssociations", "")
 	}
-	if (service == "WLANConfiguration" || service == "LANEthernetInterfaceConfig") && action == "GetStatistics" {
-		for _, f := range []struct{ name, unit, dir, key string }{{"total_packets_sent", "packets", "tx", "NewTotalPacketsSent"}, {"total_packets_received", "packets", "rx", "NewTotalPacketsReceived"}, {"total_bytes_sent", "bytes", "tx", "NewTotalBytesSent"}, {"total_bytes_received", "bytes", "rx", "NewTotalBytesReceived"}, {"errors_sent", "count", "tx", "NewErrorsSent"}, {"errors_received", "count", "rx", "NewErrorsReceived"}} {
-			add(f.name, f.unit, f.dir, f.key, "not_goodput")
-		}
+	if service == "WLANConfiguration" && action == "GetStatistics" {
+		add("total_packets_sent", "packets", "tx", "NewTotalPacketsSent", "not_goodput")
+		add("total_packets_received", "packets", "rx", "NewTotalPacketsReceived", "not_goodput")
+	}
+	if service == "LANEthernetInterfaceConfig" && action == "GetStatistics" {
+		add("total_bytes_sent", "bytes", "tx", "NewBytesSent", "not_goodput")
+		add("total_bytes_received", "bytes", "rx", "NewBytesReceived", "not_goodput")
+		add("total_packets_sent", "packets", "tx", "NewPacketsSent", "not_goodput")
+		add("total_packets_received", "packets", "rx", "NewPacketsReceived", "not_goodput")
 	}
 	if service == "X_AVM-DE_Speedtest" && action == "GetInfo" {
 		for _, f := range []struct{ name, key string }{{"enabled_tcp", "NewEnableTcp"}, {"enabled_udp", "NewEnableUdp"}, {"enabled_udp_bidirect", "NewEnableUdpBidirect"}, {"wan_enabled_tcp", "NewWANEnableTcp"}, {"wan_enabled_udp", "NewWANEnableUdp"}} {

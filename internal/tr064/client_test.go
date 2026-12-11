@@ -2,12 +2,16 @@ package tr064
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -145,5 +149,91 @@ func TestLANControlPathMatchesAdvertisedEndpoint(t *testing.T) {
 	}
 	if controlAllowed(service, "/upnp/control/deviceconfig") {
 		t.Fatal("unrelated control endpoint accepted")
+	}
+}
+
+func TestProductionTLSAndDigestBoundaryWithLoopbackFixture(t *testing.T) {
+	const service = "urn:dslforum-org:service:DeviceInfo:1"
+	var challenges, authenticated, redirects, followed atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/upnp/control/deviceinfo":
+			if r.Method != "POST" || r.Header.Get("SOAPAction") != "\""+service+"#GetInfo\"" {
+				t.Error("unexpected SOAP request")
+			}
+			auth := r.Header.Get("Authorization")
+			if auth == "" {
+				challenges.Add(1)
+				w.Header().Set("WWW-Authenticate", `Digest realm="fixture", nonce="test-nonce", algorithm=SHA-256, qop="auth"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			authenticated.Add(1)
+			if !strings.HasPrefix(auth, "Digest ") || !strings.Contains(auth, "qop=auth") || strings.Contains(auth, "fixture-password") {
+				t.Error("unsafe or incorrect authentication header")
+			}
+			w.Write([]byte(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetInfoResponse xmlns:u="` + service + `"><NewUpTime>123</NewUpTime></u:GetInfoResponse></s:Body></s:Envelope>`))
+		case "/tr64desc.xml":
+			redirects.Add(1)
+			http.Redirect(w, r, "/should-not-follow", http.StatusFound)
+		default:
+			followed.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	validPin := hex.EncodeToString(sum[:])
+	ctx := context.Background()
+	newFixtureClient := func(pin string) *Client {
+		t.Helper()
+		c, err := New(ctx, "https://10.123.0.1:49443", Credentials{"fixture-user", "fixture-password"}, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Only the dial target is replaced for this test. All production
+		// TLS, auth, redirect and response checks remain active.
+		c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		t.Cleanup(c.Close)
+		return c
+	}
+	s := Service{Type: service, ControlURL: "/upnp/control/deviceinfo", Actions: []Action{{Name: "GetInfo"}}}
+	for _, pin := range []string{"", strings.Repeat("0", 64)} {
+		c := newFixtureClient(pin)
+		if _, _, err := c.Read(ctx, s, "GetInfo"); err == nil {
+			t.Fatal("untrusted TLS accepted")
+		}
+	}
+	if challenges.Load() != 0 || authenticated.Load() != 0 {
+		t.Fatal("HTTP reached untrusted peer")
+	}
+	c := newFixtureClient(validPin)
+	m, _, err := c.Read(ctx, s, "GetInfo")
+	if err != nil || m["NewUpTime"] != "123" || challenges.Load() != 1 || authenticated.Load() != 1 {
+		t.Fatalf("pinned digest read failed: %v", err)
+	}
+	if _, err := c.request(ctx, "GET", "/tr64desc.xml", "", nil, false); err == nil {
+		t.Fatal("redirect accepted")
+	}
+	if redirects.Load() != 1 || followed.Load() != 0 {
+		t.Fatal("redirect destination reached")
+	}
+}
+
+func TestClientRejectsUnapprovedEndpointBeforeDial(t *testing.T) {
+	ctx := context.Background()
+	for _, endpoint := range []string{"https://192.0.2.1:49443", "https://127.0.0.1:49443", "https://10.123.0.1:443", "https://10.123.0.1:49443/path", "https://user@10.123.0.1:49443"} {
+		if c, err := New(ctx, endpoint, Credentials{}, ""); err == nil {
+			c.Close()
+			t.Fatalf("unapproved endpoint accepted: %s", endpoint)
+		}
+	}
+	if c, err := New(ctx, "http://10.123.0.1:49000", Credentials{"fixture-user", "fixture-password"}, ""); !errors.Is(err, ErrAuth) {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatal("credential downgrade not rejected")
 	}
 }
