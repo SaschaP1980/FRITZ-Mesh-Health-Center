@@ -237,3 +237,21 @@ func TestClientRejectsUnapprovedEndpointBeforeDial(t *testing.T) {
 		t.Fatal("credential downgrade not rejected")
 	}
 }
+
+func TestHTTPFailureClassAndRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect.xml" {
+			http.Redirect(w, r, "/tr64desc.xml", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	h := srv.Client()
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrTarget }
+	c := &Client{base: u, http: h}
+	if _, err := c.request(context.Background(), "GET", "/tr64desc.xml", "", nil, false); err == nil || err.Error() != "http_server_error" {
+		t.Errorf("HTTP failure classification: %v", err)
+	}
+}

@@ -37,3 +37,38 @@ func TestMeshRejectsDuplicates(t *testing.T) {
 		t.Fatal("duplicate accepted")
 	}
 }
+
+func TestModelNormalizationExactKnownAliases(t *testing.T) {
+	for _, raw := range []string{"FRITZ!Box 7590", "FRITZ!Box 7590 (UI)", "AVM FRITZ!Box 7590", "FRITZ!Box  7590"} {
+		if got := Product(raw); got != "FRITZ!Box 7590" {
+			t.Errorf("known product spelling %q normalized to %q", raw, got)
+		}
+	}
+	for _, raw := range []string{"FRITZ!Box 7590 private-name", "FRITZ!Box 7590 192.168.1.1", "unknown"} {
+		if Product(raw) != "unknown" {
+			t.Fatal("unreviewed model accepted")
+		}
+	}
+}
+
+func TestMesh95InvalidChannelContext(t *testing.T) {
+	raw := []byte(`{"schema_version":"9.5","nodes":[{"uid":"master","mesh_role":"master","device_model":"FRITZ!Box 5690 Pro","node_interfaces":[{"uid":"invalid","type":"WLAN","current_channel":0,"channel_utilization":0,"current_channel_info":{"primary_freq":null,"channel_width":"80 MHz"}},{"uid":"valid","type":"WLAN","current_channel":36,"channel_utilization":0,"current_channel_info":{"primary_freq":5180000,"channel_width":"80 MHz"}}]}]}`)
+	m, err := ParseMesh(raw, make([]byte, 32), time.Now())
+	if err != nil || m.Schema != "9.5" || len(m.Devices) != 1 {
+		t.Fatalf("schema: %v", err)
+	}
+	invalid := Pseudonym(make([]byte, 32), "interface", "master|invalid")
+	valid := Pseudonym(make([]byte, 32), "interface", "master|valid")
+	checked := false
+	for _, c := range m.Devices[0].Capabilities {
+		if c.Instance == invalid && c.Status == "verified_read" {
+			t.Errorf("invalid channel context marked verified: %s", c.Field)
+		}
+		if c.Instance == valid && c.Field == "channel_utilization" && c.Status == "verified_read" && c.Value != nil && *c.Value == 0 {
+			checked = true
+		}
+	}
+	if !checked {
+		t.Fatal("valid zero utilization not retained")
+	}
+}
