@@ -1,2 +1,41 @@
-# FRITZ-Mesh-Health-Center
+# FRITZ!Mesh Health Center
+
 Autonomous FRITZ!Mesh monitoring, proactive detection of network performance degradation, topology-aware diagnostics, and controlled self-healing through targeted device recovery. Designed for continuous local operation without dedicated measurement clients at access points.
+
+## Projektziel
+
+Schleichende Verschlechterungen im Heimnetz erkennen und nach Möglichkeit beheben, bevor sie beim Streaming oder bei Videoanrufen auffallen. Ein erreichbarer Access Point ist nicht zwangsläufig leistungsfähig.
+
+Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte selbst überwachen und gezielte Neustarts ausschließlich nach einer definierten Recovery-Policy auslösen (Wartungsfenster oder Benutzerfreigabe). Zusätzliche dauerhaft verfügbare Mess-Clients hinter den Access Points sind keine Voraussetzung.
+
+## Status
+
+**Initialisierung / Phase 0 – Capability Discovery (geplant).** Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
+
+## Geplanter Funktionsumfang
+
+- Dynamische Mesh-Topologie und Geräteinventar
+- Aktives Monitoring (Erreichbarkeit, RTT, Paketverlust, Laufzeitschwankungen)
+- Passive Telemetrie, soweit verfügbar
+- Individuelle Baselines, Trendanalyse und topologiebewusste Fehlerlokalisierung
+- Optionale lokale Nutzdatenmessung über nachgewiesene geräteeigene Messendpunkte
+- Kontrollierte Recovery, Vorher-/Nachher-Messungen und Langzeithistorie
+- Lokale Bedienoberfläche und Benachrichtigungen (geplant)
+
+## Dokumentation
+
+| Datei | Zweck |
+|---|---|
+| [AGENTS.md](AGENTS.md) | Entwicklungs- und Sicherheitsregeln |
+| [ROADMAP.md](ROADMAP.md) | Phasen und Abnahmekriterien |
+| [HANDOVER.md](HANDOVER.md) | Kanonischer aktueller Projektstand |
+| [CHANGELOG.md](CHANGELOG.md) | Änderungshistorie |
+| [Anforderungen](docs/REQUIREMENTS.md) | Bestätigte Ziele und abgeleitete Anforderungen |
+| [Architektur](docs/ARCHITECTURE.md) | Architekturentwurf, Topologie, offene Entscheidungen |
+| [Capability Discovery](docs/CAPABILITY-DISCOVERY.md) | Read-only Untersuchungsplan |
+
+## Betrieb und Datenschutz
+
+Ein zentraler, dauerhaft erreichbarer Monitoring-Host ist vorgesehen; seine Hardware und der Technologie-Stack sind noch nicht beschlossen. Keine Zugangsdaten, unbereinigten Supportdaten, privaten Gerätekennungen oder realen Messdaten in Git speichern. Das Repository ist privat; eine Lizenzentscheidung steht aus.
+
+Herstellerreferenz: [FRITZ! Interfaces](https://fritz.com/en/pages/interfaces).
