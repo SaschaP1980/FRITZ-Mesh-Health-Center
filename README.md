@@ -10,7 +10,13 @@ Das System soll kontinuierlich lokal arbeiten, die vorhandenen FRITZ!-Geräte se
 
 ## Status
 
-**Phase 0 – Capability Discovery (Planung, [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1)).** Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Bestätigter technischer Rahmen: Go 1.27.5, Windows x64, portable EXE ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Implementierung noch nicht freigegeben. Es existiert noch keine ausführbare Anwendung. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
+**Phase 0 – Capability Discovery (Planung, [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1)).** Go, lokales Webinterface und eigenständige Neuentwicklung sind für FMHC-1 freigegeben. Bestätigter technischer Rahmen: Go 1.27.5, Windows x64, portable EXE ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Implementierung autorisiert; v0.1.0 im Work-Path, noch nicht als Release qualifiziert. Unterstützte Schnittstellen, Messwerte, Durchsatzendpunkte und Neustartfähigkeit müssen an den realen Geräten nachgewiesen werden. Keine automatische Recovery aktiviert.
+
+## Capability Explorer v0.1.0 – Entwicklungsstand
+
+Die Anwendung ist für Windows x64 vorgesehen und enthält die lokale Browser-Oberfläche. Nach qualifiziertem Build ZIP entpacken und EXE starten. Ersten Endpunkt als Mesh Master bestätigen. Erkannte weitere Ziele einzeln zur Liste hinzufügen; keine automatische Weitergabe von Zugangsdaten. HTTPS mit regulärer Zertifikatsprüfung oder unabhängig bestätigtem SHA-256-Pin; HTTP nur ohne Zugangsdaten. Kein TLS-Downgrade. Der lokale Benutzerkonfigurationsordner enthält einen stabilen Pseudonymisierungsschlüssel, keine gespeicherten Zugangsdaten.
+
+Der bereinigte JSON-/Markdown-Bericht ist getrennt von lokaler Roh-Evidenz (ausgewählte Originalfelder des Mesh-JSON und lokale Service-Inventare, keine vollständigen SOAP-Antworten). Lokale Roh-Evidenz kann IP-/MAC-Adressen enthalten und darf nicht in Git gelangen. Fehlende Messwerte und nur angebotene Actions bleiben sichtbar. Kein Reboot, keine Dienstaktivierung, kein Lasttest. `--version`, `--no-browser` und `--self-test` sind verfügbare CLI-Modi. Native ICMP-Messung nur für Windows; andere Plattformen melden nicht verfügbar. Tatsächliche Geräteabnahme steht aus.
 
 ## Geplanter Funktionsumfang
 

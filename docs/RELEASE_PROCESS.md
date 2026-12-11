@@ -1,14 +1,14 @@
 # Release Process – initialer Vertrag
 
-Stand 2026-12-11. Adaptiert aus [Lenovo Release Process](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/RELEASE_PROCESS.md) und [Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md). Es existiert noch kein Build-/Release-Workflow, Versionsinput, Candidate-Automation oder Updater in FMHC. Dieses Dokument definiert Grundsätze, keine bereits implementierten Gates. Konkrete automatisierte Verträge nach Stack-Auswahl gesondert freigeben, implementieren und qualifizieren.
+Stand 2026-12-11. Adaptiert aus [Lenovo Release Process](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/RELEASE_PROCESS.md) und [Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md). FMHC-1 enthält im Work-Path einen Versionsinput sowie CI- und manuell auslösbare Release-Qualifikationsworkflows; keine Candidate-Automation oder Updater. Dieses Dokument definiert Grundsätze, keine bereits implementierten Gates. Konkrete automatisierte Verträge nach Stack-Auswahl gesondert freigeben, implementieren und qualifizieren.
 
 ## Freigegebener Rahmen für FMHC-1 (noch nicht implementiert)
 
 Gemäß [Nutzerfreigabe in FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) vom 2026-12-11: exakt versionierte Go-Toolchain 1.27.5, Windows x64, portable EXE mit integriertem Webinterface, SemVer mit erster Zielversion v0.1.0, modulare Repository-Struktur, GitHub Actions für CI/Tests/Release-Qualifikation sowie reproduzierbare ZIP-Artefakte und SHA-256-Prüfsummen.
 
-Der [Toolchain-, Packaging- und CI-Plan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061) konkretisiert mögliche Umsetzungsschritte (unter anderem genaue Build-Metadaten, unabhängige Clean-Builds unter vergleichbaren Bedingungen, ZIP-Integritäts- und Hash-Prüfung, Windows-Native-Smoke und exakte Source-SHA-Zuordnung). Konkrete Workflow-/Packaging-Details werden im autorisierten Work-Path festgelegt und qualifiziert; es existieren noch keine ausführbaren Workflows oder Release-Artefakte. v0.1.0 ist ein Ziel, kein bestehendes Release. Toolchain-Verfügbarkeit und Sicherheitslage beim Start prüfen; bei notwendiger Änderung Freigabe einholen. Die Lizenzfrage bleibt offen.
+Der [Toolchain-, Packaging- und CI-Plan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061) konkretisiert mögliche Umsetzungsschritte (unter anderem genaue Build-Metadaten, unabhängige Clean-Builds unter vergleichbaren Bedingungen, ZIP-Integritäts- und Hash-Prüfung, Windows-Native-Smoke und exakte Source-SHA-Zuordnung). Konkrete Workflow-/Packaging-Details werden im autorisierten Work-Path festgelegt und qualifiziert; die tatsächlichen Workflow-Läufe und Artefakte sind unabhängig zu qualifizieren. v0.1.0 ist ein Ziel, kein bestehendes Release. Toolchain-Verfügbarkeit und Sicherheitslage beim Start prüfen; bei notwendiger Änderung Freigabe einholen. Die Lizenzfrage bleibt offen.
 
-Diese Dokumentationsfreigabe autorisiert weder Implementierung noch Build/Publikation oder Geräteoperationen.
+Die spätere ausdrückliche Implementierungsfreigabe ist im Issue-Body dokumentiert. Keine Geräteoperationen; Lizenzklärung vor Publikation.
 
 ## Entwicklungsabschluss und Veröffentlichung
 

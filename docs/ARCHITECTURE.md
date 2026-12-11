@@ -72,7 +72,7 @@ Am 2026-12-11 vom Projektverantwortlichen ausdrücklich freigegeben, dokumentier
 - Benutzeroberfläche: **lokales Webinterface**.
 - Entwicklungsbasis: **eigenständige Neuentwicklung**, keine Übernahme des bestehenden FRITZ!Box Mesh Ping Monitor Portable.
 
-Die Freigabe gilt für den Capability Explorer (Phase 0), nicht automatisch für alle späteren Phasen. Der übrige technische Entwurf bleibt ein Vorschlag. Keine Implementierungs-, Build- oder Geräteoperationsfreigabe.
+Die Freigabe gilt für den Capability Explorer (Phase 0), nicht automatisch für alle späteren Phasen. Der übrige technische Entwurf bleibt ein Vorschlag. Implementierung von FMHC-1 wurde anschließend am 2026-12-11 ausdrücklich freigegeben; Geräteoperationen bleiben ausgeschlossen.
 
 ## Bestätigte technische Detailentscheidungen für FMHC-1
 
@@ -86,7 +86,7 @@ Am 2026-12-11 vom Projektverantwortlichen freigegeben, mit wörtlichem Nachweis 
 - GitHub Actions für CI, automatisierte Tests und Release-Qualifikation.
 - Reproduzierbare Release-Artefakte als ZIP-Dateien mit SHA-256-Prüfsummen.
 
-Die Detailfreigabe gilt für FMHC-1. Konkrete Modulpfade, Build-Flags, Workflow-Trigger, Dateinamen und weitere Ausführungsdetails des verlinkten Plans bleiben Umsetzungsvorschläge im genehmigten Rahmen. Keine Implementierungs-, Build-, Publikations- oder Geräteoperationsfreigabe.
+Die Detailfreigabe gilt für FMHC-1. Konkrete Modulpfade, Build-Flags, Workflow-Trigger, Dateinamen und weitere Ausführungsdetails des verlinkten Plans bleiben Umsetzungsvorschläge im genehmigten Rahmen. Implementierung/Tests anschließend ausdrücklich freigegeben; technische Veröffentlichung nur nach Qualifikation und geklärter Lizenz; keine Geräteoperationen.
 
 ## Offene technische Entscheidungen
 

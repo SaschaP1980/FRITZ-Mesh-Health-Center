@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- FMHC-1 Work-Path: Capability-Discovery-Quellcode mit read-only TR-064, Mesh-Parser, pseudonymisiertem Bericht, Windows-ICMP, lokaler Weboberfläche und CI/Packaging. Qualifikation und Praxisabnahme noch offen.
 - Sieben technische Detailentscheidungen für FMHC-1 freigegeben und dokumentiert: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Noch keine Implementierungs-/Build-Freigabe.
 - FMHC-1 als Planungs-Issue mit technischer Spezifikation; Nutzerentscheidung für Go, lokales Webinterface und eigenständige Neuentwicklung dokumentiert. Keine Implementierungs- oder Build-Freigabe.
 - Single Entry Point docs/INITIAL_PROMPT.md mit Bootstrap Completion Gate, Markdown-Katalog und GitHub-only Continuity.
@@ -15,6 +16,6 @@
 - Entwicklungs- und Sicherheitsregeln, Handover, projektspezifische .gitignore.
 
 ### Status
-- Reine Dokumentationsinitialisierung; keine ausführbare Software und keine Release-Version.
+- Entwicklungsstand im Work-Path; Ziel v0.1.0, kein veröffentlichtes Release.
 - Keine gerätespezifischen Fähigkeiten praktisch nachgewiesen.
 - Keine Geräte- oder Repository-Konfiguration geändert; keine Recovery aktiviert.

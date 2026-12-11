@@ -1,0 +1,131 @@
+// Package webui serves only an authenticated, loopback-bound local UI.
+package webui
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+)
+
+//go:embed assets/*
+var assets embed.FS
+
+type RunFunc func(context.Context,app.Config,func(app.Progress))app.Result
+
+type state struct{
+	Running bool `json:"running"`
+	Progress app.Progress `json:"progress"`
+	Result *app.Result `json:"result,omitempty"`
+}
+
+type Server struct{
+	host string
+	token string
+	run RunFunc
+	exit func()
+	mu sync.Mutex
+	state state
+	cancel context.CancelFunc
+	stopping bool
+	done chan struct{}
+}
+
+func New(host string,run RunFunc,exit func())(*Server,error){
+	h,p,err:=net.SplitHostPort(host)
+	if err!=nil||h!="127.0.0.1"||p==""||p=="0"||run==nil{return nil,errors.New("loopback_required")}
+	b:=make([]byte,32);if _,err=rand.Read(b);err!=nil{return nil,errors.New("session_random_unavailable")}
+	return &Server{host:host,token:hex.EncodeToString(b),run:run,exit:exit},nil
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter,r *http.Request){
+	w.Header().Set("Cache-Control","no-store")
+	w.Header().Set("X-Content-Type-Options","nosniff")
+	w.Header().Set("X-Frame-Options","DENY")
+	w.Header().Set("Referrer-Policy","no-referrer")
+	w.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	host,_,e:=net.SplitHostPort(r.RemoteAddr)
+	if e!=nil||host!="127.0.0.1"||r.Host!=s.host||r.URL.RawQuery!=""{http.Error(w,"Forbidden",http.StatusForbidden);return}
+	if site:=r.Header.Get("Sec-Fetch-Site");site!=""&&site!="same-origin"&&site!="none"{http.Error(w,"Forbidden",403);return}
+	if r.Method=="POST"&&r.Header.Get("Origin")!="http://"+s.host{http.Error(w,"Forbidden",403);return}
+	if r.Method=="GET" {
+		switch r.URL.Path{
+		case "/":s.asset(w,"index.html","text/html; charset=utf-8");return
+		case "/app.js":s.asset(w,"app.js","text/javascript; charset=utf-8");return
+		case "/style.css":s.asset(w,"style.css","text/css; charset=utf-8");return
+		case "/api/session":writeJSON(w,map[string]string{"token":s.token});return
+		}
+	}
+	if !strings.HasPrefix(r.URL.Path,"/api/"){http.NotFound(w,r);return}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")),[]byte(s.token))!=1{http.Error(w,"Forbidden",403);return}
+	switch r.Method+" "+r.URL.Path{
+	case "GET /api/status":
+		s.mu.Lock();v:=s.state;s.mu.Unlock();writeJSON(w,v)
+	case "POST /api/start":
+		var cfg app.Config
+		if decode(w,r,&cfg)!=nil||app.ValidateConfig(cfg)!=nil{http.Error(w,"Ungültige Eingabe oder Bestätigung fehlt",400);return}
+		if !s.start(cfg){http.Error(w,"Ein Lauf ist bereits aktiv oder die Anwendung wird beendet",409);return}
+		writeJSON(w,map[string]bool{"started":true})
+	case "POST /api/cancel":
+		s.mu.Lock();if s.cancel!=nil{s.cancel()};s.mu.Unlock()
+		writeJSON(w,map[string]bool{"cancel_requested":true})
+	case "POST /api/shutdown":
+		s.mu.Lock();s.stopping=true;if s.cancel!=nil{s.cancel()};s.mu.Unlock()
+		writeJSON(w,map[string]bool{"shutdown":true})
+		if s.exit!=nil{go s.exit()}
+	case "GET /api/export/json","GET /api/export/markdown":
+		res:=s.result();if res==nil{http.Error(w,"Kein Bericht vorhanden",409);return}
+		if r.URL.Path=="/api/export/json"{b,e:=report.JSON(res.Report);if e!=nil{http.Error(w,"Export fehlgeschlagen",500);return};download(w,"fmhc-report.json","application/json",b)}else{download(w,"fmhc-report.md","text/markdown; charset=utf-8",report.Markdown(res.Report))}
+	case "POST /api/export/local":
+		var req struct{Confirmed bool `json:"confirmed"`}
+		if decode(w,r,&req)!=nil||!req.Confirmed{http.Error(w,"Lokale Rohdaten müssen ausdrücklich bestätigt werden",400);return}
+		res:=s.result();if res==nil{http.Error(w,"Kein Bericht vorhanden",409);return}
+		b,e:=json.MarshalIndent(res.Local,"","  ");if e!=nil{http.Error(w,"Export fehlgeschlagen",500);return}
+		download(w,"fmhc-local-private.json","application/json",b)
+	default:http.NotFound(w,r)
+	}
+}
+
+func (s *Server) asset(w http.ResponseWriter,name,ct string){
+	b,e:=assets.ReadFile("assets/"+name);if e!=nil{http.Error(w,"Asset fehlt",500);return}
+	w.Header().Set("Content-Type",ct);w.Write(b)
+}
+func writeJSON(w http.ResponseWriter,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");json.NewEncoder(w).Encode(v)}
+func download(w http.ResponseWriter,name,ct string,b []byte){w.Header().Set("Content-Type",ct);w.Header().Set("Content-Disposition","attachment; filename="+name);w.Write(b)}
+func decode(w http.ResponseWriter,r *http.Request,v any)error{
+	if r.Header.Get("Content-Type")!="application/json"{return errors.New("json_required")}
+	d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,64<<10));d.DisallowUnknownFields()
+	if e:=d.Decode(v);e!=nil{return e}
+	if d.Decode(new(any))!=io.EOF{return errors.New("trailing_data")}
+	return nil
+}
+func (s *Server) start(cfg app.Config)bool{
+	s.mu.Lock();defer s.mu.Unlock()
+	if s.state.Running||s.stopping{return false}
+	ctx,cancel:=context.WithCancel(context.Background())
+	s.cancel=cancel;s.done=make(chan struct{})
+	s.state=state{Running:true,Progress:app.Progress{Total:len(cfg.Targets),Phase:"starting"}}
+	go func(){
+		defer cancel()
+		r:=s.run(ctx,cfg,func(p app.Progress){s.mu.Lock();s.state.Progress=p;s.mu.Unlock()})
+		s.mu.Lock();s.state.Running=false;s.state.Result=&r;s.cancel=nil;close(s.done);s.mu.Unlock()
+	}()
+	return true
+}
+func (s *Server) result()*app.Result{s.mu.Lock();defer s.mu.Unlock();return s.state.Result}
+func (s *Server) Stop(){
+	s.mu.Lock();s.stopping=true;done:=s.done;if s.cancel!=nil{s.cancel()};s.mu.Unlock()
+	if done!=nil{select{case <-done:case <-time.After(4*time.Second):}}
+}

@@ -15,7 +15,7 @@ Stand 2026-12-11. Phasen sind Planungsentwurf; keine Phase implementiert. Überg
 
 ## Nächster Arbeitsschritt
 
-Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 ist in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) spezifiziert. Go, lokales Webinterface und eigenständige Neuentwicklung sowie Go 1.27.5, Windows x64, portable EXE, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256 sind für FMHC-1 freigegeben. Erst nach ausdrücklicher Implementierungsfreigabe entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
+Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 ist in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) spezifiziert. Go, lokales Webinterface und eigenständige Neuentwicklung sowie Go 1.27.5, Windows x64, portable EXE, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256 sind für FMHC-1 freigegeben. Implementierung ausdrücklich freigegeben; laufender Stand siehe Issue-Ledger und Work-Branch. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
 
 ## Offene Entscheidungen
 
