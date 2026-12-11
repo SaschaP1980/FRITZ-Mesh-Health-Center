@@ -433,6 +433,7 @@ func (e *Engine) actionName(s string) string {
 func capability(s, a, f string, st model.Status, err string) model.Capability {
 	return model.Capability{Service: s, Action: a, Field: f, Status: st, ErrorClass: err, Source: "tr064_description", ObservedAt: time.Now().UTC()}
 }
+
 // wlanPacketCounterStatus describes the metric, not the success of the SOAP action.
 // Manufacturer WLANConfiguration §2.27/2.28: packet counters are fixed zero
 // from FRITZ!OS 8.10. Mesh schema documents hardware-prefixed firmware strings.
