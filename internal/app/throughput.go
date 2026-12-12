@@ -17,12 +17,14 @@ import (
 )
 
 const (
-	speedService = "urn:dslforum-org:service:X_AVM-DE_Speedtest:1"
+	speedService  = "urn:dslforum-org:service:X_AVM-DE_Speedtest:1"
 	deviceService = "urn:dslforum-org:service:DeviceInfo:1"
-	speedPort = 4711
+	speedPort     = 4711
 	speedMaxBytes = 16 << 20
-	speedMaxTime = 5 * time.Second
+	speedMaxTime  = 5 * time.Second
 )
+
+var errSpeedTimeLimit = errors.New("speed_time_limit")
 
 func speedEndpoint(v map[string]string) string {
 	switch v["NewEnableTcp"] {
@@ -55,7 +57,7 @@ func (e *Engine) runThroughput(parent context.Context, t Target, r Result, progr
 		if parent.Err() != nil {
 			x.Outcome = "cancelled"
 			out.Report.CompletionStatus = "cancelled"
-		} else if x.Outcome == "complete" && x.ReceiverEvidence == "aggregate_counter_increased" {
+		} else if (x.Outcome == "complete" || x.Outcome == "time_limited") && x.ReceiverEvidence == "aggregate_counter_increased" {
 			out.Report.CompletionStatus = "complete"
 		} else {
 			out.Report.CompletionStatus = "partial"
@@ -193,11 +195,19 @@ func (e *Engine) runThroughput(parent context.Context, t Target, r Result, progr
 	n, elapsed, err := e.ThroughputSend(ctx, addr)
 	x.BytesWritten = n
 	x.WriteSeconds = elapsed.Seconds()
-	if err != nil || n != speedMaxBytes || ctx.Err() != nil {
+	if ctx.Err() != nil || n <= 24 || n > speedMaxBytes || elapsed <= 0 {
 		x.Outcome = "transfer_incomplete"
 		return
 	}
-	x.Outcome = "complete"
+	switch {
+	case err == nil && n == speedMaxBytes:
+		x.Outcome = "complete"
+	case errors.Is(err, errSpeedTimeLimit):
+		x.Outcome = "time_limited"
+	default:
+		x.Outcome = "transfer_incomplete"
+		return
+	}
 	x.ReceiverEvidence = "counter_unavailable"
 	v, err = read(speed, "X_AVM-DE_Speedtest", "GetStatistics", instance)
 	window := time.Since(beforeTime)
@@ -237,7 +247,15 @@ func sendBoundedTCP(parent context.Context, ip netip.Addr) (uint64, time.Duratio
 		return 0, 0, err
 	}
 	defer conn.Close()
-	return writeBoundedTCP(ctx, conn, speedMaxBytes)
+	n, elapsed, err := writeBoundedTCP(ctx, conn, speedMaxBytes)
+	if parent.Err() != nil {
+		return n, elapsed, parent.Err()
+	}
+	// A fixed time budget may end a valid slow transfer. No retry.
+	if ctx.Err() == context.DeadlineExceeded && n > 24 {
+		return n, elapsed, errSpeedTimeLimit
+	}
+	return n, elapsed, err
 }
 
 // Encode the legacy six-word iPerf2 header independently; no reverse flags.
@@ -268,7 +286,10 @@ func writeBoundedTCP(ctx context.Context, conn net.Conn, budget uint64) (uint64,
 	header := legacyHeader(uint32(budget))
 	n, err := conn.Write(header[:])
 	total := uint64(n)
-	if err != nil || n != len(header) {
+	if err != nil {
+		return total, time.Since(start), err
+	}
+	if n != len(header) {
 		return total, time.Since(start), io.ErrShortWrite
 	}
 	buf := make([]byte, 32<<10)
@@ -276,13 +297,23 @@ func writeBoundedTCP(ctx context.Context, conn net.Conn, budget uint64) (uint64,
 		buf[i] = byte('0' + i%10)
 	}
 	for total < budget {
-		if ctx.Err() != nil || !time.Now().Before(deadline) {
-			return total, time.Since(start), context.DeadlineExceeded
+		if ctx.Err() != nil {
+			return total, time.Since(start), ctx.Err()
+		}
+		if !time.Now().Before(deadline) {
+			return total, time.Since(start), errSpeedTimeLimit
 		}
 		chunk := min(uint64(len(buf)), budget-total)
 		n, err = conn.Write(buf[:chunk])
 		total += uint64(n)
-		if err != nil || uint64(n) != chunk {
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				return total, time.Since(start), errSpeedTimeLimit
+			}
+			return total, time.Since(start), err
+		}
+		if uint64(n) != chunk {
 			return total, time.Since(start), io.ErrShortWrite
 		}
 	}

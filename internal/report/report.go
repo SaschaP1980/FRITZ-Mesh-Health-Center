@@ -258,12 +258,12 @@ func Markdown(r model.Report) []byte {
 		}
 	}
 	if t := r.Throughput; t != nil {
-		fmt.Fprintf(&b, "\n## Bounded TCP upload\\n\\nOutcome: %s; port=%d; budget=%d bytes / %d s; written=%d bytes; write interval=%.3f s; receiver evidence=%s.\\n\\n", t.Outcome, t.Port, t.MaxBytes, t.MaxSeconds, t.BytesWritten, t.WriteSeconds, t.ReceiverEvidence)
+		fmt.Fprintf(&b, "\n## Bounded TCP upload\n\nOutcome: %s; port=%d; budget=%d bytes / %d s; written=%d bytes; write interval=%.3f s; receiver evidence=%s.\n\n", t.Outcome, t.Port, t.MaxBytes, t.MaxSeconds, t.BytesWritten, t.WriteSeconds, t.ReceiverEvidence)
 		if t.SenderKbitS != nil {
-			fmt.Fprintf(&b, "Sender socket-write rate: %.2f kbit/s (not receiver goodput).\\n\\n", *t.SenderKbitS)
+			fmt.Fprintf(&b, "Sender socket-write rate: %.2f kbit/s (not receiver goodput).\n\n", *t.SenderKbitS)
 		}
 		if t.ReceiverDeltaBytes != nil && t.ReceiverAggregateKbitS != nil {
-			fmt.Fprintf(&b, "Aggregate receiver counter delta: %d bytes over %.3f s, %.2f kbit/s (not per-flow goodput).\\n\\n", *t.ReceiverDeltaBytes, t.ReceiverWindowSeconds, *t.ReceiverAggregateKbitS)
+			fmt.Fprintf(&b, "Aggregate receiver counter delta: %d bytes over %.3f s, %.2f kbit/s (not per-flow goodput).\n\n", *t.ReceiverDeltaBytes, t.ReceiverWindowSeconds, *t.ReceiverAggregateKbitS)
 		}
 	}
 	b.WriteString("\n## Measurements\n\n| Device | Metric | Status | Attempted | Sent | Received | Timeouts | Errors | Mean RTT (ms) | Loss (%) | Mean adjacent variation (ms) |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")

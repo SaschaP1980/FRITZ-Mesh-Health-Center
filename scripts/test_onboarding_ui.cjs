@@ -114,6 +114,27 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   check(cancelled,'cancel invoked');
   await poll();
   check($('run-status').textContent==='cancelled'&&$('cancel').disabled&&$('result-context').textContent.includes(next),'cancelled run result correctly associated');
+  inputs[1].value='user';inputs[2].value='password';
+  const speed=row.querySelectorAll('button').find(b=>b.textContent==='Durchsatz messen');
+  let loadPosts=0;
+  confirm=()=>false;
+  fetch=async()=>{loadPosts++;throw Error('declined load must not send')};
+  await speed.onclick();
+  check(loadPosts===0&&inputs[2].value==='password','declined throughput keeps credentials and performs no request');
+  confirm=()=>true;
+  const loadID='d'.repeat(32);
+  fetch=async(path,options)=>{
+   if(path==='/api/throughput'){
+    const cfg=JSON.parse(options.body);
+    check(cfg.throughput_only&&cfg.throughput_confirmed&&cfg.confirmed&&cfg.targets.length===1&&!cfg.probe&&!cfg.auth_only,'separately confirmed single target load');
+    loadPosts++;return reply({started:true,run_id:loadID});
+   }
+   check(path==='/api/status','unexpected load request');
+   return reply({running:false,run_id:loadID,result:{report:{run_id:loadID,run_kind:'throughput_test',completion_status:'partial',devices:[],throughput:{outcome:'endpoint_disabled',bytes_written:0,receiver_evidence:'not_tested'}}}});
+  };
+  await speed.onclick();
+  check(loadPosts===1&&$('result-title').textContent==='Begrenzte TCP-Durchsatzmessung','throughput result correlated with correct run');
+  check($('throughput-result').children.some(n=>n.textContent.includes('deaktiviert')),'disabled endpoint explained rather than zero throughput');
  })()`,context);
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

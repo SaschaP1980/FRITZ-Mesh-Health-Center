@@ -56,7 +56,7 @@ def main():
     metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "private_personal_use_only"}, indent=2, sort_keys=True).encode()+b"\n"
     readme = ("FMHC Capability Explorer - Windows x64\n\n"
               "Extract this ZIP; start FRITZ-Mesh-Health-Center.exe. The local browser UI opens on loopback. "
-              "Use only your own confirmed LAN devices; no configuration writes, service activation, reboot or throughput load test. "
+              "Use only your own confirmed LAN devices; no configuration writes, service activation or reboot. Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
               "HTTPS with validated certificate or independently verified SHA-256 pin; HTTP only without credentials. "
               "The private local evidence export may contain IP/MAC addresses and must not be shared. "
               "The sanitized report is separate. Close the application via its Beenden control. "

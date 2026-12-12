@@ -34,8 +34,11 @@ func defaultProfileStore() *profileStore {
 }
 
 func validateProfile(cfg app.Config) error {
-	if cfg.AuthOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed {
+	if cfg.AuthOnly {
 		return errors.New("auth_test_not_a_profile")
+	}
+	if cfg.ThroughputOnly || cfg.ThroughputConfirmed {
+		return errors.New("throughput_test_not_a_profile")
 	}
 	cfg.Confirmed = true // validate shape only; loading never authorizes IO
 	if err := app.ValidateConfig(cfg); err != nil {

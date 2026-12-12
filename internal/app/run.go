@@ -29,13 +29,13 @@ type Target struct {
 	Fingerprint string `json:"fingerprint"`
 }
 type Config struct {
-	Targets   []Target                 `json:"targets"`
-	Confirmed bool                     `json:"confirmed"`
-	Probe     bool                     `json:"probe"`
-	AuthOnly  bool                     `json:"auth_only,omitempty"`
-	ThroughputOnly bool `json:"throughput_only,omitempty"`
-	ThroughputConfirmed bool `json:"throughput_confirmed,omitempty"`
-	Vantage   model.MeasurementContext `json:"measurement_context"`
+	Targets             []Target                 `json:"targets"`
+	Confirmed           bool                     `json:"confirmed"`
+	Probe               bool                     `json:"probe"`
+	AuthOnly            bool                     `json:"auth_only,omitempty"`
+	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
+	ThroughputConfirmed bool                     `json:"throughput_confirmed,omitempty"`
+	Vantage             model.MeasurementContext `json:"measurement_context"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -74,11 +74,11 @@ type Transport interface {
 }
 type Factory func(context.Context, Target) (Transport, error)
 type Engine struct {
-	Key          []byte
-	Version      string
-	SourceCommit string
-	Factory      Factory
-	Echo         probe.Echo
+	Key            []byte
+	Version        string
+	SourceCommit   string
+	Factory        Factory
+	Echo           probe.Echo
 	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 
