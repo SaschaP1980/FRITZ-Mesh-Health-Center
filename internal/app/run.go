@@ -33,6 +33,8 @@ type Config struct {
 	Confirmed bool                     `json:"confirmed"`
 	Probe     bool                     `json:"probe"`
 	AuthOnly  bool                     `json:"auth_only,omitempty"`
+	ThroughputOnly bool `json:"throughput_only,omitempty"`
+	ThroughputConfirmed bool `json:"throughput_confirmed,omitempty"`
 	Vantage   model.MeasurementContext `json:"measurement_context"`
 }
 type LocalInventory struct {
@@ -77,17 +79,21 @@ type Engine struct {
 	SourceCommit string
 	Factory      Factory
 	Echo         probe.Echo
+	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 
 func NewEngine(key []byte, version, commit string) *Engine {
 	return &Engine{Key: key, Version: version, SourceCommit: commit, Factory: func(ctx context.Context, t Target) (Transport, error) {
 		return tr064.New(ctx, t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint)
-	}, Echo: probe.NativeEcho}
+	}, Echo: probe.NativeEcho, ThroughputSend: sendBoundedTCP}
 }
 
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if cfg.ThroughputConfirmed != cfg.ThroughputOnly || cfg.ThroughputOnly && (cfg.AuthOnly || cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://") || cfg.Targets[0].Username == "" || cfg.Targets[0].Password == "") {
+		return errors.New("throughput_requires_confirmed_https_target")
 	}
 	if cfg.AuthOnly && (len(cfg.Targets) != 1 || cfg.Probe || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://")) {
 		return errors.New("auth_test_requires_one_https_target")
@@ -126,6 +132,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	if cfg.AuthOnly {
 		r.Report.RunKind = "authentication_test"
 	}
+	if cfg.ThroughputOnly {
+		r.Report.RunKind = "throughput_test"
+	}
 	r.Report.TargetScope = model.TargetScope{Confirmed: cfg.Confirmed, Requested: len(cfg.Targets)}
 	r.Report.MeasurementContext = model.MeasurementContext{SourceTarget: cfg.Vantage.SourceTarget, Medium: cfg.Vantage.Medium}
 	r.Report.ProbeParameters = model.ProbeParameters{Enabled: cfg.Probe, Count: probe.MaxCount, IntervalMS: int(probe.MinInterval.Milliseconds()), TimeoutMS: probe.TimeoutMilliseconds, PayloadBytes: probe.PayloadBytes}
@@ -150,6 +159,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	if progress == nil {
 		progress = func(Progress) {}
+	}
+	if cfg.ThroughputOnly {
+		return e.runThroughput(ctx, cfg.Targets[0], r, progress)
 	}
 	partial := false
 	seen := map[string]bool{}

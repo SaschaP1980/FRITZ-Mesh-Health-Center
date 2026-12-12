@@ -88,7 +88,15 @@ function addTarget(endpoint='',master=false,initial={},model=''){
   if(!row.pinReady()||!isHTTPS(e.input.value.trim())){row.setRunFeedback('Nicht gestartet: HTTPS-Ziel und eingetragenen Fingerabdruck prüfen.');return}
   await startRun({...authTestConfig(row),confirmed:true},[row],row);
  };
- inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,authButton,feedback,observation,note);
+ const throughputButton=node('button','Durchsatz messen','secondary');throughputButton.type='button';
+ throughputButton.onclick=async()=>{
+  if(running||busy||stopped||!token)return;
+  const t=row.getTarget();
+  if(!row.pinReady()||!isHTTPS(t.endpoint)||!t.username||!t.password){row.setRunFeedback('Nicht gestartet: HTTPS, Zertifikat und vollständige Zugangsdaten erforderlich.');return}
+  if(!confirm('Aktive TCP-Messung für '+t.endpoint+'? Bis zu 16 MiB / 5 Sekunden Datenübertragung (ein Ziel). Kann laufende Verbindungen belasten. Nur bereits aktivierter lokaler Speedtest-Dienst, keine Konfigurationsänderung.'))return;
+  await startRun({targets:[t],confirmed:true,probe:false,throughput_only:true,throughput_confirmed:true,measurement_context:{source_target:0,medium:'unknown'}},[row],row);
+ };
+ inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,authButton,throughputButton,feedback,observation,note);
  row.getTarget=()=>({endpoint:e.input.value.trim(),username:u.input.value,password:p.input.value,fingerprint:f.input.value.trim()});
  row.pinReady=()=>!f.input.value.trim()||pinCheck.checked;
  row.copyCredentials=(user,pass)=>{if(!isHTTPS(e.input.value.trim())||u.input.value||p.input.value)return false;u.input.value=user;p.input.value=pass;return true};
@@ -103,6 +111,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token
 }
 const startErrors={
  confirm_own_network_and_targets:'Mindestens ein eigenes Ziel muss ausgewählt sein.',
+ throughput_requires_confirmed_https_target:'Durchsatzmessung benötigt eine separate Bestätigung, genau ein HTTPS-Ziel und vollständige Zugangsdaten.',
  auth_test_requires_one_https_target:'Der Authentifizierungstest erfordert genau ein HTTPS-Ziel ohne ICMP.',
  measurement_context_invalid:'Messstandort ist ungültig.',
  target_input_invalid:'Endpunkt, Zertifikat oder Eingaben prüfen.',
@@ -117,7 +126,7 @@ async function request(path,method='GET',body,runID=''){
  const r=await fetch(path,options);
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
-  if(path==='/api/start'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
+  if(path==='/api/start'||path==='/api/throughput'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
   const ex=Error(message);ex.httpStatus=r.status;throw ex
  }
  return r;
@@ -189,7 +198,13 @@ function render(result){
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
- $('result-title').textContent=r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('result-title').textContent=r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ const t=r.throughput;
+ $('throughput-result').replaceChildren();
+ if(t){
+  const labels={complete:'TCP-Übertragung abgeschlossen',endpoint_disabled:'TCP-Messdienst deaktiviert',endpoint_not_advertised:'Messdienst nicht angeboten',endpoint_unsafe:'Lokaler Messport oder WAN-Status nicht sicher bestätigt',authentication_unverified:'Authentifizierung nicht verifiziert',preflight_failed:'Vorprüfung fehlgeschlagen',counter_unavailable:'Empfangszähler nicht verfügbar',transfer_incomplete:'Übertragung nicht vollständig',cancelled:'Abgebrochen'};
+  $('throughput-result').append(node('p',labels[t.outcome]||t.outcome,'hint'),table(['Messgröße','Wert'],[['TCP-Bytes an Socket übergeben',t.bytes_written],['Schreibdauer (s)',t.write_seconds??'—'],['Sender-Schreibrate (Mbit/s)',typeof t.sender_kbit_s==='number'?(t.sender_kbit_s/1000).toFixed(2):'—'],['Empfänger-Zählerdifferenz (Bytes)',t.receiver_delta_bytes??'—'],['Empfänger-Messfenster (s)',t.receiver_window_seconds??'—'],['Aggregierte Empfangsrate (Mbit/s)',typeof t.receiver_aggregate_kbit_s==='number'?(t.receiver_aggregate_kbit_s/1000).toFixed(2):'—'],['Empfangsevidenz',t.receiver_evidence]]),node('p','Keine verifizierte Nutzdatenrate eines einzelnen Streams. Empfängerstatistik umfasst ggf. andere Tests und Protokoll-Overhead. Kein Nachweis der maximalen Pfadkapazität.','muted'));
+ }
  $('auth-summary').replaceChildren(table(['Gerät','Authentifizierungsvorprüfung','Unterdrückte Abfragen'],ds.map(d=>[d.model+' · '+d.id,authText(d.auth_preflight),(d.capabilities||[]).filter(c=>['auth_blocked','service_unavailable'].includes(c.limits)).length])));
  renderLinksAndRadios(ds);
  $('devices').replaceChildren();
@@ -232,10 +247,10 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
   }
   currentRun=id;toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
-  $('status').textContent=s.running?(p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+  $('status').textContent=s.running?(p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+authText(s.result.report.devices?.[0]?.auth_preflight));activeRow=null}
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||authText(s.result.report.devices?.[0]?.auth_preflight)));activeRow=null}
   }else hideReport();
   toggle(s.running)
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
@@ -282,11 +297,11 @@ async function startRun(cfg,rows,feedbackRow=null){
  if(lastRun){$('result-context').textContent='Vorheriger Bericht · neuer Start wird geprüft · '+lastRun;$('export-context').textContent=$('result-context').textContent}
  err('');setBusy(true);feedback('Start wird geprüft …');$('status').textContent='Start wird geprüft';
  try{
-  const ack=await(await request('/api/start','POST',cfg)).json();
+  const ack=await(await request(cfg.throughput_only?'/api/throughput':'/api/start','POST',cfg)).json();
   if(stopped||at!==epoch)return;
   if(ack.started!==true||!validRunID(ack.run_id))throw Error('Keine eindeutige Startbestätigung erhalten.');
   rows.forEach(r=>r.clearSecret());currentRun=expectedRun=ack.run_id;priorReportID='';activeRow=feedbackRow;
-  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
+  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.throughput_only?'Durchsatzmessung läuft':cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
  }catch(e){
   if(stopped||at!==epoch)return;
   const rejected=e.httpStatus>=400&&e.httpStatus<500;

@@ -128,7 +128,10 @@ func cleanCapability(c model.Capability) model.Capability {
 // serial numbers, SOAP output maps, or credential fields.
 func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
-	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test")
+	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test", "throughput_test")
+	if out.RunKind == "throughput_test" && r.Throughput != nil {
+		out.Throughput = cleanThroughput(r.Throughput)
+	}
 	out.TargetScope = r.TargetScope
 	out.TargetScope.Authorization = allowed(r.TargetScope.Authorization, "", "explicit_start_request")
 	out.ProbeParameters = r.ProbeParameters
@@ -196,6 +199,10 @@ func Sanitize(r model.Report) model.Report {
 		"Missing, denied or untested capabilities are not healthy or zero-valued measurements.",
 		"Future client Wi-Fi paths without connected clients cannot be directly measured.",
 	}
+	if out.RunKind == "throughput_test" {
+		out.Limitations[0] = "Explicitly confirmed bounded TCP upload experiment; no reboot, configuration write, service activation or counter reset."
+		out.Limitations = append(out.Limitations, "TCP socket-write rate is sender-side, can include buffering and a 24-byte legacy header, and is not receiver goodput. Receiver statistics aggregate incoming speedtest traffic across ports/clients, including possible overhead; no per-flow attribution. Counter reset/wrap or unchanged counters are inconclusive. The finite byte/time budget does not establish maximum capacity. No reverse, UDP, or automatic test.")
+	}
 	if out.RunKind == "authentication_test" {
 		out.Limitations = append(out.Limitations, "Targeted authentication test only: one device description, DeviceInfo service and GetInfo read; no mesh discovery or ICMP.")
 	}
@@ -248,6 +255,15 @@ func Markdown(r model.Report) []byte {
 				auth = fmt.Sprintf("%s; HTTP %d → %d; %s/%s/%s; retry=%t; SOAP=%d", a.Outcome, a.InitialHTTPStatus, a.FinalHTTPStatus, a.Scheme, a.Algorithm, a.QOP, a.RetryAttempted, a.SOAPFaultCode)
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", c.Service, c.Action, c.Field, c.Status, v, c.Unit, c.Direction, c.Source, c.ObservedAt.Format("2006-01-02T15:04:05Z"), c.EvidenceRef, strings.TrimSpace(c.ErrorClass+" "+c.Limits), strings.TrimSpace(c.PeerID+" "+c.LinkMedium), ctx, auth)
+		}
+	}
+	if t := r.Throughput; t != nil {
+		fmt.Fprintf(&b, "\n## Bounded TCP upload\\n\\nOutcome: %s; port=%d; budget=%d bytes / %d s; written=%d bytes; write interval=%.3f s; receiver evidence=%s.\\n\\n", t.Outcome, t.Port, t.MaxBytes, t.MaxSeconds, t.BytesWritten, t.WriteSeconds, t.ReceiverEvidence)
+		if t.SenderKbitS != nil {
+			fmt.Fprintf(&b, "Sender socket-write rate: %.2f kbit/s (not receiver goodput).\\n\\n", *t.SenderKbitS)
+		}
+		if t.ReceiverDeltaBytes != nil && t.ReceiverAggregateKbitS != nil {
+			fmt.Fprintf(&b, "Aggregate receiver counter delta: %d bytes over %.3f s, %.2f kbit/s (not per-flow goodput).\\n\\n", *t.ReceiverDeltaBytes, t.ReceiverWindowSeconds, *t.ReceiverAggregateKbitS)
 		}
 	}
 	b.WriteString("\n## Measurements\n\n| Device | Metric | Status | Attempted | Sent | Received | Timeouts | Errors | Mean RTT (ms) | Loss (%) | Mean adjacent variation (ms) |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")

@@ -148,10 +148,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, info)
-	case "POST /api/start":
+	case "POST /api/start", "POST /api/throughput":
 		var cfg app.Config
 		if decode(w, r, &cfg) != nil {
 			http.Error(w, "target_input_invalid", 400)
+			return
+		}
+		if cfg.ThroughputOnly != (r.URL.Path == "/api/throughput") {
+			http.Error(w, "throughput_requires_confirmed_https_target", 400)
 			return
 		}
 		if err := app.ValidateConfig(cfg); err != nil {
@@ -273,7 +277,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 func startErrorCode(err error) string {
 	switch err.Error() {
-	case "confirm_own_network_and_targets", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
+	case "confirm_own_network_and_targets", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
 		return err.Error()
 	default:
 		return "target_input_invalid"

@@ -123,6 +123,22 @@ type MeasurementContext struct {
 	Provenance   string `json:"provenance,omitempty"`
 }
 
+// ThroughputResult separates socket writes from aggregate device counters.
+// Neither is a verified per-flow receiver goodput or a maximum path capacity.
+type ThroughputResult struct {
+	Outcome string `json:"outcome"`
+	Port int `json:"port"`
+	MaxBytes uint64 `json:"max_bytes"`
+	MaxSeconds int `json:"max_seconds"`
+	BytesWritten uint64 `json:"bytes_written"`
+	WriteSeconds float64 `json:"write_seconds,omitempty"`
+	SenderKbitS *float64 `json:"sender_kbit_s,omitempty"`
+	ReceiverDeltaBytes *uint64 `json:"receiver_delta_bytes,omitempty"`
+	ReceiverWindowSeconds float64 `json:"receiver_window_seconds,omitempty"`
+	ReceiverAggregateKbitS *float64 `json:"receiver_aggregate_kbit_s,omitempty"`
+	ReceiverEvidence string `json:"receiver_evidence"`
+}
+
 type Report struct {
 	SchemaVersion           int                `json:"schema_version"`
 	RunID                   string             `json:"run_id"`
@@ -141,4 +157,5 @@ type Report struct {
 	TargetAttempts          []TargetAttempt    `json:"target_attempts,omitempty"`
 	MeasurementContext      MeasurementContext `json:"measurement_context"`
 	RunKind                 string             `json:"run_kind"`
+	Throughput *ThroughputResult `json:"throughput,omitempty"`
 }
