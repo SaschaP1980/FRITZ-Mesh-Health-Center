@@ -258,7 +258,7 @@ func TestHTTPFailureClassAndRedirect(t *testing.T) {
 	h := srv.Client()
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirect }
 	c := &Client{base: u, http: h}
-	if _, err := c.request(context.Background(), "GET", "/tr64desc.xml", "", nil, false); err == nil || err.Error() != "http_server_error" {
+	if _, err := c.request(context.Background(), "GET", "/tr64desc.xml", "", nil, false); err == nil || err.Error() != "http_service_unavailable" {
 		t.Errorf("HTTP failure classification: %v", err)
 	}
 	if _, err := c.request(context.Background(), "GET", "/redirect.xml", "", nil, false); !errors.Is(err, ErrRedirect) {
@@ -324,5 +324,44 @@ func TestCP14AuthFailureClasses(t *testing.T) {
 				t.Fatalf("want %s/%d, got %s/%d", tc.want, tc.calls, Code(err), calls.Load())
 			}
 		})
+	}
+}
+
+func TestCP14DigestEvidenceAndRetrySuppression(t *testing.T) {
+	var calls, authenticated atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "" {
+			authenticated.Add(1)
+		}
+		w.Header().Set("WWW-Authenticate", `Digest realm="private-realm", nonce="private-nonce", algorithm=SHA-256, qop="auth"`)
+		w.WriteHeader(401)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	c := &Client{base: u, http: srv.Client(), credentials: Credentials{"private-user", "private-password"}}
+	_, err := c.request(context.Background(), "POST", "/test", "", nil, true)
+	d := c.LastAuthentication()
+	if !errors.Is(err, ErrAuthRejected) || d.Outcome != "auth_digest_rejected" || d.InitialHTTPStatus != 401 || d.FinalHTTPStatus != 401 || d.Algorithm != "SHA-256" || d.QOP != "auth" || !d.RetryAttempted {
+		t.Fatalf("unexpected fixed evidence %+v", d)
+	}
+	_, err = c.request(context.Background(), "POST", "/test", "", nil, true)
+	if !errors.Is(err, ErrAuthSuppressed) || c.LastAuthentication().RetryAttempted || calls.Load() != 3 || authenticated.Load() != 1 {
+		t.Fatal("terminal failure allowed another credential retry")
+	}
+}
+
+func TestCP14SOAPFaultNotHTTPUnauthorized(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+		w.Write([]byte(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultstring>private</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>401</errorCode><errorDescription>private</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`))
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	c := &Client{base: u, http: srv.Client()}
+	_, err := c.request(context.Background(), "POST", "/test", "", nil, true)
+	d := c.LastAuthentication()
+	if !errors.Is(err, ErrSOAPFault) || AuthTerminal(err) || d.InitialHTTPStatus != 500 || d.FinalHTTPStatus != 500 || d.SOAPFaultCode != 401 {
+		t.Fatalf("fault conflated with HTTP: %+v", d)
 	}
 }

@@ -23,36 +23,50 @@ type InterfaceContext struct {
 	ChannelContext string   `json:"channel_context"`
 }
 
+// AuthDiagnostic holds fixed classifications only, never raw headers or secrets.
+type AuthDiagnostic struct {
+	Outcome           string `json:"outcome"`
+	InitialHTTPStatus int    `json:"initial_http_status,omitempty"`
+	FinalHTTPStatus   int    `json:"final_http_status,omitempty"`
+	Scheme            string `json:"scheme,omitempty"`
+	Algorithm         string `json:"algorithm,omitempty"`
+	QOP               string `json:"qop,omitempty"`
+	RetryAttempted    bool   `json:"retry_attempted"`
+	SOAPFaultCode     int    `json:"soap_fault_code,omitempty"`
+}
+
 type Capability struct {
-	Service     string            `json:"service"`
-	Action      string            `json:"action"`
-	Field       string            `json:"field,omitempty"`
-	Source      string            `json:"source,omitempty"`
-	Instance    string            `json:"instance,omitempty"`
-	Text        *string           `json:"text,omitempty"`
-	Limits      string            `json:"limits,omitempty"`
-	Status      Status            `json:"status"`
-	Value       *float64          `json:"value,omitempty"`
-	Unit        string            `json:"unit,omitempty"`
-	Direction   string            `json:"direction,omitempty"`
-	ObservedAt  time.Time         `json:"observed_at"`
-	ErrorClass  string            `json:"error_class,omitempty"`
-	EvidenceRef string            `json:"evidence_ref,omitempty"`
-	PeerID      string            `json:"peer_id,omitempty"`
-	LinkMedium  string            `json:"link_medium,omitempty"`
-	Interface   *InterfaceContext `json:"interface,omitempty"`
+	Service        string            `json:"service"`
+	Action         string            `json:"action"`
+	Field          string            `json:"field,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	Instance       string            `json:"instance,omitempty"`
+	Text           *string           `json:"text,omitempty"`
+	Limits         string            `json:"limits,omitempty"`
+	Status         Status            `json:"status"`
+	Value          *float64          `json:"value,omitempty"`
+	Unit           string            `json:"unit,omitempty"`
+	Direction      string            `json:"direction,omitempty"`
+	ObservedAt     time.Time         `json:"observed_at"`
+	ErrorClass     string            `json:"error_class,omitempty"`
+	EvidenceRef    string            `json:"evidence_ref,omitempty"`
+	PeerID         string            `json:"peer_id,omitempty"`
+	LinkMedium     string            `json:"link_medium,omitempty"`
+	Interface      *InterfaceContext `json:"interface,omitempty"`
+	Authentication *AuthDiagnostic   `json:"authentication,omitempty"`
 }
 
 type Device struct {
-	ID             string       `json:"id"`
-	Model          string       `json:"model"`
-	Firmware       string       `json:"firmware"`
-	Role           string       `json:"role"`
-	Reachability   Status       `json:"reachability"`
-	ParentID       string       `json:"parent_id,omitempty"`
-	Uplink         string       `json:"uplink"`
-	ParentEvidence string       `json:"parent_evidence"`
-	Capabilities   []Capability `json:"capabilities"`
+	ID             string          `json:"id"`
+	Model          string          `json:"model"`
+	Firmware       string          `json:"firmware"`
+	Role           string          `json:"role"`
+	Reachability   Status          `json:"reachability"`
+	ParentID       string          `json:"parent_id,omitempty"`
+	Uplink         string          `json:"uplink"`
+	ParentEvidence string          `json:"parent_evidence"`
+	Capabilities   []Capability    `json:"capabilities"`
+	AuthPreflight  *AuthDiagnostic `json:"auth_preflight,omitempty"`
 }
 
 type Measurement struct {
@@ -125,4 +139,5 @@ type Report struct {
 	MeshSchemaCompatibility string             `json:"mesh_schema_compatibility,omitempty"`
 	TargetAttempts          []TargetAttempt    `json:"target_attempts,omitempty"`
 	MeasurementContext      MeasurementContext `json:"measurement_context"`
+	RunKind                 string             `json:"run_kind"`
 }

@@ -66,6 +66,9 @@ func TransportClass(err error) error {
 
 // AccessError identifies failures before a valid application response.
 func AccessError(err error) bool {
+	if AuthTerminal(err) && !errors.Is(err, ErrHTTPUnavailable) {
+		return true
+	}
 	for _, e := range []error{ErrTarget, ErrTransport, ErrAuth, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect} {
 		if errors.Is(err, e) {
 			return true
@@ -76,7 +79,7 @@ func AccessError(err error) bool {
 
 // Code returns a safe error vocabulary for sanitized reports.
 func Code(err error) string {
-	for _, e := range []error{ErrTarget, ErrTransport, ErrResponse, ErrAuth, ErrDenied, ErrLimit, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect, ErrHTTPClient, ErrHTTPServer, ErrHTTPUnexpected} {
+	for _, e := range []error{ErrTarget, ErrTransport, ErrResponse, ErrAuth, ErrDenied, ErrLimit, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect, ErrHTTPClient, ErrHTTPServer, ErrHTTPUnexpected, ErrHTTPUnauthorized, ErrAuthMissing, ErrAuthUnsupported, ErrAuthChallenge, ErrAuthRejected, ErrAuthSuppressed, ErrHTTPForbidden, ErrHTTPUnavailable, ErrSOAPFault, ErrSOAPUnauthorized} {
 		if errors.Is(err, e) {
 			return e.Error()
 		}

@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 )
 
 const maxBody = 4 << 20
@@ -41,6 +43,8 @@ type Client struct {
 	credentials Credentials
 	lastRequest time.Time
 	trustMode   string
+	lastAuth    *model.AuthDiagnostic
+	authBlocked bool
 }
 
 func localAddress(ip netip.Addr) bool {
@@ -172,7 +176,24 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	return c.http.Do(req)
 }
 
-func (c *Client) request(ctx context.Context, method, path, soapAction string, payload []byte, auth bool) ([]byte, error) {
+func (c *Client) request(ctx context.Context, method, path, soapAction string, payload []byte, auth bool) (_ []byte, resultErr error) {
+	var diagnostic *model.AuthDiagnostic
+	if auth {
+		diagnostic = &model.AuthDiagnostic{Outcome: "not_tested"}
+		c.lastAuth = diagnostic
+		defer func() {
+			if resultErr != nil {
+				diagnostic.Outcome = Code(resultErr)
+				if AuthTerminal(resultErr) {
+					c.authBlocked = true
+				}
+			} else if diagnostic.RetryAttempted {
+				diagnostic.Outcome = "digest_http_200"
+			} else {
+				diagnostic.Outcome = "http_200_without_challenge"
+			}
+		}()
+	}
 	u, err := c.resolve(path)
 	if err != nil {
 		return nil, err
@@ -196,26 +217,67 @@ func (c *Client) request(ctx context.Context, method, path, soapAction string, p
 	if err != nil {
 		return nil, TransportClass(err)
 	}
-	if res.StatusCode == http.StatusUnauthorized && auth && c.credentials.Username != "" {
-		challenge := res.Header.Get("WWW-Authenticate")
+	if diagnostic != nil {
+		diagnostic.InitialHTTPStatus = res.StatusCode
+		diagnostic.FinalHTTPStatus = res.StatusCode
+		diagnostic.Scheme = "none"
+	}
+	if res.StatusCode == http.StatusUnauthorized && auth {
+		challenge, challengeErr := chooseDigest(res.Header.Values("WWW-Authenticate"), diagnostic)
 		res.Body.Close()
+		if c.authBlocked {
+			return nil, ErrAuthSuppressed
+		}
+		if c.credentials.Username == "" || c.credentials.Password == "" {
+			return nil, ErrAuthMissing
+		}
+		if c.base.Scheme != "https" {
+			return nil, ErrAuth
+		}
+		if challengeErr != nil {
+			return nil, challengeErr
+		}
 		req, err = makeRequest()
 		if err != nil {
 			return nil, err
 		}
 		header, err := digestHeader(challenge, method, u.RequestURI(), c.credentials)
 		if err != nil {
-			return nil, ErrAuth
+			return nil, ErrAuthChallenge
 		}
 		req.Header.Set("Authorization", header)
+		diagnostic.RetryAttempted = true
+		diagnostic.FinalHTTPStatus = 0
 		res, err = c.do(req)
 		if err != nil {
 			return nil, TransportClass(err)
 		}
+		diagnostic.FinalHTTPStatus = res.StatusCode
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 401 || res.StatusCode == 403 {
-		return nil, ErrAuth
+	switch res.StatusCode {
+	case http.StatusUnauthorized:
+		if diagnostic != nil && diagnostic.RetryAttempted {
+			return nil, ErrAuthRejected
+		}
+		return nil, ErrHTTPUnauthorized
+	case http.StatusForbidden:
+		return nil, ErrHTTPForbidden
+	case http.StatusServiceUnavailable:
+		return nil, ErrHTTPUnavailable
+	}
+	if auth && res.StatusCode == http.StatusInternalServerError {
+		body, readErr := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+		if readErr != nil {
+			return nil, TransportClass(readErr)
+		}
+		if len(body) > maxBody {
+			return nil, ErrLimit
+		}
+		if fault := c.classifySOAPFault(body); fault != nil {
+			return nil, fault
+		}
+		return nil, ErrHTTPServer
 	}
 	if res.StatusCode != 200 {
 		switch {

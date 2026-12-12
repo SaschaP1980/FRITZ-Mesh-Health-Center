@@ -108,6 +108,7 @@ func (c *Client) DescribeService(ctx context.Context, s Service) ([]Action, []by
 }
 
 func (c *Client) Read(ctx context.Context, s Service, action string) (map[string]string, []byte, error) {
+	c.lastAuth = nil
 	if !ReadAllowed(s.Type, action) {
 		return nil, nil, ErrDenied
 	}
@@ -135,7 +136,19 @@ func (c *Client) Read(ctx context.Context, s Service, action string) (map[string
 	if err != nil {
 		return nil, nil, err
 	}
+	if fault := c.classifySOAPFault(data); fault != nil {
+		return nil, nil, fault
+	}
 	v, err := parseResponse(data, s.Type, action)
+	if c.lastAuth != nil {
+		if err != nil {
+			c.lastAuth.Outcome = Code(err)
+		} else if c.lastAuth.RetryAttempted {
+			c.lastAuth.Outcome = "digest_read_verified"
+		} else {
+			c.lastAuth.Outcome = "read_without_challenge"
+		}
+	}
 	return v, data, err
 }
 
