@@ -370,3 +370,16 @@ func TestCP14AuthOnlyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCP14AuthEvidenceSanitization(t *testing.T) {
+	d := &model.AuthDiagnostic{Outcome: "private-user", Scheme: "private-realm", Algorithm: "private-nonce", QOP: "private-password", InitialHTTPStatus: 123456, FinalHTTPStatus: 401, SOAPFaultCode: 123456}
+	r := model.Report{Devices: []model.Device{{AuthPreflight: d, Capabilities: []model.Capability{{Authentication: d}}}}}
+	b, err := report.JSON(r)
+	if err != nil || strings.Contains(string(b), "private-") || strings.Contains(string(b), "123456") {
+		t.Fatal("raw authentication data leaked")
+	}
+	v := report.Sanitize(r).Devices[0].AuthPreflight
+	if v.FinalHTTPStatus != 401 || v.Outcome != "unknown" {
+		t.Fatal("fixed authentication evidence lost")
+	}
+}

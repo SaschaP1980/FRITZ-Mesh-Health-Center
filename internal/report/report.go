@@ -49,6 +49,30 @@ func identifier(s string, values ...string) string {
 	return allowed(s, values...)
 }
 
+func cleanAuthentication(a *model.AuthDiagnostic) *model.AuthDiagnostic {
+	if a == nil {
+		return nil
+	}
+	v := &model.AuthDiagnostic{
+		Outcome: allowed(a.Outcome, "not_tested", "not_advertised", "read_authentication_unknown", "digest_read_verified", "read_without_challenge", "digest_http_200", "http_200_without_challenge", "authentication_required_or_rejected", "http_unauthorized", "auth_credentials_missing", "auth_challenge_unsupported", "auth_challenge_invalid", "auth_digest_rejected", "auth_retry_suppressed", "http_forbidden", "http_service_unavailable", "soap_fault", "soap_not_authorized", "invalid_response", "action_not_allowlisted", "target_not_approved", "transport_error", "transport_timeout", "cancelled", "budget_exceeded", "response_limit", "http_client_error", "http_server_error", "http_unexpected_status", "http_redirect_denied", "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_handshake_error", "tls_pin_invalid", "tls_pin_mismatch", "tcp_connection_refused", "dns_resolution_error"),
+		Scheme: allowed(a.Scheme, "", "none", "digest", "other"),
+		Algorithm: allowed(a.Algorithm, "", "MD5", "SHA-256", "unsupported"),
+		QOP: allowed(a.QOP, "", "none", "auth", "unsupported"),
+		RetryAttempted: a.RetryAttempted,
+	}
+	if a.InitialHTTPStatus >= 100 && a.InitialHTTPStatus <= 599 {
+		v.InitialHTTPStatus = a.InitialHTTPStatus
+	}
+	if a.FinalHTTPStatus >= 100 && a.FinalHTTPStatus <= 599 {
+		v.FinalHTTPStatus = a.FinalHTTPStatus
+	}
+	switch a.SOAPFaultCode {
+	case 401, 402, 501, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612:
+		v.SOAPFaultCode = a.SOAPFaultCode
+	}
+	return v
+}
+
 func cleanCapability(c model.Capability) model.Capability {
 	x := model.Capability{
 		Service: identifier(c.Service, "MeshTopology", "DeviceInfo", "DeviceConfig", "Hosts", "WLANConfiguration", "LANEthernetInterfaceConfig", "X_AVM-DE_Speedtest", "TR064", "Probe", "Throughput"),
@@ -58,8 +82,9 @@ func cleanCapability(c model.Capability) model.Capability {
 		Status:  status(c.Status), ObservedAt: c.ObservedAt.UTC(),
 		Unit:       allowed(c.Unit, "", "kbit/s", "percent", "channel", "kHz", "dBm", "dB", "seconds", "count", "bytes", "packets", "packets/s", "port"),
 		Direction:  allowed(c.Direction, "", "rx", "tx", "local"),
-		ErrorClass: allowed(c.ErrorClass, "", "target_not_approved", "transport_error", "invalid_response", "authentication_required_or_rejected", "action_not_allowlisted", "response_limit", "cancelled", "budget_exceeded", "not_advertised", "mesh_schema_invalid", "identity_conflict", "unsupported_protocol", "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_handshake_error", "tls_pin_invalid", "tls_pin_mismatch", "transport_timeout", "tcp_connection_refused", "dns_resolution_error", "http_redirect_denied", "http_client_error", "http_server_error", "http_unexpected_status"),
-		Limits:     allowed(c.Limits, "", "management_plane_only", "not_goodput", "historical_speedtest_only", "not_executed", "unknown_semantics", "not_advertised", "content_withheld", "no_load_test", "not_verified_on_device", "firmware_counter_unavailable", "firmware_unknown", "channel_context_unknown", "conflicting_link_evidence"),
+		ErrorClass: allowed(c.ErrorClass, "", "target_not_approved", "transport_error", "invalid_response", "authentication_required_or_rejected", "action_not_allowlisted", "response_limit", "cancelled", "budget_exceeded", "not_advertised", "mesh_schema_invalid", "identity_conflict", "unsupported_protocol", "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_handshake_error", "tls_pin_invalid", "tls_pin_mismatch", "transport_timeout", "tcp_connection_refused", "dns_resolution_error", "http_redirect_denied", "http_client_error", "http_server_error", "http_unexpected_status", "http_unauthorized", "auth_credentials_missing", "auth_challenge_unsupported", "auth_challenge_invalid", "auth_digest_rejected", "auth_retry_suppressed", "http_forbidden", "http_service_unavailable", "soap_fault", "soap_not_authorized"),
+		Limits:     allowed(c.Limits, "", "management_plane_only", "not_goodput", "historical_speedtest_only", "not_executed", "unknown_semantics", "not_advertised", "content_withheld", "no_load_test", "not_verified_on_device", "firmware_counter_unavailable", "firmware_unknown", "channel_context_unknown", "conflicting_link_evidence", "auth_blocked", "service_unavailable", "preflight_already_attempted"),
+		Authentication: cleanAuthentication(c.Authentication),
 	}
 	if c.Instance != "" {
 		x.Instance = id(c.Instance)
@@ -103,6 +128,7 @@ func cleanCapability(c model.Capability) model.Capability {
 // serial numbers, SOAP output maps, or credential fields.
 func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
+	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test")
 	out.TargetScope = r.TargetScope
 	out.ProbeParameters = r.ProbeParameters
 	out.MeasurementContext = model.MeasurementContext{Medium: "unknown", Provenance: "unknown"}
@@ -137,6 +163,7 @@ func Sanitize(r model.Report) model.Report {
 	}
 	for _, d := range r.Devices {
 		v := model.Device{ID: id(d.ID), Model: discovery.Product(d.Model), Firmware: discovery.Firmware(d.Firmware), Role: allowed(d.Role, "master", "slave", "manual", "unknown"), Reachability: status(d.Reachability), Uplink: allowed(d.Uplink, "LAN", "WLAN", "PLC", "unknown"), ParentEvidence: allowed(d.ParentEvidence, "mesh_master", "inferred_unique_shortest_path", "ambiguous", "unknown", "identity_conflict")}
+		v.AuthPreflight = cleanAuthentication(d.AuthPreflight)
 		if d.ParentID != "" {
 			v.ParentID = id(d.ParentID)
 		}
@@ -158,6 +185,8 @@ func Sanitize(r model.Report) model.Report {
 	out.Limitations = []string{
 		"Read-only discovery; no reboot, configuration write, service activation or throughput load test.",
 		"Management-plane ICMP and reported link rates are not application goodput.",
+		"Successful reads without a Digest challenge do not prove credential acceptance. Digest rejection does not establish whether credentials, rights or server compatibility caused it.",
+		"After terminal authentication failure, further protected reads are not tested; HTTP 503 stops remaining SOAP reads for that target. Service descriptions and ICMP remain independent.",
 		"ICMP to a resolved private address does not verify its device identity. Snapshot-address-only correlations are not authenticated identities.",
 		"Measurement attachment is owner-declared, not a verified forwarding path.",
 		"Mesh parent relationships are inferred from connected graph paths, not independently verified.",
@@ -165,6 +194,9 @@ func Sanitize(r model.Report) model.Report {
 		"Schema 9.5 uses observed compatible fields only; full manufacturer schema compatibility is not asserted.",
 		"Missing, denied or untested capabilities are not healthy or zero-valued measurements.",
 		"Future client Wi-Fi paths without connected clients cannot be directly measured.",
+	}
+	if out.RunKind == "authentication_test" {
+		out.Limitations = append(out.Limitations, "Targeted authentication test only: one device description, DeviceInfo service and GetInfo read; no mesh discovery or ICMP.")
 	}
 	if r.CompletionStatus != "complete" {
 		out.Limitations = append(out.Limitations, "The run is partial, failed or cancelled; unobserved values remain unknown.")
@@ -178,7 +210,7 @@ func Markdown(r model.Report) []byte {
 	r = Sanitize(r)
 	var b strings.Builder
 	fmt.Fprintf(&b, "# FMHC Capability Discovery\n\nVersion: %s · Source: %s\n\nRun: %s · Status: %s · Mesh schema: %s\n\n", r.ToolVersion, r.SourceCommit, r.RunID, r.CompletionStatus, r.MeshSchema)
-	fmt.Fprintf(&b, "Mesh schema coverage: %s\n\n", r.MeshSchemaCompatibility)
+	fmt.Fprintf(&b, "Run kind: %s · Mesh schema coverage: %s\n\n", r.RunKind, r.MeshSchemaCompatibility)
 	fmt.Fprintf(&b, "Started: %s · Ended: %s\n\n", r.StartedAt.Format("2006-01-02T15:04:05Z"), r.EndedAt.Format("2006-01-02T15:04:05Z"))
 	s := r.TargetScope
 	fmt.Fprintf(&b, "Target scope: confirmed=%t, requested=%d, attempted=%d; mesh snapshot=%t, directly verified members=%d/%d.\n\n", s.Confirmed, s.Requested, s.Attempted, s.MeshSnapshotAvailable, s.DirectlyVerifiedMeshMembers, s.MeshMembers)
@@ -194,7 +226,11 @@ func Markdown(r model.Report) []byte {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", d.ID, d.Model, d.Firmware, d.Role, d.ParentID, d.Uplink, d.ParentEvidence, d.Reachability)
 	}
 	for _, d := range r.Devices {
-		fmt.Fprintf(&b, "\n## %s\n\n| Service | Action | Field | Status | Value | Unit | Direction | Source | Observed (UTC) | Evidence | Error / limits | Peer / medium | Interface / radio |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n", d.ID)
+		fmt.Fprintf(&b, "\n## %s\n\n", d.ID)
+		if a := d.AuthPreflight; a != nil {
+			fmt.Fprintf(&b, "Authentication preflight: %s; HTTP %d → %d; scheme=%s algorithm=%s qop=%s retry attempted=%t SOAP fault=%d. Zero status/fault means no observed code.\n\n", a.Outcome, a.InitialHTTPStatus, a.FinalHTTPStatus, a.Scheme, a.Algorithm, a.QOP, a.RetryAttempted, a.SOAPFaultCode)
+		}
+		fmt.Fprintf(&b, "| Service | Action | Field | Status | Value | Unit | Direction | Source | Observed (UTC) | Evidence | Error / limits | Peer / medium | Interface / radio | Authentication |\n|---|---|---|---|---|---|---|---|---|---|---|---|---||---|\n")
 		for _, c := range d.Capabilities {
 			v := "—"
 			if c.Value != nil {
@@ -206,7 +242,11 @@ func Markdown(r model.Report) []byte {
 			if c.Interface != nil {
 				ctx = strings.Join([]string{c.Interface.ID, c.Interface.Mode, c.Interface.Band, c.Interface.ChannelContext, strings.Join(c.Interface.RadioIDs, ", ")}, " / ")
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", c.Service, c.Action, c.Field, c.Status, v, c.Unit, c.Direction, c.Source, c.ObservedAt.Format("2006-01-02T15:04:05Z"), c.EvidenceRef, strings.TrimSpace(c.ErrorClass+" "+c.Limits), strings.TrimSpace(c.PeerID+" "+c.LinkMedium), ctx)
+			auth := ""
+			if a := c.Authentication; a != nil {
+				auth = fmt.Sprintf("%s; HTTP %d → %d; %s/%s/%s; retry=%t; SOAP=%d", a.Outcome, a.InitialHTTPStatus, a.FinalHTTPStatus, a.Scheme, a.Algorithm, a.QOP, a.RetryAttempted, a.SOAPFaultCode)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", c.Service, c.Action, c.Field, c.Status, v, c.Unit, c.Direction, c.Source, c.ObservedAt.Format("2006-01-02T15:04:05Z"), c.EvidenceRef, strings.TrimSpace(c.ErrorClass+" "+c.Limits), strings.TrimSpace(c.PeerID+" "+c.LinkMedium), ctx, auth)
 		}
 	}
 	b.WriteString("\n## Measurements\n\n| Device | Metric | Status | Attempted | Sent | Received | Timeouts | Errors | Mean RTT (ms) | Loss (%) | Mean adjacent variation (ms) |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
