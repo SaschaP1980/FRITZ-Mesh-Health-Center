@@ -160,7 +160,7 @@ func TestThroughputTimeLimit(t *testing.T) {
 	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
 	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
 	e.ThroughputSend = func(context.Context, netip.Addr) (uint64, time.Duration, error) {
-		return 1000000, 5*time.Second, errSpeedTimeLimit
+		return 1000000, 5 * time.Second, errSpeedTimeLimit
 	}
 	r := e.Run(context.Background(), speedConfig(), nil)
 	if r.Report.Throughput == nil || r.Report.Throughput.Outcome != "time_limited" || r.Report.Throughput.SenderKbitS == nil || *r.Report.Throughput.SenderKbitS != 1600 {
@@ -195,6 +195,13 @@ func TestBoundedStreamCancellation(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, _, err := writeBoundedTCP(ctx, client, 65536); done <- err }()
+	if err := server.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var header [24]byte
+	if _, err := io.ReadFull(server, header[:]); err != nil {
+		t.Fatal("writer did not start", err)
+	}
 	cancel()
 	select {
 	case err := <-done:
@@ -208,5 +215,54 @@ func TestBoundedStreamCancellation(t *testing.T) {
 		if _, _, err := sendBoundedTCP(context.Background(), netip.MustParseAddr(address)); !errors.Is(err, tr064.ErrTarget) {
 			t.Fatal("non-private-IPv4 target accepted")
 		}
+	}
+}
+
+func TestBoundedRealLoopbackStream(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	const budget = 1 << 20
+	received := make(chan int64, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			received <- -1
+			return
+		}
+		defer conn.Close()
+		if conn.SetReadDeadline(time.Now().Add(3*time.Second)) != nil {
+			received <- -1
+			return
+		}
+		n, err := io.Copy(io.Discard, io.LimitReader(conn, budget+1))
+		if err != nil {
+			received <- -1
+			return
+		}
+		received <- n
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "tcp4", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	n, _, err := writeBoundedTCP(ctx, conn, budget)
+	conn.Close()
+	if err != nil || n != budget {
+		t.Fatal("loopback write failed", n, err)
+	}
+	select {
+	case n := <-received:
+		if n != budget {
+			t.Fatal("loopback receiver byte count mismatch", n)
+		}
+	case <-ctx.Done():
+		t.Fatal("loopback receiver timed out")
 	}
 }
