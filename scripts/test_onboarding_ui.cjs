@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
- constructor(tag){this.tagName=tag;this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classList={add(){},remove(){}}}
+ constructor(tag){this.tagName=tag;this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x)}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];if(this.tagName==='select')this._value='0';this.append(...nodes)}
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}}
@@ -47,12 +47,52 @@ check(!slave.getTarget().username&&!slave.getTarget().password&&!slave.getTarget
 check(currentConfig().measurement_context.source_target===0,'target edit invalidates old attachment');
 addTarget('http://10.123.0.4:49000');$('share-credentials').onclick();
 check(!targetRows()[2].getTarget().password,'HTTP never receives shared credentials');
-$('confirm').checked=true;toggle(false);check(!$('start').disabled,'confirmed run ready');setBusy(true);check($('start').disabled,'busy prevents discovery');setBusy(false);
+toggle(false);check(!$('start').disabled,'run ready without ownership checkbox');setBusy(true);check($('start').disabled,'busy prevents discovery');setBusy(false);
 check(!currentConfig().targets[1].fingerprint,'no observation trust propagation');
 const authCfg=authTestConfig(slave);
+check(!currentConfig().confirmed&&!authCfg.confirmed,'config assembly never authorizes a run');
 check(authCfg.auth_only&&authCfg.targets.length===1&&authCfg.targets[0].endpoint===slave.getTarget().endpoint&&!authCfg.probe&&authCfg.measurement_context.source_target===0,'targeted auth mode scope');
 check(authText({outcome:'auth_digest_rejected',initial_http_status:401,final_http_status:401,retry_attempted:true,scheme:'digest',algorithm:'SHA-256',qop:'auth'}).includes('401 → 401'),'auth diagnostic display');
 check(authText({outcome:'read_without_challenge'}).includes('nicht geprüft'),'public read not mislabeled authenticated');
 `,context);
 assert.equal(elements.get('targets').children.length,3);
-console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
+assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), /id="confirm"/);
+(async()=>{
+ await vm.runInContext(`(async()=>{
+  const check=(v,m)=>{if(!v)throw Error(m)};
+  const reply=(data,status=200)=>({ok:status===200,status,json:async()=>data,text:async()=>String(data)});
+  const id='a'.repeat(32),old='b'.repeat(32),row=targetRows()[1],inputs=row.querySelectorAll('input');
+  const button=row.querySelectorAll('button').find(b=>b.textContent==='Authentifizierung testen');
+  const oldReport={report:{run_id:old,completion_status:'complete',devices:[]}};
+  fetch=async()=>reply({running:false,run_id:old,result:oldReport});
+  await poll();
+  inputs[2].value='password';
+  let posts=0,modals=0;confirm=()=>{modals++;return false};
+  fetch=async()=>{posts++;return reply({},400)};
+  await button.onclick();
+  check(posts===0&&inputs[2].value==='password','missing credential pair rejected locally and preserved');
+  inputs[1].value='user';
+  let resolvePoll;
+  fetch=(path,options)=>{
+   if(path==='/api/status')return new Promise(resolve=>{resolvePoll=resolve});
+   check(path==='/api/start','unexpected request');
+   const cfg=JSON.parse(options.body);check(cfg.confirmed&&cfg.auth_only&&cfg.targets.length===1&&!cfg.probe,'click authorizes only selected read-only scope');
+   posts++;return Promise.resolve(reply({started:true,run_id:id}));
+  };
+  const stale=poll();
+  await button.onclick();
+  check(posts===1&&modals===0,'direct auth click without ownership modal');
+  check(!inputs[1].value&&!inputs[2].value,'credentials cleared only after accepted start');
+  resolvePoll(reply({running:false,run_id:old,result:oldReport}));await stale;
+  check($('exports').classList.contains('hidden'),'stale status cannot expose previous export after new start');
+  fetch=async()=>reply({running:false,run_id:id,result:{report:{run_id:id,completion_status:'complete',devices:[]}}});
+  await poll();
+  check(!$('exports').classList.contains('hidden')&&$('result-context').textContent.includes(id),'new correlated result rendered');
+  inputs[1].value='user';inputs[2].value='password';
+  fetch=async(path)=>path==='/api/start'?reply('target_input_invalid',400):reply({running:false,run_id:id,result:{report:{run_id:id,completion_status:'complete',devices:[]}}});
+  await button.onclick();
+  check(inputs[1].value==='user'&&inputs[2].value==='password','rejected start preserves credentials');
+  check(row.querySelectorAll('div').some(n=>n.textContent.includes('nicht gestartet')),'row-local rejection feedback');
+ })()`,context);
+ console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
+})().catch(e=>{console.error(e);process.exitCode=1});
