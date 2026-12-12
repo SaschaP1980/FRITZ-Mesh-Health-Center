@@ -29,9 +29,10 @@ type Target struct {
 	Fingerprint string `json:"fingerprint"`
 }
 type Config struct {
-	Targets   []Target `json:"targets"`
-	Confirmed bool     `json:"confirmed"`
-	Probe     bool     `json:"probe"`
+	Targets   []Target                 `json:"targets"`
+	Confirmed bool                     `json:"confirmed"`
+	Probe     bool                     `json:"probe"`
+	Vantage   model.MeasurementContext `json:"measurement_context"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -87,6 +88,9 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
+	if cfg.Vantage.SourceTarget < 0 || cfg.Vantage.SourceTarget > len(cfg.Targets) || (cfg.Vantage.Medium != "" && cfg.Vantage.Medium != "unknown" && cfg.Vantage.Medium != "LAN" && cfg.Vantage.Medium != "WLAN") {
+		return errors.New("measurement_context_invalid")
+	}
 	for _, t := range cfg.Targets {
 		if len(t.Endpoint) < 1 || len(t.Endpoint) > 256 || len(t.Username) > 128 || len(t.Password) > 256 || len(t.Fingerprint) > 128 {
 			return errors.New("target_input_invalid")
@@ -115,6 +119,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	defer cancel()
 	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
 	r.Report.TargetScope = model.TargetScope{Confirmed: cfg.Confirmed, Requested: len(cfg.Targets)}
+	r.Report.MeasurementContext = model.MeasurementContext{SourceTarget: cfg.Vantage.SourceTarget, Medium: cfg.Vantage.Medium}
 	r.Report.ProbeParameters = model.ProbeParameters{Enabled: cfg.Probe, Count: probe.MaxCount, IntervalMS: int(probe.MinInterval.Milliseconds()), TimeoutMS: probe.TimeoutMilliseconds, PayloadBytes: probe.PayloadBytes}
 	defer func() {
 		for i := range cfg.Targets {
@@ -191,6 +196,33 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 				d.Capabilities = append(d.Capabilities, capability("MeshTopology", "inventory", "master_identity", model.Unknown, "identity_conflict"))
 			}
 		}
+		attempt := model.TargetAttempt{Index: i + 1, DeviceID: d.ID, TR064Status: d.Reachability, ProbeStatus: model.NotTested, IdentityEvidence: "unverified"}
+		if inv.Address != "" {
+			matches := 0
+			for _, candidate := range r.Candidates {
+				if candidate.Address == inv.Address {
+					matches++
+					attempt.CandidateID = candidate.ID
+				}
+			}
+			if matches == 1 {
+				attempt.IdentityEvidence = "snapshot_address_only"
+				if attempt.CandidateID == d.ID && d.Reachability == model.VerifiedRead {
+					attempt.IdentityEvidence = "direct_model_and_address"
+				}
+			} else {
+				attempt.CandidateID = ""
+			}
+		}
+		for _, c := range d.Capabilities {
+			if c.ErrorClass != "" && attempt.ErrorClass == "" {
+				attempt.ErrorClass = c.ErrorClass
+			}
+		}
+		if measurement != nil {
+			attempt.ProbeStatus = measurement.Status
+		}
+		r.Report.TargetAttempts = append(r.Report.TargetAttempts, attempt)
 		merged := false
 		for j := range r.Report.Devices {
 			if r.Report.Devices[j].ID == d.ID {
@@ -270,7 +302,9 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "service_description", d.Reachability, errClass(err)))
-		return d, inv, nil, nil, false
+		// The factory resolved a unique private address and the target was
+		// explicitly authorized. ICMP does not authenticate device identity.
+		return d, inv, nil, e.measure(ctx, d.ID, addr, doProbe), false
 	}
 	d.Reachability = model.VerifiedRead
 	d.Model = discovery.Product(desc.Model)
@@ -381,18 +415,22 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		}
 		d.Capabilities = append(d.Capabilities, q)
 	}
-	var measurement *model.Measurement
-	if doProbe && e.Echo != nil && ctx.Err() == nil {
-		m := probe.Measure(ctx, d.ID, addr, e.Echo, probe.MaxCount, probe.MinInterval)
-		measurement = &m
-		if m.Status != model.VerifiedRead || m.Attempted != probe.MaxCount || m.Errors != 0 {
-			partial = true
-		}
+	measurement := e.measure(ctx, d.ID, addr, doProbe)
+	if doProbe && (measurement == nil || measurement.Status != model.VerifiedRead || measurement.Attempted != probe.MaxCount || measurement.Errors != 0) {
+		partial = true
 	}
 	if (master && mesh == nil) || ctx.Err() != nil || len(services) == 0 {
 		partial = true
 	}
 	return d, inv, mesh, measurement, !partial
+}
+
+func (e *Engine) measure(ctx context.Context, id string, addr netip.Addr, enabled bool) *model.Measurement {
+	if !enabled || e.Echo == nil || ctx.Err() != nil || !addr.Is4() || !addr.IsPrivate() || addr.IsLoopback() {
+		return nil
+	}
+	m := probe.Measure(ctx, id, addr, e.Echo, probe.MaxCount, probe.MinInterval)
+	return &m
 }
 
 func servicePriority(s string) int {

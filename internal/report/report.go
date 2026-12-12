@@ -105,6 +105,23 @@ func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
 	out.TargetScope = r.TargetScope
 	out.ProbeParameters = r.ProbeParameters
+	out.MeasurementContext = model.MeasurementContext{Medium: "unknown", Provenance: "unknown"}
+	if r.MeasurementContext.SourceTarget > 0 && r.MeasurementContext.SourceTarget <= r.TargetScope.Requested && r.MeasurementContext.SourceTarget <= 16 {
+		out.MeasurementContext.SourceTarget = r.MeasurementContext.SourceTarget
+		out.MeasurementContext.Provenance = "owner_declared"
+		out.MeasurementContext.Medium = allowed(r.MeasurementContext.Medium, "LAN", "WLAN", "unknown")
+	}
+	for _, a := range r.TargetAttempts {
+		if a.Index < 1 || a.Index > 16 {
+			continue
+		}
+		v := model.TargetAttempt{Index: a.Index, DeviceID: id(a.DeviceID), IdentityEvidence: allowed(a.IdentityEvidence, "unverified", "snapshot_address_only", "direct_model_and_address"), TR064Status: status(a.TR064Status), ProbeStatus: status(a.ProbeStatus)}
+		if idPattern.MatchString(a.CandidateID) {
+			v.CandidateID = a.CandidateID
+		}
+		v.ErrorClass = cleanCapability(model.Capability{ErrorClass: a.ErrorClass}).ErrorClass
+		out.TargetAttempts = append(out.TargetAttempts, v)
+	}
 	if runPattern.MatchString(r.RunID) {
 		out.RunID = r.RunID
 	}
@@ -141,6 +158,8 @@ func Sanitize(r model.Report) model.Report {
 	out.Limitations = []string{
 		"Read-only discovery; no reboot, configuration write, service activation or throughput load test.",
 		"Management-plane ICMP and reported link rates are not application goodput.",
+		"ICMP to a resolved private address does not verify its device identity. Snapshot-address-only correlations are not authenticated identities.",
+		"Measurement attachment is owner-declared, not a verified forwarding path.",
 		"Mesh parent relationships are inferred from connected graph paths, not independently verified.",
 		"Radio IDs identify reported associations, not a verified number of physical radios. Logical interfaces are retained separately.",
 		"Schema 9.5 uses observed compatible fields only; full manufacturer schema compatibility is not asserted.",
@@ -165,7 +184,12 @@ func Markdown(r model.Report) []byte {
 	fmt.Fprintf(&b, "Target scope: confirmed=%t, requested=%d, attempted=%d; mesh snapshot=%t, directly verified members=%d/%d.\n\n", s.Confirmed, s.Requested, s.Attempted, s.MeshSnapshotAvailable, s.DirectlyVerifiedMeshMembers, s.MeshMembers)
 	p := r.ProbeParameters
 	fmt.Fprintf(&b, "ICMP requested=%t; configured count=%d, interval=%d ms, timeout=%d ms, payload=%d bytes.\n\n", p.Enabled, p.Count, p.IntervalMS, p.TimeoutMS, p.PayloadBytes)
-	b.WriteString("| Device | Model | Firmware | Role | Parent | Uplink | Evidence | Reachability |\n|---|---|---|---|---|---|---|---|\n")
+	fmt.Fprintf(&b, "Measurement attachment: target %d, medium %s, provenance %s.\n\n", r.MeasurementContext.SourceTarget, r.MeasurementContext.Medium, r.MeasurementContext.Provenance)
+	b.WriteString("| Target | Attempt identity | Candidate | Identity evidence | TR-064 | Error | ICMP |\n|---|---|---|---|---|---|---|\n")
+	for _, a := range r.TargetAttempts {
+		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s | %s |\n", a.Index, a.DeviceID, a.CandidateID, a.IdentityEvidence, a.TR064Status, a.ErrorClass, a.ProbeStatus)
+	}
+	b.WriteString("\n| Device | Model | Firmware | Role | Parent | Uplink | Evidence | Reachability |\n|---|---|---|---|---|---|---|---|\n")
 	for _, d := range r.Devices {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", d.ID, d.Model, d.Firmware, d.Role, d.ParentID, d.Uplink, d.ParentEvidence, d.Reachability)
 	}

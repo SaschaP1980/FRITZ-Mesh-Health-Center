@@ -285,7 +285,21 @@ func TestCP13FailedTargetCorrelation(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), `"target_attempts"`) || !strings.Contains(string(b), `"candidate_id"`) {
 		t.Fatal("missing separate target attempt correlation")
 	}
+	if len(r.Report.TargetAttempts) != 2 || r.Report.TargetAttempts[1].IdentityEvidence != "snapshot_address_only" || r.Report.TargetAttempts[1].CandidateID == r.Report.TargetAttempts[1].DeviceID || r.Report.TargetAttempts[1].TR064Status != model.Inaccessible {
+		t.Fatal("attempt identity and candidate identity not separated")
+	}
 	if r.Report.TargetScope.DirectlyVerifiedMeshMembers != 1 || strings.Contains(string(b), "10.123.") {
 		t.Fatal("failed attempt misrepresented or leaked address")
+	}
+}
+
+func TestCP13MeasurementContextSanitized(t *testing.T) {
+	r := report.Sanitize(model.Report{TargetScope: model.TargetScope{Requested: 2}, MeasurementContext: model.MeasurementContext{SourceTarget: 2, Medium: "LAN", Provenance: "private-name"}})
+	if r.MeasurementContext.Provenance != "owner_declared" || r.MeasurementContext.SourceTarget != 2 || r.MeasurementContext.Medium != "LAN" {
+		t.Fatal("owner-declared vantage lost")
+	}
+	r = report.Sanitize(model.Report{TargetScope: model.TargetScope{Requested: 2}, MeasurementContext: model.MeasurementContext{SourceTarget: 3, Medium: "private-name"}})
+	if r.MeasurementContext.SourceTarget != 0 || r.MeasurementContext.Medium != "unknown" {
+		t.Fatal("invalid vantage retained")
 	}
 }

@@ -90,19 +90,39 @@ type ProbeParameters struct {
 	PayloadBytes int  `json:"payload_bytes"`
 }
 
+// TargetAttempt associates an attempt with a snapshot candidate, without
+// identifying an unauthenticated endpoint as that physical device.
+type TargetAttempt struct {
+	Index            int    `json:"index"`
+	DeviceID         string `json:"device_id"`
+	CandidateID      string `json:"candidate_id,omitempty"`
+	IdentityEvidence string `json:"identity_evidence"`
+	TR064Status      Status `json:"tr064_status"`
+	ErrorClass       string `json:"error_class,omitempty"`
+	ProbeStatus      Status `json:"probe_status"`
+}
+
+type MeasurementContext struct {
+	SourceTarget int    `json:"source_target"`
+	Medium       string `json:"medium"`
+	Provenance   string `json:"provenance,omitempty"`
+}
+
 type Report struct {
-	SchemaVersion           int             `json:"schema_version"`
-	RunID                   string          `json:"run_id"`
-	ToolVersion             string          `json:"tool_version"`
-	SourceCommit            string          `json:"source_commit"`
-	StartedAt               time.Time       `json:"started_at"`
-	EndedAt                 time.Time       `json:"ended_at"`
-	CompletionStatus        string          `json:"completion_status"`
-	Devices                 []Device        `json:"devices"`
-	Measurements            []Measurement   `json:"measurements"`
-	Limitations             []string        `json:"limitations"`
-	MeshSchema              string          `json:"mesh_schema,omitempty"`
-	TargetScope             TargetScope     `json:"target_scope"`
-	ProbeParameters         ProbeParameters `json:"probe_parameters"`
-	MeshSchemaCompatibility string          `json:"mesh_schema_compatibility,omitempty"`
+	SchemaVersion           int                `json:"schema_version"`
+	RunID                   string             `json:"run_id"`
+	ToolVersion             string             `json:"tool_version"`
+	SourceCommit            string             `json:"source_commit"`
+	StartedAt               time.Time          `json:"started_at"`
+	EndedAt                 time.Time          `json:"ended_at"`
+	CompletionStatus        string             `json:"completion_status"`
+	Devices                 []Device           `json:"devices"`
+	Measurements            []Measurement      `json:"measurements"`
+	Limitations             []string           `json:"limitations"`
+	MeshSchema              string             `json:"mesh_schema,omitempty"`
+	TargetScope             TargetScope        `json:"target_scope"`
+	ProbeParameters         ProbeParameters    `json:"probe_parameters"`
+	MeshSchemaCompatibility string             `json:"mesh_schema_compatibility,omitempty"`
+	TargetAttempts          []TargetAttempt    `json:"target_attempts,omitempty"`
+	MeasurementContext      MeasurementContext `json:"measurement_context"`
 }
