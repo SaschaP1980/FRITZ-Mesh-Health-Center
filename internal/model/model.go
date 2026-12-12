@@ -89,12 +89,12 @@ type Measurement struct {
 
 type TargetScope struct {
 	Authorization               string `json:"authorization,omitempty"`
-	Confirmed                   bool `json:"confirmed"`
-	Requested                   int  `json:"requested"`
-	Attempted                   int  `json:"attempted"`
-	MeshSnapshotAvailable       bool `json:"mesh_snapshot_available"`
-	MeshMembers                 int  `json:"mesh_members"`
-	DirectlyVerifiedMeshMembers int  `json:"directly_verified_mesh_members"`
+	Confirmed                   bool   `json:"confirmed"`
+	Requested                   int    `json:"requested"`
+	Attempted                   int    `json:"attempted"`
+	MeshSnapshotAvailable       bool   `json:"mesh_snapshot_available"`
+	MeshMembers                 int    `json:"mesh_members"`
+	DirectlyVerifiedMeshMembers int    `json:"directly_verified_mesh_members"`
 }
 
 type ProbeParameters struct {

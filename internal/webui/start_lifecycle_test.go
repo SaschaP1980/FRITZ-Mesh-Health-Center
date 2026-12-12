@@ -12,7 +12,11 @@ import (
 )
 
 func TestStartResultCorrelation(t *testing.T) {
-	s, err := New("127.0.0.1:12345", func(context.Context, app.Config, func(app.Progress)) app.Result {
+	s, err := New("127.0.0.1:12345", func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if cfg.AuthOnly {
+			<-ctx.Done()
+			return app.Result{Report: model.Report{CompletionStatus: "cancelled"}}
+		}
 		return app.Result{Report: model.Report{CompletionStatus: "complete"}}
 	}, nil)
 	if err != nil {
@@ -61,5 +65,37 @@ func TestStartResultCorrelation(t *testing.T) {
 	}
 	if req("GET", "/api/export/json", "", ack.RunID).Code != 200 {
 		t.Fatal("rejected start discarded previous result")
+	}
+	if !strings.Contains(req("GET", "/api/export/json", "", ack.RunID).Body.String(), "explicit_start_request") {
+		t.Fatal("explicit start provenance missing")
+	}
+	if req("POST", "/api/export/local", `{"confirmed":true}`, "").Code != 409 ||
+		req("POST", "/api/export/local", `{"confirmed":false}`, ack.RunID).Code != 400 ||
+		req("POST", "/api/export/local", `{"confirmed":true}`, ack.RunID).Code != 200 {
+		t.Fatal("private export must require both matching run and separate consent")
+	}
+	next := req("POST", "/api/start", `{"confirmed":true,"auth_only":true,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`, "")
+	var second struct {
+		RunID string `json:"run_id"`
+	}
+	if next.Code != 200 || json.Unmarshal(next.Body.Bytes(), &second) != nil || len(second.RunID) != 32 || second.RunID == ack.RunID {
+		t.Fatal("new run acknowledgement invalid")
+	}
+	if req("GET", "/api/export/json", "", ack.RunID).Code != 409 || req("GET", "/api/export/json", "", second.RunID).Code != 409 {
+		t.Fatal("old or unfinished result export allowed")
+	}
+	if req("POST", "/api/cancel", `{}`, ack.RunID).Code != 409 || req("POST", "/api/cancel", `{}`, "").Code != 409 {
+		t.Fatal("stale or absent cancellation ID accepted")
+	}
+	if req("POST", "/api/cancel", `{}`, second.RunID).Code != 200 {
+		t.Fatal("correlated cancel rejected")
+	}
+	s.mu.Lock()
+	done = s.done
+	s.mu.Unlock()
+	<-done
+	exported := req("GET", "/api/export/json", "", second.RunID)
+	if exported.Code != 200 || !strings.Contains(exported.Body.String(), "cancelled") || !strings.Contains(exported.Body.String(), second.RunID) {
+		t.Fatal("cancelled result not correlated")
 	}
 }

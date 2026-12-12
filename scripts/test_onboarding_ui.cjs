@@ -66,7 +66,7 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   const oldReport={report:{run_id:old,completion_status:'complete',devices:[]}};
   fetch=async()=>reply({running:false,run_id:old,result:oldReport});
   await poll();
-  inputs[2].value='password';
+  inputs[1].value='';inputs[2].value='password';
   let posts=0,modals=0;confirm=()=>{modals++;return false};
   fetch=async()=>{posts++;return reply({},400)};
   await button.onclick();
@@ -93,6 +93,27 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   await button.onclick();
   check(inputs[1].value==='user'&&inputs[2].value==='password','rejected start preserves credentials');
   check(row.querySelectorAll('div').some(n=>n.textContent.includes('nicht gestartet')),'row-local rejection feedback');
+  check($('result-context').textContent.includes('Vorheriger Bericht'),'previous report explicitly identified after rejected start');
+  const next='c'.repeat(32);
+  let cancelled=false;
+  fetch=async(path,options)=>{
+   if(path==='/api/start'){
+    const cfg=JSON.parse(options.body);check(cfg.confirmed&&!cfg.auth_only&&cfg.targets.length===3,'discovery click authorizes selected list only');
+    return reply({started:true,run_id:next});
+   }
+   if(path==='/api/cancel'){
+    check(options.headers['X-FMHC-Run-ID']===next,'cancel bound to current run');
+    cancelled=true;return reply({cancel_requested:true});
+   }
+   check(path==='/api/status','unexpected request during cancellation test');
+   return reply(cancelled?{running:false,run_id:next,result:{report:{run_id:next,completion_status:'cancelled',devices:[]}}}:{running:true,run_id:next,progress:{phase:'device_discovery',total:3}});
+  };
+  await $('start').onclick();
+  check(modals===0&&$('exports').classList.contains('hidden')&&!$('cancel').disabled,'discovery direct start and old export hidden');
+  await $('cancel').onclick();
+  check(cancelled,'cancel invoked');
+  await poll();
+  check($('run-status').textContent==='cancelled'&&$('cancel').disabled&&$('result-context').textContent.includes(next),'cancelled run result correctly associated');
  })()`,context);
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

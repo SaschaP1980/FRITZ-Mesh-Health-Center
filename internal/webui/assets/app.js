@@ -63,7 +63,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
  };
  const certLabel=node('label','Zertifikat aus vertrauter Geräteoberfläche importieren'),file=node('input');file.type='file';file.accept='.cer,.crt,.der,.pem';certLabel.append(file);
  const note=node('p','Nur ein zuvor unabhängig bestätigtes Gerätezertifikat auswählen. Kein automatischer Vertrauensaufbau.','hint');
- e.input.addEventListener('input',()=>{f.input.value='';file.value='';pinCheck.checked=false;u.input.value='';p.input.value='';observed='';observation.classList.add('hidden');note.textContent='Endpunkt geändert: Zertifikat und Zugangsdaten erneut bestätigen.';if($('vantage-target').selectedOptions[0]?.rowRef===row)$('vantage-target').value='0';refreshVantage();toggle(running)});
+ e.input.addEventListener('input',()=>{row.setRunFeedback('');f.input.value='';file.value='';pinCheck.checked=false;u.input.value='';p.input.value='';observed='';observation.classList.add('hidden');note.textContent='Endpunkt geändert: Zertifikat und Zugangsdaten erneut bestätigen.';if($('vantage-target').selectedOptions[0]?.rowRef===row)$('vantage-target').value='0';refreshVantage();toggle(running)});
  f.input.addEventListener('input',()=>{pinCheck.checked=false;note.textContent='Manueller Fingerabdruck: nur nach unabhängiger Bestätigung verwenden.';toggle(running)});
  pinCheck.onchange=()=>toggle(running);
  file.addEventListener('change',async()=>{
@@ -235,7 +235,7 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
   $('status').textContent=s.running?(p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet · '+id+' · '+authText(s.result.report.devices?.[0]?.auth_preflight));activeRow=null}
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+authText(s.result.report.devices?.[0]?.auth_preflight));activeRow=null}
   }else hideReport();
   toggle(s.running)
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
@@ -276,7 +276,7 @@ async function startRun(cfg,rows,feedbackRow=null){
  if(running||busy||startPending||stopped||!token||!cfg.confirmed)return;
  const feedback=msg=>{$('start-feedback').textContent=msg;if(feedbackRow)feedbackRow.setRunFeedback(msg)};
  const incomplete=cfg.targets.findIndex(t=>!!t.username!==!!t.password);
- if(incomplete>=0){feedback('Lauf nicht gestartet: Ziel '+(incomplete+1)+' – '+startErrors.provide_both_username_and_password_or_neither);rows[incomplete].setRunFeedback('Lauf nicht gestartet: '+startErrors.provide_both_username_and_password_or_neither);return}
+ if(incomplete>=0){priorReportID=lastRun;if(lastRun){$('result-context').textContent='Vorheriger Bericht (kein neuer Lauf bestätigt) · '+lastRun;$('export-context').textContent=$('result-context').textContent}feedback('Lauf nicht gestartet: Ziel '+(incomplete+1)+' – '+startErrors.provide_both_username_and_password_or_neither);rows[incomplete].setRunFeedback('Lauf nicht gestartet: '+startErrors.provide_both_username_and_password_or_neither);return}
  const at=++epoch;startPending=true;priorReportID=lastRun;
  targetRows().forEach(r=>r.setRunFeedback(''));
  if(lastRun){$('result-context').textContent='Vorheriger Bericht · neuer Start wird geprüft · '+lastRun;$('export-context').textContent=$('result-context').textContent}
