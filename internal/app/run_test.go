@@ -303,3 +303,39 @@ func TestCP13MeasurementContextSanitized(t *testing.T) {
 		t.Fatal("invalid vantage retained")
 	}
 }
+
+type rejectedAuth struct{ mock }
+
+func (m *rejectedAuth) DescribeService(ctx context.Context, s tr064.Service) ([]tr064.Action, []byte, error) {
+	if strings.Contains(s.Type, ":DeviceInfo:") {
+		return []tr064.Action{{Name: "GetInfo"}, {Name: "GetDeviceLog"}, {Name: "GetSecurityPort"}}, nil, nil
+	}
+	if strings.Contains(s.Type, ":Hosts:") {
+		return []tr064.Action{{Name: "GetHostNumberOfEntries"}, {Name: "X_AVM-DE_GetMeshListPath"}}, nil, nil
+	}
+	return m.mock.DescribeService(ctx, s)
+}
+
+func (m *rejectedAuth) Read(_ context.Context, s tr064.Service, action string) (map[string]string, []byte, error) {
+	m.calls = append(m.calls, action)
+	switch action {
+	case "GetSecurityPort":
+		return map[string]string{"NewSecurityPort": "49443"}, nil, nil
+	case "GetHostNumberOfEntries":
+		return map[string]string{"NewHostNumberOfEntries": "2"}, nil, nil
+	}
+	return nil, nil, tr064.ErrAuth
+}
+
+func TestCP14TerminalAuthStopsProtectedReads(t *testing.T) {
+	m := &rejectedAuth{}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443"}}}, nil)
+	if strings.Join(m.calls, ",") != "GetInfo,GetSecurityPort,GetHostNumberOfEntries" {
+		t.Fatalf("protected read not suppressed or public read lost: %v", m.calls)
+	}
+	if r.Report.CompletionStatus != "partial" {
+		t.Fatal("terminal auth failure reported complete")
+	}
+}

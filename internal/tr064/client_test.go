@@ -287,3 +287,42 @@ func TestTransportClassFixedVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestCP14AuthFailureClasses(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		challenge string
+		user      string
+		initial   int
+		final     int
+		want      string
+		calls     int
+	}{
+		{"missing credentials", "Digest realm=\"fixture\", nonce=\"test\", qop=\"auth\"", "", 401, 401, "auth_credentials_missing", 1},
+		{"unsupported", "Basic realm=\"fixture\"", "fixture-user", 401, 401, "auth_challenge_unsupported", 1},
+		{"malformed", "Digest realm=\"fixture\"", "fixture-user", 401, 401, "auth_challenge_invalid", 1},
+		{"rejected", "Digest realm=\"fixture\", nonce=\"test\", qop=\"auth\"", "fixture-user", 401, 401, "auth_digest_rejected", 2},
+		{"forbidden", "", "fixture-user", 403, 403, "http_forbidden", 1},
+		{"unavailable", "", "fixture-user", 503, 503, "http_service_unavailable", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if n == 1 {
+					w.Header().Set("WWW-Authenticate", tc.challenge)
+					w.WriteHeader(tc.initial)
+					return
+				}
+				w.WriteHeader(tc.final)
+			}))
+			defer srv.Close()
+			u, _ := url.Parse(srv.URL)
+			c := &Client{base: u, http: srv.Client(), credentials: Credentials{tc.user, "fixture-secret"}}
+			_, err := c.request(context.Background(), "POST", "/test", "", nil, true)
+			if Code(err) != tc.want || int(calls.Load()) != tc.calls {
+				t.Fatalf("want %s/%d, got %s/%d", tc.want, tc.calls, Code(err), calls.Load())
+			}
+		})
+	}
+}
