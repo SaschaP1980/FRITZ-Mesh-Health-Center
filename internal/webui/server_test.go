@@ -79,6 +79,9 @@ func TestHTTPBoundary(t *testing.T) {
 	if req("POST", "/api/start", host, origin, s.token, `{"confirmed":false,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`).Code != 400 {
 		t.Fatal("confirmation boundary")
 	}
+	if req("POST", "/api/start", host, origin, s.token, `{"confirmed":true,"auth_only":true,"probe":true,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`).Code != 400 {
+		t.Fatal("auth-only scope boundary")
+	}
 	if req("POST", "/api/start", host, origin, s.token, body).Code != 200 {
 		t.Fatal("valid request failed")
 	}

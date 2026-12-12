@@ -230,7 +230,7 @@ func Markdown(r model.Report) []byte {
 		if a := d.AuthPreflight; a != nil {
 			fmt.Fprintf(&b, "Authentication preflight: %s; HTTP %d → %d; scheme=%s algorithm=%s qop=%s retry attempted=%t SOAP fault=%d. Zero status/fault means no observed code.\n\n", a.Outcome, a.InitialHTTPStatus, a.FinalHTTPStatus, a.Scheme, a.Algorithm, a.QOP, a.RetryAttempted, a.SOAPFaultCode)
 		}
-		fmt.Fprintf(&b, "| Service | Action | Field | Status | Value | Unit | Direction | Source | Observed (UTC) | Evidence | Error / limits | Peer / medium | Interface / radio | Authentication |\n|---|---|---|---|---|---|---|---|---|---|---|---|---||---|\n")
+		fmt.Fprintf(&b, "| Service | Action | Field | Status | Value | Unit | Direction | Source | Observed (UTC) | Evidence | Error / limits | Peer / medium | Interface / radio | Authentication |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, c := range d.Capabilities {
 			v := "—"
 			if c.Value != nil {

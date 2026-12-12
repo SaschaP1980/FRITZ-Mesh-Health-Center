@@ -49,3 +49,7 @@ Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine be
 ## Einstieg für neue Chats/Agenten
 
 Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuelle Issue-/Ref-/CI-Evidenz gemäß dortigem Gate rekonstruieren. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.
+
+### CP-14 – Authentifizierungsdiagnose
+
+Die CP-13-Ergebnisse (5/5 Pins und ICMP, geschützte Reads bei vier Slaves abgelehnt) begründen CP-14. Der neue Einzelgerätetest verwendet ausschließlich DeviceInfo/GetInfo am bestätigten HTTPS-Ziel. Authentifizierungsevidenz und unterdrückte Abfragen sind getrennt sichtbar; HTTP 503 stoppt SOAP für dieses Ziel. Tatsächlicher Messstandort weiterhin Büro-LAN, vorheriger Report enthielt veraltete Auswahl. Keine reale CP-14-Abnahme behauptet; exakte Build-Qualifikation und nächste Aktion im Rolling Comment prüfen.

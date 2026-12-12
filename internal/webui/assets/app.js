@@ -13,6 +13,18 @@ function refreshVantage(){
 }
 function currentConfig(){return {targets:targetRows().map(r=>r.getTarget()),confirmed:$('confirm').checked,probe:$('probe').checked,measurement_context:{source_target:Number($('vantage-target').value)||0,medium:$('vantage-medium').value}}}
 function pinsReady(){return targetRows().every(r=>r.pinReady())}
+function authTestConfig(row){return {targets:[row.getTarget()],confirmed:$('confirm').checked,probe:false,auth_only:true,measurement_context:{source_target:0,medium:'unknown'}}}
+function authText(a){
+ if(!a)return 'Nicht geprüft';
+ const fields=[diagnosticText[a.outcome]||a.outcome];
+ if(a.initial_http_status)fields.push('HTTP '+a.initial_http_status+(a.retry_attempted?' → '+(a.final_http_status||'keine Antwort'):''));
+ if(a.scheme&&a.scheme!=='none')fields.push('Verfahren: '+a.scheme);
+ if(a.algorithm)fields.push('Algorithmus: '+a.algorithm);
+ if(a.qop)fields.push('qop: '+a.qop);
+ if(a.retry_attempted)fields.push('Ein Digest-Anmeldeversuch');
+ if(a.soap_fault_code)fields.push('SOAP-Fehlercode: '+a.soap_fault_code);
+ return fields.join(' · ');
+}
 function setBusy(value){busy=value;toggle(running)}
 function addCandidate(c){
  const ep='https://'+c.address+':49443';
@@ -67,7 +79,13 @@ function addTarget(endpoint='',master=false,initial={},model=''){
    f.input.value=info.fingerprint;pinCheck.checked=true;note.textContent='Für diesen Endpunkt bestätigt. Serveridentität wird beim Verbindungsaufbau erneut geprüft.';
   }catch(e){err('Zertifikat konnte nicht importiert werden. Nur gültiges einzelnes DER-/PEM-Zertifikat verwenden.')}finally{setBusy(false)}
  });
- inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,observation,note);
+ const authButton=node('button','Authentifizierung testen','secondary');authButton.type='button';
+ authButton.onclick=async()=>{
+  if(running||busy||stopped||!token||!row.pinReady()||!$('confirm').checked||!isHTTPS(e.input.value.trim())){err('Eigenes HTTPS-Ziel und gegebenenfalls Zertifikat zuerst bestätigen.');return}
+  if(!confirm('Nur die Gerätebeschreibung und DeviceInfo/GetInfo dieses Ziels lesend prüfen? Kein vollständiger Mesh-Lauf, keine ICMP-Messung, maximal ein Digest-Anmeldeversuch. Der bisherige Ergebnisbericht wird ersetzt.'))return;
+  await startRun(authTestConfig(row),[row]);
+ };
+ inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,authButton,observation,note);
  row.getTarget=()=>({endpoint:e.input.value.trim(),username:u.input.value,password:p.input.value,fingerprint:f.input.value.trim()});
  row.pinReady=()=>!f.input.value.trim()||pinCheck.checked;
  row.copyCredentials=(user,pass)=>{if(!isHTTPS(e.input.value.trim())||u.input.value||p.input.value)return false;u.input.value=user;p.input.value=pass;return true};
@@ -100,6 +118,23 @@ const diagnosticText={
  http_client_error:'HTTP-Clientfehler beim Lesezugriff.',
  http_server_error:'Gerät meldet einen HTTP-Serverfehler.',
  http_unexpected_status:'Unerwarteter HTTP-Status.',
+ not_tested:'Nicht getestet.',
+ not_advertised:'DeviceInfo/GetInfo nicht angeboten.',
+ read_authentication_unknown:'Lesezugriff erfolgreich; Authentifizierungsnachweis fehlt.',
+ read_without_challenge:'Lesezugriff ohne Digest-Challenge erfolgreich; Zugangsdaten nicht geprüft.',
+ digest_read_verified:'Digest-Anmeldeversuch und Lesezugriff erfolgreich.',
+ digest_http_200:'HTTP 200 nach Digest; SOAP-Erfolg nicht belegt.',
+ http_200_without_challenge:'HTTP 200 ohne Digest; SOAP-Erfolg nicht belegt.',
+ http_unauthorized:'HTTP 401: nicht autorisiert.',
+ auth_credentials_missing:'HTTP 401: Benutzername oder Kennwort fehlt.',
+ auth_challenge_unsupported:'Digest-Verfahren nicht unterstützt; keine unsichere Alternative verwendet.',
+ auth_challenge_invalid:'Digest-Challenge fehlt, ist ungültig oder mehrdeutig.',
+ auth_digest_rejected:'HTTP 401 nach Digest-Anmeldeversuch. Zugangsdaten, Rechte oder Protokollkompatibilität noch ungeklärt.',
+ auth_retry_suppressed:'Weitere Anmeldung nach endgültigem Fehler unterdrückt.',
+ http_forbidden:'HTTP 403: Zugriff verweigert; genaue Ursache offen.',
+ http_service_unavailable:'HTTP 503: Dienst nicht verfügbar. Weitere SOAP-Abfragen dieses Geräts gestoppt.',
+ soap_fault:'SOAP-Fehler; HTTP-Status und SOAP-Code sind getrennt.',
+ soap_not_authorized:'SOAP meldet fehlende Autorisierung.',
  authentication_required_or_rejected:'Lesezugriff nicht autorisiert. Zugangsdaten und vorhandene Berechtigungen prüfen.',
  target_not_approved:'Ziel oder Lese-Pfad nicht zugelassen.',
  transport_error:'Nicht näher klassifizierter Transportfehler.'
@@ -130,13 +165,16 @@ function render(result){
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
+ $('result-title').textContent=r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('auth-summary').replaceChildren(table(['Gerät','Authentifizierungsvorprüfung','Unterdrückte Abfragen'],ds.map(d=>[d.model+' · '+d.id,authText(d.auth_preflight),(d.capabilities||[]).filter(c=>['auth_blocked','service_unavailable'].includes(c.limits)).length])));
  renderLinksAndRadios(ds);
  $('devices').replaceChildren();
  for(const d of ds){
   const detail=node('details'),s=node('summary',(d.model||'unknown')+' · '+d.role+' · '+d.reachability+' · '+d.id);
   const b=node('div',undefined,'body');b.append(node('p','Firmware: '+d.firmware+' · Parent: '+(d.parent_id||'—')+' · Uplink: '+d.uplink+' · Evidenz: '+d.parent_evidence,'muted'));
   const failures=[...new Set((d.capabilities||[]).map(c=>c.error_class).filter(x=>diagnosticText[x]))];for(const code of failures)b.append(node('p',diagnosticText[code]+' ('+code+')','hint'));
-  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class,c.peer_id,c.interface?.mode,c.interface?.band].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
+  b.append(node('p','Authentifizierung: '+authText(d.auth_preflight),'hint'));
+  b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze','Authentifizierung'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class,c.peer_id,c.interface?.mode,c.interface?.band].filter(Boolean).join(' · '),c.authentication?authText(c.authentication):'—'])));detail.append(s,b);$('devices').append(detail)
  }
  $('candidates').replaceChildren();
  const masterIDs=new Set(ds.filter(d=>d.role==='master').map(d=>d.id));
@@ -160,7 +198,7 @@ function render(result){
 async function poll(){if(stopped||polling||!token)return;polling=true;
  try{const s=await(await request('/api/status')).json();toggle(s.running);
  const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
- $('status').textContent=s.running?'Discovery läuft':s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+ $('status').textContent=s.running?(p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
  if(s.result)render(s.result)
  }catch(e){if(!stopped)err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}finally{polling=false}
 }
@@ -194,10 +232,11 @@ $('delete-profile').onclick=async()=>{
  if(running||busy||!confirm('Nur die lokal gespeicherte Einrichtung löschen? Geräte bleiben unverändert.'))return;
  setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
 };
-$('start').onclick=async()=>{if(running||busy||!pinsReady())return;err('');const rows=targetRows(),cfg=currentConfig();
- setBusy(true);toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
+async function startRun(cfg,rows){
+ err('');setBusy(true);toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
  try{await request('/api/start','POST',cfg);rows.forEach(r=>r.clearSecret());$('confirm').checked=false;await poll()}catch(e){err(e.message);toggle(false)}finally{setBusy(false)}
-};
+}
+$('start').onclick=async()=>{if(running||busy||!pinsReady()||!$('confirm').checked)return;await startRun(currentConfig(),targetRows())};
 $('cancel').onclick=async()=>{try{await request('/api/cancel','POST',{});$('phase').textContent='Abbruch angefordert.'}catch(e){err(e.message)}};
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');

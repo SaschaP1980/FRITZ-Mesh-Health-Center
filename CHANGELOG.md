@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- CP-14: gezielte Authentifizierungsvorprüfung, HTTP/Digest-/SOAP-Klassifikation, unterdrückte geschützte Reads nach terminaler Ablehnung, Einzelgerätetest und bereinigte Authentifizierungsevidenz in UI/JSON/Markdown. Keine neuen Geräteaktionen.
 - CP-13: gemeinsame Geräteübernahme und optionale gemeinsame Zugangsdaten, explizites Windows-DPAPI-Setup-Profil, unbestätigte TLS-Zertifikatsbeobachtung, unabhängige ICMP-Messung nach TR-064-Fehler, Zielversuchszuordnung und deklarierter Messstandort. Keine automatische Zertifikatsfreigabe. Praxisabnahme ausstehend.
 - CP-12: lokale Zertifikatsprüfung und geführter Import, differenzierte Transportfehler, erfolgreicher Transportmodus, konservative Mesh-Schema-/Modellnormalisierung, paarweise Linkdaten und Radio-/Schnittstellenkontext, ungültige Kanalwerte als unbekannt; Praxisabnahme ausstehend.
 - Private Eigennutzung ausdrücklich genehmigt; keine öffentliche Weiterverbreitung oder Open-Source-Freigabe. Deterministische Einbindung der originalen Go-1.27.5-Lizenz-/Patentdateien mit gepinnten Upstream-Blob-Hashes, SHA-256-Manifest, Packaging-Tests und Windows-ZIP-Verifikation. Keine neue externe Go-Modulabhängigkeit.
