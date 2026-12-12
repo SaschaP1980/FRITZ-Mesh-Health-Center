@@ -18,6 +18,7 @@ import (
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
 //go:embed assets/*
@@ -32,15 +33,17 @@ type state struct {
 }
 
 type Server struct {
-	host     string
-	token    string
-	run      RunFunc
-	exit     func()
-	mu       sync.Mutex
-	state    state
-	cancel   context.CancelFunc
-	stopping bool
-	done     chan struct{}
+	host      string
+	token     string
+	run       RunFunc
+	exit      func()
+	mu        sync.Mutex
+	state     state
+	cancel    context.CancelFunc
+	stopping  bool
+	done      chan struct{}
+	profile   *profileStore
+	observing bool
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -52,7 +55,7 @@ func New(host string, run RunFunc, exit func()) (*Server, error) {
 	if _, err = rand.Read(b); err != nil {
 		return nil, errors.New("session_random_unavailable")
 	}
-	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit}, nil
+	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +107,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v := s.state
 		s.mu.Unlock()
 		writeJSON(w, v)
+	case "POST /api/observe-certificate":
+		var req struct {
+			Endpoint  string `json:"endpoint"`
+			Confirmed bool   `json:"confirmed"`
+		}
+		if decode(w, r, &req) != nil || !req.Confirmed || len(req.Endpoint) > 256 {
+			http.Error(w, "Lokales Ziel bestätigen", 400)
+			return
+		}
+		s.mu.Lock()
+		if s.state.Running || s.stopping || s.observing {
+			s.mu.Unlock()
+			http.Error(w, "Anwendung beschäftigt", 409)
+			return
+		}
+		s.observing = true
+		s.mu.Unlock()
+		defer func() { s.mu.Lock(); s.observing = false; s.mu.Unlock() }()
+		info, err := tr064.ObserveCertificate(r.Context(), req.Endpoint)
+		if err != nil {
+			writeJSON(w, map[string]string{"error_class": tr064.Code(err)})
+			return
+		}
+		writeJSON(w, info)
+	case "POST /api/profile/save", "POST /api/profile/load", "POST /api/profile/delete":
+		s.profileRequest(w, r)
 	case "POST /api/inspect-certificate":
 		var req struct {
 			Data []byte `json:"data"`
@@ -222,7 +251,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 func (s *Server) start(cfg app.Config) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state.Running || s.stopping {
+	if s.state.Running || s.stopping || s.observing {
 		return false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -255,5 +284,44 @@ func (s *Server) Stop() {
 		case <-done:
 		case <-time.After(4 * time.Second):
 		}
+	}
+}
+
+func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Running || s.stopping || s.observing {
+		http.Error(w, "Anwendung beschäftigt", 409)
+		return
+	}
+	var req struct {
+		Confirmed       bool       `json:"confirmed"`
+		KeepCredentials bool       `json:"keep_credentials"`
+		Config          app.Config `json:"config"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed {
+		http.Error(w, "Lokale Speicherung oder Laden ausdrücklich bestätigen", 400)
+		return
+	}
+	switch r.URL.Path {
+	case "/api/profile/save":
+		if s.profile.save(req.Config, req.KeepCredentials) != nil {
+			http.Error(w, "Geschützte lokale Speicherung fehlgeschlagen", 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"saved": true})
+	case "/api/profile/load":
+		cfg, err := s.profile.load()
+		if err != nil {
+			http.Error(w, "Kein lesbares geschütztes Profil vorhanden", 409)
+			return
+		}
+		writeJSON(w, cfg)
+	case "/api/profile/delete":
+		if s.profile.remove() != nil {
+			http.Error(w, "Lokales Profil konnte nicht gelöscht werden", 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"deleted": true})
 	}
 }

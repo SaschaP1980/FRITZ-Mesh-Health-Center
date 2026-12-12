@@ -47,10 +47,13 @@ func localAddress(ip netip.Addr) bool {
 	return ip.IsValid() && !ip.IsLoopback() && ip.IsPrivate() && !ip.IsMulticast() && !ip.IsUnspecified() && ip.Zone() == ""
 }
 
-// New pins the connection to exactly one private address resolved at creation.
-// No proxy, redirects, automatic credential forwarding or TLS downgrade.
-// An optional fingerprint is a user-confirmed SHA-256 DER leaf pin, not TOFU.
-func New(ctx context.Context, endpoint string, credentials Credentials, fingerprint string) (*Client, error) {
+// ValidateEndpoint checks syntax and the credential/pin transport policy without IO.
+func ValidateEndpoint(endpoint string, credentials Credentials, fingerprint string) error {
+	_, err := validateEndpoint(endpoint, credentials, fingerprint)
+	return err
+}
+
+func validateEndpoint(endpoint string, credentials Credentials, fingerprint string) (*url.URL, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != "" {
 		return nil, ErrTarget
@@ -66,6 +69,23 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	}
 	if fingerprint != "" && u.Scheme != "https" {
 		return nil, ErrTarget
+	}
+	if fingerprint != "" {
+		pin, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
+		if err != nil || len(pin) != sha256.Size {
+			return nil, ErrPinInvalid
+		}
+	}
+	return u, nil
+}
+
+// New pins the connection to exactly one private address resolved at creation.
+// No proxy, redirects, automatic credential forwarding or TLS downgrade.
+// An optional fingerprint is a user-confirmed SHA-256 DER leaf pin, not TOFU.
+func New(ctx context.Context, endpoint string, credentials Credentials, fingerprint string) (*Client, error) {
+	u, err := validateEndpoint(endpoint, credentials, fingerprint)
+	if err != nil {
+		return nil, err
 	}
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", u.Hostname())
 	if err != nil {
