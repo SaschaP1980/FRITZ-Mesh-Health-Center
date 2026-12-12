@@ -339,3 +339,34 @@ func TestCP14TerminalAuthStopsProtectedReads(t *testing.T) {
 		t.Fatal("terminal auth failure reported complete")
 	}
 }
+
+func TestCP14SingleTargetAuthOnly(t *testing.T) {
+	m := &mock{}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	e.Echo = func(context.Context, netip.Addr) (float64, probe.Outcome) {
+		t.Fatal("auth-only mode performed ICMP")
+		return 0, probe.Unavailable
+	}
+	r := e.Run(context.Background(), Config{Confirmed: true, AuthOnly: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443"}}}, nil)
+	if r.Report.RunKind != "authentication_test" || r.Report.CompletionStatus != "complete" || len(r.Report.Devices) != 1 || len(r.Report.Measurements) != 0 || strings.Join(m.calls, ",") != "GetInfo" || r.Report.TargetScope.MeshSnapshotAvailable {
+		t.Fatalf("wrong auth-only scope: %v", m.calls)
+	}
+	if r.Report.Devices[0].AuthPreflight == nil || r.Report.Devices[0].AuthPreflight.Outcome != "read_authentication_unknown" {
+		t.Fatal("successful read falsely asserted authentication")
+	}
+}
+
+func TestCP14AuthOnlyValidation(t *testing.T) {
+	target := Target{Endpoint: "https://10.123.0.1:49443"}
+	for _, cfg := range []Config{
+		{AuthOnly: true, Confirmed: true, Targets: []Target{target, target}},
+		{AuthOnly: true, Confirmed: true, Probe: true, Targets: []Target{target}},
+		{AuthOnly: true, Confirmed: true, Targets: []Target{{Endpoint: "http://10.123.0.1:49000"}}},
+		{AuthOnly: true, Targets: []Target{target}},
+	} {
+		if ValidateConfig(cfg) == nil {
+			t.Fatal("invalid auth-only scope accepted")
+		}
+	}
+}

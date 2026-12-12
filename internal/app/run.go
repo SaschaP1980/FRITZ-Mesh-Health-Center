@@ -32,6 +32,7 @@ type Config struct {
 	Targets   []Target                 `json:"targets"`
 	Confirmed bool                     `json:"confirmed"`
 	Probe     bool                     `json:"probe"`
+	AuthOnly  bool                     `json:"auth_only,omitempty"`
 	Vantage   model.MeasurementContext `json:"measurement_context"`
 }
 type LocalInventory struct {
@@ -88,6 +89,9 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
+	if cfg.AuthOnly && (len(cfg.Targets) != 1 || cfg.Probe || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://")) {
+		return errors.New("auth_test_requires_one_https_target")
+	}
 	if cfg.Vantage.SourceTarget < 0 || cfg.Vantage.SourceTarget > len(cfg.Targets) || (cfg.Vantage.Medium != "" && cfg.Vantage.Medium != "unknown" && cfg.Vantage.Medium != "LAN" && cfg.Vantage.Medium != "WLAN") {
 		return errors.New("measurement_context_invalid")
 	}
@@ -118,6 +122,10 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 	defer cancel()
 	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
+	r.Report.RunKind = "discovery"
+	if cfg.AuthOnly {
+		r.Report.RunKind = "authentication_test"
+	}
 	r.Report.TargetScope = model.TargetScope{Confirmed: cfg.Confirmed, Requested: len(cfg.Targets)}
 	r.Report.MeasurementContext = model.MeasurementContext{SourceTarget: cfg.Vantage.SourceTarget, Medium: cfg.Vantage.Medium}
 	r.Report.ProbeParameters = model.ProbeParameters{Enabled: cfg.Probe, Count: probe.MaxCount, IntervalMS: int(probe.MinInterval.Milliseconds()), TimeoutMS: probe.TimeoutMilliseconds, PayloadBytes: probe.PayloadBytes}
@@ -152,9 +160,13 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			break
 		}
 		r.Report.TargetScope.Attempted++
-		progress(Progress{i, len(cfg.Targets), "device_discovery"})
+		phase := "device_discovery"
+		if cfg.AuthOnly {
+			phase = "authentication_test"
+		}
+		progress(Progress{i, len(cfg.Targets), phase})
 		dctx, dcancel := context.WithTimeout(ctx, 2*time.Minute)
-		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0, r.Candidates, cfg.Probe, seen)
+		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0 && !cfg.AuthOnly, r.Candidates, cfg.Probe, seen, cfg.AuthOnly)
 		dcancel()
 		if !ok {
 			partial = true
@@ -228,6 +240,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			if r.Report.Devices[j].ID == d.ID {
 				old := r.Report.Devices[j]
 				old.Capabilities = append(old.Capabilities, d.Capabilities...)
+				old.AuthPreflight = d.AuthPreflight
 				old.Reachability = d.Reachability
 				if d.Model != "unknown" {
 					old.Model = d.Model
@@ -278,7 +291,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	return r
 }
 
-func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates []discovery.Candidate, doProbe bool, seen map[string]bool) (model.Device, LocalInventory, *discovery.Mesh, *model.Measurement, bool) {
+func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates []discovery.Candidate, doProbe bool, seen map[string]bool, authOnly bool) (model.Device, LocalInventory, *discovery.Mesh, *model.Measurement, bool) {
 	d := model.Device{ID: discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint), Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
 	if master {
 		d.Role = "master"
@@ -335,8 +348,16 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 	services := desc.AllServices()
 	sort.SliceStable(services, func(i, j int) bool { return servicePriority(services[i].Type) < servicePriority(services[j].Type) })
 	partial := false
+	protectedBlocked, soapBlocked, preflightAttempted := false, false, false
+	d.AuthPreflight = &model.AuthDiagnostic{Outcome: "not_advertised"}
 	var mesh *discovery.Mesh
 	for i, s := range services {
+		if authOnly && s.Type != "urn:dslforum-org:service:DeviceInfo:1" {
+			continue
+		}
+		if authOnly && preflightAttempted {
+			break
+		}
 		if ctx.Err() != nil {
 			partial = true
 			break
@@ -346,6 +367,9 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		actions, _, err := c.DescribeService(ctx, s)
 		local := LocalService{Type: s.Type, Status: model.Advertised, Instance: instance}
 		if err != nil {
+			if name == "DeviceInfo" && !preflightAttempted {
+				d.AuthPreflight = &model.AuthDiagnostic{Outcome: "not_tested"}
+			}
 			local.Status = errorStatus(err)
 			inv.Services = append(inv.Services, local)
 			q := capability(name, "inventory", "service_description", local.Status, errClass(err))
@@ -359,17 +383,44 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		q := capability(name, "inventory", "service_description", model.VerifiedRead, "")
 		q.Instance = instance
 		d.Capabilities = append(d.Capabilities, q)
+		// Reuse the first allowlisted GetInfo read as the authentication preflight.
+		if name == "DeviceInfo" {
+			sort.SliceStable(actions, func(i, j int) bool {
+				return actions[i].Name == "GetInfo" && actions[j].Name != "GetInfo"
+			})
+		}
 		for _, a := range actions {
 			local.Actions = append(local.Actions, a.Name)
+			if authOnly && a.Name != "GetInfo" {
+				continue
+			}
 			an := e.actionName(a.Name)
 			q := capability(name, an, "", model.Advertised, "")
 			q.Source = "tr064_description"
 			q.Instance = instance
 			q.Limits = "not_executed"
+			preflight := s.Type == "urn:dslforum-org:service:DeviceInfo:1" && a.Name == "GetInfo"
 			if tr064.ReadAllowed(s.Type, a.Name) && a.Name != "X_AVM-DE_GetHostListPath" {
-				if a.Name == "X_AVM-DE_GetMeshListPath" {
+				if preflight && preflightAttempted {
+					q.Status = model.NotTested
+					q.Limits = "preflight_already_attempted"
+				} else if soapBlocked || (protectedBlocked && !publicReadCandidate(s.Type, a.Name)) {
+					q.Status = model.NotTested
+					q.Limits = "auth_blocked"
+					if soapBlocked {
+						q.Limits = "service_unavailable"
+					}
+					partial = true
+				} else if a.Name == "X_AVM-DE_GetMeshListPath" {
 					if master && mesh == nil {
 						raw, re := c.ReadMesh(ctx, s)
+						q.Authentication = lastAuthentication(c, re)
+						if tr064.AuthTerminal(re) {
+							protectedBlocked = true
+						}
+						if errors.Is(re, tr064.ErrHTTPUnavailable) {
+							soapBlocked = true
+						}
 						if re != nil {
 							q.Status = errorStatus(re)
 							q.ErrorClass = errClass(re)
@@ -390,6 +441,17 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 					}
 				} else {
 					values, _, re := c.Read(ctx, s, a.Name)
+					q.Authentication = lastAuthentication(c, re)
+					if preflight {
+						preflightAttempted = true
+						d.AuthPreflight = q.Authentication
+					}
+					if tr064.AuthTerminal(re) {
+						protectedBlocked = true
+					}
+					if errors.Is(re, tr064.ErrHTTPUnavailable) {
+						soapBlocked = true
+					}
 					if re != nil {
 						q.Status = errorStatus(re)
 						q.ErrorClass = errClass(re)
@@ -405,6 +467,12 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 			d.Capabilities = append(d.Capabilities, q)
 		}
 		inv.Services = append(inv.Services, local)
+	}
+	if authOnly {
+		if !preflightAttempted || ctx.Err() != nil {
+			partial = true
+		}
+		return d, inv, nil, nil, !partial
 	}
 	for _, field := range []string{"cpu_load", "retries", "iperf_protocol", "actual_goodput"} {
 		q := capability("Throughput", "inventory", field, model.NotTested, "")
@@ -423,6 +491,26 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		partial = true
 	}
 	return d, inv, mesh, measurement, !partial
+}
+
+// Public-read candidates observed in CP-13; access is not guaranteed.
+// The real transport will not send another credential retry after a block.
+func publicReadCandidate(service, action string) bool {
+	return service == "urn:dslforum-org:service:DeviceInfo:1" && action == "GetSecurityPort" ||
+		service == "urn:dslforum-org:service:Hosts:1" && action == "GetHostNumberOfEntries"
+}
+
+func lastAuthentication(c Transport, err error) *model.AuthDiagnostic {
+	if x, ok := c.(interface{ LastAuthentication() *model.AuthDiagnostic }); ok {
+		if d := x.LastAuthentication(); d != nil {
+			return d
+		}
+	}
+	outcome := "read_authentication_unknown"
+	if err != nil {
+		outcome = tr064.Code(err)
+	}
+	return &model.AuthDiagnostic{Outcome: outcome}
 }
 
 func (e *Engine) measure(ctx context.Context, id string, addr netip.Addr, enabled bool) *model.Measurement {

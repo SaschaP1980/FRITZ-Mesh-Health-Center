@@ -34,6 +34,9 @@ func defaultProfileStore() *profileStore {
 }
 
 func validateProfile(cfg app.Config) error {
+	if cfg.AuthOnly {
+		return errors.New("auth_test_not_a_profile")
+	}
 	cfg.Confirmed = true // validate shape only; loading never authorizes IO
 	if err := app.ValidateConfig(cfg); err != nil {
 		return err
