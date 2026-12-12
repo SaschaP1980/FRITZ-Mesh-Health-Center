@@ -18,7 +18,7 @@ Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.co
 | FRITZ!Repeater 1200 AX | Garage | 5690 Pro |
 | FRITZ!Box 7590 | Keller | Repeater 6000 Büro |
 
-Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automatisierte Messung verifiziert. LAN-/WLAN-Verbindungsarten und FRITZ!OS-Versionen noch unbekannt. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
+Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automatisierte Messung verifiziert. Reale Mesh-Snapshots zeigen WLAN-Uplinks und fünf Modellbezeichnungen; die vier Slave-Identitäten wurden noch nicht direkt verifiziert. Der Nutzer bestätigt den festen Mess-Laptop per LAN am Büro-Repeater. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
 
 ## Aktive Arbeit / Resume-Index
 
@@ -37,6 +37,8 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automat
 Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/GitHub-/Release-/Reporting-Verträge mit Single Entry Point und Rolling-Comment-Template. Manueller Archive-first-Prozess definiert; aktives Ledger erstellt. Kein automatisierter Ledger-Writer. Bei Aktivierung noch kein Produktcode, Build, Release, CI oder reale Geräteprüfung; aktuelle Evidenz im Ledger. FMHC-1 wird eigenständig neu entwickelt; alter Ping-Monitor-Code wurde weder importiert noch geprüft.
 
 ## Nächster Schritt
+
+CP-13 ergänzt die geführte Mesh-Einrichtung, explizite gemeinsame Zugangsdaten, DPAPI-Profil, Zertifikatsbeobachtung ohne Vertrauensübernahme, unabhängige ICMP-Messungen und separate Versuchskorrelation. Stand und Qualifikation ausschließlich im Rolling Comment prüfen; reale Abnahme ausstehend.
 
 Read-only Capability Discovery (FMHC-1) ist spezifiziert; die drei grundlegenden Architekturentscheidungen und sieben technischen Detailentscheidungen sind freigegeben. Implementierung freigegeben; aktueller Fortschritt ausschließlich im Issue-Ledger und Work-Branch. Zielversion v0.1.0 ist nicht veröffentlicht. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
 

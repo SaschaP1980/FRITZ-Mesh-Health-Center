@@ -1,39 +1,83 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let token='',running=false,stopped=false,lastRun='',polling=false;
+let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
+const targetRows=()=>[...$('targets').children];
+function endpointKey(value){try{const u=new URL(value);return u.protocol+'//'+u.host.toLowerCase()}catch{return value.trim()}}
+function isHTTPS(value){try{return new URL(value).protocol==='https:'}catch{return false}}
+function refreshVantage(){
+ const prior=$('vantage-target').selectedOptions[0]?.rowRef;
+ const list=targetRows(),unknown=node('option','Unbekannt / nicht in der Liste');unknown.value='0';
+ $('vantage-target').replaceChildren(unknown);
+ list.forEach((row,i)=>{const o=node('option',(i+1)+' · '+row.getTarget().endpoint);o.value=String(i+1);o.rowRef=row;$('vantage-target').append(o);if(row===prior)o.selected=true});
+ if(!prior||!list.includes(prior))$('vantage-target').value='0';
+}
+function currentConfig(){return {targets:targetRows().map(r=>r.getTarget()),confirmed:$('confirm').checked,probe:$('probe').checked,measurement_context:{source_target:Number($('vantage-target').value)||0,medium:$('vantage-medium').value}}}
+function pinsReady(){return targetRows().every(r=>r.pinReady())}
+function setBusy(value){busy=value;toggle(running)}
+function addCandidate(c){
+ const ep='https://'+c.address+':49443';
+ if(targetRows().some(r=>endpointKey(r.getTarget().endpoint)===endpointKey(ep)))return false;
+ if(targetRows().length>=16)return false;
+ addTarget(ep,false,{},c.model);return true;
+}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n}
 function err(s){$('error').textContent=s||''}
 function field(name,type,placeholder,value){const label=node('label',name);const input=node('input');input.type=type;input.placeholder=placeholder||'';input.value=value||'';input.autocomplete='off';label.append(input);return {label,input}}
-function addTarget(endpoint='',master=false){
+function addTarget(endpoint='',master=false,initial={},model=''){
  if($('targets').children.length>=16){err('Maximal 16 bestätigte Geräte pro Lauf.');return}
  const row=node('div',undefined,'target'),head=node('div',undefined,'target-head');
- head.append(node('strong',master?'Mesh Master':'Weiteres Gerät'));
- if(!master){const remove=node('button','Entfernen','secondary');remove.type='button';remove.onclick=()=>row.remove();head.append(remove)}
- const inputs=node('div',undefined,'inputs'),e=field('TR-064-Endpunkt','text','https://fritz.box:49443',endpoint),u=field('Benutzername','text','optional'),p=field('Kennwort','password','optional'),f=field('Verifizierter SHA-256-Fingerabdruck (optional)','text','64 Hex-Zeichen, nur für HTTPS');
+ head.append(node('strong',master?'Mesh Master':model||'Weiteres Gerät'));
+ if(!master){const remove=node('button','Entfernen','secondary');remove.type='button';remove.onclick=()=>{if(!running&&!busy){row.remove();refreshVantage();toggle(false)}};head.append(remove)}
+ const inputs=node('div',undefined,'inputs'),e=field('TR-064-Endpunkt','text','https://fritz.box:49443',endpoint),u=field('Benutzername','text','optional'),p=field('Kennwort','password','optional',initial.password),f=field('Verifizierter SHA-256-Fingerabdruck (optional)','text','64 Hex-Zeichen, nur für HTTPS',initial.fingerprint);
+ u.input.value=initial.username||'';
+ const pinCheck=node('input');pinCheck.type='checkbox';pinCheck.checked=!!initial.fingerprint;
+ const pinLabel=node('label',undefined,'check');pinLabel.append(pinCheck,node('span','Fingerabdruck unabhängig für genau diesen Endpunkt bestätigt.'));
+ const observe=node('button','Angebotenes Zertifikat anzeigen','secondary');observe.type='button';
+ const observation=node('div',undefined,'hint hidden');let observed='';
+ observe.onclick=async()=>{
+  if(running||busy||!token)return;
+  const endpointAtObservation=e.input.value.trim();
+  if(!isHTTPS(endpointAtObservation)||!confirm('Zertifikat dieses eigenen lokalen HTTPS-Ziels ohne Zugangsdaten abrufen? Dies ist noch keine Identitätsprüfung.'))return;
+  setBusy(true);observation.classList.remove('hidden');observation.textContent='Zertifikat wird gelesen …';observed='';
+  try{
+   const result=await(await request('/api/observe-certificate','POST',{endpoint:endpointAtObservation,confirmed:true})).json();
+   if(!row.isConnected||e.input.value.trim()!==endpointAtObservation)return;
+   if(result.error_class){observation.textContent=diagnosticText[result.error_class]||result.error_class;return}
+   if(result.trust!=='unverified'||!result.fingerprint)throw Error('Ungültige Zertifikatsbeobachtung');
+   observed=result.fingerprint;
+   observation.textContent='NICHT VERIFIZIERT · SHA-256: '+observed+' · Gültig bis: '+result.not_after+'. Vergleiche mit einem unabhängig bestätigten Gerätezertifikat. Kein automatischer Import.';
+  }catch(ex){observation.textContent='Zertifikatsbeobachtung fehlgeschlagen: '+ex.message}finally{setBusy(false)}
+ };
  const certLabel=node('label','Zertifikat aus vertrauter Geräteoberfläche importieren'),file=node('input');file.type='file';file.accept='.cer,.crt,.der,.pem';certLabel.append(file);
  const note=node('p','Nur ein zuvor unabhängig bestätigtes Gerätezertifikat auswählen. Kein automatischer Vertrauensaufbau.','hint');
- e.input.addEventListener('input',()=>{f.input.value='';file.value='';note.textContent='Endpunkt geändert: Zertifikat erneut bestätigen.'});
- f.input.addEventListener('input',()=>{note.textContent='Manueller Fingerabdruck: nur nach unabhängiger Bestätigung verwenden.'});
+ e.input.addEventListener('input',()=>{f.input.value='';file.value='';pinCheck.checked=false;u.input.value='';p.input.value='';observed='';observation.classList.add('hidden');note.textContent='Endpunkt geändert: Zertifikat und Zugangsdaten erneut bestätigen.';refreshVantage();toggle(running)});
+ f.input.addEventListener('input',()=>{pinCheck.checked=false;note.textContent='Manueller Fingerabdruck: nur nach unabhängiger Bestätigung verwenden.';toggle(running)});
+ pinCheck.onchange=()=>toggle(running);
  file.addEventListener('change',async()=>{
   const selected=file.files[0],endpointAtImport=e.input.value.trim();file.value='';
   if(!selected)return;
-  if(running||!endpointAtImport.startsWith('https://')||selected.size<1||selected.size>32768){err('Nur ein einzelnes HTTPS-Gerätezertifikat bis 32 KiB importieren.');return}
+  if(running||busy||!isHTTPS(endpointAtImport)||selected.size<1||selected.size>32768){err('Nur ein einzelnes HTTPS-Gerätezertifikat bis 32 KiB importieren.');return}
+  setBusy(true);
   try{
    const bytes=new Uint8Array(await selected.arrayBuffer());
    const info=await(await request('/api/inspect-certificate','POST',{data:btoa(String.fromCharCode(...bytes))})).json();
    if(running||!row.isConnected||e.input.value.trim()!==endpointAtImport)return;
+   if(observed&&observed!==info.fingerprint){err('Importiertes Zertifikat weicht vom zuletzt angebotenen Zertifikat ab. Ziel und Zertifikat prüfen; kein Pin gesetzt.');return}
    if(!confirm('Ziel: '+endpointAtImport+'\nSHA-256: '+info.fingerprint+'\nGültig bis: '+info.not_after+'\nBestätige nur, wenn du dieses Zertifikat unabhängig für genau dieses Gerät geprüft hast.'))return;
-   f.input.value=info.fingerprint;note.textContent='Für diesen Endpunkt im laufenden Browser-Tab bestätigt. Serveridentität wird beim Verbindungsaufbau geprüft.';
-  }catch(e){err('Zertifikat konnte nicht importiert werden. Nur gültiges einzelnes DER-/PEM-Zertifikat verwenden.')}
+   f.input.value=info.fingerprint;pinCheck.checked=true;note.textContent='Für diesen Endpunkt bestätigt. Serveridentität wird beim Verbindungsaufbau erneut geprüft.';
+  }catch(e){err('Zertifikat konnte nicht importiert werden. Nur gültiges einzelnes DER-/PEM-Zertifikat verwenden.')}finally{setBusy(false)}
  });
- inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,note);$('targets').append(row);
+ inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,observation,note);
  row.getTarget=()=>({endpoint:e.input.value.trim(),username:u.input.value,password:p.input.value,fingerprint:f.input.value.trim()});
+ row.pinReady=()=>!f.input.value.trim()||pinCheck.checked;
+ row.copyCredentials=(user,pass)=>{if(!isHTTPS(e.input.value.trim())||u.input.value||p.input.value)return false;u.input.value=user;p.input.value=pass;return true};
  row.clearSecret=()=>{p.input.value='';u.input.value=''};
- if(running)toggle(true);
+ $('targets').append(row);refreshVantage();toggle(running);
 }
-function toggle(v){running=v;$('start').disabled=v||!$('confirm').checked||!token;$('cancel').disabled=!v;$('add').disabled=v;
- for(const n of $('targets').querySelectorAll('input,button'))n.disabled=v;
- $('confirm').disabled=v;$('probe').disabled=v;
+function toggle(v){running=v;const locked=v||busy||stopped;$('start').disabled=locked||!$('confirm').checked||!token||!pinsReady();$('cancel').disabled=!v||stopped;$('add').disabled=locked;
+ for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
+ for(const id of ['confirm','probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
+ for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
 }
 async function request(path,method='GET',body){
  const headers={'X-FMHC-Token':token};const options={method,headers,cache:'no-store',credentials:'omit'};
@@ -83,7 +127,7 @@ function render(result){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];if(r.run_id===lastRun)return;lastRun=r.run_id;
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');$('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
- $('summary').replaceChildren(stat('Geräte',ds.length),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
+ $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
  renderLinksAndRadios(ds);
@@ -95,8 +139,20 @@ function render(result){
   b.append(table(['Service','Action / Feld','Status','Wert','Einheit','Instanz / Grenze'],(d.capabilities||[]).map(c=>[c.service,c.action+(c.field?' / '+c.field:''),c.status,c.value??c.text??'—',c.unit||'—',[c.source,c.evidence_ref,c.direction,c.limits,c.error_class,c.peer_id,c.interface?.mode,c.interface?.band].filter(Boolean).join(' · ')])));detail.append(s,b);$('devices').append(detail)
  }
  $('candidates').replaceChildren();
- for(const c of result.candidates||[]){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running){addTarget('https://'+c.address+':49443');$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'})}};row.append(label,b);$('candidates').append(row)}
- if(!(result.candidates||[]).length)$('candidates').append(node('p','Keine eindeutigen lokalen Kandidaten gefunden. Manuelle Ziele sind möglich.','muted'));
+ const masterIDs=new Set(ds.filter(d=>d.role==='master').map(d=>d.id));
+ const candidates=(result.candidates||[]).filter(c=>!masterIDs.has(c.id));
+ if(candidates.length){
+  const all=node('button','Alle erkannten Mesh-Geräte übernehmen','secondary');
+  all.onclick=()=>{if(!running&&!busy){const count=candidates.filter(c=>addCandidate(c)).length;err(count?count+' zusätzliche Ziele übernommen. Zertifikate individuell prüfen.':'Keine weiteren eindeutigen Ziele hinzuzufügen.');toggle(false)}};
+  $('candidates').append(all);
+ }
+ for(const c of candidates){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running&&!busy){if(addCandidate(c))$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'});else err('Ziel bereits vorhanden oder Zielliste voll.')}};row.append(label,b);$('candidates').append(row)}
+ if(!candidates.length)$('candidates').append(node('p','Keine zusätzlichen eindeutigen lokalen Kandidaten gefunden. Manuelle Ziele sind möglich.','muted'));
+ const modelLabels=new Map(ds.map(d=>[d.id,d.model]));
+ $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,a.error_class,a.probe_status])));
+ const mc=r.measurement_context||{};
+ $('vantage-result').textContent=mc.source_target?'Messstandort: Ziel '+mc.source_target+' · '+mc.medium+' (Nutzerangabe, kein verifizierter Paketpfad).':'Messstandort nicht angegeben.';
+ toggle(running);
  const fmt=v=>typeof v==='number'?v.toFixed(2):'—';
  $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
  $('limits').replaceChildren(...(r.limitations||[]).map(l=>node('li',l)));
@@ -112,7 +168,33 @@ async function download(path,name,body){
  try{const r=await request(path,body===undefined?'GET':'POST',body),blob=await r.blob(),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e.message)}
 }
 $('add').onclick=()=>addTarget();$('confirm').onchange=()=>toggle(running);
-$('start').onclick=async()=>{err('');const rows=[...$('targets').children],cfg={targets:rows.map(r=>r.getTarget()),confirmed:$('confirm').checked,probe:$('probe').checked};
+$('share-credentials').onclick=()=>{
+ const rows=targetRows(),master=rows[0].getTarget();
+ if(running||busy)return;
+ if(!master.username||!master.password){err('Zuerst Benutzername und Kennwort des Masters eingeben.');return}
+ if(!confirm('Zugangsdaten des Masters für alle derzeit leeren HTTPS-Zugangsfelder übernehmen? Individuelle Angaben bleiben erhalten. Zertifikate werden nicht übernommen.'))return;
+ const count=rows.slice(1).filter(r=>r.copyCredentials(master.username,master.password)).length;err(count+' Ziele mit gemeinsamen Zugangsdaten vorbereitet.');
+};
+$('save-profile').onclick=async()=>{
+ if(running||busy||!pinsReady()){err('Zuerst alle eingetragenen Fingerabdrücke bestätigen.');return}
+ const keep=$('keep-credentials').checked;
+ if(!confirm('Aktuelle Einrichtung lokal unter deinem Windows-Benutzer speichern und ein vorhandenes Profil ersetzen? '+(keep?'Zugangsdaten werden DPAPI-geschützt mitgespeichert.':'Zugangsdaten werden nicht gespeichert.')+' Die Konfiguration wird beim nächsten Lauf erneut geprüft.'))return;
+ setBusy(true);
+ try{await request('/api/profile/save','POST',{confirmed:true,keep_credentials:keep,config:currentConfig()});err('Lokale Einrichtung gespeichert.')}catch(e){err('Speichern fehlgeschlagen: '+e.message)}finally{setBusy(false)}
+};
+$('load-profile').onclick=async()=>{
+ if(running||busy||!confirm('Gespeicherte lokale Einrichtung laden? Die aktuelle Zielliste wird ersetzt; es startet kein Lauf.'))return;
+ setBusy(true);
+ try{const cfg=await(await request('/api/profile/load','POST',{confirmed:true})).json();
+  $('targets').replaceChildren();cfg.targets.forEach((t,i)=>addTarget(t.endpoint,i===0,t));$('probe').checked=!!cfg.probe;$('confirm').checked=false;
+  $('vantage-target').value=String(cfg.measurement_context?.source_target||0);$('vantage-medium').value=cfg.measurement_context?.medium||'unknown';$('keep-credentials').checked=false;err('Profil geladen. Zielzuordnung und Zugangsdaten vor dem Lauf prüfen.');
+ }catch(e){err('Laden fehlgeschlagen: '+e.message)}finally{setBusy(false)}
+};
+$('delete-profile').onclick=async()=>{
+ if(running||busy||!confirm('Nur die lokal gespeicherte Einrichtung löschen? Geräte bleiben unverändert.'))return;
+ setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
+};
+$('start').onclick=async()=>{if(running||busy||!pinsReady())return;err('');const rows=targetRows(),cfg=currentConfig();
  toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
  try{await request('/api/start','POST',cfg);rows.forEach(r=>r.clearSecret());$('confirm').checked=false;await poll()}catch(e){err(e.message);toggle(false)}
 };

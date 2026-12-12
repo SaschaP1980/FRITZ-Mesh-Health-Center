@@ -43,6 +43,18 @@ func TestHTTPBoundary(t *testing.T) {
 	if req("GET", "/api/status", host, "", "", "").Code != 403 {
 		t.Fatal("token boundary")
 	}
+	for _, path := range []string{"/api/observe-certificate", "/api/profile/save", "/api/profile/load", "/api/profile/delete"} {
+		if req("POST", path, host, origin, "", `{"confirmed":true}`).Code != 403 || req("POST", path, host, "http://evil.test", s.token, `{"confirmed":true}`).Code != 403 {
+			t.Fatal("onboarding token/origin boundary")
+		}
+		if req("POST", path, host, origin, s.token, `{"confirmed":false}`).Code != 400 {
+			t.Fatal("onboarding explicit confirmation boundary")
+		}
+	}
+	observed := req("POST", "/api/observe-certificate", host, origin, s.token, `{"confirmed":true,"endpoint":"https://127.0.0.1:49443"}`)
+	if observed.Code != 200 || !strings.Contains(observed.Body.String(), "target_not_approved") {
+		t.Fatal("observation local private target boundary")
+	}
 	if req("POST", "/api/inspect-certificate", host, origin, "", `{"data":"AAAA"}`).Code != 403 {
 		t.Fatal("certificate token boundary")
 	}
