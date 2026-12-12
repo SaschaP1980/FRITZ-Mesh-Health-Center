@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/probe"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
@@ -240,5 +241,51 @@ func TestTypedTransportEvidenceSurvivesSanitization(t *testing.T) {
 	b, err := report.JSON(r.Report)
 	if !found || err != nil || strings.Contains(string(b), strings.Repeat("a", 64)) {
 		t.Fatal("trust-mode evidence lost or pin leaked")
+	}
+}
+
+type pinFailure struct{ mock }
+
+func (m *pinFailure) Describe(context.Context) (tr064.DeviceDescription, []byte, error) {
+	return tr064.DeviceDescription{}, nil, tr064.ErrPinMismatch
+}
+
+func (m *pinFailure) Address() netip.Addr { return netip.MustParseAddr("10.123.0.2") }
+
+func TestCP13ICMPAfterPinMismatch(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return &pinFailure{}, nil }
+	calls := 0
+	e.Echo = func(_ context.Context, ip netip.Addr) (float64, probe.Outcome) {
+		calls++
+		if ip.String() != "10.123.0.2" {
+			t.Fatal("wrong probe address")
+		}
+		return 0, probe.Unavailable
+	}
+	r := e.Run(context.Background(), Config{Confirmed: true, Probe: true, Targets: []Target{{Endpoint: "https://10.123.0.2:49443"}}}, nil)
+	if calls != 1 || len(r.Report.Measurements) != 1 {
+		t.Fatal("ICMP not attempted independently of TLS")
+	}
+	if r.Report.Devices[0].Reachability != model.Inaccessible {
+		t.Fatal("TLS failure became verified device identity")
+	}
+}
+
+func TestCP13FailedTargetCorrelation(t *testing.T) {
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(_ context.Context, t Target) (Transport, error) {
+		if strings.Contains(t.Endpoint, ".2:") {
+			return &pinFailure{}, nil
+		}
+		return &mock{}, nil
+	}
+	r := e.Run(context.Background(), Config{Confirmed: true, Targets: []Target{{Endpoint: "https://10.123.0.1:49443"}, {Endpoint: "https://10.123.0.2:49443"}}}, nil)
+	b, err := report.JSON(r.Report)
+	if err != nil || !strings.Contains(string(b), `"target_attempts"`) || !strings.Contains(string(b), `"candidate_id"`) {
+		t.Fatal("missing separate target attempt correlation")
+	}
+	if r.Report.TargetScope.DirectlyVerifiedMeshMembers != 1 || strings.Contains(string(b), "10.123.") {
+		t.Fatal("failed attempt misrepresented or leaked address")
 	}
 }
