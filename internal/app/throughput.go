@@ -218,6 +218,9 @@ func (e *Engine) runThroughput(parent context.Context, t Target, r Result, progr
 	if err != nil {
 		return
 	}
+	if window <= 0 {
+		return
+	}
 	if after <= before {
 		x.ReceiverEvidence = "counter_unchanged_or_reset"
 		return

@@ -132,6 +132,10 @@ func Sanitize(r model.Report) model.Report {
 	if out.RunKind == "throughput_test" && r.Throughput != nil {
 		out.Throughput = cleanThroughput(r.Throughput)
 	}
+	if out.RunKind == "throughput_test" && out.CompletionStatus == "complete" &&
+		(out.Throughput == nil || out.Throughput.SenderKbitS == nil || out.Throughput.ReceiverAggregateKbitS == nil) {
+		out.CompletionStatus = "partial"
+	}
 	out.TargetScope = r.TargetScope
 	out.TargetScope.Authorization = allowed(r.TargetScope.Authorization, "", "explicit_start_request")
 	out.ProbeParameters = r.ProbeParameters
@@ -206,7 +210,7 @@ func Sanitize(r model.Report) model.Report {
 	if out.RunKind == "authentication_test" {
 		out.Limitations = append(out.Limitations, "Targeted authentication test only: one device description, DeviceInfo service and GetInfo read; no mesh discovery or ICMP.")
 	}
-	if r.CompletionStatus != "complete" {
+	if out.CompletionStatus != "complete" {
 		out.Limitations = append(out.Limitations, "The run is partial, failed or cancelled; unobserved values remain unknown.")
 	}
 	return out

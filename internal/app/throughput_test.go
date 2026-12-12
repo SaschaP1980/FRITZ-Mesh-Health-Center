@@ -124,6 +124,8 @@ func TestThroughputEndpointAndEvidence(t *testing.T) {
 				if ip != m.Address() {
 					t.Fatal("destination changed")
 				}
+				// The synthetic sender still needs a nonzero monotonic counter window on Windows.
+				time.Sleep(20 * time.Millisecond)
 				return speedMaxBytes, time.Second, nil
 			}
 			e.Echo = nil
@@ -160,6 +162,7 @@ func TestThroughputTimeLimit(t *testing.T) {
 	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
 	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
 	e.ThroughputSend = func(context.Context, netip.Addr) (uint64, time.Duration, error) {
+		time.Sleep(20 * time.Millisecond)
 		return 1000000, 5 * time.Second, errSpeedTimeLimit
 	}
 	r := e.Run(context.Background(), speedConfig(), nil)

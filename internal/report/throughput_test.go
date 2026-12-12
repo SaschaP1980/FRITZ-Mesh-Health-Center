@@ -20,6 +20,10 @@ func TestThroughputReportVocabulary(t *testing.T) {
 	if x == nil || x.BytesWritten != 0 || x.SenderKbitS != nil || x.ReceiverDeltaBytes != nil || x.ReceiverAggregateKbitS != nil {
 		t.Fatal("invalid throughput values accepted")
 	}
+	r.CompletionStatus = "complete"
+	if Sanitize(r).CompletionStatus != "partial" {
+		t.Fatal("invalid throughput evidence reported complete")
+	}
 	r.RunKind = "discovery"
 	if Sanitize(r).Throughput != nil {
 		t.Fatal("throughput evidence leaked into discovery")
