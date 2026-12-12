@@ -130,6 +130,7 @@ func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
 	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test")
 	out.TargetScope = r.TargetScope
+	out.TargetScope.Authorization = allowed(r.TargetScope.Authorization, "", "explicit_start_request")
 	out.ProbeParameters = r.ProbeParameters
 	out.MeasurementContext = model.MeasurementContext{Medium: "unknown", Provenance: "unknown"}
 	if r.MeasurementContext.SourceTarget > 0 && r.MeasurementContext.SourceTarget <= r.TargetScope.Requested && r.MeasurementContext.SourceTarget <= 16 {
@@ -213,7 +214,7 @@ func Markdown(r model.Report) []byte {
 	fmt.Fprintf(&b, "Run kind: %s · Mesh schema coverage: %s\n\n", r.RunKind, r.MeshSchemaCompatibility)
 	fmt.Fprintf(&b, "Started: %s · Ended: %s\n\n", r.StartedAt.Format("2006-01-02T15:04:05Z"), r.EndedAt.Format("2006-01-02T15:04:05Z"))
 	s := r.TargetScope
-	fmt.Fprintf(&b, "Target scope: confirmed=%t, requested=%d, attempted=%d; mesh snapshot=%t, directly verified members=%d/%d.\n\n", s.Confirmed, s.Requested, s.Attempted, s.MeshSnapshotAvailable, s.DirectlyVerifiedMeshMembers, s.MeshMembers)
+	fmt.Fprintf(&b, "Target scope: confirmed=%t, requested=%d, attempted=%d; mesh snapshot=%t, directly verified members=%d/%d. Authorization: %s.\n\n", s.Confirmed, s.Requested, s.Attempted, s.MeshSnapshotAvailable, s.DirectlyVerifiedMeshMembers, s.MeshMembers, s.Authorization)
 	p := r.ProbeParameters
 	fmt.Fprintf(&b, "ICMP requested=%t; configured count=%d, interval=%d ms, timeout=%d ms, payload=%d bytes.\n\n", p.Enabled, p.Count, p.IntervalMS, p.TimeoutMS, p.PayloadBytes)
 	fmt.Fprintf(&b, "Measurement attachment: target %d, medium %s, provenance %s.\n\n", r.MeasurementContext.SourceTarget, r.MeasurementContext.Medium, r.MeasurementContext.Provenance)

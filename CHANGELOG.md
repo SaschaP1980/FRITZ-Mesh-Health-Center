@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- CP-15: direkter Read-only-Start ohne globalen Bestätigungshaken und Auth-Test-Modal; zielbezogenes Startfeedback, sichere Validierungsfehler, serverseitige Lauf-ID für Bestätigung/Status/Ergebnis/Abbruch/Export, Schutz vor verspäteter Statusantwort und Erhalt der Eingaben bei Ablehnung. Separate Vertrauens- und Profilbestätigungen bleiben erhalten.
 - CP-14: gezielte Authentifizierungsvorprüfung, HTTP/Digest-/SOAP-Klassifikation, unterdrückte geschützte Reads nach terminaler Ablehnung, Einzelgerätetest und bereinigte Authentifizierungsevidenz in UI/JSON/Markdown. Keine neuen Geräteaktionen.
 - CP-13: gemeinsame Geräteübernahme und optionale gemeinsame Zugangsdaten, explizites Windows-DPAPI-Setup-Profil, unbestätigte TLS-Zertifikatsbeobachtung, unabhängige ICMP-Messung nach TR-064-Fehler, Zielversuchszuordnung und deklarierter Messstandort. Keine automatische Zertifikatsfreigabe. Praxisabnahme ausstehend.
 - CP-12: lokale Zertifikatsprüfung und geführter Import, differenzierte Transportfehler, erfolgreicher Transportmodus, konservative Mesh-Schema-/Modellnormalisierung, paarweise Linkdaten und Radio-/Schnittstellenkontext, ungültige Kanalwerte als unbekannt; Praxisabnahme ausstehend.

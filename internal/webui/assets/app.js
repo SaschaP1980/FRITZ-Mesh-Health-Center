@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
+let epoch=0,startPending=false,currentRun='',expectedRun='',priorReportID='',activeRow=null;
 const targetRows=()=>[...$('targets').children];
 function endpointKey(value){try{const u=new URL(value);return u.protocol+'//'+u.host.toLowerCase()}catch{return value.trim()}}
 function isHTTPS(value){try{return new URL(value).protocol==='https:'}catch{return false}}
@@ -11,9 +12,9 @@ function refreshVantage(){
  list.forEach((row,i)=>{const o=node('option',(i+1)+' · '+row.getTarget().endpoint);o.value=String(i+1);o.rowRef=row;$('vantage-target').append(o);if(row===prior)o.selected=true});
  if(!prior||!list.includes(prior))$('vantage-target').value='0';
 }
-function currentConfig(){return {targets:targetRows().map(r=>r.getTarget()),confirmed:$('confirm').checked,probe:$('probe').checked,measurement_context:{source_target:Number($('vantage-target').value)||0,medium:$('vantage-medium').value}}}
+function currentConfig(){return {targets:targetRows().map(r=>r.getTarget()),confirmed:false,probe:$('probe').checked,measurement_context:{source_target:Number($('vantage-target').value)||0,medium:$('vantage-medium').value}}}
 function pinsReady(){return targetRows().every(r=>r.pinReady())}
-function authTestConfig(row){return {targets:[row.getTarget()],confirmed:$('confirm').checked,probe:false,auth_only:true,measurement_context:{source_target:0,medium:'unknown'}}}
+function authTestConfig(row){return {targets:[row.getTarget()],confirmed:false,probe:false,auth_only:true,measurement_context:{source_target:0,medium:'unknown'}}}
 function authText(a){
  if(!a)return 'Nicht geprüft';
  const fields=[diagnosticText[a.outcome]||a.outcome];
@@ -80,27 +81,46 @@ function addTarget(endpoint='',master=false,initial={},model=''){
   }catch(e){err('Zertifikat konnte nicht importiert werden. Nur gültiges einzelnes DER-/PEM-Zertifikat verwenden.')}finally{setBusy(false)}
  });
  const authButton=node('button','Authentifizierung testen','secondary');authButton.type='button';
+ const feedback=node('div',undefined,'hint hidden');feedback.role='status';
+ row.setRunFeedback=msg=>{feedback.textContent=msg||'';if(msg)feedback.classList.remove('hidden');else feedback.classList.add('hidden')};
  authButton.onclick=async()=>{
-  if(running||busy||stopped||!token||!row.pinReady()||!$('confirm').checked||!isHTTPS(e.input.value.trim())){err('Eigenes HTTPS-Ziel und gegebenenfalls Zertifikat zuerst bestätigen.');return}
-  if(!confirm('Nur die Gerätebeschreibung und DeviceInfo/GetInfo dieses Ziels lesend prüfen? Kein vollständiger Mesh-Lauf, keine ICMP-Messung, maximal ein Digest-Anmeldeversuch. Der bisherige Ergebnisbericht wird ersetzt.'))return;
-  await startRun(authTestConfig(row),[row]);
+  if(running||busy||stopped||!token)return;
+  if(!row.pinReady()||!isHTTPS(e.input.value.trim())){row.setRunFeedback('Nicht gestartet: HTTPS-Ziel und eingetragenen Fingerabdruck prüfen.');return}
+  await startRun({...authTestConfig(row),confirmed:true},[row],row);
  };
- inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,authButton,observation,note);
+ inputs.append(e.label,u.label,p.label,f.label,certLabel);row.append(head,inputs,pinLabel,observe,authButton,feedback,observation,note);
  row.getTarget=()=>({endpoint:e.input.value.trim(),username:u.input.value,password:p.input.value,fingerprint:f.input.value.trim()});
  row.pinReady=()=>!f.input.value.trim()||pinCheck.checked;
  row.copyCredentials=(user,pass)=>{if(!isHTTPS(e.input.value.trim())||u.input.value||p.input.value)return false;u.input.value=user;p.input.value=pass;return true};
  row.clearSecret=()=>{p.input.value='';u.input.value=''};
  $('targets').append(row);refreshVantage();toggle(running);
 }
-function toggle(v){running=v;const locked=v||busy||stopped||!token;$('start').disabled=locked||!$('confirm').checked||!token||!pinsReady();$('cancel').disabled=!v||stopped;$('add').disabled=locked;
+function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token;$('start').disabled=locked||!pinsReady();$('cancel').disabled=!v||stopped||startPending||!currentRun;$('add').disabled=locked;
+ for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
- for(const id of ['confirm','probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
+ for(const id of ['probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
 }
-async function request(path,method='GET',body){
- const headers={'X-FMHC-Token':token};const options={method,headers,cache:'no-store',credentials:'omit'};
+const startErrors={
+ confirm_own_network_and_targets:'Mindestens ein eigenes Ziel muss ausgewählt sein.',
+ auth_test_requires_one_https_target:'Der Authentifizierungstest erfordert genau ein HTTPS-Ziel ohne ICMP.',
+ measurement_context_invalid:'Messstandort ist ungültig.',
+ target_input_invalid:'Endpunkt, Zertifikat oder Eingaben prüfen.',
+ provide_both_username_and_password_or_neither:'Benutzername und Kennwort gemeinsam eingeben oder beide leer lassen.',
+ run_busy:'Ein anderer Lauf ist aktiv oder die Anwendung wird beendet.',
+ run_id_unavailable:'Der Server konnte keine Lauf-ID erzeugen.'
+};
+async function request(path,method='GET',body,runID=''){
+ const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
+ const options={method,headers,cache:'no-store',credentials:'omit'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
- const r=await fetch(path,options);if(!r.ok)throw Error('Anfrage fehlgeschlagen (HTTP '+r.status+').');return r;
+ const r=await fetch(path,options);
+ if(!r.ok){
+  let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
+  if(path==='/api/start'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
+  const ex=Error(message);ex.httpStatus=r.status;throw ex
+ }
+ return r;
 }
 function table(headers,rows){const wrap=node('div',undefined,'scroll'),t=node('table'),thead=node('thead'),hr=node('tr');headers.forEach(x=>hr.append(node('th',x)));thead.append(hr);t.append(thead);const body=node('tbody');rows.forEach(row=>{const tr=node('tr');row.forEach((value,i)=>{const td=node('td',value??'—');if(value==='verified_read')td.className='verified_read';if(value==='error'||value==='inaccessible')td.className='inaccessible';tr.append(td)});body.append(tr)});t.append(body);wrap.append(t);return wrap}
 function stat(label,value){const n=node('div',undefined,'stat');n.append(node('strong',value),node('span',label));return n}
@@ -159,8 +179,12 @@ function renderLinksAndRadios(ds){
  $('radios').replaceChildren(table(['Gerät','Gemeldete Radio-ID','Zugeordnete logische Schnittstellen'],[...radios.values()].map(g=>[labels.get(g.device)||g.device,g.id,[...g.members].join(', ')])),table(['Gerät','Logische Schnittstelle','Modus','Radio-Zuordnung','Band / Kontext','Kanal','Auslastung %','Breite'],[...interfaces.values()].map(i=>[labels.get(i.device)||i.device,i.ctx.id,i.ctx.mode,(i.ctx.radio_ids||[]).join(', ')||'unbekannt',i.ctx.band+' / '+i.ctx.channel_context,i.fields.current_channel,i.fields.channel_utilization,i.fields.channel_width])));
 }
 function render(result){
- const r=result.report,ds=r.devices||[],ms=r.measurements||[];if(r.run_id===lastRun)return;lastRun=r.run_id;
- $('results').classList.remove('hidden');$('exports').classList.remove('hidden');$('run-status').textContent=r.completion_status;
+ const r=result.report,ds=r.devices||[],ms=r.measurements||[];
+ $('results').classList.remove('hidden');$('exports').classList.remove('hidden');
+ $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id;
+ $('export-context').textContent=$('result-context').textContent;
+ if(r.run_id===lastRun)return;lastRun=r.run_id;
+ $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
@@ -195,17 +219,33 @@ function render(result){
  $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
  $('limits').replaceChildren(...(r.limitations||[]).map(l=>node('li',l)));
 }
-async function poll(){if(stopped||polling||!token)return;polling=true;
- try{const s=await(await request('/api/status')).json();toggle(s.running);
- const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
- $('status').textContent=s.running?(p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
- if(s.result)render(s.result)
- }catch(e){if(!stopped)err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}finally{polling=false}
+function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
+function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
+async function poll(){if(stopped||polling||startPending||!token)return;polling=true;const at=epoch;
+ try{
+  const s=await(await request('/api/status')).json();
+  if(stopped||startPending||at!==epoch)return;
+  const id=validRunID(s.run_id)?s.run_id:'';
+  if(expectedRun&&id!==expectedRun){
+   if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
+   activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
+  }
+  currentRun=id;toggle(s.running);
+  const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
+  $('status').textContent=s.running?(p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+  if(!s.running&&id&&s.result?.report?.run_id===id){
+   render(s.result);
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet · '+id+' · '+authText(s.result.report.devices?.[0]?.auth_preflight));activeRow=null}
+  }else hideReport();
+  toggle(s.running)
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
- try{const r=await request(path,body===undefined?'GET':'POST',body),blob=await r.blob(),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e.message)}
+ const id=lastRun,at=epoch;
+ if(running||busy||startPending||stopped||!validRunID(id)||id!==currentRun)return;
+ try{const r=await request(path,body===undefined?'GET':'POST',body,id),blob=await r.blob();if(at!==epoch||lastRun!==id||currentRun!==id||running||stopped)return;const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e.message)}
 }
-$('add').onclick=()=>addTarget();$('confirm').onchange=()=>toggle(running);
+$('add').onclick=()=>addTarget();
 $('share-credentials').onclick=()=>{
  const rows=targetRows(),master=rows[0].getTarget();
  if(running||busy)return;
@@ -224,7 +264,7 @@ $('load-profile').onclick=async()=>{
  if(running||busy||!confirm('Gespeicherte lokale Einrichtung laden? Die aktuelle Zielliste wird ersetzt; es startet kein Lauf.'))return;
  setBusy(true);
  try{const cfg=await(await request('/api/profile/load','POST',{confirmed:true})).json();
-  $('targets').replaceChildren();cfg.targets.forEach((t,i)=>addTarget(t.endpoint,i===0,t));$('probe').checked=!!cfg.probe;$('confirm').checked=false;
+  $('targets').replaceChildren();cfg.targets.forEach((t,i)=>addTarget(t.endpoint,i===0,t));$('probe').checked=!!cfg.probe;
   $('vantage-target').value=String(cfg.measurement_context?.source_target||0);$('vantage-medium').value=cfg.measurement_context?.medium||'unknown';$('keep-credentials').checked=false;err('Profil geladen. Zielzuordnung und Zugangsdaten vor dem Lauf prüfen.');
  }catch(e){err('Laden fehlgeschlagen: '+e.message)}finally{setBusy(false)}
 };
@@ -232,13 +272,36 @@ $('delete-profile').onclick=async()=>{
  if(running||busy||!confirm('Nur die lokal gespeicherte Einrichtung löschen? Geräte bleiben unverändert.'))return;
  setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
 };
-async function startRun(cfg,rows){
- err('');setBusy(true);toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
- try{await request('/api/start','POST',cfg);rows.forEach(r=>r.clearSecret());$('confirm').checked=false;await poll()}catch(e){err(e.message);toggle(false)}finally{setBusy(false)}
+async function startRun(cfg,rows,feedbackRow=null){
+ if(running||busy||startPending||stopped||!token||!cfg.confirmed)return;
+ const feedback=msg=>{$('start-feedback').textContent=msg;if(feedbackRow)feedbackRow.setRunFeedback(msg)};
+ const incomplete=cfg.targets.findIndex(t=>!!t.username!==!!t.password);
+ if(incomplete>=0){feedback('Lauf nicht gestartet: Ziel '+(incomplete+1)+' – '+startErrors.provide_both_username_and_password_or_neither);rows[incomplete].setRunFeedback('Lauf nicht gestartet: '+startErrors.provide_both_username_and_password_or_neither);return}
+ const at=++epoch;startPending=true;priorReportID=lastRun;
+ targetRows().forEach(r=>r.setRunFeedback(''));
+ if(lastRun){$('result-context').textContent='Vorheriger Bericht · neuer Start wird geprüft · '+lastRun;$('export-context').textContent=$('result-context').textContent}
+ err('');setBusy(true);feedback('Start wird geprüft …');$('status').textContent='Start wird geprüft';
+ try{
+  const ack=await(await request('/api/start','POST',cfg)).json();
+  if(stopped||at!==epoch)return;
+  if(ack.started!==true||!validRunID(ack.run_id))throw Error('Keine eindeutige Startbestätigung erhalten.');
+  rows.forEach(r=>r.clearSecret());currentRun=expectedRun=ack.run_id;priorReportID='';activeRow=feedbackRow;
+  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
+ }catch(e){
+  if(stopped||at!==epoch)return;
+  const rejected=e.httpStatus>=400&&e.httpStatus<500;
+  feedback((rejected?'Lauf nicht gestartet: ':'Startstatus unklar: ')+e.message);
+  if(lastRun){$('result-context').textContent='Vorheriger Bericht (kein neuer Lauf bestätigt) · '+lastRun;$('export-context').textContent=$('result-context').textContent}
+  if(!rejected){currentRun='';hideReport()}
+  expectedRun='';activeRow=null;toggle(false)
+ }finally{
+  if(at===epoch){startPending=false;setBusy(false)}
+ }
+ if(!stopped&&at===epoch)await poll()
 }
-$('start').onclick=async()=>{if(running||busy||!pinsReady()||!$('confirm').checked)return;await startRun(currentConfig(),targetRows())};
-$('cancel').onclick=async()=>{try{await request('/api/cancel','POST',{});$('phase').textContent='Abbruch angefordert.'}catch(e){err(e.message)}};
-$('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
+$('start').onclick=async()=>{if(running||busy||!pinsReady()||stopped||!token)return;await startRun({...currentConfig(),confirmed:true},targetRows())};
+$('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch)err(e.message)}};
+$('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};

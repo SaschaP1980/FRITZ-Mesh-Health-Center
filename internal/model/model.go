@@ -88,6 +88,7 @@ type Measurement struct {
 }
 
 type TargetScope struct {
+	Authorization               string `json:"authorization,omitempty"`
 	Confirmed                   bool `json:"confirmed"`
 	Requested                   int  `json:"requested"`
 	Attempted                   int  `json:"attempted"`

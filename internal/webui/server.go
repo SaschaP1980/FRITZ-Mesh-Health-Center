@@ -27,6 +27,7 @@ var assets embed.FS
 type RunFunc func(context.Context, app.Config, func(app.Progress)) app.Result
 
 type state struct {
+	RunID    string       `json:"run_id"`
 	Running  bool         `json:"running"`
 	Progress app.Progress `json:"progress"`
 	Result   *app.Result  `json:"result,omitempty"`
@@ -149,20 +150,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, info)
 	case "POST /api/start":
 		var cfg app.Config
-		if decode(w, r, &cfg) != nil || app.ValidateConfig(cfg) != nil {
-			http.Error(w, "Ungültige Eingabe oder Bestätigung fehlt", 400)
+		if decode(w, r, &cfg) != nil {
+			http.Error(w, "target_input_invalid", 400)
 			return
 		}
-		if !s.start(cfg) {
-			http.Error(w, "Ein Lauf ist bereits aktiv oder die Anwendung wird beendet", 409)
+		if err := app.ValidateConfig(cfg); err != nil {
+			http.Error(w, startErrorCode(err), 400)
 			return
 		}
-		writeJSON(w, map[string]bool{"started": true})
+		for _, t := range cfg.Targets {
+			if err := tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint); err != nil {
+				http.Error(w, "target_input_invalid", 400)
+				return
+			}
+		}
+		b := make([]byte, 16)
+		if _, err := rand.Read(b); err != nil {
+			http.Error(w, "run_id_unavailable", 500)
+			return
+		}
+		id := hex.EncodeToString(b)
+		if !s.start(cfg, id) {
+			http.Error(w, "run_busy", 409)
+			return
+		}
+		writeJSON(w, struct {
+			Started bool   `json:"started"`
+			RunID   string `json:"run_id"`
+		}{true, id})
 	case "POST /api/cancel":
 		s.mu.Lock()
-		if s.cancel != nil {
-			s.cancel()
+		if s.cancel == nil || !s.state.Running || r.Header.Get("X-FMHC-Run-ID") != s.state.RunID {
+			s.mu.Unlock()
+			http.Error(w, "run_not_current", 409)
+			return
 		}
+		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
 	case "POST /api/shutdown":
@@ -177,7 +200,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			go s.exit()
 		}
 	case "GET /api/export/json", "GET /api/export/markdown":
-		res := s.result()
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil {
 			http.Error(w, "Kein Bericht vorhanden", 409)
 			return
@@ -200,7 +223,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Lokale Rohdaten müssen ausdrücklich bestätigt werden", 400)
 			return
 		}
-		res := s.result()
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil {
 			http.Error(w, "Kein Bericht vorhanden", 409)
 			return
@@ -248,7 +271,16 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
-func (s *Server) start(cfg app.Config) bool {
+func startErrorCode(err error) string {
+	switch err.Error() {
+	case "confirm_own_network_and_targets", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
+		return err.Error()
+	default:
+		return "target_input_invalid"
+	}
+}
+
+func (s *Server) start(cfg app.Config, id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state.Running || s.stopping || s.observing {
@@ -257,10 +289,12 @@ func (s *Server) start(cfg app.Config) bool {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.done = make(chan struct{})
-	s.state = state{Running: true, Progress: app.Progress{Total: len(cfg.Targets), Phase: "starting"}}
+	s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: len(cfg.Targets), Phase: "starting"}}
 	go func() {
 		defer cancel()
 		r := s.run(ctx, cfg, func(p app.Progress) { s.mu.Lock(); s.state.Progress = p; s.mu.Unlock() })
+		r.Report.RunID = id
+		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
 		s.state.Running = false
 		s.state.Result = &r
@@ -270,7 +304,14 @@ func (s *Server) start(cfg app.Config) bool {
 	}()
 	return true
 }
-func (s *Server) result() *app.Result { s.mu.Lock(); defer s.mu.Unlock(); return s.state.Result }
+func (s *Server) result(id string) *app.Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "" || id != s.state.RunID || s.state.Running {
+		return nil
+	}
+	return s.state.Result
+}
 func (s *Server) Stop() {
 	s.mu.Lock()
 	s.stopping = true
