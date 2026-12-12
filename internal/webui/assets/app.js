@@ -50,7 +50,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
  };
  const certLabel=node('label','Zertifikat aus vertrauter Geräteoberfläche importieren'),file=node('input');file.type='file';file.accept='.cer,.crt,.der,.pem';certLabel.append(file);
  const note=node('p','Nur ein zuvor unabhängig bestätigtes Gerätezertifikat auswählen. Kein automatischer Vertrauensaufbau.','hint');
- e.input.addEventListener('input',()=>{f.input.value='';file.value='';pinCheck.checked=false;u.input.value='';p.input.value='';observed='';observation.classList.add('hidden');note.textContent='Endpunkt geändert: Zertifikat und Zugangsdaten erneut bestätigen.';refreshVantage();toggle(running)});
+ e.input.addEventListener('input',()=>{f.input.value='';file.value='';pinCheck.checked=false;u.input.value='';p.input.value='';observed='';observation.classList.add('hidden');note.textContent='Endpunkt geändert: Zertifikat und Zugangsdaten erneut bestätigen.';if($('vantage-target').selectedOptions[0]?.rowRef===row)$('vantage-target').value='0';refreshVantage();toggle(running)});
  f.input.addEventListener('input',()=>{pinCheck.checked=false;note.textContent='Manueller Fingerabdruck: nur nach unabhängiger Bestätigung verwenden.';toggle(running)});
  pinCheck.onchange=()=>toggle(running);
  file.addEventListener('change',async()=>{
@@ -74,7 +74,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
  row.clearSecret=()=>{p.input.value='';u.input.value=''};
  $('targets').append(row);refreshVantage();toggle(running);
 }
-function toggle(v){running=v;const locked=v||busy||stopped;$('start').disabled=locked||!$('confirm').checked||!token||!pinsReady();$('cancel').disabled=!v||stopped;$('add').disabled=locked;
+function toggle(v){running=v;const locked=v||busy||stopped||!token;$('start').disabled=locked||!$('confirm').checked||!token||!pinsReady();$('cancel').disabled=!v||stopped;$('add').disabled=locked;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
  for(const id of ['confirm','probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
@@ -149,7 +149,7 @@ function render(result){
  for(const c of candidates){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running&&!busy){if(addCandidate(c))$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'});else err('Ziel bereits vorhanden oder Zielliste voll.')}};row.append(label,b);$('candidates').append(row)}
  if(!candidates.length)$('candidates').append(node('p','Keine zusätzlichen eindeutigen lokalen Kandidaten gefunden. Manuelle Ziele sind möglich.','muted'));
  const modelLabels=new Map(ds.map(d=>[d.id,d.model]));
- $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,a.error_class,a.probe_status])));
+ $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064-Beschreibung','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,a.error_class,a.probe_status])));
  const mc=r.measurement_context||{};
  $('vantage-result').textContent=mc.source_target?'Messstandort: Ziel '+mc.source_target+' · '+mc.medium+' (Nutzerangabe, kein verifizierter Paketpfad).':'Messstandort nicht angegeben.';
  toggle(running);
@@ -195,8 +195,8 @@ $('delete-profile').onclick=async()=>{
  setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
 };
 $('start').onclick=async()=>{if(running||busy||!pinsReady())return;err('');const rows=targetRows(),cfg=currentConfig();
- toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
- try{await request('/api/start','POST',cfg);rows.forEach(r=>r.clearSecret());$('confirm').checked=false;await poll()}catch(e){err(e.message);toggle(false)}
+ setBusy(true);toggle(true);lastRun='';$('results').classList.add('hidden');$('exports').classList.add('hidden');
+ try{await request('/api/start','POST',cfg);rows.forEach(r=>r.clearSecret());$('confirm').checked=false;await poll()}catch(e){err(e.message);toggle(false)}finally{setBusy(false)}
 };
 $('cancel').onclick=async()=>{try{await request('/api/cancel','POST',{});$('phase').textContent='Abbruch angefordert.'}catch(e){err(e.message)}};
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};

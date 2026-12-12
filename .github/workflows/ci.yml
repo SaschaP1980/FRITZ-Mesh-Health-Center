@@ -44,6 +44,9 @@ jobs:
       - name: Unit and contract tests
         if: always()
         run: go test -count=1 -v ./...
+      - name: Onboarding UI state contract (synthetic DOM)
+        if: always()
+        run: node scripts/test_onboarding_ui.cjs
   package:
     needs: test
     runs-on: ubuntu-latest
