@@ -29,3 +29,5 @@ Priorität: Präventive Erkennung und möglichst Wiederherstellung vor einer Nut
 
 
 13.12.2026: M04 native 10/10 PASS; Merge und Schließung ausdrücklich autorisiert, Merge-CI vor Schließung prüfen. M05 autorisiert, siehe Epic #2.
+
+13.12.2026: M04 [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) gemergt (8187fbcc), exakte Merge-CI 49137547408 PASS und geschlossen. [FMHC-8 M05](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8) autorisiert, aktiver Work-Path; M06 nicht autorisiert.
