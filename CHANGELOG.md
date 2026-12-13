@@ -5,6 +5,9 @@
 ## [Unreleased] – 2026-12-13
 
 ### Added
+- FMHC-5 / M03: lokale, komprimierte und versionierte Historie für normalisierte Telemetrie und Ereignisse inkl. Datenlücken. Prozessübergreifende Sperre, Prüfsummen, begrenzte Aufbewahrung, Status und expliziter begrenzter Export. Keine neuen Netzwerkabfragen oder automatische Überwachung.
+
+### Added
 - FMHC-4 / M02: versioniertes normalisiertes Messdatenmodell mit getrennten Geräte-, Interface-, Radio-Assoziations- und Link-Sichten; gruppierte gerichtete Linkraten, Unsicherheitsstatus, Beobachtungszeit und Topologievergleich im RAM. Separater bereinigter JSON-Export für M01-Abrufe. Keine dauerhafte Historie oder automatische Messung.
 
 ### Added

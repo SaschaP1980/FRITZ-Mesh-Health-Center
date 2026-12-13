@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/webui"
 )
@@ -69,6 +70,9 @@ func serve(noBrowser bool) error {
 	if e != nil {
 		return e
 	}
+	historyStore := history.Open(filepath.Join(dir, "FMHC", "history-v1"))
+	defer historyStore.Close()
+	ui.SetHistory(historyStore)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
 	go func() { fail <- srv.Serve(l) }()

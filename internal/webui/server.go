@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
@@ -29,12 +30,13 @@ var assets embed.FS
 type RunFunc func(context.Context, app.Config, func(app.Progress)) app.Result
 
 type state struct {
-	RunID           string       `json:"run_id"`
-	Running         bool         `json:"running"`
-	Progress        app.Progress `json:"progress"`
-	Result          *app.Result  `json:"result,omitempty"`
-	InventoryUpdate string       `json:"inventory_update,omitempty"`
-	ManagedView     *managedView `json:"managed_view,omitempty"`
+	RunID           string          `json:"run_id"`
+	Running         bool            `json:"running"`
+	Progress        app.Progress    `json:"progress"`
+	Result          *app.Result     `json:"result,omitempty"`
+	InventoryUpdate string          `json:"inventory_update,omitempty"`
+	ManagedView     *managedView    `json:"managed_view,omitempty"`
+	History         *history.Status `json:"history,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -54,6 +56,7 @@ type Server struct {
 
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
+	history                   *history.Store
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -66,6 +69,13 @@ func New(host string, run RunFunc, exit func()) (*Server, error) {
 		return nil, errors.New("session_random_unavailable")
 	}
 	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
+}
+
+// SetHistory installs the local store before the server starts serving.
+func (s *Server) SetHistory(store *history.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history = store
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +130,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
+		if s.history != nil {
+			status := s.history.Status()
+			v.History = &status
+		}
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":
@@ -221,6 +235,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.exit != nil {
 			go s.exit()
 		}
+	case "GET /api/export/history":
+		s.mu.Lock()
+		store, running := s.history, s.state.Running
+		s.mu.Unlock()
+		if store == nil || running {
+			http.Error(w, "Historie nicht verfügbar oder Lauf aktiv", 409)
+			return
+		}
+		b, err := store.ExportRecent()
+		if err != nil {
+			http.Error(w, "Historienexport nicht verfügbar", 409)
+			return
+		}
+		download(w, "fmhc-history.json", "application/json", b)
 	case "GET /api/export/telemetry":
 		s.mu.Lock()
 		var batch *telemetry.Batch

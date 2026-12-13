@@ -93,7 +93,7 @@ func Open(dir string) *Store { return open(dir, DefaultLimits(), time.Now) }
 func open(dir string, limits Limits, now func() time.Time) *Store {
 	s := &Store{dir: dir, limits: limits, now: now, state: "blocked"}
 	fail := func(code string) *Store {
-		s.code = code
+		s.state, s.code = "blocked", code
 		if s.lock != nil {
 			s.lock.Close()
 			s.lock = nil
