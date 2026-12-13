@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
-let lastKind='';
+let lastKind='',historyReady=false;
 let epoch=0,startPending=false,currentRun='',expectedRun='',priorReportID='',activeRow=null;
 const targetRows=()=>[...$('targets').children];
 function endpointKey(value){try{const u=new URL(value);return u.protocol+'//'+u.host.toLowerCase()}catch{return value.trim()}}
@@ -107,6 +107,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
 function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token;$('start').disabled=locked||!pinsReady();$('cancel').disabled=!v||stopped||startPending||!currentRun;$('add').disabled=locked;
  for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
+ $('history-export').disabled=locked||!historyReady;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
@@ -249,6 +250,14 @@ function render(result){
 }
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
+function renderHistory(h){
+ historyReady=h?.state==='ready';
+ if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
+ const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
+ const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};
+ $('history-status').textContent=(historyReady?'Speicher bereit':'Speicher blockiert oder nicht verfügbar')+' · '+h.records+' Datensätze · '+(h.bytes/1048576).toFixed(2)+' MiB'+(h.last_write?' · '+(states[h.last_write]||h.last_write):'')+(h.error?' · '+(errors[h.error]||'Speicherfehler: '+h.error):'');
+ $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
+}
 async function poll(){if(stopped||polling||startPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
@@ -258,7 +267,7 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
-  currentRun=id;toggle(s.running);
+  currentRun=id;renderHistory(s.history);toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
@@ -267,7 +276,7 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
    if(typeof managedObserveState==='function')managedObserveState(s);
   }else hideReport();
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -333,6 +342,11 @@ $('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||sta
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
+$('history-export').onclick=async()=>{
+ if(!historyReady||running||busy||startPending||stopped||!token)return;
+ const at=epoch;setBusy(true);
+ try{const r=await request('/api/export/history'),blob=await r.blob();if(at!==epoch||stopped||running)return;const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='fmhc-history.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e.message);$('history-status').textContent='Historienexport fehlgeschlagen. Speicherstatus erneut prüfen.'}finally{setBusy(false)}
+};
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);

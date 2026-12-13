@@ -20,6 +20,11 @@ func (s *Server) recordTelemetry(revision string, r model.Report) {
 		batch.ComparisonStatus = "configuration_changed"
 	}
 	s.state.normalized = &batch
+	if s.history != nil && revision != "" {
+		// Store owns the write outcome and exposes it in the local status.
+		// A failed local write does not invalidate the current M02 evidence.
+		_ = s.history.Append(batch)
+	}
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
 	if revision != "" && current.Status == "available" {

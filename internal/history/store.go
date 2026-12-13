@@ -1,0 +1,462 @@
+// Package history stores only normalized, sanitized telemetry batches locally.
+// Each run is an immutable, checksummed, compressed record. No device IO.
+package history
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
+)
+
+const (
+	SchemaVersion = 1
+	maxRaw        = 2 << 20
+	maxCompressed = 256 << 10
+	exportLimit   = 20
+	exportBytes   = 8 << 20
+	suffix        = ".json.gz"
+	pending       = ".pending"
+	lockName      = ".lock"
+)
+
+var validRunID = regexp.MustCompile("^[0-9a-f]{32}$")
+
+type Limits struct {
+	Days    int   `json:"days"`
+	Records int   `json:"records"`
+	Bytes   int64 `json:"bytes"`
+}
+
+func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
+
+type Status struct {
+	State       string     `json:"state"`
+	Error       string     `json:"error,omitempty"`
+	LastWrite   string     `json:"last_write,omitempty"`
+	Records     int        `json:"records"`
+	Bytes       int64      `json:"bytes"`
+	Oldest      *time.Time `json:"oldest_stored_at,omitempty"`
+	Newest      *time.Time `json:"newest_stored_at,omitempty"`
+	Pruned      int        `json:"pruned_this_process"`
+	Limits      Limits     `json:"limits"`
+	ExportLimit int        `json:"export_limit"`
+}
+
+type Record struct {
+	Version  int             `json:"version"`
+	StoredAt time.Time       `json:"stored_at"`
+	Batch    telemetry.Batch `json:"batch"`
+}
+
+type envelope struct {
+	Payload json.RawMessage `json:"payload"`
+	SHA256  string          `json:"sha256"`
+}
+
+type entry struct {
+	id, digest string
+	at         time.Time
+	size       int64
+}
+
+type Store struct {
+	mu        sync.Mutex
+	dir       string
+	lock      *os.File
+	limits    Limits
+	now       func() time.Time
+	entries   []entry
+	state     string
+	code      string
+	lastWrite string
+	pruned    int
+	total     int64
+}
+
+// Open never silently recreates a damaged or newer history. A blocked store
+// exposes a fixed diagnostic code but does not prevent read-only collection.
+func Open(dir string) *Store { return open(dir, DefaultLimits(), time.Now) }
+
+func open(dir string, limits Limits, now func() time.Time) *Store {
+	s := &Store{dir: dir, limits: limits, now: now, state: "blocked"}
+	fail := func(code string) *Store {
+		s.state, s.code = "blocked", code
+		if s.lock != nil {
+			s.lock.Close()
+			s.lock = nil
+		}
+		return s
+	}
+	if limits.Days < 1 || limits.Records < 1 || limits.Bytes < 1 {
+		return fail("history_limits_invalid")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fail("history_directory_unavailable")
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fail("history_directory_invalid")
+	}
+	var err error
+	s.lock, err = acquireLock(filepath.Join(dir, lockName))
+	if err != nil {
+		return fail("history_locked_or_unavailable")
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return fail("history_directory_unavailable")
+	}
+	// A crash can leave at most one extra completed record and one pending
+	// file. Do not iterate an unbounded directory or erase unknown files.
+	list, err := f.ReadDir(limits.Records + 5)
+	f.Close()
+	if err != nil && err != io.EOF || len(list) > limits.Records+3 {
+		return fail("history_directory_limit")
+	}
+	var pendingExists bool
+	for _, file := range list {
+		name := file.Name()
+		info, err := file.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return fail("history_unrecognized_file")
+		}
+		switch name {
+		case lockName:
+			continue
+		case pending:
+			pendingExists = true
+			continue
+		}
+		id := strings.TrimSuffix(name, suffix)
+		if name != id+suffix || !validRunID.MatchString(id) {
+			return fail("history_unrecognized_file")
+		}
+		s.total += info.Size()
+		if s.total > limits.Bytes+maxCompressed || info.Size() > maxCompressed {
+			return fail("history_size_limit")
+		}
+		rec, digest, err := readRecord(filepath.Join(dir, name), id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.entries = append(s.entries, entry{id: id, digest: digest, at: rec.StoredAt, size: info.Size()})
+	}
+	s.sort()
+	if pendingExists {
+		// Only the reserved uncommitted file is discarded, after all committed
+		// data has been verified. Never delete a damaged completed record.
+		if err := os.Remove(filepath.Join(dir, pending)); err != nil {
+			return fail("history_pending_cleanup_failed")
+		}
+	}
+	s.state = "ready"
+	if err := s.prune(now().UTC()); err != nil {
+		return fail(err.Error())
+	}
+	return s
+}
+
+func (s *Store) sort() {
+	sort.Slice(s.entries, func(i, j int) bool {
+		a, b := s.entries[i], s.entries[j]
+		if a.at.Equal(b.at) {
+			return a.id < b.id
+		}
+		return a.at.Before(b.at)
+	})
+}
+
+func (s *Store) statusLocked() Status {
+	v := Status{State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
+		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
+	if len(s.entries) > 0 {
+		a, b := s.entries[0].at, s.entries[len(s.entries)-1].at
+		v.Oldest, v.Newest = &a, &b
+	}
+	return v
+}
+
+func (s *Store) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.statusLocked()
+}
+
+func (s *Store) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lock != nil {
+		s.lock.Close()
+		s.lock = nil
+	}
+	s.state = "closed"
+}
+
+func validBatch(b telemetry.Batch) bool {
+	x := b.Snapshot
+	if x.SchemaVersion != telemetry.SchemaVersion || !validRunID.MatchString(x.RunID) ||
+		x.StartedAt.IsZero() || x.EndedAt.Before(x.StartedAt) {
+		return false
+	}
+	if x.Status == "available" {
+		return x.RunStatus == "complete" && x.AcquiredAt != nil && x.MasterID != "" && x.TopologyID != "" &&
+			!x.AcquiredAt.Before(x.StartedAt) && !x.AcquiredAt.After(x.EndedAt)
+	}
+	return x.Status == "unavailable" && x.Reason != "" && x.AcquiredAt == nil &&
+		len(x.Series) == 0 && len(x.Devices) == 0 && len(x.Interfaces) == 0 && len(x.Links) == 0 && len(b.Events) == 0
+}
+
+func hash(b []byte) string {
+	x := sha256.Sum256(b)
+	return hex.EncodeToString(x[:])
+}
+
+func batchDigest(b telemetry.Batch) string {
+	raw, _ := json.Marshal(b)
+	return hash(raw)
+}
+
+func strictDecode(raw []byte, dst any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(dst); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("trailing_data")
+	}
+	return nil
+}
+
+func readRecord(path, id string) (Record, string, error) {
+	var r Record
+	bad := errors.New("history_record_corrupt")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxCompressed {
+		return r, "", bad
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return r, "", bad
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(io.LimitReader(f, maxCompressed+1))
+	if err != nil {
+		return r, "", bad
+	}
+	defer z.Close()
+	raw, err := io.ReadAll(io.LimitReader(z, maxRaw+1))
+	if err != nil || len(raw) > maxRaw {
+		return r, "", bad
+	}
+	var env envelope
+	if strictDecode(raw, &env) != nil || hash(env.Payload) != env.SHA256 {
+		return r, "", bad
+	}
+	var version struct {
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(env.Payload, &version) != nil {
+		return r, "", bad
+	}
+	if version.Version != SchemaVersion {
+		return r, "", errors.New("history_schema_unsupported")
+	}
+	if strictDecode(env.Payload, &r) != nil || r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validBatch(r.Batch) {
+		return r, "", bad
+	}
+	return r, batchDigest(r.Batch), nil
+}
+
+func (s *Store) verify(e entry) (Record, error) {
+	path := filepath.Join(s.dir, e.id+suffix)
+	r, digest, err := readRecord(path, e.id)
+	info, statErr := os.Lstat(path)
+	if err != nil || statErr != nil || info.Size() != e.size || digest != e.digest || !r.StoredAt.Equal(e.at) {
+		return Record{}, errors.New("history_record_corrupt")
+	}
+	return r, nil
+}
+
+func encodeRecord(r Record) ([]byte, error) {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return nil, errors.New("history_record_invalid")
+	}
+	b, err := json.Marshal(envelope{Payload: raw, SHA256: hash(raw)})
+	if err != nil || len(b) > maxRaw {
+		return nil, errors.New("history_record_too_large")
+	}
+	var out bytes.Buffer
+	z := gzip.NewWriter(&out)
+	if _, err := z.Write(b); err != nil {
+		z.Close()
+		return nil, errors.New("history_compression_failed")
+	}
+	if err := z.Close(); err != nil || out.Len() > maxCompressed {
+		return nil, errors.New("history_record_too_large")
+	}
+	return out.Bytes(), nil
+}
+
+// Append is idempotent for identical run IDs and batch content. Conflicting
+// duplicate IDs block subsequent writes; never overwrite committed records.
+func (s *Store) Append(b telemetry.Batch) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != "ready" {
+		s.lastWrite = "not_saved"
+		return errors.New("history_not_ready")
+	}
+	fail := func(code string, block bool) error {
+		s.code, s.lastWrite = code, "not_saved"
+		if block {
+			s.state = "blocked"
+		}
+		return errors.New(code)
+	}
+	if !validBatch(b) {
+		return fail("history_record_invalid", false)
+	}
+	id, digest := b.Snapshot.RunID, batchDigest(b)
+	for _, e := range s.entries {
+		if e.id != id {
+			continue
+		}
+		_, err := s.verify(e)
+		if err != nil {
+			return fail("history_record_corrupt", true)
+		}
+		if digest != e.digest {
+			return fail("history_run_id_conflict", true)
+		}
+		s.code, s.lastWrite = "", "duplicate"
+		return nil
+	}
+	now := s.now().UTC()
+	compressed, err := encodeRecord(Record{Version: SchemaVersion, StoredAt: now, Batch: b})
+	if err != nil {
+		return fail(err.Error(), false)
+	}
+	if int64(len(compressed)) > s.limits.Bytes {
+		return fail("history_record_exceeds_retention", false)
+	}
+	dst, tmp := filepath.Join(s.dir, id+suffix), filepath.Join(s.dir, pending)
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		return fail("history_unexpected_destination", true)
+	}
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return fail("history_write_failed", true)
+	}
+	defer os.Remove(tmp)
+	n, err := f.Write(compressed)
+	if err == nil && n != len(compressed) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		return fail("history_write_failed", true)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return fail("history_commit_failed", true)
+	}
+	s.entries = append(s.entries, entry{id: id, digest: digest, at: now, size: int64(len(compressed))})
+	s.total += int64(len(compressed))
+	s.sort()
+	s.code, s.lastWrite = "", "saved"
+	if err := syncDirectory(s.dir); err != nil {
+		s.state, s.code, s.lastWrite = "blocked", "history_directory_sync_failed", "committed_with_error"
+		return errors.New(s.code)
+	}
+	if err := s.prune(now); err != nil {
+		s.state, s.code, s.lastWrite = "blocked", err.Error(), "committed_with_error"
+		return err
+	}
+	return nil
+}
+
+func (s *Store) prune(now time.Time) error {
+	cut := now.AddDate(0, 0, -s.limits.Days)
+	changed := false
+	for len(s.entries) > 0 && (s.entries[0].at.Before(cut) || len(s.entries) > s.limits.Records || s.total > s.limits.Bytes) {
+		e := s.entries[0]
+		// Check the exact record again before destructive retention. A changed
+		// or corrupted file is preserved and blocks further writes.
+		_, err := s.verify(e)
+		if err != nil {
+			return errors.New("history_retention_integrity_failed")
+		}
+		if err := os.Remove(filepath.Join(s.dir, e.id+suffix)); err != nil {
+			return errors.New("history_retention_failed")
+		}
+		s.total -= e.size
+		s.entries = s.entries[1:]
+		s.pruned++
+		changed = true
+	}
+	if changed && syncDirectory(s.dir) != nil {
+		return errors.New("history_directory_sync_failed")
+	}
+	return nil
+}
+
+type Export struct {
+	SchemaVersion int               `json:"schema_version"`
+	Status        Status            `json:"status"`
+	Truncated     bool              `json:"truncated"`
+	Records       []json.RawMessage `json:"records"`
+}
+
+// ExportRecent is explicitly bounded by record count and encoded size.
+// Retained records are verified again before being returned.
+func (s *Store) ExportRecent() ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != "ready" {
+		return nil, errors.New("history_not_ready")
+	}
+	out := Export{SchemaVersion: SchemaVersion, Status: s.statusLocked(), Records: []json.RawMessage{}}
+	used := 4096 // conservative allowance for fixed status metadata
+	for i := len(s.entries) - 1; i >= 0 && len(out.Records) < exportLimit; i-- {
+		e := s.entries[i]
+		r, err := s.verify(e)
+		if err != nil {
+			s.state, s.code = "blocked", "history_record_corrupt"
+			return nil, errors.New(s.code)
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return nil, errors.New("history_export_failed")
+		}
+		if used+len(raw)+1 > exportBytes {
+			break
+		}
+		used += len(raw) + 1
+		out.Records = append(out.Records, raw)
+	}
+	for i, j := 0, len(out.Records)-1; i < j; i, j = i+1, j-1 {
+		out.Records[i], out.Records[j] = out.Records[j], out.Records[i]
+	}
+	out.Truncated = len(out.Records) < len(s.entries)
+	raw, err := json.Marshal(out)
+	if err != nil || len(raw) > exportBytes {
+		return nil, errors.New("history_export_failed")
+	}
+	return raw, nil
+}
