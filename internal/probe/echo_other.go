@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package probe
 
@@ -7,6 +7,5 @@ import (
 	"net/netip"
 )
 
-// NativeEcho is intentionally unavailable outside the first target platform.
-// Tests use an injected echo; Linux support is not claimed in v0.1.0.
+// NativeEcho is intentionally unavailable on unsupported platforms.
 func NativeEcho(context.Context, netip.Addr) (float64, Outcome) { return 0, Unavailable }

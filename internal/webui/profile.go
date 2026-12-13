@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/platform"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -26,11 +27,11 @@ type profileStore struct {
 }
 
 func defaultProfileStore() *profileStore {
-	dir, err := os.UserConfigDir()
+	dir, err := platform.DataDirectory("")
 	if err != nil {
 		return nil
 	}
-	return profileStoreAt(filepath.Join(dir, "FMHC"), 1, nativeCredentialProtector())
+	return profileStoreAt(dir, 1, nativeCredentialProtector())
 }
 
 func profileStoreAt(dir string, version int, protector CredentialProtector) *profileStore {
