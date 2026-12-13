@@ -15,7 +15,7 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-M03 und PAL durch Eigentümer zur Integration und Schließung freigegeben; Merge-CI vor Schließung prüfen. M04 ausdrücklich autorisiert.
+M03 [FMHC-5](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/5) und PAL [FMHC-6](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/6) integriert, Merge-CI und native Abnahme PASS, geschlossen. Aktives M04-Issue [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) aus Epic #2, dessen Ledger bestimmt den nächsten verifizierten Arbeitsschritt. M05 nicht autorisiert.
 
 ## Offene Entscheidungen
 
