@@ -34,6 +34,9 @@ func defaultProfileStore() *profileStore {
 }
 
 func validateProfile(cfg app.Config) error {
+	if cfg.MeshOnly {
+		return errors.New("mesh_telemetry_not_a_profile")
+	}
 	if cfg.LatencyOnly {
 		return errors.New("latency_test_not_a_profile")
 	}
