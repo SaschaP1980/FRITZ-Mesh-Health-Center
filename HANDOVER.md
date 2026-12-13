@@ -18,15 +18,15 @@ Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.co
 | FRITZ!Repeater 1200 AX | Garage | 5690 Pro |
 | FRITZ!Box 7590 | Keller | Repeater 6000 Büro |
 
-Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Snapshot konsistent; Parent-Pfade sind abgeleitet. Vier WLAN-Uplinks, 5690 Pro/Repeater FRITZ!OS 8.51, 7590 8.25 laut Discovery. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
+Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Snapshot konsistent; Parent-Pfade sind abgeleitet. Vier WLAN-Uplinks, 5690 Pro/Repeater FRITZ!OS 8.51, 7590 8.25 laut Discovery. Der Eigentümer hat für die PoC-Discovery den Mess-Laptop per LAN am Büro-Repeater angegeben; tatsächliche Weiterleitungspfade nicht verifiziert. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
 
 ## Aktive Arbeit / Resume-Index
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
 - Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. Einzel-Issues aus dem Epic nach Spezifikation und ausdrücklicher Implementierungsfreigabe ableiten. Kein aktives Implementierungs-Issue.
 - PoC: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1), am 2026-12-13 ausdrücklich geschlossen; [terminaler Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7625100414). Historische Evidenz und offene Messgrenzen dort und im Epic.
-- Qualifizierte technische Referenz: CP-17 `931c2eb90625b57356e0459b6e853106d3c4b116` auf work/FMHC-1, [exakte CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49047624794). Work-Branch erhalten. Produktcode noch nicht in main integriert; keine Merge-/Tag-/Release-Freigabe. Vor erster Produktimplementierung Basisintegration separat klären. v0.1.0 bisher PoC-Ziel, kein veröffentlichtes Release.
-- Nächste Aktion: Basisintegration abstimmen, M01 Telemetrie-Collector im Epic konkret spezifizieren und eigenes Issue erstellen. Kein CP-18-Sammelbuild, keine automatische Fortsetzung von FMHC-1.
+- Qualifizierte technische Referenz: CP-17 `931c2eb90625b57356e0459b6e853106d3c4b116` auf work/FMHC-1, [exakte CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49047624794). Work-Branch erhalten. CP-17 wird mit diesem autorisierten Merge in main integriert; kein Tag oder Release. v0.1.0 bisher PoC-Ziel, kein veröffentlichtes Release.
+- Nächste Aktion: M01 Telemetrie-Collector im Epic konkret spezifizieren und eigenes Issue erstellen. Kein CP-18-Sammelbuild, keine automatische Fortsetzung von FMHC-1.
 
 ## Was bereits vorliegt
 

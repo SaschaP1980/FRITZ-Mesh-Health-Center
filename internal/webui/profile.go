@@ -1,0 +1,159 @@
+package webui
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
+)
+
+const maxProfileBytes = 128 << 10
+
+type localProfile struct {
+	Version int        `json:"version"`
+	Config  app.Config `json:"config"`
+}
+
+type profileStore struct {
+	path    string
+	protect func([]byte) ([]byte, error)
+	open    func([]byte) ([]byte, error)
+}
+
+func defaultProfileStore() *profileStore {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil
+	}
+	return &profileStore{path: filepath.Join(dir, "FMHC", "setup-v1.dpapi"), protect: protectProfile, open: openProfile}
+}
+
+func validateProfile(cfg app.Config) error {
+	if cfg.LatencyOnly {
+		return errors.New("latency_test_not_a_profile")
+	}
+	if cfg.AuthOnly {
+		return errors.New("auth_test_not_a_profile")
+	}
+	if cfg.ThroughputOnly || cfg.ThroughputConfirmed {
+		return errors.New("throughput_test_not_a_profile")
+	}
+	cfg.Confirmed = true // validate shape only; loading never authorizes IO
+	if err := app.ValidateConfig(cfg); err != nil {
+		return err
+	}
+	for _, t := range cfg.Targets {
+		if err := tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *profileStore) save(cfg app.Config, keepCredentials bool) error {
+	if s == nil {
+		return errors.New("profile_unavailable")
+	}
+	if err := validateProfile(cfg); err != nil {
+		return err
+	}
+	cfg.Confirmed = false
+	cfg.Vantage.Provenance = ""
+	cfg.Targets = append([]app.Target(nil), cfg.Targets...)
+	if !keepCredentials {
+		for i := range cfg.Targets {
+			cfg.Targets[i].Username = ""
+			cfg.Targets[i].Password = ""
+		}
+	}
+	raw, err := json.Marshal(localProfile{Version: 1, Config: cfg})
+	if err != nil {
+		return err
+	}
+	defer clear(raw)
+	return s.writeProtected(raw)
+}
+
+func (s *profileStore) writeProtected(raw []byte) error {
+	if s == nil || len(raw) < 1 || len(raw) > maxProfileBytes {
+		return errors.New("profile_unavailable")
+	}
+	sealed, err := s.protect(raw)
+	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
+		return errors.New("profile_protection_failed")
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(s.path), ".setup-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(sealed)
+	if err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(file.Name(), s.path)
+}
+
+func (s *profileStore) readProtected() ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("profile_unavailable")
+	}
+	f, err := os.Open(s.path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sealed, err := io.ReadAll(io.LimitReader(f, maxProfileBytes+1))
+	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
+		return nil, errors.New("profile_invalid")
+	}
+	raw, err := s.open(sealed)
+	if err != nil || len(raw) < 1 || len(raw) > maxProfileBytes {
+		clear(raw)
+		return nil, errors.New("profile_decryption_failed")
+	}
+	return raw, nil
+}
+
+func (s *profileStore) load() (app.Config, error) {
+	raw, err := s.readProtected()
+	if err != nil {
+		return app.Config{}, err
+	}
+	defer clear(raw)
+	var p localProfile
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || p.Version != 1 || validateProfile(p.Config) != nil {
+		return app.Config{}, errors.New("profile_invalid")
+	}
+	p.Config.Confirmed = false
+	p.Config.Vantage.Provenance = ""
+	return p.Config, nil
+}
+
+func (s *profileStore) remove() error {
+	if s == nil {
+		return errors.New("profile_unavailable")
+	}
+	err := os.Remove(s.path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}

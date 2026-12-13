@@ -5,6 +5,14 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- CP-17: persistentes DPAPI-v2-Mesh-Inventar, einmalige V1-Übernahme, automatisches Laden, Standard-/individuelle Zugangsdaten serverseitig, Dashboard/Inventar/Diagnose/Einstellungen, eindeutige Mehrfach-Zertifikatszuordnung nach Bestätigung, direkte Auth-/ICMP-/Durchsatz-Messaktionen und historische verifizierte Topologie.
+- CP-16: separat bestätigter begrenzter TCP-Durchsatzversuch, authentifizierte Endpoint-Vorprüfung, Sender-/aggregierte Empfängerevidenz, keine Aktivierung oder Counter-Reset, kein automatischer Lasttest; reale Kompatibilität offen.
+- CP-15: direkter Read-only-Start ohne globalen Bestätigungshaken und Auth-Test-Modal; zielbezogenes Startfeedback, sichere Validierungsfehler, serverseitige Lauf-ID für Bestätigung/Status/Ergebnis/Abbruch/Export, Schutz vor verspäteter Statusantwort und Erhalt der Eingaben bei Ablehnung. Separate Vertrauens- und Profilbestätigungen bleiben erhalten.
+- CP-14: gezielte Authentifizierungsvorprüfung, HTTP/Digest-/SOAP-Klassifikation, unterdrückte geschützte Reads nach terminaler Ablehnung, Einzelgerätetest und bereinigte Authentifizierungsevidenz in UI/JSON/Markdown. Keine neuen Geräteaktionen.
+- CP-13: gemeinsame Geräteübernahme und optionale gemeinsame Zugangsdaten, explizites Windows-DPAPI-Setup-Profil, unbestätigte TLS-Zertifikatsbeobachtung, unabhängige ICMP-Messung nach TR-064-Fehler, Zielversuchszuordnung und deklarierter Messstandort. Keine automatische Zertifikatsfreigabe. Praxisabnahme ausstehend.
+- CP-12: lokale Zertifikatsprüfung und geführter Import, differenzierte Transportfehler, erfolgreicher Transportmodus, konservative Mesh-Schema-/Modellnormalisierung, paarweise Linkdaten und Radio-/Schnittstellenkontext, ungültige Kanalwerte als unbekannt; Praxisabnahme ausstehend.
+- Private Eigennutzung ausdrücklich genehmigt; keine öffentliche Weiterverbreitung oder Open-Source-Freigabe. Deterministische Einbindung der originalen Go-1.27.5-Lizenz-/Patentdateien mit gepinnten Upstream-Blob-Hashes, SHA-256-Manifest, Packaging-Tests und Windows-ZIP-Verifikation. Keine neue externe Go-Modulabhängigkeit.
+- FMHC-1 Work-Path: Capability-Discovery-Quellcode mit read-only TR-064, Mesh-Parser, pseudonymisiertem Bericht, Windows-ICMP, lokaler Weboberfläche und CI/Packaging. Qualifikation und Praxisabnahme noch offen.
 - Sieben technische Detailentscheidungen für FMHC-1 freigegeben und dokumentiert: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256. Noch keine Implementierungs-/Build-Freigabe.
 - FMHC-1 als Planungs-Issue mit technischer Spezifikation; Nutzerentscheidung für Go, lokales Webinterface und eigenständige Neuentwicklung dokumentiert. Keine Implementierungs- oder Build-Freigabe.
 - Single Entry Point docs/INITIAL_PROMPT.md mit Bootstrap Completion Gate, Markdown-Katalog und GitHub-only Continuity.
@@ -15,6 +23,6 @@
 - Entwicklungs- und Sicherheitsregeln, Handover, projektspezifische .gitignore.
 
 ### Status
-- Reine Dokumentationsinitialisierung; keine ausführbare Software und keine Release-Version.
+- Entwicklungsstand im Work-Path; Ziel v0.1.0, kein veröffentlichtes Release.
 - Keine gerätespezifischen Fähigkeiten praktisch nachgewiesen.
 - Keine Geräte- oder Repository-Konfiguration geändert; keine Recovery aktiviert.

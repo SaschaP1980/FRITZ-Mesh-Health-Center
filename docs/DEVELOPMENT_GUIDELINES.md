@@ -36,7 +36,7 @@ Testzustände PASS / FAIL / BLOCKED / NOT RUN / N/A (mit Begründung), genaue pa
 
 ## Development Completion
 
-Vor releasefähiger Candidate den finalen exakten Work-SHA mit vollständigem relevanten Testumfang qualifizieren. Keine fehlenden oder veralteten Pflichtnachweise als N/A deklarieren. Bei geänderter Basis/Tree betroffene Evidenz neu ermitteln. Erst dann releasefähigen Stand nach RELEASE_PROCESS vorbereiten. Aktuell existieren noch keine automatisierten Pflichtvalidatoren oder Release-Workflows; deren Einführung ist gesonderte Arbeit. Dokumentationsänderungen benötigen nur passende Dokument-/Diff-Validierung.
+Vor releasefähiger Candidate den finalen exakten Work-SHA mit vollständigem relevanten Testumfang qualifizieren. Keine fehlenden oder veralteten Pflichtnachweise als N/A deklarieren. Bei geänderter Basis/Tree betroffene Evidenz neu ermitteln. Erst dann releasefähigen Stand nach RELEASE_PROCESS vorbereiten. FMHC-1 führt im Work-Path die ersten automatisierten Pflichtprüfungen und Release-Qualifikation ein. Aktuellen Stand und tatsächliche Ausführung direkt verifizieren. Dokumentationsänderungen benötigen nur passende Dokument-/Diff-Validierung.
 
 ## Kommunikation
 

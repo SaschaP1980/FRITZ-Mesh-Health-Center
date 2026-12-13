@@ -1,0 +1,4 @@
+# Use identical LF text bytes on Linux and Windows checkouts.
+* text=auto eol=lf
+*.zip binary
+*.exe binary

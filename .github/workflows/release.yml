@@ -1,0 +1,61 @@
+name: FMHC release
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact qualified main SHA
+        required: true
+      version:
+        description: Product version (without v)
+        required: true
+      license_resolved:
+        description: Owner has resolved private release licensing
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/main' && inputs.license_resolved
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Exact source and CI gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$SOURCE" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          test -s PRIVATE-USE.txt
+          test -s THIRD-PARTY-NOTICES.txt
+          test "$VERSION" = "$(cat VERSION)"
+          test "$SOURCE" = "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)"
+          # Require success of the actual CI workflow for this exact main SHA.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SOURCE&branch=main&event=push&status=success" --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' | grep -Fx "$SOURCE"
+      - name: Notice packaging contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Rebuild and verify
+        run: python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fmhc-release-qualified-${{ github.sha }}
+          path: ${{ runner.temp }}/fmhc-dist/*
+          if-no-files-found: error
+  # Publication is deliberately not automatic from a tag push.
+  # A separate owner-authorized publishing step must verify the qualification
+  # artifact, exact main, release tag and licensing before creating a Release.

@@ -1,0 +1,28 @@
+Third-party notices — FMHC v0.1.0
+
+FMHC is intended solely for private personal use. This does not alter any
+third-party license or grant a license to FMHC's own source code.
+
+The Windows amd64 executable is built with Go 1.27.5, CGO disabled, no
+BoringCrypto experiment and the Go standard library. The current module
+has no external Go module dependencies. The packaging script checks this
+before building and fails closed if the dependency set changes.
+
+The original Go LICENSE and PATENTS files and the LICENSE/PATENTS files
+of the four standard-library vendored modules (golang.org/x/crypto,
+golang.org/x/net, golang.org/x/sys, golang.org/x/text) are included
+unchanged in the executable ZIP under licenses/go/. These notices are
+included conservatively, including notices for vendored packages not
+necessarily linked into the executable. Inclusion does not assert that
+every such component is present in the executable.
+
+Original source: https://github.com/golang/go/tree/go1.27.5
+Go license: https://go.dev/LICENSE
+Go patent grant: https://go.dev/PATENTS
+
+scripts/go_notices.py pins the original Go tag's Git blob hashes.
+BUILD-INFO.json contains SHA-256 hashes of the packaged notice files.
+The separate source archive contains FMHC source and build instructions,
+not the Go toolchain; it includes this notice and the private-use policy.
+New dependencies, toolchain changes or public distribution require a
+fresh notice and licensing review.

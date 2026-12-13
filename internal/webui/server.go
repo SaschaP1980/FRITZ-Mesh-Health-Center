@@ -1,0 +1,395 @@
+// Package webui serves only an authenticated, loopback-bound local UI.
+package webui
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
+)
+
+//go:embed assets/*
+var assets embed.FS
+
+type RunFunc func(context.Context, app.Config, func(app.Progress)) app.Result
+
+type state struct {
+	RunID           string       `json:"run_id"`
+	Running         bool         `json:"running"`
+	Progress        app.Progress `json:"progress"`
+	Result          *app.Result  `json:"result,omitempty"`
+	InventoryUpdate string       `json:"inventory_update,omitempty"`
+	ManagedView     *managedView `json:"managed_view,omitempty"`
+}
+
+type Server struct {
+	host      string
+	token     string
+	run       RunFunc
+	exit      func()
+	mu        sync.Mutex
+	state     state
+	cancel    context.CancelFunc
+	stopping  bool
+	done      chan struct{}
+	profile   *profileStore
+	observing bool
+}
+
+func New(host string, run RunFunc, exit func()) (*Server, error) {
+	h, p, err := net.SplitHostPort(host)
+	if err != nil || h != "127.0.0.1" || p == "" || p == "0" || run == nil {
+		return nil, errors.New("loopback_required")
+	}
+	b := make([]byte, 32)
+	if _, err = rand.Read(b); err != nil {
+		return nil, errors.New("session_random_unavailable")
+	}
+	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	host, _, e := net.SplitHostPort(r.RemoteAddr)
+	if e != nil || host != "127.0.0.1" || r.Host != s.host || r.URL.RawQuery != "" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if r.Method == "POST" && r.Header.Get("Origin") != "http://"+s.host {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	if r.Method == "GET" {
+		switch r.URL.Path {
+		case "/":
+			s.asset(w, "index.html", "text/html; charset=utf-8")
+			return
+		case "/app.js":
+			s.asset(w, "app.js", "text/javascript; charset=utf-8")
+			return
+		case "/managed.js":
+			s.asset(w, "managed.js", "text/javascript; charset=utf-8")
+			return
+		case "/style.css":
+			s.asset(w, "style.css", "text/css; charset=utf-8")
+			return
+		case "/api/session":
+			writeJSON(w, map[string]string{"token": s.token})
+			return
+		}
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(s.token)) != 1 {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget":
+		s.managedRequest(w, r)
+	case "GET /api/status":
+		s.mu.Lock()
+		v := s.state
+		s.mu.Unlock()
+		writeJSON(w, v)
+	case "POST /api/observe-certificate":
+		var req struct {
+			Endpoint  string `json:"endpoint"`
+			Confirmed bool   `json:"confirmed"`
+		}
+		if decode(w, r, &req) != nil || !req.Confirmed || len(req.Endpoint) > 256 {
+			http.Error(w, "Lokales Ziel bestätigen", 400)
+			return
+		}
+		s.mu.Lock()
+		if s.state.Running || s.stopping || s.observing {
+			s.mu.Unlock()
+			http.Error(w, "Anwendung beschäftigt", 409)
+			return
+		}
+		s.observing = true
+		s.mu.Unlock()
+		defer func() { s.mu.Lock(); s.observing = false; s.mu.Unlock() }()
+		info, err := tr064.ObserveCertificate(r.Context(), req.Endpoint)
+		if err != nil {
+			writeJSON(w, map[string]string{"error_class": tr064.Code(err)})
+			return
+		}
+		writeJSON(w, info)
+	case "POST /api/profile/save", "POST /api/profile/load", "POST /api/profile/delete":
+		s.profileRequest(w, r)
+	case "POST /api/inspect-certificate":
+		var req struct {
+			Data []byte `json:"data"`
+		}
+		if decode(w, r, &req) != nil {
+			http.Error(w, "Ungültige Zertifikatsdatei", 400)
+			return
+		}
+		info, err := inspectCertificate(req.Data, time.Now())
+		if err != nil {
+			http.Error(w, "Zertifikat ungültig, mehrdeutig oder außerhalb der Gültigkeit", 400)
+			return
+		}
+		writeJSON(w, info)
+	case "POST /api/start", "POST /api/throughput":
+		var cfg app.Config
+		if decode(w, r, &cfg) != nil {
+			http.Error(w, "target_input_invalid", 400)
+			return
+		}
+		if cfg.ThroughputOnly != (r.URL.Path == "/api/throughput") {
+			http.Error(w, "throughput_requires_confirmed_https_target", 400)
+			return
+		}
+		if err := app.ValidateConfig(cfg); err != nil {
+			http.Error(w, startErrorCode(err), 400)
+			return
+		}
+		for _, t := range cfg.Targets {
+			if err := tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint); err != nil {
+				http.Error(w, "target_input_invalid", 400)
+				return
+			}
+		}
+		b := make([]byte, 16)
+		if _, err := rand.Read(b); err != nil {
+			http.Error(w, "run_id_unavailable", 500)
+			return
+		}
+		id := hex.EncodeToString(b)
+		if !s.start(cfg, id) {
+			http.Error(w, "run_busy", 409)
+			return
+		}
+		writeJSON(w, struct {
+			Started bool   `json:"started"`
+			RunID   string `json:"run_id"`
+		}{true, id})
+	case "POST /api/cancel":
+		s.mu.Lock()
+		if s.cancel == nil || !s.state.Running || r.Header.Get("X-FMHC-Run-ID") != s.state.RunID {
+			s.mu.Unlock()
+			http.Error(w, "run_not_current", 409)
+			return
+		}
+		s.cancel()
+		s.mu.Unlock()
+		writeJSON(w, map[string]bool{"cancel_requested": true})
+	case "POST /api/shutdown":
+		s.mu.Lock()
+		s.stopping = true
+		if s.cancel != nil {
+			s.cancel()
+		}
+		s.mu.Unlock()
+		writeJSON(w, map[string]bool{"shutdown": true})
+		if s.exit != nil {
+			go s.exit()
+		}
+	case "GET /api/export/json", "GET /api/export/markdown":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil {
+			http.Error(w, "Kein Bericht vorhanden", 409)
+			return
+		}
+		if r.URL.Path == "/api/export/json" {
+			b, e := report.JSON(res.Report)
+			if e != nil {
+				http.Error(w, "Export fehlgeschlagen", 500)
+				return
+			}
+			download(w, "fmhc-report.json", "application/json", b)
+		} else {
+			download(w, "fmhc-report.md", "text/markdown; charset=utf-8", report.Markdown(res.Report))
+		}
+	case "POST /api/export/local":
+		var req struct {
+			Confirmed bool `json:"confirmed"`
+		}
+		if decode(w, r, &req) != nil || !req.Confirmed {
+			http.Error(w, "Lokale Rohdaten müssen ausdrücklich bestätigt werden", 400)
+			return
+		}
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil {
+			http.Error(w, "Kein Bericht vorhanden", 409)
+			return
+		}
+		b, e := json.MarshalIndent(res.Local, "", "  ")
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-local-private.json", "application/json", b)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) asset(w http.ResponseWriter, name, ct string) {
+	b, e := assets.ReadFile("assets/" + name)
+	if e != nil {
+		http.Error(w, "Asset fehlt", 500)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Write(b)
+}
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(v)
+}
+func download(w http.ResponseWriter, name, ct string, b []byte) {
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", "attachment; filename="+name)
+	w.Write(b)
+}
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	if r.Header.Get("Content-Type") != "application/json" {
+		return errors.New("json_required")
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	d.DisallowUnknownFields()
+	if e := d.Decode(v); e != nil {
+		return e
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("trailing_data")
+	}
+	return nil
+}
+func startErrorCode(err error) string {
+	switch err.Error() {
+	case "confirm_own_network_and_targets", "latency_requires_one_target_without_credentials", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
+		return err.Error()
+	default:
+		return "target_input_invalid"
+	}
+}
+
+func (s *Server) start(cfg app.Config, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startLocked(cfg, id)
+}
+
+func (s *Server) startLocked(cfg app.Config, id string) bool {
+	return s.startManagedLocked(cfg, id, "")
+}
+
+func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
+	if s.state.Running || s.stopping || s.observing {
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.done = make(chan struct{})
+	s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: len(cfg.Targets), Phase: "starting"}}
+	go func() {
+		defer cancel()
+		r := s.run(ctx, cfg, func(p app.Progress) { s.mu.Lock(); s.state.Progress = p; s.mu.Unlock() })
+		r.Report.RunID = id
+		r.Report.TargetScope.Authorization = "explicit_start_request"
+		s.mu.Lock()
+		if revision != "" && r.Report.RunKind == "discovery" {
+			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
+		}
+		s.state.Running = false
+		s.state.Result = &r
+		s.cancel = nil
+		close(s.done)
+		s.mu.Unlock()
+	}()
+	return true
+}
+func (s *Server) result(id string) *app.Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "" || id != s.state.RunID || s.state.Running {
+		return nil
+	}
+	return s.state.Result
+}
+func (s *Server) Stop() {
+	s.mu.Lock()
+	s.stopping = true
+	done := s.done
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(4 * time.Second):
+		}
+	}
+}
+
+func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := loadManaged(s.managedStore()); !errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "managed_profile_active_or_unreadable", 409)
+		return
+	}
+	if s.state.Running || s.stopping || s.observing {
+		http.Error(w, "Anwendung beschäftigt", 409)
+		return
+	}
+	var req struct {
+		Confirmed       bool       `json:"confirmed"`
+		KeepCredentials bool       `json:"keep_credentials"`
+		Config          app.Config `json:"config"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed {
+		http.Error(w, "Lokale Speicherung oder Laden ausdrücklich bestätigen", 400)
+		return
+	}
+	switch r.URL.Path {
+	case "/api/profile/save":
+		if s.profile.save(req.Config, req.KeepCredentials) != nil {
+			http.Error(w, "Geschützte lokale Speicherung fehlgeschlagen", 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"saved": true})
+	case "/api/profile/load":
+		cfg, err := s.profile.load()
+		if err != nil {
+			http.Error(w, "Kein lesbares geschütztes Profil vorhanden", 409)
+			return
+		}
+		writeJSON(w, cfg)
+	case "/api/profile/delete":
+		if s.profile.remove() != nil {
+			http.Error(w, "Lokales Profil konnte nicht gelöscht werden", 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"deleted": true})
+	}
+}
