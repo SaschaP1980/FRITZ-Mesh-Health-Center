@@ -264,7 +264,7 @@ func Normalize(r model.Report) Snapshot {
 					g.ScopeID = stableID(append([]string{"radio_association", d.ID, iface.Band, iface.ChannelContext}, iface.RadioIDs...)...)
 				}
 			}
-			g.ID = stableID(g.Scope, g.ScopeID, g.Metric, g.Unit, g.FromDeviceID, g.ToDeviceID)
+			g.ID = stableID(g.Scope, g.ScopeID, g.Metric, g.Unit, g.FromDeviceID, g.ToDeviceID, c.LinkMedium)
 			if old, ok := series[g.ID]; ok {
 				g = old
 			}
