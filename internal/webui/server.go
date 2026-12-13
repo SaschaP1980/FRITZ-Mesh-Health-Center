@@ -35,7 +35,8 @@ type state struct {
 	Result          *app.Result  `json:"result,omitempty"`
 	InventoryUpdate string       `json:"inventory_update,omitempty"`
 	ManagedView     *managedView `json:"managed_view,omitempty"`
-	normalized      *telemetry.Batch
+
+	normalized *telemetry.Batch
 }
 
 type Server struct {
@@ -50,7 +51,8 @@ type Server struct {
 	done      chan struct{}
 	profile   *profileStore
 	observing bool
-	previousTelemetry *telemetry.Snapshot
+
+	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
 }
 

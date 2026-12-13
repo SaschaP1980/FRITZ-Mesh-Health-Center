@@ -193,6 +193,7 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   check(!$('managed-telemetry').disabled,'collector action available after managed setup');
   await $('managed-telemetry').onclick();
   check(telemetryPosts===1&&$('result-title').textContent==='Mesh-Master-Telemetrie'&&$('auth-description').textContent.includes('Nur der Master'),'collector result and coverage explained');
+  check(!$('telemetry-json').disabled&&!$('telemetry-json').classList.contains('hidden'),'normalized export available only for telemetry result');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
