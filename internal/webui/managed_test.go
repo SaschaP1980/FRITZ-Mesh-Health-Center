@@ -278,3 +278,28 @@ func TestManagedNativeProtection(t *testing.T) {
 		t.Fatal("DPAPI managed round trip")
 	}
 }
+
+func TestManagedTelemetryUsesOnlyStoredMaster(t *testing.T) {
+	p, err := adoptLegacy(legacyFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := managedRun{Confirmed: true, Revision: p.Revision, Kind: "telemetry"}
+	cfg, err := managedConfig(p, req)
+	if err != nil || !cfg.MeshOnly || cfg.Probe || cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || len(cfg.Targets) != 1 || cfg.Targets[0] != legacyFixture().Targets[0] || cfg.Vantage.SourceTarget != 0 {
+		t.Fatal("collector did not resolve exactly the stored master")
+	}
+	if validateProfile(cfg) == nil {
+		t.Fatal("collector run could be persisted as legacy profile")
+	}
+	for _, bad := range []managedRun{
+		{Revision: p.Revision, Kind: "telemetry"},
+		{Confirmed: true, Revision: "stale", Kind: "telemetry"},
+		{Confirmed: true, Revision: p.Revision, Kind: "telemetry", DeviceID: p.Devices[1].ID},
+		{Confirmed: true, Revision: p.Revision, Kind: "telemetry", ThroughputConfirmed: true},
+	} {
+		if _, err := managedConfig(p, bad); err == nil {
+			t.Fatal("unsafe collector request accepted")
+		}
+	}
+}

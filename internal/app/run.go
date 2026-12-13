@@ -32,6 +32,7 @@ type Config struct {
 	Targets             []Target                 `json:"targets"`
 	Confirmed           bool                     `json:"confirmed"`
 	Probe               bool                     `json:"probe"`
+	MeshOnly            bool                     `json:"mesh_only,omitempty"`
 	AuthOnly            bool                     `json:"auth_only,omitempty"`
 	LatencyOnly         bool                     `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
@@ -93,6 +94,9 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
+	if cfg.MeshOnly && (cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://")) {
+		return errors.New("mesh_telemetry_requires_one_https_master")
+	}
 	if cfg.LatencyOnly && (cfg.AuthOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || !cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || cfg.Targets[0].Username != "" || cfg.Targets[0].Password != "") {
 		return errors.New("latency_requires_one_target_without_credentials")
 	}
@@ -133,6 +137,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	defer cancel()
 	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
 	r.Report.RunKind = "discovery"
+	if cfg.MeshOnly {
+		r.Report.RunKind = "mesh_telemetry"
+	}
 	if cfg.AuthOnly {
 		r.Report.RunKind = "authentication_test"
 	}
@@ -166,6 +173,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	if progress == nil {
 		progress = func(Progress) {}
+	}
+	if cfg.MeshOnly {
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

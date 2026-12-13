@@ -1,0 +1,210 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
+)
+
+const meshTelemetryBudget = 30 * time.Second
+
+// One explicitly requested master snapshot. No full discovery, probing,
+// secondary target calls, scheduler, profile mutation or throughput experiment.
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress)) (out Result) {
+	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
+	defer cancel()
+	out = r
+	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
+	d := model.Device{ID: id, Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
+	attempt := model.TargetAttempt{Index: 1, DeviceID: id, IdentityEvidence: "unverified", TR064Status: model.NotTested, ProbeStatus: model.NotTested}
+	inv := LocalInventory{DeviceID: id}
+	defer func() {
+		if ctx.Err() != nil {
+			out.Report.CompletionStatus = "cancelled"
+			if attempt.ErrorClass == "" {
+				attempt.ErrorClass = errClass(ctx.Err())
+			}
+			// A cancelled run cannot expose a snapshot as completed evidence.
+			out.Report.TargetScope.MeshSnapshotAvailable = false
+			out.Report.TargetScope.MeshMembers = 0
+			out.Report.TargetScope.DirectlyVerifiedMeshMembers = 0
+			out.Report.Devices = nil
+			out.Report.MeshSchema = ""
+			out.Report.MeshSchemaCompatibility = ""
+			out.Candidates = nil
+			out.Local.Mesh = nil
+			attempt.CandidateID = ""
+			attempt.IdentityEvidence = "unverified"
+			attempt.DeviceID = id
+			inv.DeviceID = id
+			d.ID = id
+			d.Role = "manual"
+		}
+		if len(out.Report.Devices) == 0 {
+			out.Report.Devices = []model.Device{d}
+		}
+		out.Report.TargetAttempts = []model.TargetAttempt{attempt}
+		out.Local.Inventory = []LocalInventory{inv}
+		out.Report.EndedAt = time.Now().UTC()
+		out.Report = report.Sanitize(out.Report)
+		progress(Progress{1, 1, "mesh_telemetry_complete"})
+	}()
+	fail := func(field string, st model.Status, code string) {
+		q := capability("Hosts", "X_AVM-DE_GetMeshListPath", field, st, code)
+		d.Capabilities = append(d.Capabilities, q)
+		attempt.ErrorClass = code
+	}
+	progress(Progress{0, 1, "mesh_telemetry"})
+	if ctx.Err() != nil {
+		return
+	}
+	out.Report.TargetScope.Attempted = 1
+	c, err := e.Factory(ctx, t)
+	if err != nil {
+		d.Reachability = errorStatus(err)
+		attempt.TR064Status = d.Reachability
+		fail("auth_transport", d.Reachability, errClass(err))
+		return
+	}
+	defer c.Close()
+	addr := c.Address()
+	if !addr.IsValid() || !addr.Is4() || !addr.IsPrivate() || addr.IsLoopback() || (c.TrustMode() != "https_pki" && c.TrustMode() != "https_pinned") {
+		fail("auth_transport", model.Inaccessible, "target_not_approved")
+		return
+	}
+	inv.Address = addr.String()
+	if ctx.Err() != nil {
+		return
+	}
+	desc, _, err := c.Describe(ctx)
+	if err != nil {
+		d.Reachability = errorStatus(err)
+		attempt.TR064Status = d.Reachability
+		fail("service_description", d.Reachability, errClass(err))
+		return
+	}
+	d.Reachability = model.VerifiedRead
+	attempt.TR064Status = model.VerifiedRead
+	d.Model = discovery.Product(desc.Model)
+	if d.Model == "unknown" || desc.UDN == "" {
+		fail("master_identity", model.Unknown, "identity_conflict")
+		return
+	}
+	var service tr064.Service
+	count := 0
+	for _, candidate := range desc.AllServices() {
+		if candidate.Type == "urn:dslforum-org:service:Hosts:1" {
+			service = candidate
+			count++
+		}
+	}
+	if count != 1 {
+		if count == 0 {
+			fail("mesh_topology", model.NotTested, "not_advertised")
+		} else {
+			fail("service_description", model.Error, "identity_conflict")
+		}
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	actions, _, err := c.DescribeService(ctx, service)
+	if err != nil {
+		fail("service_description", errorStatus(err), errClass(err))
+		return
+	}
+	service.Actions = actions
+	instance := discovery.Pseudonym(e.Key, "mesh_telemetry_service", desc.UDN)
+	local := LocalService{Type: service.Type, Status: model.VerifiedRead, Instance: instance}
+	count = 0
+	for _, action := range actions {
+		local.Actions = append(local.Actions, action.Name)
+		if action.Name == "X_AVM-DE_GetMeshListPath" {
+			count++
+		}
+	}
+	inv.Services = []LocalService{local}
+	if count != 1 {
+		if count == 0 {
+			fail("mesh_topology", model.NotTested, "not_advertised")
+		} else {
+			fail("mesh_topology", model.Error, "identity_conflict")
+		}
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	raw, err := c.ReadMesh(ctx, service)
+	d.AuthPreflight = lastAuthentication(c, err)
+	if err != nil {
+		fail("mesh_topology", errorStatus(err), errClass(err))
+		return
+	}
+	acquired := time.Now().UTC()
+	mesh, err := discovery.ParseMesh(raw, e.Key, acquired)
+	if err != nil {
+		fail("mesh_topology", model.Error, "mesh_schema_invalid")
+		return
+	}
+	master := -1
+	matches := 0
+	for i, member := range mesh.Devices {
+		if member.Role != "master" || member.Model != d.Model {
+			continue
+		}
+		for _, candidate := range mesh.Candidates {
+			if candidate.ID == member.ID && candidate.Address == inv.Address && candidate.Model == d.Model {
+				master = i
+				matches++
+			}
+		}
+	}
+	// Reject ambiguous endpoint mappings, including another member claiming
+	// the same management address. Do not assign telemetry to a guessed master.
+	addressMatches := 0
+	for _, candidate := range mesh.Candidates {
+		if candidate.Address == inv.Address {
+			addressMatches++
+		}
+	}
+	if matches != 1 || addressMatches != 1 {
+		fail("master_identity", model.Unknown, "identity_conflict")
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	d.ID = mesh.Devices[master].ID
+	d.Role = "master"
+	inv.DeviceID = d.ID
+	attempt.DeviceID = d.ID
+	attempt.CandidateID = d.ID
+	attempt.IdentityEvidence = "direct_model_and_address"
+	q := capability("Hosts", "X_AVM-DE_GetMeshListPath", "mesh_topology", model.VerifiedRead, "")
+	q.Source = "tr064_soap"
+	q.Instance = instance
+	q.EvidenceRef = instance
+	q.ObservedAt = acquired
+	q.Authentication = d.AuthPreflight
+	mesh.Devices[master].Capabilities = append(mesh.Devices[master].Capabilities, q)
+	mesh.Devices[master].AuthPreflight = d.AuthPreflight
+	mesh.Devices[master].Reachability = model.VerifiedRead
+	out.Report.Devices = mesh.Devices
+	out.Report.MeshSchema = mesh.Schema
+	out.Report.MeshSchemaCompatibility = mesh.Compatibility
+	out.Report.TargetScope.MeshSnapshotAvailable = true
+	out.Report.TargetScope.MeshMembers = len(mesh.Devices)
+	out.Report.TargetScope.DirectlyVerifiedMeshMembers = 1
+	out.Local.Mesh = mesh.LocalEvidence
+	out.Candidates = mesh.Candidates
+	if mesh.Compatibility != "unverified_subset" {
+		out.Report.CompletionStatus = "complete"
+	}
+	return
+}

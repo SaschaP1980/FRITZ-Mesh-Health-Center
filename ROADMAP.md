@@ -15,7 +15,7 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. FMHC-1 ist geschlossen, CP-17 qualifiziert auf work/FMHC-1 und mit diesem Merge in main integriert. Nächster Schritt: M01 aus [Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) spezifizieren. Keine automatische Implementierung. Ziel: Überwachung, Protokollierung/Historie und Bewertung im Beobachtungsmodus; Recovery später separat freigeben. Die Detailentscheidungen für FMHC-1 bleiben historisch dokumentiert; Folgefreigaben, Zielversion und Dauerbetriebs-Stack im Epic klären.
+Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. FMHC-1 ist geschlossen, CP-17 qualifiziert auf work/FMHC-1 und mit diesem Merge in main integriert. M01 ist mit diesem Merge integriert; nächster Schritt: M02 aus [Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) spezifizieren und gemäß Eigentümerauftrag implementieren. Ziel: Überwachung, Protokollierung/Historie und Bewertung im Beobachtungsmodus; Recovery später separat freigeben. Die Detailentscheidungen für FMHC-1 bleiben historisch dokumentiert; Folgefreigaben, Zielversion und Dauerbetriebs-Stack im Epic klären.
 
 ## Offene Entscheidungen
 

@@ -23,10 +23,10 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 ## Aktive Arbeit / Resume-Index
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
-- Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. Einzel-Issues aus dem Epic nach Spezifikation und ausdrücklicher Implementierungsfreigabe ableiten. Kein aktives Implementierungs-Issue.
+- Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. Einzel-Issues aus dem Epic nach Spezifikation und ausdrücklicher Implementierungsfreigabe ableiten. M01 FMHC-3: Abschluss und Integration autorisiert; M02 als nächstes autorisiert.
 - PoC: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1), am 2026-12-13 ausdrücklich geschlossen; [terminaler Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7625100414). Historische Evidenz und offene Messgrenzen dort und im Epic.
 - Qualifizierte technische Referenz: CP-17 `931c2eb90625b57356e0459b6e853106d3c4b116` auf work/FMHC-1, [exakte CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49047624794). Work-Branch erhalten. CP-17 wird mit diesem autorisierten Merge in main integriert; kein Tag oder Release. v0.1.0 bisher PoC-Ziel, kein veröffentlichtes Release.
-- Nächste Aktion: M01 Telemetrie-Collector im Epic konkret spezifizieren und eigenes Issue erstellen. Kein CP-18-Sammelbuild, keine automatische Fortsetzung von FMHC-1.
+- M01: [FMHC-3](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/3), native 3/3 und CI 49121050084 PASS; Work-SHA 45153bf24453d9e3285c8157e6a3123de7351555 mit diesem Merge integriert. Nächste Aktion: M02 Messdatenmodell. Kein CP-18-Sammelbuild, keine automatische Fortsetzung von FMHC-1.
 
 ## Was bereits vorliegt
 

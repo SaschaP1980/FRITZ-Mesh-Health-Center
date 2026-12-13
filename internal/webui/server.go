@@ -162,6 +162,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "target_input_invalid", 400)
 			return
 		}
+		if cfg.MeshOnly {
+			http.Error(w, "mesh_telemetry_requires_managed_master", 400)
+			return
+		}
 		if cfg.ThroughputOnly != (r.URL.Path == "/api/throughput") {
 			http.Error(w, "throughput_requires_confirmed_https_target", 400)
 			return
@@ -285,7 +289,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 func startErrorCode(err error) string {
 	switch err.Error() {
-	case "confirm_own_network_and_targets", "latency_requires_one_target_without_credentials", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
+	case "confirm_own_network_and_targets", "latency_requires_one_target_without_credentials", "mesh_telemetry_requires_one_https_master", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
 		return err.Error()
 	default:
 		return "target_input_invalid"

@@ -348,6 +348,11 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 		}
 		cfg.Probe = p.Probe
 		cfg.Vantage = model.MeasurementContext{Medium: p.Medium}
+	case "telemetry":
+		if req.DeviceID != "" {
+			return cfg, bad
+		}
+		cfg.MeshOnly = true
 	case "latency":
 		cfg.LatencyOnly, cfg.Probe = true, true
 	case "auth":
@@ -358,7 +363,10 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 		return cfg, bad
 	}
 	for i, d := range p.Devices {
-		if req.Kind != "discovery" && d.ID != req.DeviceID {
+		if cfg.MeshOnly && i != 0 {
+			continue
+		}
+		if !cfg.MeshOnly && req.Kind != "discovery" && d.ID != req.DeviceID {
 			continue
 		}
 		c := p.credentials(d)
