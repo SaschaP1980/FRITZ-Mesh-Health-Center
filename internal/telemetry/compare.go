@@ -2,10 +2,23 @@ package telemetry
 
 import "time"
 
+type topologyState struct {
+	Role           string     `json:"role,omitempty"`
+	ParentID       string     `json:"parent_id,omitempty"`
+	Uplink         string     `json:"uplink,omitempty"`
+	ParentEvidence string     `json:"parent_evidence,omitempty"`
+	DeviceID       string     `json:"device_id,omitempty"`
+	Mode           string     `json:"mode,omitempty"`
+	Band           string     `json:"band,omitempty"`
+	RadioIDs       []string   `json:"radio_ids,omitempty"`
+	Medium         string     `json:"medium,omitempty"`
+	Endpoints      []Endpoint `json:"endpoints,omitempty"`
+}
+
 type topologyRecord struct {
-	Kind  string `json:"kind"`
-	ID    string `json:"id"`
-	State string `json:"state"`
+	Kind  string        `json:"kind"`
+	ID    string        `json:"id"`
+	State topologyState `json:"state"`
 }
 
 // Topology signatures exclude measurement values, timestamps, reachability,
@@ -13,24 +26,24 @@ type topologyRecord struct {
 func topologyRecords(s Snapshot) []topologyRecord {
 	records := []topologyRecord{}
 	for _, d := range s.Devices {
-		records = append(records, topologyRecord{"device", d.ID, stableID(d.Role, d.ParentID, d.Uplink, d.ParentEvidence)})
+		records = append(records, topologyRecord{"device", d.ID, topologyState{Role: d.Role, ParentID: d.ParentID, Uplink: d.Uplink, ParentEvidence: d.ParentEvidence}})
 	}
 	for _, i := range s.Interfaces {
-		records = append(records, topologyRecord{"interface", i.ID, stableID(append([]string{i.DeviceID, i.Mode, i.Band}, i.RadioIDs...)...)})
+		records = append(records, topologyRecord{"interface", i.ID, topologyState{DeviceID: i.DeviceID, Mode: i.Mode, Band: i.Band, RadioIDs: i.RadioIDs}})
 	}
 	for _, l := range s.Links {
-		records = append(records, topologyRecord{"link", l.ID, fingerprint(l)})
+		records = append(records, topologyRecord{"link", l.ID, topologyState{Medium: l.Medium, Endpoints: l.Endpoints[:]}})
 	}
 	return records
 }
 
 type Event struct {
-	Kind       string    `json:"kind"`
-	Entity     string    `json:"entity"`
-	ID         string    `json:"id"`
-	ObservedAt time.Time `json:"observed_at"`
-	Before     string    `json:"before,omitempty"`
-	After      string    `json:"after,omitempty"`
+	Kind       string         `json:"kind"`
+	Entity     string         `json:"entity"`
+	ID         string         `json:"id"`
+	ObservedAt time.Time      `json:"observed_at"`
+	Before     *topologyState `json:"before,omitempty"`
+	After      *topologyState `json:"after,omitempty"`
 }
 
 type Batch struct {
@@ -72,15 +85,15 @@ func Compare(prior *Snapshot, current Snapshot) Batch {
 	for _, k := range sortedKeys(old) {
 		a := old[k]
 		if n, ok := now[k]; !ok {
-			b.Events = append(b.Events, Event{Kind: "missing_from_snapshot", Entity: a.Kind, ID: a.ID, ObservedAt: *current.AcquiredAt, Before: a.State})
-		} else if a.State != n.State {
-			b.Events = append(b.Events, Event{Kind: "observed_change", Entity: a.Kind, ID: a.ID, ObservedAt: *current.AcquiredAt, Before: a.State, After: n.State})
+			b.Events = append(b.Events, Event{Kind: "missing_from_snapshot", Entity: a.Kind, ID: a.ID, ObservedAt: *current.AcquiredAt, Before: &a.State})
+		} else if fingerprint(a.State) != fingerprint(n.State) {
+			b.Events = append(b.Events, Event{Kind: "observed_change", Entity: a.Kind, ID: a.ID, ObservedAt: *current.AcquiredAt, Before: &a.State, After: &n.State})
 		}
 	}
 	for _, k := range sortedKeys(now) {
 		n := now[k]
 		if _, ok := old[k]; !ok {
-			b.Events = append(b.Events, Event{Kind: "newly_observed", Entity: n.Kind, ID: n.ID, ObservedAt: *current.AcquiredAt, After: n.State})
+			b.Events = append(b.Events, Event{Kind: "newly_observed", Entity: n.Kind, ID: n.ID, ObservedAt: *current.AcquiredAt, After: &n.State})
 		}
 	}
 	return b

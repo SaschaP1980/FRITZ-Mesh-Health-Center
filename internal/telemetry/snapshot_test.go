@@ -166,15 +166,15 @@ func TestNormalizeConflictsAndMissing(t *testing.T) {
 
 func TestNormalizeRejectsBadIdentityAndTiming(t *testing.T) {
 	for name, mutate := range map[string]func(*model.Report){
-		"duplicate": func(r *model.Report) { r.Devices[1].ID = r.Devices[0].ID },
+		"duplicate":      func(r *model.Report) { r.Devices[1].ID = r.Devices[0].ID },
 		"unknown_master": func(r *model.Report) { r.TargetAttempts = nil },
 		"foreign_parent": func(r *model.Report) { r.Devices[1].ParentID = testID("9") },
-		"foreign_peer": func(r *model.Report) { r.Devices[0].Capabilities[3].PeerID = testID("9") },
-		"wrong_scope": func(r *model.Report) { r.TargetScope.MeshMembers = 3 },
-		"mixed_time": func(r *model.Report) { r.Devices[0].Capabilities[0].ObservedAt = r.StartedAt },
-		"partial": func(r *model.Report) { r.CompletionStatus = "partial" },
-		"cancelled": func(r *model.Report) { r.CompletionStatus = "cancelled" },
-		"schema": func(r *model.Report) { r.MeshSchemaCompatibility = "unverified_subset" },
+		"foreign_peer":   func(r *model.Report) { r.Devices[0].Capabilities[3].PeerID = testID("9") },
+		"wrong_scope":    func(r *model.Report) { r.TargetScope.MeshMembers = 3 },
+		"mixed_time":     func(r *model.Report) { r.Devices[0].Capabilities[0].ObservedAt = r.StartedAt },
+		"partial":        func(r *model.Report) { r.CompletionStatus = "partial" },
+		"cancelled":      func(r *model.Report) { r.CompletionStatus = "cancelled" },
+		"schema":         func(r *model.Report) { r.MeshSchemaCompatibility = "unverified_subset" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := fixture()
@@ -195,7 +195,7 @@ func TestTopologyObservationEvents(t *testing.T) {
 	r.Devices[1].Uplink = "unknown"
 	b := Normalize(r)
 	e := Compare(&a, b)
-	if b.TopologyID == a.TopologyID || e.ComparisonStatus != "compared" || len(e.Events) != 1 || e.Events[0].Kind != "observed_change" || e.Events[0].Entity != "device" {
+	if b.TopologyID == a.TopologyID || e.ComparisonStatus != "compared" || len(e.Events) != 1 || e.Events[0].Kind != "observed_change" || e.Events[0].Entity != "device" || e.Events[0].Before == nil || e.Events[0].After == nil || e.Events[0].Before.ParentID != testID("a") || e.Events[0].After.ParentEvidence != "ambiguous" {
 		t.Fatalf("parent transition not observed: %+v", e)
 	}
 	r = later(fixture())

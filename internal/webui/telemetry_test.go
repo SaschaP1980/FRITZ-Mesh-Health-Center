@@ -17,7 +17,7 @@ func normalizedFixture() model.Report {
 	n := 0.0
 	return model.Report{RunID: strings.Repeat("a", 32), RunKind: "mesh_telemetry", CompletionStatus: "complete", MeshSchema: "9.5",
 		StartedAt: now.Add(-time.Second), EndedAt: now.Add(time.Second),
-		TargetScope: model.TargetScope{MeshSnapshotAvailable: true, MeshMembers: 1, DirectlyVerifiedMeshMembers: 1},
+		TargetScope:    model.TargetScope{MeshSnapshotAvailable: true, MeshMembers: 1, DirectlyVerifiedMeshMembers: 1},
 		TargetAttempts: []model.TargetAttempt{{Index: 1, DeviceID: m, CandidateID: m, IdentityEvidence: "direct_model_and_address"}},
 		Devices: []model.Device{{ID: m, Model: "secret-192.168.1.1", Role: "master", Reachability: model.VerifiedRead, ParentEvidence: "mesh_master", Capabilities: []model.Capability{
 			{Service: "MeshTopology", Action: "snapshot", Source: "manufacturer_mesh_schema", Instance: i, Field: "channel_utilization", Unit: "percent", Direction: "local", Status: model.VerifiedRead, Value: &n, ObservedAt: now,
