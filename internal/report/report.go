@@ -137,7 +137,7 @@ func Sanitize(r model.Report) model.Report {
 		out.CompletionStatus = "partial"
 	}
 	out.TargetScope = r.TargetScope
-	out.TargetScope.Authorization = allowed(r.TargetScope.Authorization, "", "explicit_start_request")
+	out.TargetScope.Authorization = allowed(r.TargetScope.Authorization, "", "explicit_start_request", "explicit_monitoring_session")
 	out.ProbeParameters = r.ProbeParameters
 	out.MeasurementContext = model.MeasurementContext{Medium: "unknown", Provenance: "unknown"}
 	if r.MeasurementContext.SourceTarget > 0 && r.MeasurementContext.SourceTarget <= r.TargetScope.Requested && r.MeasurementContext.SourceTarget <= 16 {

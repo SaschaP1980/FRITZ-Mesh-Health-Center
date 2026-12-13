@@ -37,6 +37,7 @@ type state struct {
 	InventoryUpdate string          `json:"inventory_update,omitempty"`
 	ManagedView     *managedView    `json:"managed_view,omitempty"`
 	History         *history.Status `json:"history,omitempty"`
+	Monitor         *monitorStatus  `json:"monitor,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -57,6 +58,7 @@ type Server struct {
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
 	history                   *history.Store
+	monitor                   monitorSession
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -141,9 +143,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget":
 		s.managedRequest(w, r)
+	case "POST /api/monitor/start", "POST /api/monitor/stop":
+		s.monitorRequest(w, r)
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
+		monitor := s.monitorViewLocked()
+		v.Monitor = &monitor
 		if s.history != nil {
 			status := s.history.Status()
 			v.History = &status
@@ -160,7 +166,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
-		if s.state.Running || s.stopping || s.observing {
+		if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
 			s.mu.Unlock()
 			http.Error(w, "Anwendung beschäftigt", 409)
 			return
@@ -241,6 +247,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/shutdown":
 		s.mu.Lock()
 		s.stopping = true
+		s.monitorStopLocked("shutdown")
 		if s.cancel != nil {
 			s.cancel()
 		}
@@ -372,7 +379,7 @@ func (s *Server) startLocked(cfg app.Config, id string) bool {
 }
 
 func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
-	if s.state.Running || s.stopping || s.observing {
+	if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
 		return false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -411,6 +418,10 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	s.stopping = true
 	done := s.done
+	if s.monitor.status.Active {
+		done = s.monitor.done
+		s.monitorStopLocked("shutdown")
+	}
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -426,7 +437,7 @@ func (s *Server) Stop() {
 func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state.Running || s.stopping || s.observing {
+	if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
 		http.Error(w, "Anwendung beschäftigt", 409)
 		return
 	}

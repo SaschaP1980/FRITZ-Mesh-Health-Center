@@ -1,0 +1,296 @@
+package webui
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+)
+
+// One session owns the existing global run boundary, including the idle
+// interval. The browser only observes it. No session is restored on startup.
+type monitorStatus struct {
+	Active          bool          `json:"active"`
+	SessionID       string        `json:"session_id,omitempty"`
+	Phase           string        `json:"phase"`
+	IntervalSeconds int           `json:"interval_seconds"`
+	ProbeEnabled    bool          `json:"probe_enabled"`
+	Cycles          int           `json:"cycles"`
+	Available       int           `json:"available"`
+	Unavailable     int           `json:"unavailable"`
+	LastRunID       string        `json:"last_run_id,omitempty"`
+	LastStartedAt   *time.Time    `json:"last_started_at,omitempty"`
+	LastFinishedAt  *time.Time    `json:"last_finished_at,omitempty"`
+	NextAt          *time.Time    `json:"next_at,omitempty"`
+	LastDurationMS  int64         `json:"last_duration_ms"`
+	Reason          string        `json:"reason,omitempty"`
+	LastProbe       *monitorProbe `json:"last_probe,omitempty"`
+}
+
+type monitorProbe struct {
+	TargetPosition int       `json:"target_position"`
+	At             time.Time `json:"at"`
+	Status         string    `json:"status"`
+	RunStatus      string    `json:"run_status"`
+	Sent           int       `json:"sent"`
+	Received       int       `json:"received"`
+	Timeouts       int       `json:"timeouts"`
+	Errors         int       `json:"errors"`
+	MeanRTT        *float64  `json:"mean_rtt_ms,omitempty"`
+	LossPercent    *float64  `json:"loss_percent,omitempty"`
+}
+
+type monitorSession struct {
+	status monitorStatus
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type monitorStart struct {
+	Confirmed       bool   `json:"confirmed"`
+	Revision        string `json:"revision"`
+	IntervalSeconds int    `json:"interval_seconds"`
+	Probe           bool   `json:"probe"`
+}
+
+func validMonitorStart(req monitorStart) bool {
+	return req.Confirmed && managedIDValid(req.Revision) && req.IntervalSeconds >= 60 && req.IntervalSeconds <= 3600 && req.IntervalSeconds%60 == 0
+}
+
+func (s *Server) monitorViewLocked() monitorStatus {
+	v := s.monitor.status
+	if v.Phase == "" {
+		v.Phase = "stopped"
+	}
+	return v
+}
+
+func (s *Server) monitorStopLocked(reason string) {
+	if s.monitor.status.Active {
+		s.monitor.status.Phase = "stopping"
+		s.monitor.status.NextAt = nil
+		s.monitor.status.Reason = reason
+		if s.monitor.cancel != nil {
+			s.monitor.cancel()
+		}
+	}
+}
+
+func (s *Server) historyReadyLocked() bool {
+	return s.history != nil && s.history.Status().State == "ready"
+}
+
+func (s *Server) monitorRequest(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.URL.Path == "/api/monitor/stop" {
+		var req struct {
+			SessionID string `json:"session_id"`
+		}
+		if decode(w, r, &req) != nil || !s.monitor.status.Active || req.SessionID != s.monitor.status.SessionID {
+			http.Error(w, "monitor_not_current", 409)
+			return
+		}
+		s.monitorStopLocked("stop_requested")
+		writeJSON(w, s.monitorViewLocked())
+		return
+	}
+	var req monitorStart
+	if decode(w, r, &req) != nil || !validMonitorStart(req) {
+		http.Error(w, "monitor_invalid", 400)
+		return
+	}
+	if s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
+		http.Error(w, "run_busy", 409)
+		return
+	}
+	p, err := loadManaged(s.managedStore())
+	if err != nil || p.Revision != req.Revision {
+		http.Error(w, "managed_stale", 409)
+		return
+	}
+	if _, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"}); err != nil {
+		http.Error(w, "monitor_master_invalid", 400)
+		return
+	}
+	if req.Probe && len(p.Devices) < 2 {
+		http.Error(w, "monitor_probe_no_target", 400)
+		return
+	}
+	if !s.historyReadyLocked() {
+		http.Error(w, "monitor_history_unavailable", 409)
+		return
+	}
+	id, err := newManagedID()
+	if err != nil {
+		http.Error(w, "run_id_unavailable", 500)
+		return
+	}
+	s.startMonitorLocked(req, id, time.Duration(req.IntervalSeconds)*time.Second)
+	writeJSON(w, s.monitorViewLocked())
+}
+
+// interval is injected only by internal tests; HTTP validates the real limits.
+// Call with the server lock held after all start gates have passed.
+func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.Duration) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.monitor = monitorSession{
+		status: monitorStatus{Active: true, SessionID: id, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
+		cancel: cancel,
+		done:   done,
+	}
+	// A new explicitly started session does not compare across the stopped gap.
+	s.previousTelemetry = nil
+	s.previousTelemetryRevision = ""
+	go s.monitorLoop(ctx, req, interval, done, cancel)
+}
+
+func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval time.Duration, done chan struct{}, cancel context.CancelFunc) {
+	defer cancel()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		v := &s.monitor.status
+		v.Active, v.NextAt = false, nil
+		if v.Phase != "blocked" {
+			v.Phase = "stopped"
+		}
+		s.monitor.cancel = nil
+		// No observation is inferred across stopped or blocked sessions.
+		s.previousTelemetry = nil
+		s.previousTelemetryRevision = ""
+		close(done)
+	}()
+	rotation := 0
+	for {
+		s.mu.Lock()
+		v := &s.monitor.status
+		if ctx.Err() != nil || s.stopping {
+			s.mu.Unlock()
+			return
+		}
+		block := func(reason string) {
+			v.Phase, v.Reason, v.NextAt = "blocked", reason, nil
+		}
+		if !s.historyReadyLocked() {
+			block("history_unavailable")
+			s.mu.Unlock()
+			return
+		}
+		// Reload rather than retaining decrypted credentials between cycles.
+		p, err := loadManaged(s.managedStore())
+		if err != nil || p.Revision != req.Revision {
+			block("configuration_changed")
+			s.mu.Unlock()
+			return
+		}
+		cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"})
+		if err != nil {
+			block("master_invalid")
+			s.mu.Unlock()
+			return
+		}
+		id, err := newManagedID()
+		if err != nil {
+			block("run_id_unavailable")
+			s.mu.Unlock()
+			return
+		}
+		start := time.Now()
+		at := start.UTC()
+		v.Phase, v.Reason, v.NextAt = "collecting", "", nil
+		v.LastRunID, v.LastStartedAt = id, &at
+		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
+		s.mu.Unlock()
+
+		// Reuse exactly the M01 collector and M02/M03 write path.
+		runCtx, runCancel := context.WithTimeout(ctx, 35*time.Second)
+		result := s.run(runCtx, cfg, func(progress app.Progress) {
+			s.mu.Lock()
+			s.state.Progress = progress
+			s.mu.Unlock()
+		})
+		runCancel()
+		result.Report.RunID = id
+		result.Report.TargetScope.Authorization = "explicit_monitoring_session"
+		s.mu.Lock()
+		s.recordTelemetry(req.Revision, result.Report)
+		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
+		v.Cycles++
+		if available {
+			v.Available++
+		} else {
+			v.Unavailable++
+			if v.Phase != "stopping" {
+				v.Reason = "snapshot_unavailable"
+			}
+		}
+		status := s.history.Status()
+		stored := status.State == "ready" && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
+		// A probe is ancillary evidence, never part of the mesh snapshot.
+		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
+		if doProbe {
+			v.Phase = "probing"
+		}
+		s.mu.Unlock()
+		var probe *monitorProbe
+		if doProbe {
+			pos := 1 + rotation%(len(p.Devices)-1)
+			rotation++
+			probe = s.monitorICMP(ctx, p, pos)
+		}
+
+		s.mu.Lock()
+		s.state.Running = false
+		s.state.Result = &result
+		if probe != nil {
+			v.LastProbe = probe
+		}
+		end := time.Now()
+		endedAt := end.UTC()
+		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
+		if !stored {
+			block("history_write_failed")
+			s.mu.Unlock()
+			return
+		}
+		if ctx.Err() != nil || s.stopping {
+			s.mu.Unlock()
+			return
+		}
+		// Start-to-start is interval plus work duration, never a catch-up queue.
+		next := end.Add(interval).UTC()
+		v.Phase, v.NextAt = "waiting", &next
+		s.mu.Unlock()
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Server) monitorICMP(ctx context.Context, p managedProfile, pos int) *monitorProbe {
+	out := &monitorProbe{TargetPosition: pos + 1, At: time.Now().UTC(), Status: "unavailable", RunStatus: "not_tested"}
+	cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: p.Revision, Kind: "latency", DeviceID: p.Devices[pos].ID})
+	if err != nil || ctx.Err() != nil {
+		return out
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	r := report.Sanitize(s.run(probeCtx, cfg, func(app.Progress) {}).Report)
+	out.At = time.Now().UTC()
+	out.RunStatus = r.CompletionStatus
+	if len(r.Measurements) == 1 && r.Measurements[0].Metric == "icmp_rtt" {
+		m := r.Measurements[0]
+		out.Status = string(m.Status)
+		out.Sent, out.Received, out.Timeouts, out.Errors = m.Sent, m.Received, m.Timeouts, m.Errors
+		out.MeanRTT, out.LossPercent = m.MeanRTT, m.LossPercent
+	}
+	return out
+}
