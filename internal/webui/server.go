@@ -71,6 +71,14 @@ func New(host string, run RunFunc, exit func()) (*Server, error) {
 	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
 }
 
+// SetDataDirectory resolves V1 and V2 through the same provider and root.
+// Call only during startup, before serving HTTP.
+func (s *Server) SetDataDirectory(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.profile = profileStoreAt(dir, 1, nativeCredentialProtector())
+}
+
 // SetHistory installs the local store before the server starts serving.
 func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
@@ -112,7 +120,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.asset(w, "style.css", "text/css; charset=utf-8")
 			return
 		case "/api/session":
-			writeJSON(w, map[string]string{"token": s.token})
+			s.mu.Lock()
+			info := CredentialInfo{Provider: "unavailable"}
+			if s.profile != nil && s.profile.protector != nil {
+				info = s.profile.protector.Info()
+			}
+			s.mu.Unlock()
+			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info})
 			return
 		}
 	}

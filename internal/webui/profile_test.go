@@ -11,8 +11,19 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 )
 
+type testProtector struct {
+	protect func([]byte) ([]byte, error)
+	open    func([]byte) ([]byte, error)
+}
+
+func (p *testProtector) Protect(b []byte) ([]byte, error)   { return p.protect(b) }
+func (p *testProtector) Unprotect(b []byte) ([]byte, error) { return p.open(b) }
+func (*testProtector) Info() CredentialInfo {
+	return CredentialInfo{Provider: "test", Available: true, Extension: ".dpapi"}
+}
+
 func TestProtectedProfileRoundTrip(t *testing.T) {
-	s := &profileStore{path: filepath.Join(t.TempDir(), "setup.dpapi"), protect: protectProfile, open: openProfile}
+	s := &profileStore{path: filepath.Join(t.TempDir(), "setup.dpapi"), protector: nativeCredentialProtector()}
 	cfg := app.Config{Confirmed: true, Targets: []app.Target{{Endpoint: "https://10.123.0.1:49443", Username: "fixture-user", Password: "fixture-secret", Fingerprint: strings.Repeat("a", 64)}}}
 	err := s.save(cfg, true)
 	if runtime.GOOS != "windows" {
