@@ -15,7 +15,7 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-M01–M05 und PAL integriert und qualifiziert; die native M05-Abnahme 10/10 + 13/13 und exakte Merge-CI 4/4 sind PASS. Nächster geplanter Arbeitsschritt M06 Health Engine im Beobachtungsmodus, Spezifikation und ausdrückliche Freigabe ausstehend. Kein aktives autorisiertes Implementierungs-Issue; [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) bleibt offen.
+M01–M05 und PAL integriert und qualifiziert. [FMHC-9 M06 – Health Engine](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/9) ausdrücklich autorisiert; aktiver Work-Path work/FMHC-9. [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/9#issuecomment-7678209029) führt den jeweiligen exakten Entwicklungs-/CI-/Abnahmestand. M07/M08 nicht autorisiert; [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) bleibt offen.
 
 ## Offene Entscheidungen
 
@@ -33,3 +33,5 @@ Priorität: Präventive Erkennung und möglichst Wiederherstellung vor einer Nut
 13.12.2026: M04 [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) gemergt (8187fbcc), exakte Merge-CI 49137547408 PASS und geschlossen. [FMHC-8 M05](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8) autorisiert, aktiver Work-Path; M06 nicht autorisiert.
 
 13.12.2026: M05 [FMHC-8](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8) abgenommen und integriert (c8098a316248f95734f52241c6efd0df823bf4e4), [Merge-CI 49148307654](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49148307654) 4/4 PASS. Automatische Pin-Annahme und Persistenz praktisch belegt, ursprüngliche Rückkehr zur manuellen Einstellung im Wiederholungstest nicht reproduzierbar. Keine zusätzliche Geräteprüfung, kein Release, M06 nicht autorisiert.
+
+13.12.2026: Eigentümer hat M06 ausdrücklich zur Implementierung freigegeben. FMHC-9 Work-Path; experimentelle individuelle Referenz und Rate-/Signal-/Topologiekorrelation aus bestehender Historie, keine Recovery oder neue Geräteabfragen. Qualifikation/Abnahme nach Ledger.
