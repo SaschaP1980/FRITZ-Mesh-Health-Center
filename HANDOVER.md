@@ -1,7 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
-Stand: 2026-12-11
-Projektphase: Phase 0 – Implementierung autorisiert
+Stand: 2026-12-13
+Projektphase: Phase 0 (PoC) durch Eigentümer abgeschlossen; Planung der ersten Monitoring-Version im Steuerungs-Epic #2.
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main, privat.
 
 ## Bestätigter Ausgangspunkt
@@ -18,30 +18,27 @@ Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.co
 | FRITZ!Repeater 1200 AX | Garage | 5690 Pro |
 | FRITZ!Box 7590 | Keller | Repeater 6000 Büro |
 
-Standorte und Parent-Beziehungen sind vom Nutzer bestätigt, nicht durch automatisierte Messung verifiziert. LAN-/WLAN-Verbindungsarten und FRITZ!OS-Versionen noch unbekannt. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
+Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Snapshot konsistent; Parent-Pfade sind abgeleitet. Vier WLAN-Uplinks, 5690 Pro/Repeater FRITZ!OS 8.51, 7590 8.25 laut Discovery. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
 
 ## Aktive Arbeit / Resume-Index
 
-- Einstieg für jeden Chat: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
-- Planungs-Issue: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) (Implementierung am 2026-12-11 autorisiert; nativer Status Backlog wegen fehlendem Status-Write); [technische Spezifikation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624691132).
-- Architektur für FMHC-1 freigegeben: Go, lokales Webinterface, eigenständige Neuentwicklung ohne Übernahme des früheren Mesh Ping Monitor. Siehe Issue-Body und ARCHITECTURE.md.
-- Technische Details freigegeben: Go 1.27.5 exakt, Windows x64, portable EXE mit integriertem Webinterface ohne separate Sprachruntime, SemVer (Ziel v0.1.0), modulare Repository-Struktur nach Clean Code/SOLID/pragmatischem DRY, GitHub Actions für CI/Tests/Release-Qualifikation, reproduzierbare ZIP-Artefakte mit SHA-256. Wörtlicher Freigabenachweis im Issue-Body; [Detailplan](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7624874061).
-- Aktives Implementierungs-Issue: FMHC-1; [kanonisches Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7625100414).
-- Work-Branch: work/FMHC-1. Aktuellen Head, Checkpoints, Actions und Ledger bei Bootstrap direkt prüfen.
-- Nächste Aktion: FMHC-1 im Work-Path gemäß aktuell verifiziertem Rolling Comment fortsetzen.
-- Bei künftig aktivem Issue hier Issue-URL und Ledger-Link sowie Projektphase erfassen; laufende Details ausschließlich im Rolling Comment/Archiv und Git-Checkpoints, keine Heartbeat-Commits.
+- Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
+- Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. Einzel-Issues aus dem Epic nach Spezifikation und ausdrücklicher Implementierungsfreigabe ableiten. Kein aktives Implementierungs-Issue.
+- PoC: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1), am 2026-12-13 ausdrücklich geschlossen; [terminaler Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7625100414). Historische Evidenz und offene Messgrenzen dort und im Epic.
+- Qualifizierte technische Referenz: CP-17 `931c2eb90625b57356e0459b6e853106d3c4b116` auf work/FMHC-1, [exakte CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49047624794). Work-Branch erhalten. Produktcode noch nicht in main integriert; keine Merge-/Tag-/Release-Freigabe. Vor erster Produktimplementierung Basisintegration separat klären. v0.1.0 bisher PoC-Ziel, kein veröffentlichtes Release.
+- Nächste Aktion: Basisintegration abstimmen, M01 Telemetrie-Collector im Epic konkret spezifizieren und eigenes Issue erstellen. Kein CP-18-Sammelbuild, keine automatische Fortsetzung von FMHC-1.
 
 ## Was bereits vorliegt
 
-Initiale Projektdokumentation, Ausschlussregeln sowie adaptierte Entwicklungs-/GitHub-/Release-/Reporting-Verträge mit Single Entry Point und Rolling-Comment-Template. Manueller Archive-first-Prozess definiert; aktives Ledger erstellt. Kein automatisierter Ledger-Writer. Bei Aktivierung noch kein Produktcode, Build, Release, CI oder reale Geräteprüfung; aktuelle Evidenz im Ledger. FMHC-1 wird eigenständig neu entwickelt; alter Ping-Monitor-Code wurde weder importiert noch geprüft.
+CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinterface, read-only Discovery, V2-DPAPI-Inventar, gemeinsame/individuelle Credentials, Zertifikat-Pinning, direkte ICMP-/Auth-/begrenzte TCP-Tests. Reale Discovery und Digest 5/5, V2-Autoload bestätigt. Senderseitiger TCP-Test belegt, Empfänger-Goodput nicht verifiziert; Messdienste wieder deaktiviert. Details, Testnachweise und offene Nachweise siehe Epic und FMHC-1. Keine produktive Monitoring-/Recovery-Implementierung, kein Release.
 
 ## Nächster Schritt
 
-Read-only Capability Discovery (FMHC-1) ist spezifiziert; die drei grundlegenden Architekturentscheidungen und sieben technischen Detailentscheidungen sind freigegeben. Implementierung freigegeben; aktueller Fortschritt ausschließlich im Issue-Ledger und Work-Branch. Zielversion v0.1.0 ist nicht veröffentlicht. Prüfen, welche Geräte welche Telemetrie und Durchsatzmessendpunkte tatsächlich anbieten. Neustartfähigkeit zunächst nur über die dokumentierte/advertisierte Schnittstelle erfassen; Ausführung erst in späterer freigegebener Recovery-Phase.
+Erste Monitoring-Version: primär Master-Telemetrie, ergänzende sparsame Geräte-/ICMP-Abfragen, lokale Zeitreihen/Ereignisse und nachvollziehbare Health-Bewertung im Beobachtungsmodus. M01–M08 im Epic. Konfigurierbares Zertifikatsvertrauen (manuell als Default; automatische Annahme als ausdrücklicher Opt-in) für M05 beschlossen; nicht implementiert. Keine regelmäßige aktive Durchsatzmessung, keine Recovery-Ausführung.
 
 ## Offene Punkte und Grenzen
 
-Keine bestätigte Ursache der Degradation, keine empirischen Baselines, keine bestätigten geräteeigenen Durchsatzdienste. Client-Funkstrecken ohne verbundene Clients nicht direkt messbar. Host-/Stack-Entscheidung für den Dauerbetrieb, konkrete Ausführungsdetails (z. B. Workflow-Trigger, Build-Flags, Modulpfade), Lizenz, tatsächliche Toolchain-/Runner-Verfügbarkeit, Reproduzierbarkeit und verbindliche Grenzwerte offen.
+Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder validierten Warnschwellen. Clientpfade ohne verbundene Clients nicht direkt messbar. Semantik/Aktualität der Telemetrie, Messstandort, Storage, Host, Intervalle, Zielversion und Abnahmekriterien der neuen Version im Epic konkretisieren. Bisherige Architektur-/Toolchain-Freigaben galten FMHC-1, Fortgeltung für neue Issues abstimmen. Private Eigennutzung bleibt verbindlich. V1-Migration, Batch-Zertifikatsimport, historische Topologie nach Neustart, lokaler Rohdatenexport und Empfänger-Goodput nicht ausdrücklich abgenommen; kein festgestellter Blocker für passive Überwachung.
 
 ## Einstieg für neue Chats/Agenten
 

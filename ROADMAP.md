@@ -1,13 +1,13 @@
 # Roadmap
 
-Stand 2026-12-11. Phasen sind Planungsentwurf; keine Phase implementiert. Übergänge erfolgen anhand der Evidenz und nach Freigabe des jeweiligen Umfangs.
+Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen bleiben Planung. Das [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) ist die kanonische Detailplanung der ersten Monitoring-Version (M01–M08). Übergänge anhand Evidenz und ausdrücklicher Freigabe.
 
 | Phase | Inhalt | Abnahmekriterium | Status |
 |---|---|---|---|
-| 0 | Capability Discovery | Reale gerätespezifische Capability-Matrix, Quellen und Messgrenzen; keine Konfigurationsmutation | Planung: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) |
-| 1 | Monitoring | Geräte/Topologie, Zeitreihen, aktive und verfügbare passive Messungen; fehlende Daten erkennbar | Offen |
-| 2 | Health Engine | Baselines, Trends, persistente Auffälligkeiten, Topologiekorrelation; im Beobachtungsmodus validiert | Offen |
-| 3 | Throughput Engine | Nur bei nachgewiesenen geeigneten Endpunkten: reproduzierbare, begrenzte lokale Messungen; sonst dokumentierter Ersatz durch Proxy-Indikatoren | Offen / bedingt |
+| 0 | Capability Discovery | Reale gerätespezifische Capability-Matrix, Quellen und Messgrenzen; keine Konfigurationsmutation | PoC abgeschlossen: [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) |
+| 1 | Monitoring | Primär Master-Telemetrie, ergänzende leichte Probes, Zeitreihen und Ereignisse; fehlende Daten erkennbar | Planung: Epic #2 |
+| 2 | Health Engine | Baselines, Trends, persistente Auffälligkeiten, Topologiekorrelation; im Beobachtungsmodus validiert | Planung: Epic #2 |
+| 3 | Throughput Engine | Nur bei nachgewiesenen geeigneten Endpunkten: reproduzierbare, begrenzte lokale Messungen; sonst dokumentierter Ersatz durch Proxy-Indikatoren | Nachrangig / optional, kein Gate der ersten Monitoring-Version |
 | 4 | Manual Recovery | Zielgebundener kontrollierter Neustart nach ausdrücklicher Freigabe; Vorher-/Nachher-Evidenz und Fehlerpfade | Offen |
 | 5 | Scheduled Recovery | Wartungsfenster, persistente Freigaben, Cooldowns, Schutzregeln und erneute Prüfung | Offen |
 | 6 | Self-Healing | Realer Beobachtungsnachweis, vertretbare Fehlalarmrate, kontrollierte Freigabe automatischer Recovery | Offen |
@@ -15,7 +15,7 @@ Stand 2026-12-11. Phasen sind Planungsentwurf; keine Phase implementiert. Überg
 
 ## Nächster Arbeitsschritt
 
-Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. Phase 0 ist in [FMHC-1](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1) spezifiziert. Go, lokales Webinterface und eigenständige Neuentwicklung sowie Go 1.27.5, Windows x64, portable EXE, SemVer-Ziel v0.1.0, modulare Struktur, GitHub Actions und reproduzierbare ZIP-Artefakte mit SHA-256 sind für FMHC-1 freigegeben. Erst nach ausdrücklicher Implementierungsfreigabe entwickeln. Siehe [CAPABILITY-DISCOVERY.md](docs/CAPABILITY-DISCOVERY.md). Noch keine produktive Recovery.
+Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. FMHC-1 ist geschlossen, CP-17 qualifiziert auf work/FMHC-1 und weiterhin Referenzbasis (nicht in main integriert). Nächster Schritt: Basisintegration abstimmen und M01 aus [Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) spezifizieren. Keine automatische Implementierung. Ziel: Überwachung, Protokollierung/Historie und Bewertung im Beobachtungsmodus; Recovery später separat freigeben. Die Detailentscheidungen für FMHC-1 bleiben historisch dokumentiert; Folgefreigaben, Zielversion und Dauerbetriebs-Stack im Epic klären.
 
 ## Offene Entscheidungen
 
