@@ -194,6 +194,11 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   await $('managed-telemetry').onclick();
   check(telemetryPosts===1&&$('result-title').textContent==='Mesh-Master-Telemetrie'&&$('auth-description').textContent.includes('Nur der Master'),'collector result and coverage explained');
   check(!$('telemetry-json').disabled&&!$('telemetry-json').classList.contains('hidden'),'normalized export available only for telemetry result');
+  const history={state:'ready',records:3,bytes:12000,last_write:'saved',oldest_stored_at:'2026-12-13T10:00:00Z',newest_stored_at:'2026-12-13T10:01:00Z',pruned_this_process:0};
+  fetch=async(path)=>{check(path==='/api/status','history status performs no acquisition');return reply({running:false,run_id:'',history})};
+  await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('3 Datensätze'),'history export after restart without run');
+  fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
+  await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});

@@ -73,17 +73,17 @@ type entry struct {
 }
 
 type Store struct {
-	mu          sync.Mutex
-	dir         string
-	lock        *os.File
-	limits      Limits
+	mu                 sync.Mutex
+	dir                string
+	lock               *os.File
+	limits             Limits
 	now         func() time.Time
-	entries     []entry
-	state       string
-	code        string
-	lastWrite   string
-	pruned      int
-	total       int64
+	entries            []entry
+	state              string
+	code               string
+	lastWrite          string
+	pruned             int
+	total              int64
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
@@ -280,6 +280,16 @@ func readRecord(path, id string) (Record, string, error) {
 	return r, batchDigest(r.Batch), nil
 }
 
+func (s *Store) verify(e entry) (Record, error) {
+	path := filepath.Join(s.dir, e.id+suffix)
+	r, digest, err := readRecord(path, e.id)
+	info, statErr := os.Lstat(path)
+	if err != nil || statErr != nil || info.Size() != e.size || digest != e.digest || !r.StoredAt.Equal(e.at) {
+		return Record{}, errors.New("history_record_corrupt")
+	}
+	return r, nil
+}
+
 func encodeRecord(r Record) ([]byte, error) {
 	raw, err := json.Marshal(r)
 	if err != nil {
@@ -307,6 +317,7 @@ func (s *Store) Append(b telemetry.Batch) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state != "ready" {
+		s.lastWrite = "not_saved"
 		return errors.New("history_not_ready")
 	}
 	fail := func(code string, block bool) error {
@@ -324,8 +335,8 @@ func (s *Store) Append(b telemetry.Batch) error {
 		if e.id != id {
 			continue
 		}
-		_, actual, err := readRecord(filepath.Join(s.dir, id+suffix), id)
-		if err != nil || actual != e.digest {
+		_, err := s.verify(e)
+		if err != nil {
 			return fail("history_record_corrupt", true)
 		}
 		if digest != e.digest {
@@ -387,8 +398,8 @@ func (s *Store) prune(now time.Time) error {
 		e := s.entries[0]
 		// Check the exact record again before destructive retention. A changed
 		// or corrupted file is preserved and blocks further writes.
-		_, digest, err := readRecord(filepath.Join(s.dir, e.id+suffix), e.id)
-		if err != nil || digest != e.digest {
+		_, err := s.verify(e)
+		if err != nil {
 			return errors.New("history_retention_integrity_failed")
 		}
 		if err := os.Remove(filepath.Join(s.dir, e.id+suffix)); err != nil {
@@ -424,8 +435,8 @@ func (s *Store) ExportRecent() ([]byte, error) {
 	used := 4096 // conservative allowance for fixed status metadata
 	for i := len(s.entries) - 1; i >= 0 && len(out.Records) < exportLimit; i-- {
 		e := s.entries[i]
-		r, digest, err := readRecord(filepath.Join(s.dir, e.id+suffix), e.id)
-		if err != nil || digest != e.digest {
+		r, err := s.verify(e)
+		if err != nil {
 			s.state, s.code = "blocked", "history_record_corrupt"
 			return nil, errors.New(s.code)
 		}
