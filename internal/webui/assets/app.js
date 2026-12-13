@@ -2,6 +2,26 @@
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
+let monitorState=null,monitorPending=false;
+const monitorActive=()=>monitorState?.active===true;
+function monitorToggle(){
+ const busyUI=busy||startPending||monitorPending||stopped||!token;
+ const canStart=!!monitorState&&!monitorActive()&&!running&&!busyUI&&historyReady&&typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
+ $('monitor-start').disabled=!canStart;
+ $('monitor-stop').disabled=busyUI||!monitorActive()||monitorState.phase==='stopping';
+ $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;
+}
+function renderMonitor(m){
+ monitorState=m||null;
+ const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',stopping:'Stop angefordert',blocked:'Angehalten'};
+ const reasons={stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
+ const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
+ $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):''):'Monitoringstatus nicht verfügbar.';
+ $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
+ const p=m?.last_probe;
+ $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
+ monitorToggle();
+}
 let credentialProvider=null;
 const credentialUnavailable=()=>credentialProvider?.available===false;
 function renderCredentialProvider(info){
@@ -111,15 +131,16 @@ function addTarget(endpoint='',master=false,initial={},model=''){
  row.clearSecret=()=>{p.input.value='';u.input.value=''};
  $('targets').append(row);refreshVantage();toggle(running);
 }
-function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token;$('start').disabled=locked||!pinsReady();$('cancel').disabled=!v||stopped||startPending||!currentRun;$('add').disabled=locked;
+function toggle(v){running=v;const locked=v||busy||startPending||monitorPending||stopped||!token,manualLocked=locked||monitorActive();$('start').disabled=manualLocked||!pinsReady();$('cancel').disabled=!v||monitorActive()||stopped||startPending||!currentRun;$('add').disabled=manualLocked;
  for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  $('history-export').disabled=locked||!historyReady;
- for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
- for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=locked;
- for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked||credentialUnavailable();
- for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
- if(typeof managedToggle==='function')managedToggle(locked);
+ for(const n of $('targets').querySelectorAll('input,button'))n.disabled=manualLocked;
+ for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=manualLocked;
+ for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=manualLocked||credentialUnavailable();
+ for(const n of $('candidates').querySelectorAll('button'))n.disabled=manualLocked;
+ if(typeof managedToggle==='function')managedToggle(manualLocked);
+ monitorToggle();
 }
 const startErrors={
  latency_requires_one_target_without_credentials:"Latenztest benötigt genau ein Ziel ohne Zugangsdaten.",
@@ -266,16 +287,16 @@ function renderHistory(h){
  $('history-status').textContent=(historyReady?'Speicher bereit':'Speicher blockiert oder nicht verfügbar')+' · '+h.records+' Datensätze · '+(h.bytes/1048576).toFixed(2)+' MiB'+(h.last_write?' · '+(states[h.last_write]||h.last_write):'')+(h.error?' · '+(errors[h.error]||'Speicherfehler: '+h.error):'');
  $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
 }
-async function poll(){if(stopped||polling||startPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(stopped||polling||startPending||monitorPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
-  if(stopped||startPending||at!==epoch)return;
+  if(stopped||startPending||monitorPending||at!==epoch)return;
   const id=validRunID(s.run_id)?s.run_id:'';
   if(expectedRun&&id!==expectedRun){
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
-  currentRun=id;renderHistory(s.history);toggle(s.running);
+  currentRun=id;renderHistory(s.history);renderMonitor(s.monitor);toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
@@ -284,7 +305,7 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
    if(typeof managedObserveState==='function')managedObserveState(s);
   }else hideReport();
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderMonitor(null);toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -319,7 +340,7 @@ $('delete-profile').onclick=async()=>{
  setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
 };
 async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
- if(running||busy||startPending||stopped||!token||!cfg.confirmed)return;
+ if(running||busy||startPending||monitorActive()||monitorPending||stopped||!token||!cfg.confirmed)return;
  const feedback=msg=>{$('start-feedback').textContent=msg;if(feedbackRow)feedbackRow.setRunFeedback(msg)};
  const incomplete=cfg.targets.findIndex(t=>!!t.username!==!!t.password);
  if(incomplete>=0){priorReportID=lastRun;if(lastRun){$('result-context').textContent='Vorheriger Bericht (kein neuer Lauf bestätigt) · '+lastRun;$('export-context').textContent=$('result-context').textContent}feedback('Lauf nicht gestartet: Ziel '+(incomplete+1)+' – '+startErrors.provide_both_username_and_password_or_neither);rows[incomplete].setRunFeedback('Lauf nicht gestartet: '+startErrors.provide_both_username_and_password_or_neither);return}
@@ -346,10 +367,30 @@ async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
  if(!stopped&&at===epoch)await poll()
 }
 $('start').onclick=async()=>{if(running||busy||!pinsReady()||stopped||!token)return;await startRun({...currentConfig(),confirmed:true},targetRows())};
-$('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch){err(e.message);if(typeof meshMsg==='function')meshMsg(e.message)}}};
+$('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||monitorActive()||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch){err(e.message);if(typeof meshMsg==='function')meshMsg(e.message)}}};
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
+$('monitor-start').onclick=async()=>{
+ if($('monitor-start').disabled)return;
+ const minutes=Number($('monitor-interval').value);
+ if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
+ const probe=$('monitor-probe').checked;
+ if(!confirm('Lesendes Monitoring für die gespeicherte Einrichtung starten? Erster Abruf sofort, danach '+minutes+' Minuten Pause.'+(probe?' Zusätzlich rotierende ICMP-Prüfung.':'')))return;
+ const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='Start wird geprüft …';
+ try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent='Monitoring gestartet.'}
+ catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}
+ finally{if(at===epoch){monitorPending=false;toggle(running)}}
+ if(!stopped&&at===epoch)await poll();
+};
+$('monitor-stop').onclick=async()=>{
+ if($('monitor-stop').disabled||!monitorState?.session_id)return;
+ const at=++epoch,id=monitorState.session_id;monitorPending=true;toggle(running);$('monitor-feedback').textContent='Stop wird angefordert …';
+ try{const m=await(await request('/api/monitor/stop','POST',{session_id:id})).json();if(at!==epoch||stopped)return;renderMonitor(m);$('monitor-feedback').textContent='Stop angefordert. Laufender Zyklus wird beendet.'}
+ catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Stop nicht bestätigt: '+e.message}
+ finally{if(at===epoch){monitorPending=false;toggle(running)}}
+ if(!stopped&&at===epoch)await poll();
+};
 $('history-export').onclick=async()=>{
  if(!historyReady||running||busy||startPending||stopped||!token)return;
  const at=epoch;setBusy(true);

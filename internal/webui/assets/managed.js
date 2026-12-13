@@ -3,7 +3,7 @@
 // edits and never hydrated from storage or used to build run requests.
 let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[];
 const managedActive=()=>meshView.state==='ready';
-const meshBusy=()=>running||busy||startPending||stopped||!token;
+const meshBusy=()=>running||busy||startPending||monitorActive()||monitorPending||stopped||!token;
 const meshMsg=s=>{$('managed-message').textContent=s};
 function meshButton(label,action,secondary=true){
  const b=node('button',label,secondary?'secondary':'');b.type='button';b.onclick=action;return b
@@ -38,7 +38,7 @@ function managedToggle(locked){
  $('managed-refresh').disabled=locked;
  $('managed-cancel').disabled=$('cancel').disabled;
  $('managed-exit').disabled=stopped;
- $('managed-show-results').disabled=locked||!lastRun||lastRun!==currentRun;
+ $('managed-show-results').disabled=running||busy||startPending||stopped||!lastRun||lastRun!==currentRun;
 }
 async function meshLoad(){
  const v=await(await request('/api/managed')).json();

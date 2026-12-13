@@ -4,6 +4,9 @@
 
 ## [Unreleased] – 2026-12-13
 
+### Added
+- FMHC-7 / M04: explizit gestartetes, serverseitiges Monitoring mit konfigurierbarer Zykluspause, Stop/Shutdown-Cancellation, exklusivem Run-Owner, Historienintegration und optionalem rotierendem ICMP-Nachweis. Kein Autostart, Health oder Recovery.
+
 ### Changed
 - FMHC-6 / PAL: plattformabhängiger Credential- und ICMP-Provider, zentrale Datenpfade, Lifecycle und Browserstart, Linux-Ping und Linux/MIPS-Cross-Build-Gate. Windows-DPAPI-Dateiformat und Sicherheitsgrenzen unverändert. OpenWrt-Schlüsselbackend und native Hardwarequalifikation noch offen.
 
