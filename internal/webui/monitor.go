@@ -14,6 +14,7 @@ import (
 type monitorStatus struct {
 	Active          bool          `json:"active"`
 	SessionID       string        `json:"session_id,omitempty"`
+	ProfileRevision string        `json:"profile_revision,omitempty"`
 	Phase           string        `json:"phase"`
 	IntervalSeconds int           `json:"interval_seconds"`
 	ProbeEnabled    bool          `json:"probe_enabled"`
@@ -139,7 +140,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	s.monitor = monitorSession{
-		status: monitorStatus{Active: true, SessionID: id, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
+		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
 		cancel: cancel,
 		done:   done,
 	}
@@ -223,6 +224,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
 		s.recordTelemetry(req.Revision, result.Report)
+		v.ProfileRevision = req.Revision
 		s.publishTrustView(before, req.Revision)
 		s.publishDiagnostics(req.Revision, cfg, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"

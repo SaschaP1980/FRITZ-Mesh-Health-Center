@@ -186,3 +186,37 @@ func TestTrustDiagnosticsTargetCorrelation(t *testing.T) {
 		t.Fatal("target diagnostic not correlated")
 	}
 }
+
+func TestMonitorAutomaticTrustRevisionContinues(t *testing.T) {
+	var prepared int
+	pin := strings.Repeat("c", 64)
+	s, p, h := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if len(cfg.Targets) != 1 || cfg.Targets[0].Preparation == nil {
+			t.Error("monitor automatic preparation missing")
+			return syntheticMonitorResult("partial")
+		}
+		got, err := cfg.Targets[0].Preparation.Pin(ctx)
+		if err != nil || got != pin {
+			t.Error("monitor preparation failed")
+			return syntheticMonitorResult("partial")
+		}
+		prepared++
+		return syntheticMonitorResult("complete")
+	})
+	p.TrustPolicy = "automatic"
+	if err := saveManaged(s.managedStore(), p); err != nil {
+		t.Fatal(err)
+	}
+	s.observeCertificate = func(context.Context, string) (tr064.CertificateObservation, error) {
+		return testTrustObservation(pin), nil
+	}
+	s.mu.Lock()
+	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60}, strings.Repeat("a", 32), 200*time.Millisecond)
+	s.mu.Unlock()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles >= 2 && v.Phase == "waiting" })
+	s.Stop()
+	saved, err := loadManaged(s.managedStore())
+	if err != nil || saved.Revision == p.Revision || saved.Revision != v.ProfileRevision || saved.Devices[0].Fingerprint != pin || len(saved.TrustEvents) != 1 || prepared != 2 || h.Status().Records != 2 {
+		t.Fatal("automatic trust update disrupted monitoring or rewrote unchanged pin")
+	}
+}

@@ -234,7 +234,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, struct {
 			Started bool   `json:"started"`
-			RunID           string             `json:"run_id"`
+			RunID   string `json:"run_id"`
 		}{true, id})
 	case "POST /api/cancel":
 		s.mu.Lock()
