@@ -86,6 +86,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			s.asset(w, "app.js", "text/javascript; charset=utf-8")
 			return
+		case "/managed.js":
+			s.asset(w, "managed.js", "text/javascript; charset=utf-8")
+			return
 		case "/style.css":
 			s.asset(w, "style.css", "text/css; charset=utf-8")
 			return
@@ -103,6 +106,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
+	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start":
+		s.managedRequest(w, r)
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
@@ -287,6 +292,10 @@ func startErrorCode(err error) string {
 func (s *Server) start(cfg app.Config, id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.startLocked(cfg, id)
+}
+
+func (s *Server) startLocked(cfg app.Config, id string) bool {
 	if s.state.Running || s.stopping || s.observing {
 		return false
 	}

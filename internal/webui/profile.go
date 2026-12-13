@@ -73,6 +73,13 @@ func (s *profileStore) save(cfg app.Config, keepCredentials bool) error {
 		return err
 	}
 	defer clear(raw)
+	return s.writeProtected(raw)
+}
+
+func (s *profileStore) writeProtected(raw []byte) error {
+	if s == nil || len(raw) < 1 || len(raw) > maxProfileBytes {
+		return errors.New("profile_unavailable")
+	}
 	sealed, err := s.protect(raw)
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
 		return errors.New("profile_protection_failed")
@@ -99,22 +106,31 @@ func (s *profileStore) save(cfg app.Config, keepCredentials bool) error {
 	return os.Rename(file.Name(), s.path)
 }
 
-func (s *profileStore) load() (app.Config, error) {
+func (s *profileStore) readProtected() ([]byte, error) {
 	if s == nil {
-		return app.Config{}, errors.New("profile_unavailable")
+		return nil, errors.New("profile_unavailable")
 	}
 	f, err := os.Open(s.path)
 	if err != nil {
-		return app.Config{}, err
+		return nil, err
 	}
 	defer f.Close()
 	sealed, err := io.ReadAll(io.LimitReader(f, maxProfileBytes+1))
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
-		return app.Config{}, errors.New("profile_invalid")
+		return nil, errors.New("profile_invalid")
 	}
 	raw, err := s.open(sealed)
-	if err != nil || len(raw) > maxProfileBytes {
-		return app.Config{}, errors.New("profile_decryption_failed")
+	if err != nil || len(raw) < 1 || len(raw) > maxProfileBytes {
+		clear(raw)
+		return nil, errors.New("profile_decryption_failed")
+	}
+	return raw, nil
+}
+
+func (s *profileStore) load() (app.Config, error) {
+	raw, err := s.readProtected()
+	if err != nil {
+		return app.Config{}, err
 	}
 	defer clear(raw)
 	var p localProfile
