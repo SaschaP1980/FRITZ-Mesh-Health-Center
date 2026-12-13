@@ -180,6 +180,19 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   };
   await meshRun('latency',dev);
   check($('result-title').textContent==='Gezielte Latenzmessung','direct latency result title');
+  const tele='7'.repeat(32);
+  let telemetryPosts=0;
+  fetch=async(path,options)=>{
+   if(path==='/api/managed/start'){
+    const cfg=JSON.parse(options.body);check(cfg.kind==='telemetry'&&cfg.revision===rev&&cfg.confirmed&&!('device_id' in cfg)&&!('targets' in cfg)&&!('password' in cfg)&&!cfg.throughput_confirmed,'telemetry uses only managed master scope');
+    telemetryPosts++;return reply({started:true,run_id:tele});
+   }
+   check(path==='/api/status','unexpected telemetry request');
+   return reply({running:false,run_id:tele,result:{report:{run_id:tele,run_kind:'mesh_telemetry',completion_status:'complete',devices:[],started_at:'2026-12-13T10:00:00Z',ended_at:'2026-12-13T10:00:01Z',target_scope:{mesh_members:3,directly_verified_mesh_members:1,mesh_snapshot_available:true}}}});
+  };
+  check(!$('managed-telemetry').disabled,'collector action available after managed setup');
+  await $('managed-telemetry').onclick();
+  check(telemetryPosts===1&&$('result-title').textContent==='Mesh-Master-Telemetrie'&&$('auth-description').textContent.includes('Nur der Master'),'collector result and coverage explained');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
