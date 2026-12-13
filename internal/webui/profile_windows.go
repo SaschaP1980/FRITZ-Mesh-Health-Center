@@ -19,11 +19,19 @@ var (
 	localFree      = syscall.NewLazyDLL("kernel32.dll").NewProc("LocalFree")
 )
 
-func protectProfile(raw []byte) ([]byte, error) {
+type dpapiProtector struct{}
+
+func nativeCredentialProtector() CredentialProtector { return dpapiProtector{} }
+
+func (dpapiProtector) Info() CredentialInfo {
+	return CredentialInfo{Provider: "windows_dpapi", Available: true, Extension: ".dpapi"}
+}
+
+func (dpapiProtector) Protect(raw []byte) ([]byte, error) {
 	return dpapi(cryptProtect, raw)
 }
 
-func openProfile(raw []byte) ([]byte, error) {
+func (dpapiProtector) Unprotect(raw []byte) ([]byte, error) {
 	return dpapi(cryptUnprotect, raw)
 }
 

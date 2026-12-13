@@ -15,7 +15,7 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-Vor jedem neuen Chat [INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md) anwenden. FMHC-1 ist geschlossen, CP-17 qualifiziert auf work/FMHC-1 und mit diesem Merge in main integriert. M01 abgeschlossen und integriert (Merge 4320c87bd11948c7f5115d61538376e638c35cb2). M02 [FMHC-4](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/4) abgeschlossen und integriert (Merge a63fb97e041d4c0a364e0edb6ca47f0289e02f89, CI und native PASS). Aktives M03-Issue [FMHC-5](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/5) aus [Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2); native Persistenz-/Export-Evidenz PASS, Abschlussfreigabe ausstehend. [FMHC-6 – PAL](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/6) vor M04 ausdrücklich autorisiert, abhängiger Work-Branch ab qualifiziertem M03. Plattformprovider, Pfade, Lifecycle, Linux-ICMP und MIPS-Cross-Build; OpenWrt-Schlüsselbackend, LAN-Sicherheit, Dienstintegration und native Hardwarequalifikation separat. Die beiden Ledger bestimmen die nächsten verifizierten Schritte; M03 zuerst integrieren, keine implizite Schließfreigabe. Ziel: Überwachung, Protokollierung/Historie und Bewertung im Beobachtungsmodus; Recovery später separat freigeben. Die Detailentscheidungen für FMHC-1 bleiben historisch dokumentiert; Folgefreigaben, Zielversion und Dauerbetriebs-Stack im Epic klären.
+M03 und PAL durch Eigentümer zur Integration und Schließung freigegeben; Merge-CI vor Schließung prüfen. M04 ausdrücklich autorisiert.
 
 ## Offene Entscheidungen
 

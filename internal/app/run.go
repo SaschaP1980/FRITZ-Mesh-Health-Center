@@ -87,7 +87,7 @@ type Engine struct {
 func NewEngine(key []byte, version, commit string) *Engine {
 	return &Engine{Key: key, Version: version, SourceCommit: commit, Factory: func(ctx context.Context, t Target) (Transport, error) {
 		return tr064.New(ctx, t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint)
-	}, Echo: probe.NativeEcho, ThroughputSend: sendBoundedTCP}
+	}, Echo: probe.NativeProvider().Echo, ThroughputSend: sendBoundedTCP}
 }
 
 func ValidateConfig(cfg Config) error {

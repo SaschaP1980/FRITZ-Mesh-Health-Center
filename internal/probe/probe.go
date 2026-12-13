@@ -26,6 +26,19 @@ const (
 
 type Echo func(context.Context, netip.Addr) (float64, Outcome)
 
+// ICMPProvider supplies one bounded echo operation. Measurement aggregation
+// continues to accept the injected method as an Echo function.
+type ICMPProvider interface {
+	Echo(context.Context, netip.Addr) (float64, Outcome)
+}
+
+type nativeProvider struct{}
+
+func NativeProvider() ICMPProvider { return nativeProvider{} }
+func (nativeProvider) Echo(ctx context.Context, ip netip.Addr) (float64, Outcome) {
+	return NativeEcho(ctx, ip)
+}
+
 func Measure(ctx context.Context, id string, ip netip.Addr, echo Echo, count int, interval time.Duration) model.Measurement {
 	m := model.Measurement{DeviceID: id, Metric: "icmp_rtt", Unit: "ms", Status: model.NotTested, StartedAt: time.Now().UTC()}
 	if count < 1 || count > MaxCount || interval < MinInterval || !ip.IsPrivate() || !ip.Is4() {

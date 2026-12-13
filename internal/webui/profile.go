@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/platform"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -20,17 +22,27 @@ type localProfile struct {
 }
 
 type profileStore struct {
-	path    string
-	protect func([]byte) ([]byte, error)
-	open    func([]byte) ([]byte, error)
+	path      string
+	protector CredentialProtector
 }
 
 func defaultProfileStore() *profileStore {
-	dir, err := os.UserConfigDir()
+	dir, err := platform.DataDirectory("")
 	if err != nil {
 		return nil
 	}
-	return &profileStore{path: filepath.Join(dir, "FMHC", "setup-v1.dpapi"), protect: protectProfile, open: openProfile}
+	return profileStoreAt(dir, 1, nativeCredentialProtector())
+}
+
+func profileStoreAt(dir string, version int, protector CredentialProtector) *profileStore {
+	if protector == nil {
+		return nil
+	}
+	return &profileStore{path: filepath.Join(dir, "setup-v"+strconv.Itoa(version)+protector.Info().Extension), protector: protector}
+}
+
+func (s *profileStore) available() bool {
+	return s != nil && s.protector != nil && s.protector.Info().Available
 }
 
 func validateProfile(cfg app.Config) error {
@@ -83,10 +95,10 @@ func (s *profileStore) save(cfg app.Config, keepCredentials bool) error {
 }
 
 func (s *profileStore) writeProtected(raw []byte) error {
-	if s == nil || len(raw) < 1 || len(raw) > maxProfileBytes {
+	if !s.available() || len(raw) < 1 || len(raw) > maxProfileBytes {
 		return errors.New("profile_unavailable")
 	}
-	sealed, err := s.protect(raw)
+	sealed, err := s.protector.Protect(raw)
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
 		return errors.New("profile_protection_failed")
 	}
@@ -113,7 +125,7 @@ func (s *profileStore) writeProtected(raw []byte) error {
 }
 
 func (s *profileStore) readProtected() ([]byte, error) {
-	if s == nil {
+	if !s.available() {
 		return nil, errors.New("profile_unavailable")
 	}
 	f, err := os.Open(s.path)
@@ -125,7 +137,7 @@ func (s *profileStore) readProtected() ([]byte, error) {
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
 		return nil, errors.New("profile_invalid")
 	}
-	raw, err := s.open(sealed)
+	raw, err := s.protector.Unprotect(sealed)
 	if err != nil || len(raw) < 1 || len(raw) > maxProfileBytes {
 		clear(raw)
 		return nil, errors.New("profile_decryption_failed")
@@ -151,7 +163,7 @@ func (s *profileStore) load() (app.Config, error) {
 }
 
 func (s *profileStore) remove() error {
-	if s == nil {
+	if !s.available() {
 		return errors.New("profile_unavailable")
 	}
 	err := os.Remove(s.path)

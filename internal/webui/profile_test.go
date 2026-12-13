@@ -11,8 +11,19 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 )
 
+type testProtector struct {
+	protect func([]byte) ([]byte, error)
+	open    func([]byte) ([]byte, error)
+}
+
+func (p *testProtector) Protect(b []byte) ([]byte, error)   { return p.protect(b) }
+func (p *testProtector) Unprotect(b []byte) ([]byte, error) { return p.open(b) }
+func (*testProtector) Info() CredentialInfo {
+	return CredentialInfo{Provider: "test", Available: true, Extension: ".dpapi"}
+}
+
 func TestProtectedProfileRoundTrip(t *testing.T) {
-	s := &profileStore{path: filepath.Join(t.TempDir(), "setup.dpapi"), protect: protectProfile, open: openProfile}
+	s := &profileStore{path: filepath.Join(t.TempDir(), "setup.dpapi"), protector: nativeCredentialProtector()}
 	cfg := app.Config{Confirmed: true, Targets: []app.Target{{Endpoint: "https://10.123.0.1:49443", Username: "fixture-user", Password: "fixture-secret", Fingerprint: strings.Repeat("a", 64)}}}
 	err := s.save(cfg, true)
 	if runtime.GOOS != "windows" {
@@ -61,5 +72,24 @@ func TestProfileRejectsUnsafeEndpoint(t *testing.T) {
 		if validateProfile(app.Config{Targets: []app.Target{{Endpoint: endpoint, Username: "u", Password: "p"}}}) == nil {
 			t.Fatal("unsafe profile accepted")
 		}
+	}
+}
+
+func TestCredentialProviderPathCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	p := nativeCredentialProtector()
+	one, two := profileStoreAt(dir, 1, p), profileStoreAt(dir, 2, p)
+	if one.protector != p || two.protector != p {
+		t.Fatal("provider not shared")
+	}
+	if runtime.GOOS == "windows" {
+		if !p.Info().Available || filepath.Base(one.path) != "setup-v1.dpapi" || filepath.Base(two.path) != "setup-v2.dpapi" {
+			t.Fatal("Windows profile compatibility lost")
+		}
+	} else if p.Info().Available || one.writeProtected([]byte("secret")) == nil {
+		t.Fatal("unsupported provider did not fail closed")
+	}
+	if _, err := os.Stat(one.path); !os.IsNotExist(err) {
+		t.Fatal("unexpected file")
 	}
 }

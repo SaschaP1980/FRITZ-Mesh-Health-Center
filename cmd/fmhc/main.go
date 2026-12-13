@@ -9,16 +9,14 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/platform"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/webui"
 )
 
@@ -28,6 +26,7 @@ var commit = "unknown"
 func main() {
 	versionFlag := flag.Bool("version", false, "Print version and source commit")
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
+	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
 	flag.Parse()
 	if *versionFlag {
@@ -42,18 +41,18 @@ func main() {
 		fmt.Println("FMHC_NATIVE_SMOKE=PASS")
 		return
 	}
-	if e := serve(*noBrowser); e != nil {
+	if e := serve(*noBrowser, *dataDir); e != nil {
 		fmt.Fprintln(os.Stderr, "FMHC:", e)
 		os.Exit(1)
 	}
 }
 
-func serve(noBrowser bool) error {
-	dir, e := os.UserConfigDir()
+func serve(noBrowser bool, override string) error {
+	dir, e := platform.DataDirectory(override)
 	if e != nil {
-		return fmt.Errorf("local user config unavailable")
+		return e
 	}
-	key, e := app.LoadIdentityKey(filepath.Join(dir, "FMHC"))
+	key, e := app.LoadIdentityKey(dir)
 	if e != nil {
 		return e
 	}
@@ -63,15 +62,16 @@ func serve(noBrowser bool) error {
 	}
 	defer l.Close()
 	host := l.Addr().String()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := platform.Lifecycle(context.Background())
 	defer stop()
 	engine := app.NewEngine(key, version, commit)
 	ui, e := webui.New(host, engine.Run, stop)
 	if e != nil {
 		return e
 	}
-	historyStore := history.Open(filepath.Join(dir, "FMHC", "history-v1"))
+	historyStore := history.Open(filepath.Join(dir, "history-v1"))
 	defer historyStore.Close()
+	ui.SetDataDirectory(dir)
 	ui.SetHistory(historyStore)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
@@ -81,7 +81,7 @@ func serve(noBrowser bool) error {
 	fmt.Println("Local UI:", address)
 	fmt.Println("Zum Beenden die Schaltfläche in der Oberfläche oder Ctrl+C verwenden.")
 	if !noBrowser {
-		if e := openBrowser(address); e != nil {
+		if e := platform.OpenBrowser(address); e != nil {
 			fmt.Println("Browser bitte manuell über die lokale Adresse öffnen.")
 		}
 	}
@@ -96,22 +96,6 @@ func serve(noBrowser bool) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
-}
-func openBrowser(address string) error {
-	var c *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", address)
-	case "darwin":
-		c = exec.Command("open", address)
-	default:
-		c = exec.Command("xdg-open", address)
-	}
-	if e := c.Start(); e != nil {
-		return e
-	}
-	go c.Wait()
-	return nil
 }
 
 // Native smoke uses an actual loopback listener but no FRITZ! device or network target.
@@ -147,10 +131,12 @@ func smoke() error {
 	if e != nil {
 		return e
 	}
-	var session map[string]string
+	var session struct {
+		Token string `json:"token"`
+	}
 	e = json.NewDecoder(res.Body).Decode(&session)
 	res.Body.Close()
-	if e != nil || len(session["token"]) != 64 {
+	if e != nil || len(session.Token) != 64 {
 		return fmt.Errorf("session smoke failed")
 	}
 	res, e = client.Get(base + "/api/status")
@@ -165,7 +151,7 @@ func smoke() error {
 	if e != nil {
 		return e
 	}
-	r.Header.Set("X-FMHC-Token", session["token"])
+	r.Header.Set("X-FMHC-Token", session.Token)
 	res, e = client.Do(r)
 	if e != nil {
 		return e
@@ -178,7 +164,7 @@ func smoke() error {
 	if e != nil {
 		return e
 	}
-	r.Header.Set("X-FMHC-Token", session["token"])
+	r.Header.Set("X-FMHC-Token", session.Token)
 	r.Header.Set("Origin", base)
 	r.Header.Set("Content-Type", "application/json")
 	res, e = client.Do(r)
@@ -192,7 +178,7 @@ func smoke() error {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		r, _ = http.NewRequest("GET", base+"/api/status", nil)
-		r.Header.Set("X-FMHC-Token", session["token"])
+		r.Header.Set("X-FMHC-Token", session.Token)
 		res, e = client.Do(r)
 		if e != nil {
 			return e

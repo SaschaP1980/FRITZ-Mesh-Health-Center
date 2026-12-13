@@ -59,8 +59,8 @@ async function meshSave(body){
  }finally{setBusy(false)}
 }
 async function meshEnable(mode,endpoint=''){
- if(meshBusy())return;
- if(!confirm('Einrichtung dauerhaft und DPAPI-geschützt unter deinem Windows-Benutzer speichern? Gespeicherte Geräte, Zugangsdaten und Pins werden künftig automatisch geladen. Es startet keine Messung.'))return;
+ if(meshBusy()||credentialUnavailable())return;
+ if(!confirm('Einrichtung dauerhaft über den aktiven Schutzanbieter lokal speichern? Gespeicherte Geräte, Zugangsdaten und Pins werden künftig automatisch geladen. Es startet keine Messung.'))return;
  setBusy(true);
  try{
   const v=await(await request('/api/managed/enable','POST',{confirmed:true,mode,endpoint})).json();

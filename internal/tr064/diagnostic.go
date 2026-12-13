@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"net"
-	"syscall"
 )
 
 var (
@@ -55,7 +54,7 @@ func TransportClass(err error) error {
 		return ErrTimeout
 	case errors.As(err, &dns):
 		return ErrDNS
-	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.Errno(10061)):
+	case connectionRefused(err):
 		return ErrRefused
 	case errors.As(err, &record), errors.As(err, &alert):
 		return ErrTLSHandshake

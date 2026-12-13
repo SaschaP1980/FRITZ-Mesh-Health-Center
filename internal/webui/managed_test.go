@@ -36,7 +36,7 @@ func testProfile(t *testing.T) *profileStore {
 		}
 		return out, nil
 	}
-	return &profileStore{path: filepath.Join(t.TempDir(), "setup-v1.dpapi"), protect: transform, open: transform}
+	return &profileStore{path: filepath.Join(t.TempDir(), "setup-v1.dpapi"), protector: &testProtector{protect: transform, open: transform}}
 }
 
 func editFixture(p managedProfile) managedEdit {
@@ -240,7 +240,7 @@ func TestManagedHTTPPersistence(t *testing.T) {
 	if err != nil || latest.Devices[1].Name != "Saved office" || latest.Common.Password != "fixture-secret" {
 		t.Fatal("persisted edit lost")
 	}
-	legacy.protect = func([]byte) ([]byte, error) { return nil, errors.New("fixture failure") }
+	legacy.protector.(*testProtector).protect = func([]byte) ([]byte, error) { return nil, errors.New("fixture failure") }
 	edit = editFixture(latest)
 	edit.Devices[1].Name = "Must not persist"
 	encoded, _ = json.Marshal(edit)
@@ -254,7 +254,7 @@ func TestManagedHTTPPersistence(t *testing.T) {
 }
 
 func TestManagedNativeProtection(t *testing.T) {
-	s := &profileStore{path: filepath.Join(t.TempDir(), "setup-v2.dpapi"), protect: protectProfile, open: openProfile}
+	s := &profileStore{path: filepath.Join(t.TempDir(), "setup-v2.dpapi"), protector: nativeCredentialProtector()}
 	p, err := adoptLegacy(legacyFixture())
 	if err != nil {
 		t.Fatal(err)

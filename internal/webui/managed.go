@@ -18,7 +18,7 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
-// V2 is a separate, DPAPI-protected inventory. V1 is never modified by
+// V2 is a separate, provider-protected inventory. V1 is never modified by
 // adoption, so the previous executable remains a usable rollback path.
 type credentialPair struct {
 	Username string `json:"username"`
@@ -197,7 +197,7 @@ func (s *Server) managedStore() *profileStore {
 	if s.profile == nil {
 		return nil
 	}
-	return &profileStore{path: filepath.Join(filepath.Dir(s.profile.path), "setup-v2.dpapi"), protect: s.profile.protect, open: s.profile.open}
+	return profileStoreAt(filepath.Dir(s.profile.path), 2, s.profile.protector)
 }
 
 func loadManaged(s *profileStore) (managedProfile, error) {
