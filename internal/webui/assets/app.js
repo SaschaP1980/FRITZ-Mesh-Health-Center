@@ -300,16 +300,19 @@ const dashBound=x=>dashBoundary[x]||'Vergleichsgrenze';
 const dashNumber=v=>typeof v==='number'&&Number.isFinite(v);
 const dashFmt=v=>dashNumber(v)?v.toLocaleString('de-DE',{maximumFractionDigits:3}):'—';
 const dashDate=v=>v&&!Number.isNaN(Date.parse(v))?new Date(v).toLocaleString('de-DE'):'Zeit unbekannt';
+const dashExactDate=v=>v&&!Number.isNaN(Date.parse(v))?String(v):'Zeit unbekannt';
 const dashShort=id=>String(id||'').slice(-8)||'—';
 function dashUnit(m){return m.unit==='kbit/s'?'Mbit/s':m.unit==='kHz'?'MHz':m.unit==='percent'?'%':m.unit||'—'}
 function dashScale(m,v){return dashNumber(v)?(m.unit==='kbit/s'||m.unit==='kHz'?v/1000:v):null}
 function dashValue(m,v){return dashFmt(dashScale(m,v))}
+function dashExactValue(m,v){if(!dashNumber(v))return 'Nicht verfügbar';const converted=m.unit==='kbit/s'||m.unit==='kHz';return converted?dashValue(m,v)+' '+dashUnit(m)+' ('+String(v)+' '+m.unit+')':String(v)+' '+dashUnit(m)}
 function dashMetric(m){return ({link_rate:'Linkrate',rcpi:'Empfangssignal (RCPI)',rsni:'Signal/Rausch-Abstand (RSNI)',channel_utilization:'Kanalauslastung',current_channel:'Kanal',primary_freq:'Primärfrequenz'})[m.metric]||'Messwert'}
 function dashLabel(ds,id){
  const d=ds.find(x=>x.id===id);
  if(!d)return 'Gerät · '+dashShort(id);
  const model=d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät';
- return ds.filter(x=>x.model===d.model).length>1?model+' · '+dashShort(id):model;
+ const suffix=dashShort(id);
+ return model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix);
 }
 function dashTable(headers,rows){
  const t=table(headers,rows);t.className='scroll dash-table';return t;
@@ -325,18 +328,19 @@ function dashEndpoint(p,id){
 }
 function dashLinkContext(p,l){
  const original=p?.links?.find(x=>x.id===l.id);
- if(!original||original.medium!=='WLAN')return l.medium||'Medium unbekannt';
+ if(!original)return l.medium||'Medium unbekannt';
+ if(original.medium!=='WLAN')return original.medium||'Medium unbekannt';
  return 'WLAN · '+original.endpoints.map(e=>dashEndpoint(p,e.interface_id)).join(' ↔ ');
 }
 function dashSeriesLabel(p,s){
  const ds=p.devices||[];
- if(s.scope==='directed_link')return dashMetric(s)+' · '+dashLabel(ds,s.from_device_id)+' → '+dashLabel(ds,s.to_device_id)+' · '+dashLinkContext(p,{id:s.scope_id,medium:'WLAN'})+' · '+dashShort(s.scope_id);
+ if(s.scope==='directed_link')return dashMetric(s)+' · '+dashLabel(ds,s.from_device_id)+' → '+dashLabel(ds,s.to_device_id)+' · '+dashLinkContext(p,{id:s.scope_id})+' · '+dashShort(s.scope_id);
  const ids=(s.device_ids||[]).map(id=>dashLabel(ds,id)).join(', ')||'Gerät unbekannt';
  const bands=[...new Set((s.interface_ids||[]).map(id=>dashEndpoint(p,id)))].join(' / ');
  return dashMetric(s)+' · '+ids+' · '+(bands||'Funkkontext unbekannt')+' · '+dashShort(s.scope_id);
 }
 function dashCoverage(l){
- const count=(l.metrics||[]).filter(m=>m.metric==='rsni'&&m.state==='unknown').length;
+ const count=l.medium==='WLAN'&&l.endpoints?.length===2?[[l.endpoints[0],l.endpoints[1]],[l.endpoints[1],l.endpoints[0]]].filter(([from,to])=>!(l.metrics||[]).some(m=>m.metric==='rsni'&&m.from_device_id===from&&m.to_device_id===to&&m.state!=='unknown')).length:0;
  const cover={partial:'Familienabdeckung unvollständig',rate_and_signal_both_directions:'Rate und mindestens eine Signalmetrik je Richtung',rate_both_directions_only:'Rate beider Richtungen'};
  return (cover[l.coverage]||'Abdeckung unklar')+(count?' · '+count+' RSNI nicht verfügbar (optionale Signalmetrik; M06-Urteil unverändert)':'');
 }
@@ -349,6 +353,7 @@ function renderHealth(h,p=null){
  lastHealthRenderKey=key;details.replaceChildren();
  const links=h.links||[],devices=h.devices||[];
  if(!links.length&&!devices.length)return;
+ for(const id of expandedHealth)if(!links.some(l=>l.id===id))expandedHealth.delete(id);
  const ds=p?.snapshot_run_id===h.run_id?p.devices||devices:devices;
  const label=id=>dashLabel(ds,id);
  const stats=node('div',undefined,'stats dash-stats');
@@ -408,11 +413,12 @@ function renderDashboardChart(p,id){
  const s=p?.series?.find(x=>x.id===id);
  if(!s){chart.append(node('p','Keine Messreihe ausgewählt oder verfügbar.','muted'));return}
  const frames=p.frames||[],values=frames.map(f=>f.available?dashScale(s,f.values?.[id]):null),finite=values.filter(dashNumber);
- const rows=frames.map((f,i)=>[i+1,dashDate(f.at),f.available?'Abruf':'Fehlender Snapshot',dashNumber(values[i])?dashFmt(values[i])+' '+dashUnit(s):'Nicht verfügbar',f.boundary?dashBound(f.boundary):'—',dashShort(f.run_id)]);
- points.append(dashTable(['Nr.','Abruf / bei Lücke Laufende','Status','Wert','Vergleichsgrenze','Run-ID'],rows));
+ const rows=frames.map((f,i)=>[i+1,dashExactDate(f.at),f.available?'Abruf':'Fehlender Snapshot',f.available?dashExactValue(s,f.values?.[id]):'Nicht verfügbar',f.boundary?dashBound(f.boundary):'—',f.run_id]);
+ points.append(dashTable(['Nr.','Abruf / Laufende (UTC)','Status','Wert','Vergleichsgrenze','Run-ID'],rows));
  if(!finite.length){chart.append(node('p','Keine verifizierten Werte in diesem Fenster. Fehlende Werte werden nicht als null dargestellt.','muted'));return}
  let low=Math.min(...finite),high=Math.max(...finite);
  if(low===high){const padding=Math.max(1,Math.abs(low)*0.05);low-=padding;high+=padding}
+ if(!Number.isFinite(high-low)||high<=low){chart.append(node('p','Wertebereich nicht grafisch darstellbar. Exakte Werte in der Tabelle.','muted'));return}
  const x=i=>58+(frames.length===1?305:i*610/(frames.length-1)),y=v=>170-138*(v-low)/(high-low);
  const svg=dashSVG('svg',{viewBox:'0 0 700 212',role:'img','aria-label':dashSeriesLabel(p,s)+'; '+finite.length+' von '+frames.length+' verifizierte Werte; exakte Werte in der Tabelle'});
  for(let k=0;k<=4;k++){const v=low+(high-low)*k/4,yy=y(v);svg.append(dashSVG('line',{x1:58,x2:668,y1:yy,y2:yy,class:'dash-gridline'}));const label=dashSVG('text',{x:50,y:yy+4,'text-anchor':'end',class:'dash-axis'});label.textContent=dashFmt(v);svg.append(label)}
@@ -441,12 +447,12 @@ function renderDashboardHistory(p){
  const rows=[];
  const kinds={missing_from_snapshot:'Nicht im Snapshot enthalten (kein Offline-Nachweis)',observed_change:'Beobachtete Änderung',newly_observed:'Neu beobachtet',new_in_snapshot:'Neu im Snapshot'};
  for(const f of fs.slice().reverse()){
-  if(!f.available)rows.push([dashDate(f.at),'Datenlücke',dashReason(f.reason),dashShort(f.run_id)]);
-  else if(f.boundary&&f.boundary!=='window_start')rows.push([dashDate(f.at),'Vergleichsgrenze',dashBound(f.boundary),dashShort(f.run_id)]);
-  for(const e of f.events||[])rows.push([dashDate(e.at),kinds[e.kind]||e.kind,e.entity+' · '+e.id,dashShort(f.run_id)]);
+  if(!f.available)rows.push([dashExactDate(f.at),'Datenlücke',dashReason(f.reason)+' · '+(f.reason||'unknown'),f.run_id]);
+  else if(f.boundary&&f.boundary!=='window_start')rows.push([dashExactDate(f.at),'Vergleichsgrenze',dashBound(f.boundary),f.run_id]);
+  for(const e of f.events||[])rows.push([dashExactDate(e.at),kinds[e.kind]||e.kind,e.entity+' · '+e.id,f.run_id]);
  }
  events.replaceChildren(node('p',rows.length?'Beobachtungen im begrenzten Historienfenster, kein Offline- oder Ursachennachweis.':'Keine Ereignisse oder Datenlücken in diesem Fenster beobachtet.','muted'));
- if(rows.length)events.append(dashTable(['Zeit','Ereignis','Evidenz / Grund','Run-ID'],rows))
+ if(rows.length)events.append(dashTable(['Zeit (UTC)','Ereignis','Evidenz / Grund','Run-ID'],rows))
 }
 function clearDashboard(){
  dashboardData=null;renderDashboardTopology(null,null);renderDashboardHistory(null);

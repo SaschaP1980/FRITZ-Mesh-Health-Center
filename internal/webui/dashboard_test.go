@@ -2,6 +2,7 @@ package webui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -120,5 +121,43 @@ func TestDashboardHistoryAPI(t *testing.T) {
 	out = dashboardView{}
 	if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.State != "unavailable" || len(out.Frames) != 0 {
 		t.Fatal("failed storage returned cached data")
+	}
+}
+
+func TestDashboardProjectionCaps(t *testing.T) {
+	r := normalizedFixture()
+	r.MeshSchemaCompatibility = "observed_subset"
+	s := telemetry.Normalize(r)
+	if s.Status != "available" {
+		t.Fatal("invalid fixture", s.Reason)
+	}
+	template := s.Series[0]
+	batches := make([]telemetry.Batch, 22)
+	for i := range batches {
+		s.RunID = fmt.Sprintf("%032x", i+1)
+		at := r.StartedAt.Add(time.Duration(i+1) * time.Minute)
+		s.StartedAt, s.EndedAt, s.AcquiredAt = at.Add(-time.Second), at.Add(time.Second), &at
+		s.Series = make([]telemetry.Series, 60)
+		for j := range s.Series {
+			g := template
+			g.ID, g.ScopeID = fmt.Sprintf("series-%d-%d", i, j), fmt.Sprintf("scope-%d-%d", i, j)
+			s.Series[j] = g
+		}
+		batches[i] = telemetry.Compare(nil, s)
+		batches[i].Events = make([]telemetry.Event, 30)
+		for j := range batches[i].Events {
+			batches[i].Events[j] = telemetry.Event{Kind: "observed_change", Entity: "link", ID: fmt.Sprintf("event-%d-%d", i, j), ObservedAt: at}
+		}
+	}
+	out := projectDashboard(batches, false, 60)
+	events := 0
+	for _, f := range out.Frames {
+		events += len(f.Events)
+	}
+	if len(out.Frames) != 20 || !out.Truncated || len(out.Series) != dashboardSeriesLimit || !out.SeriesLimited || events != dashboardEventLimit || !out.EventsLimited {
+		t.Fatalf("caps not enforced: frames=%d series=%d events=%d", len(out.Frames), len(out.Series), events)
+	}
+	if out.Frames[0].RunID != batches[2].Snapshot.RunID || out.SnapshotRunID != batches[21].Snapshot.RunID || len(out.Frames[19].Values) != 60 {
+		t.Fatal("latest evidence not prioritized")
 	}
 }
