@@ -15,13 +15,13 @@ import (
 
 type telemetryMock struct {
 	mock
-	services  int
-	skipAction bool
+	services        int
+	skipAction      bool
 	duplicateAction bool
-	raw       []byte
-	meshErr   error
-	cancel    context.CancelFunc
-	describeErr error
+	raw             []byte
+	meshErr         error
+	cancel          context.CancelFunc
+	describeErr     error
 }
 
 func (m *telemetryMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
@@ -141,7 +141,7 @@ func TestMeshTelemetryFailureBoundaries(t *testing.T) {
 		{"duplicate action", &telemetryMock{services: 1, duplicateAction: true}, "identity_conflict", 2},
 		{"certificate", &telemetryMock{services: 1, describeErr: tr064.ErrPinMismatch}, "tls_pin_mismatch", 1},
 		{"auth denied", &telemetryMock{services: 1, meshErr: tr064.ErrAuth}, "authentication_required_or_rejected", 3},
-		{"service unavailable", &telemetryMock{services: 1, meshErr: tr064.ErrHTTPServiceUnavailable}, "http_service_unavailable", 3},
+		{"service unavailable", &telemetryMock{services: 1, meshErr: tr064.ErrHTTPUnavailable}, "http_service_unavailable", 3},
 		{"invalid snapshot", &telemetryMock{services: 1, raw: []byte("not json")}, "mesh_schema_invalid", 3},
 		{"wrong master address", &telemetryMock{mock: mock{mismatch: true}, services: 1}, "identity_conflict", 3},
 	} {

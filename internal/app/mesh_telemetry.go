@@ -39,6 +39,10 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Local.Mesh = nil
 			attempt.CandidateID = ""
 			attempt.IdentityEvidence = "unverified"
+			attempt.DeviceID = id
+			inv.DeviceID = id
+			d.ID = id
+			d.Role = "manual"
 		}
 		if len(out.Report.Devices) == 0 {
 			out.Report.Devices = []model.Device{d}
