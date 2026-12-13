@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
@@ -33,16 +34,20 @@ type managedDevice struct {
 	Mode        string              `json:"mode"`
 	Override    credentialPair      `json:"override"`
 	Last        *managedObservation `json:"last_observation,omitempty"`
+	TrustOrigin string              `json:"trust_origin,omitempty"`
+	TrustAt     *time.Time          `json:"trust_at,omitempty"`
 }
 
 type managedProfile struct {
-	Version  int             `json:"version"`
-	Revision string          `json:"revision"`
-	Common   credentialPair  `json:"common"`
-	Devices  []managedDevice `json:"devices"`
-	Probe    bool            `json:"probe"`
-	SourceID string          `json:"source_id"`
-	Medium   string          `json:"medium"`
+	Version     int             `json:"version"`
+	Revision    string          `json:"revision"`
+	Common      credentialPair  `json:"common"`
+	Devices     []managedDevice `json:"devices"`
+	Probe       bool            `json:"probe"`
+	SourceID    string          `json:"source_id"`
+	Medium      string          `json:"medium"`
+	TrustPolicy string          `json:"trust_policy,omitempty"`
+	TrustEvents []trustEvent    `json:"trust_events,omitempty"`
 }
 
 type managedDeviceView struct {
@@ -53,6 +58,8 @@ type managedDeviceView struct {
 	Mode        string              `json:"mode"`
 	Configured  bool                `json:"configured"`
 	Last        *managedObservation `json:"last_observation,omitempty"`
+	TrustOrigin string              `json:"trust_origin,omitempty"`
+	TrustAt     *time.Time          `json:"trust_at,omitempty"`
 }
 
 type managedView struct {
@@ -65,6 +72,8 @@ type managedView struct {
 	SourceID         string              `json:"source_id,omitempty"`
 	Medium           string              `json:"medium,omitempty"`
 	LegacyCount      int                 `json:"legacy_count,omitempty"`
+	TrustPolicy      string              `json:"trust_policy,omitempty"`
+	TrustEvents      []trustEvent        `json:"trust_events,omitempty"`
 }
 
 func newManagedID() (string, error) {
@@ -106,7 +115,7 @@ func endpointIdentity(s string) string {
 }
 
 func validManaged(p managedProfile) bool {
-	if p.Version != 2 || !managedIDValid(p.Revision) || !p.Common.valid() || len(p.Devices) < 1 || len(p.Devices) > 16 {
+	if !validTrust(p) || p.Version != 2 || !managedIDValid(p.Revision) || !p.Common.valid() || len(p.Devices) < 1 || len(p.Devices) > 16 {
 		return false
 	}
 	if p.Medium != "" && p.Medium != "unknown" && p.Medium != "LAN" && p.Medium != "WLAN" {
@@ -148,9 +157,9 @@ func validManaged(p managedProfile) bool {
 }
 
 func (p managedProfile) view() managedView {
-	v := managedView{State: "ready", Revision: p.Revision, CommonUsername: p.Common.Username, CommonConfigured: p.Common.configured(), Probe: p.Probe, SourceID: p.SourceID, Medium: p.Medium}
+	v := managedView{State: "ready", Revision: p.Revision, CommonUsername: p.Common.Username, CommonConfigured: p.Common.configured(), Probe: p.Probe, SourceID: p.SourceID, Medium: p.Medium, TrustPolicy: p.policy(), TrustEvents: p.TrustEvents}
 	for _, d := range p.Devices {
-		v.Devices = append(v.Devices, managedDeviceView{ID: d.ID, Name: d.Name, Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Mode: d.Mode, Configured: p.credentials(d).configured(), Last: d.Last})
+		v.Devices = append(v.Devices, managedDeviceView{ID: d.ID, Name: d.Name, Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Mode: d.Mode, Configured: p.credentials(d).configured(), Last: d.Last, TrustOrigin: d.origin(), TrustAt: d.TrustAt})
 	}
 	return v
 }
@@ -288,7 +297,12 @@ func applyManagedEdit(old managedProfile, req managedEdit) (managedProfile, erro
 			return managedProfile{}, bad
 		}
 		if unchanged && d.Fingerprint == prior.Fingerprint {
-			d.Last = prior.Last
+			d.Last, d.TrustOrigin, d.TrustAt = prior.Last, prior.TrustOrigin, prior.TrustAt
+		}
+		if e.Trust && d.Fingerprint != "" && unchanged {
+			now := time.Now().UTC()
+			d.TrustOrigin, d.TrustAt = "manual", &now
+			next.addTrustEvent(d.ID, "manual_confirmed", now)
 		}
 		if d.Mode == "override" {
 			if e.Override != nil {
@@ -307,6 +321,11 @@ func applyManagedEdit(old managedProfile, req managedEdit) (managedProfile, erro
 			if err != nil {
 				return managedProfile{}, err
 			}
+		}
+		if e.Trust && d.Fingerprint != "" && !unchanged {
+			now := time.Now().UTC()
+			d.TrustOrigin, d.TrustAt = "manual", &now
+			next.addTrustEvent(d.ID, "manual_confirmed", now)
 		}
 		next.Devices = append(next.Devices, d)
 	}
@@ -413,6 +432,8 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/managed/trust-policy":
+		s.setTrustPolicy(w, r, p, err)
 	case "/api/managed/enable":
 		var req struct {
 			Confirmed bool   `json:"confirmed"`

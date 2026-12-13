@@ -43,17 +43,18 @@ type state struct {
 }
 
 type Server struct {
-	host      string
-	token     string
-	run       RunFunc
-	exit      func()
-	mu        sync.Mutex
-	state     state
-	cancel    context.CancelFunc
-	stopping  bool
-	done      chan struct{}
-	profile   *profileStore
-	observing bool
+	host               string
+	token              string
+	run                RunFunc
+	exit               func()
+	mu                 sync.Mutex
+	state              state
+	cancel             context.CancelFunc
+	stopping           bool
+	done               chan struct{}
+	profile            *profileStore
+	observing          bool
+	observeCertificate certificateObserver
 
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
@@ -141,7 +142,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget":
+	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget", "POST /api/managed/trust-policy":
 		s.managedRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
@@ -382,6 +383,14 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 	if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
 		return false
 	}
+	before := revision
+	if revision != "" {
+		p, err := loadManaged(s.managedStore())
+		if err != nil || p.Revision != revision {
+			return false
+		}
+		s.attachManagedTrust(&cfg, p, &revision)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.done = make(chan struct{})
@@ -398,6 +407,7 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}
+		s.publishTrustView(before, revision)
 		s.state.Running = false
 		s.state.Result = &r
 		s.cancel = nil

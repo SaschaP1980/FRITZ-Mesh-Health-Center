@@ -23,11 +23,33 @@ import (
 )
 
 type Target struct {
-	Endpoint    string `json:"endpoint"`
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	Fingerprint string `json:"fingerprint"`
+	Endpoint    string             `json:"endpoint"`
+	Username    string             `json:"username"`
+	Password    string             `json:"password"`
+	Fingerprint string             `json:"fingerprint"`
+	Preparation *TargetPreparation `json:"-"`
 }
+// TargetPreparation is an internal, server-owned hook. JSON cannot set it.
+// It must persist and return an exact pin before the transport is created.
+type TargetPreparation struct {
+	Pin func(context.Context) (string, error)
+}
+
+func (e *Engine) connect(ctx context.Context, t Target) (Transport, error) {
+	if t.Preparation != nil {
+		pin, err := t.Preparation.Pin(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if pin == "" {
+			return nil, tr064.ErrPinInvalid
+		}
+		t.Fingerprint = pin
+		t.Preparation = nil
+	}
+	return e.Factory(ctx, t)
+}
+
 type Config struct {
 	Targets             []Target                 `json:"targets"`
 	Confirmed           bool                     `json:"confirmed"`
@@ -329,7 +351,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 		d.Role = "master"
 	}
 	inv := LocalInventory{DeviceID: d.ID}
-	c, err := e.Factory(ctx, t)
+	c, err := e.connect(ctx, t)
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "auth_transport", d.Reachability, errClass(err)))
