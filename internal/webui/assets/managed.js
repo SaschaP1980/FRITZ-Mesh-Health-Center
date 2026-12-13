@@ -45,7 +45,7 @@ function managedToggle(locked){
 async function meshLoad(){
  const v=await(await request('/api/managed')).json();
  if(!['ready','legacy','none','blocked'].includes(v.state))throw Error('Ungültiger Profilstatus');
- meshView=v;meshRender();
+ if(meshView.revision!==v.revision)meshDiagnostics.clear();meshView=v;meshRender();
 }
 async function meshSave(body){
  if(meshBusy()||!managedActive())return false;
@@ -53,7 +53,7 @@ async function meshSave(body){
  try{
   const v=await(await request('/api/managed/edit','POST',body)).json();
   if(v.state!=='ready')throw Error('Ungültige Speicherbestätigung');
-  meshView=v;meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.');return true;
+  meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.');return true;
  }catch(ex){
   meshMsg('Änderung nicht gespeichert. Bisherige Einrichtung bleibt erhalten. '+ex.message);
   if(ex.httpStatus===409)try{await meshLoad()}catch{}
@@ -168,7 +168,7 @@ function meshRenderSettings(){
 async function meshForget(){
  if(meshBusy()||!managedActive()||!confirm('V2-Einrichtung einschließlich gespeicherter Kennwörter und Pins lokal entfernen? Ein früheres V1-Profil bleibt unverändert. FRITZ!-Geräte werden nicht verändert.'))return;
  setBusy(true);
- try{await request('/api/managed/forget','POST',{confirmed:true,revision:meshView.revision});meshView={state:'loading'};await meshLoad();meshNav('dashboard');meshMsg('V2-Einrichtung entfernt. Kein Gerät verändert.')}catch(ex){meshMsg('Entfernen fehlgeschlagen: '+ex.message)}finally{setBusy(false)}
+ try{await request('/api/managed/forget','POST',{confirmed:true,revision:meshView.revision});meshView={state:'loading'};meshDiagnostics.clear();await meshLoad();meshNav('dashboard');meshMsg('V2-Einrichtung entfernt. Kein Gerät verändert.')}catch(ex){meshMsg('Entfernen fehlgeschlagen: '+ex.message)}finally{setBusy(false)}
 }
 function meshAddForm(){
  if(meshBusy()||!managedActive())return;

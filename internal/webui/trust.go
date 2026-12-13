@@ -120,6 +120,7 @@ func (s *Server) setTrustPolicy(w http.ResponseWriter, r *http.Request, p manage
 		return
 	}
 	s.state.ManagedView, s.state.InventoryUpdate = nil, ""
+	s.state.Diagnostics = nil
 	writeJSON(w, p.view())
 }
 
