@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -106,7 +107,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start":
+	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget":
 		s.managedRequest(w, r)
 	case "GET /api/status":
 		s.mu.Lock()
@@ -344,6 +345,10 @@ func (s *Server) Stop() {
 func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := loadManaged(s.managedStore()); !errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "managed_profile_active_or_unreadable", 409)
+		return
+	}
 	if s.state.Running || s.stopping || s.observing {
 		http.Error(w, "Anwendung beschäftigt", 409)
 		return

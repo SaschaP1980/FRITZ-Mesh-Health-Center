@@ -259,7 +259,7 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||authText(s.result.report.devices?.[0]?.auth_preflight)));activeRow=null}
   }else hideReport();
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -321,7 +321,7 @@ async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
  if(!stopped&&at===epoch)await poll()
 }
 $('start').onclick=async()=>{if(running||busy||!pinsReady()||stopped||!token)return;await startRun({...currentConfig(),confirmed:true},targetRows())};
-$('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch)err(e.message)}};
+$('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch){err(e.message);if(typeof meshMsg==='function')meshMsg(e.message)}}};
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');

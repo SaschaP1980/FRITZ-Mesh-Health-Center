@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
- constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x)}}
+ constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];if(this.tagName==='select')this._value='0';this.append(...nodes)}
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}}
@@ -19,9 +19,11 @@ class Element {
  addEventListener(name,fn){this.handlers[name]=fn}
  querySelectorAll(selector){const tags=selector.split(',');return this.children.flatMap(n=>[...(tags.includes(n.tagName)?[n]:[]),...n.querySelectorAll(selector)])}
  scrollIntoView(){}
+ setAttribute(k,v){this[k]=v}
+ focus(){}
 }
 const elements=new Map();
-const doc={createElement:tag=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element(id.startsWith('vantage-')?'select':'div'));return elements.get(id)}};
+const doc={body:new Element('body'),createElement:tag=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element(id.startsWith('vantage-')?'select':'div'));return elements.get(id)}};
 const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new Promise(()=>{}),console,setTimeout(){},setInterval(){}});
 vm.runInContext(source+`
 token='test-token';toggle(false);
@@ -136,5 +138,48 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   check(loadPosts===1&&$('result-title').textContent==='Begrenzte TCP-Durchsatzmessung','throughput result correlated with correct run');
   check($('throughput-result').children.some(n=>n.textContent.includes('deaktiviert')),'disabled endpoint explained rather than zero throughput');
  })()`,context);
+ vm.runInContext(fs.readFileSync('internal/webui/assets/managed.js','utf8'),context);
+ await vm.runInContext(`(async()=>{
+  const check=(v,m)=>{if(!v)throw Error(m)};
+  const reply=(data,status=200)=>({ok:status===200,status,json:async()=>data,text:async()=>String(data)});
+  const id='1'.repeat(32),rev='2'.repeat(32),next='3'.repeat(32),fp='a'.repeat(64);
+  const dev={id,name:'Wohnzimmer',endpoint:'https://10.123.0.1:49443',fingerprint:fp,mode:'shared',configured:true};
+  let view={state:'ready',revision:rev,devices:[dev],common_username:'fixture-user',common_configured:true,probe:true,medium:'LAN',source_id:id};
+  let posts=0,gets=0;
+  fetch=async(path,options)=>{check(path==='/api/managed'&&options.method==='GET','automatic initialization only local redacted GET');gets++;return reply(view)};
+  await initManaged();
+  check(gets===1&&meshTab==='dashboard'&&managedActive()&&$('managed-cards').children.length===1,'managed startup loads inventory without discovery');
+  check(!$('managed-cards').querySelectorAll('input').length,'dashboard contains no credential fields');
+  check($('managed-credential-editor').querySelectorAll('input').every(n=>n.type!=='password'||n.value===''),'saved password never hydrated');
+  const matches=meshMatches([{fingerprint:fp},{fingerprint:'b'.repeat(64)}],[{id:'one',fingerprint:fp},{id:'two',fingerprint:'b'.repeat(64)},{id:'three',fingerprint:'b'.repeat(64)}]);
+  check(matches.length===1&&matches[0].id==='one','ambiguous certificate mappings excluded');
+  check(meshMatches([{fingerprint:fp},{fingerprint:fp}],[{id:'one',fingerprint:fp}]).length===0,'duplicate certificate files excluded');
+  confirm=()=>false;
+  fetch=async()=>{posts++;throw Error('declined load must not send')};
+  await meshRun('throughput',dev);
+  check(posts===0,'managed active throughput still requires separate consent');
+  confirm=()=>true;
+  const rids=['4'.repeat(32),'5'.repeat(32)];let runIndex=0,active='';
+  fetch=async(path,options)=>{
+   if(path==='/api/managed/start'){
+    const cfg=JSON.parse(options.body);check(cfg.kind==='auth'&&cfg.revision===rev&&cfg.device_id===id&&cfg.confirmed&&!('targets' in cfg)&&!('password' in cfg),'server resolves credentials from stable ID and revision');posts++;active=rids[runIndex++];return reply({started:true,run_id:active});
+   }
+   check(path==='/api/status','unexpected managed run request');
+   return reply({running:false,run_id:active,result:{report:{run_id:active,run_kind:'authentication_test',completion_status:'complete',devices:[]}}});
+  };
+  await meshRun('auth',dev);await meshRun('auth',dev);
+  check(posts===2&&meshView.devices[0].configured&&meshView.revision===rev&&meshTab==='diagnostics','two consecutive managed runs without reentry');
+  fetch=async(path,options)=>{
+   check(path==='/api/managed/edit','edit only local API');
+   const body=JSON.parse(options.body);check(body.revision===rev&&body.devices[0].name==='Neu'&&!('override' in body.devices[0]),'redacted edit preserves credentials');
+   view={...view,revision:next,devices:[{...dev,name:'Neu'}]};return reply(view);
+  };
+  const edits=meshEdits();edits[0].name='Neu';
+  check(await meshSave(meshEditBody(edits))&&meshView.revision===next,'committed edit updates revision');
+  fetch=async()=>reply('failed',400);
+  const bad=meshEdits();bad[0].name='Nicht gespeichert';
+  check(!await meshSave(meshEditBody(bad))&&meshView.devices[0].name==='Neu','failed persistence leaves prior view');
+ })()`,context);
+ console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -84,7 +84,7 @@ function meshRender(){
  for(const [i,d] of meshView.devices.entries()){
   const card=node('article',undefined,'mesh-card'),actions=node('div',undefined,'actions'),feedback=node('p','Noch kein aktueller Messnachweis','managed-note');
   card.append(node('h3',meshLabel(d,i)),node('p',i===0?'Mesh Master':'Mesh-Gerät','muted'),node('p',d.endpoint,'muted'),node('p',(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung')+' · '+(d.configured?(d.mode==='shared'?'Standard-Zugang':'Individueller Zugang'):'Kein Zugang hinterlegt'),'managed-note'));
-  const fb={setRunFeedback:m=>{feedback.textContent=m}};
+  const fb={setRunFeedback:m=>{feedback.textContent=m;meshMsg(m)}};
   actions.append(meshButton('Authentifizierung',()=>meshRun('auth',d,fb)),meshButton('Durchsatz messen',()=>meshRun('throughput',d,fb)),meshButton('Bearbeiten',()=>{meshNav('inventory');const el=$('managed-edit-'+d.id);if(el){el.open=true;el.scrollIntoView({block:'start'})}}));
   card.append(actions,feedback);cards.append(card);
   meshRenderDevice(d,i)
@@ -125,6 +125,7 @@ function meshRenderSettings(){
  el.append(node('h3','Standard-Zugangsdaten'),node('p',meshView.common_configured?'Kennwort ist geschützt hinterlegt. Nur zur Änderung neu eingeben.':'Noch kein Standard-Zugang hinterlegt.','muted'),username.l,password.l,meshButton('Standard-Zugang speichern',async()=>{
   if(meshBusy()||!username.input.value||!password.input.value){meshMsg('Benutzername und neues Kennwort vollständig eingeben.');return}
   const req=meshEditBody();req.common={username:username.input.value,password:password.input.value};
+  if(!meshView.common_configured&&confirm('Standard-Zugang auch allen derzeit nicht zugeordneten HTTPS-Geräten zuweisen?'))for(const e of req.devices)if(e.mode==='none'&&isHTTPS(e.endpoint))e.mode='shared';
   if(await meshSave(req))password.input.value=''
  },false),meshButton('Standard-Zugang allen HTTPS-Geräten ohne Zugang zuordnen',async()=>{
   if(meshBusy()||!meshView.common_configured)return;
@@ -138,7 +139,12 @@ function meshRenderSettings(){
  const host=meshSelect('Messstandort',[['','Unbekannt'],...meshView.devices.map((d,i)=>[d.id,meshLabel(d,i)])],meshView.source_id||'');
  const medium=meshSelect('Anbindung',[['unknown','Unbekannt'],['LAN','LAN-Kabel'],['WLAN','WLAN']],meshView.medium||'unknown');
  const probe=node('input');probe.type='checkbox';probe.checked=meshView.probe;const l=node('label',undefined,'check');l.append(probe,node('span','Begrenzte ICMP-Messungen bei Discovery'));
- $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false))
+ $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false),node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
+}
+async function meshForget(){
+ if(meshBusy()||!managedActive()||!confirm('V2-Einrichtung einschließlich gespeicherter Kennwörter und Pins lokal entfernen? Ein früheres V1-Profil bleibt unverändert. FRITZ!-Geräte werden nicht verändert.'))return;
+ setBusy(true);
+ try{await request('/api/managed/forget','POST',{confirmed:true,revision:meshView.revision});meshView={state:'loading'};await meshLoad();meshNav('dashboard');meshMsg('V2-Einrichtung entfernt. Kein Gerät verändert.')}catch(ex){meshMsg('Entfernen fehlgeschlagen: '+ex.message)}finally{setBusy(false)}
 }
 function meshAddForm(){
  if(meshBusy()||!managedActive())return;
@@ -213,7 +219,7 @@ async function meshBatch(files){
 function managedResult(result){
  meshResult=result;
  // Results remain explicitly tied to the last run, not a live health status.
- if(managedActive())meshNav('diagnostics');
+ // Keep Dashboard as default when the browser is reopened; explicit runs navigate.
 }
 async function initManaged(){
  for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>meshNav(tab);

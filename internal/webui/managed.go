@@ -438,6 +438,20 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, next.view())
+	case "/api/managed/forget":
+		var req struct {
+			Confirmed bool   `json:"confirmed"`
+			Revision  string `json:"revision"`
+		}
+		if err != nil || decode(w, r, &req) != nil || !req.Confirmed || p.Revision != req.Revision {
+			http.Error(w, "managed_stale", 409)
+			return
+		}
+		if store.remove() != nil {
+			http.Error(w, "managed_save_failed", 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"removed": true})
 	case "/api/managed/start":
 		var req managedRun
 		if err != nil || decode(w, r, &req) != nil {
