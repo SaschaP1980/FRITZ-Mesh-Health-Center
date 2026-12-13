@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
@@ -37,6 +38,7 @@ type state struct {
 	InventoryUpdate string             `json:"inventory_update,omitempty"`
 	ManagedView     *managedView       `json:"managed_view,omitempty"`
 	History         *history.Status    `json:"history,omitempty"`
+	Health          *health.Report     `json:"health,omitempty"`
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 
@@ -60,6 +62,7 @@ type Server struct {
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
 	history                   *history.Store
+	healthReport              health.Report
 	monitor                   monitorSession
 }
 
@@ -88,6 +91,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.history = store
+	s.refreshHealthLocked(0, "")
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -156,6 +160,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status := s.history.Status()
 			v.History = &status
 		}
+		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
+		v.Health = &healthView
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":

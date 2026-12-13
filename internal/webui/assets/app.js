@@ -288,6 +288,28 @@ function renderHistory(h){
  $('history-status').textContent=(historyReady?'Speicher bereit':'Speicher blockiert oder nicht verfügbar')+' · '+h.records+' Datensätze · '+(h.bytes/1048576).toFixed(2)+' MiB'+(h.last_write?' · '+(states[h.last_write]||h.last_write):'')+(h.error?' · '+(errors[h.error]||'Speicherfehler: '+h.error):'');
  $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
 }
+let lastHealthRenderKey='';
+function renderHealth(h){
+ const status=$('health-status'),details=$('health-details');
+ const states={unknown:'Nicht bewertbar',stale:'Veraltet',learning:'Lernphase',observed:'Keine anhaltende untere Abweichung beobachtet',watch:'Beobachtungshinweis',correlated_deviation:'Korrelierte Abweichung',not_assessed:'Nicht direkt bewertet',persistent:'Anhaltend unter Referenzgrenze',unscaled:'Anhaltend niedriger, Streuung null',trend:'Fallender Trend',single_deviation:'Einzelne Abweichung'};
+ const reasons={no_history_records:'Keine gespeicherten Messungen',history_unavailable:'Historie nicht verfügbar',history_write_failed:'Speichern fehlgeschlagen',history_latest_run_mismatch:'Historie nicht dem jüngsten Lauf zugeordnet',latest_snapshot_unavailable:'Letzter Snapshot nicht verfügbar',clock_not_ordered:'Zeit nicht geordnet',acquisition_too_old:'Abruf zu alt',no_eligible_links:'Keine geeigneten Verbindungen',no_eligible_metrics:'Keine geeigneten Messreihen',incomplete_metric_evidence:'Messwerte unvollständig',insufficient_reference_samples:'Zu wenige Referenzwerte',insufficient_contiguous_samples:'Zu wenige zusammenhängende Werte',same_direction_rate_and_signal_persistent:'Rate und Signal derselben Richtung anhaltend unter Referenz',isolated_or_unscaled_observation:'Einzelmetrik oder nicht skalierbare Abweichung',no_persistent_lower_deviation_observed:'Kein anhaltender Rückgang in bewerteten Reihen',missing_or_conflicting_value:'Wert fehlt oder widersprüchlich',three_below_reference_bound:'Drei Werte unter Referenzgrenze',zero_mad_persistent_lower_values:'Referenzstreuung null; schwacher Hinweis',decreasing_recent_values:'Drei jüngste Werte fallen',latest_below_reference_bound:'Letzter Wert unter Referenzgrenze',no_persistent_lower_deviation:'Kein anhaltender unterer Rückgang',invalid_statistic:'Statistik ungültig'};
+ const boundary={snapshot_gap:'Datenlücke',comparison_boundary:'Neue Vergleichskette (z. B. Neustart oder Konfigurationswechsel)',topology_or_source_changed:'Topologie oder Quelle geändert',firmware_or_channel_changed:'Firmware oder Kanalkontext geändert',acquisition_gap:'Abrufabstand zu groß oder Zeit ungeordnet'};
+ if(!h||h.schema_version!==1){status.textContent='Health-Bewertung nicht verfügbar.';details.replaceChildren();lastHealthRenderKey='';return}
+ const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('de-DE',{maximumFractionDigits:2}):'—';
+ status.textContent=(states[h.state]||'Nicht bewertbar')+' · '+(h.mode==='active_session'?'Abgeschlossener Monitoringzyklus':'Historischer Befund, kein Live-Status')+' · '+(reasons[h.reason]||'Bewertungsgrund unbekannt')+' · '+h.continuity_records+'/'+h.window_records+' zusammenhängende Abrufe'+(h.history_truncated?' · Fenster begrenzt':'')+(h.boundary?' · '+(boundary[h.boundary]||'Vergleichsgrenze'):'')+(h.acquired_at?' · Abruf '+new Date(h.acquired_at).toLocaleString('de-DE')+' · Alter '+fmt(h.age_seconds)+' s / Budget '+fmt(h.max_age_seconds)+' s':'');
+ const key=JSON.stringify([h.run_id,h.state,h.reason,h.mode,h.freshness,h.continuity_records,h.boundary]);
+ if(key===lastHealthRenderKey)return;lastHealthRenderKey=key;details.replaceChildren();
+ const devices=h.devices||[],links=h.links||[];
+ const label=id=>{const d=devices.find(x=>x.id===id);return (d?.model||'Gerät')+' · '+String(id||'').slice(-8)};
+ if(h.correlation)details.append(node('p','Mehrere auffällige Verbindungen im selben Snapshot. Gemeinsame Quelle oder Messpfad nicht ausgeschlossen. Keine Ursachenfeststellung.','muted'));
+ if(devices.length)details.append(table(['Gerät (historische ID)','Direkte Uplink-Beobachtung','Gemeldeter Parent-Pfad','Vorgelagerte Hinweise'],devices.map(d=>[label(d.id),states[d.direct_state]||'Nicht bewertbar',d.path_state==='master'?'Master':d.path_state==='upstream_observation'?'Vorgelagerte Beobachtung':d.path_state==='reported_parent_chain'?'Gemeldete Parent-Kette':'Unklar',(d.upstream_hints||[]).map(id=>String(id).slice(-8)).join(', ')||'—'])));
+ for(const l of links){
+  const cover={partial:'Abdeckung unvollständig',rate_and_signal_both_directions:'Rate und Signal beider Richtungen',rate_both_directions_only:'Nur Rate beider Richtungen'};
+  details.append(node('h4',l.endpoints.map(label).join(' ↔ ')+' · '+l.medium+' · Link '+String(l.id).slice(-8)),node('p',(states[l.state]||'Nicht bewertbar')+' · '+(reasons[l.reason]||'Bewertung unklar')+' · '+(cover[l.coverage]||'Abdeckung unklar'),'muted'));
+  if(l.metrics?.length)details.append(table(['Richtung','Messreihe','Bewertung','Referenz n','Median','MAD','Untere Grenze','Letzte Werte'],l.metrics.map(m=>[label(m.from_device_id)+' → '+label(m.to_device_id),m.metric+' ('+m.unit+')',(states[m.state]||'Nicht bewertbar')+' · '+(reasons[m.reason]||'Unklar'),m.baseline_samples,fmt(m.median),fmt(m.mad),fmt(m.lower_bound),(m.recent||[]).map(fmt).join(' / ')||'—'])));
+ }
+ if(h.channel_utilization?.length)details.append(node('p','Gemeldete Kanalauslastung (nur Kontext; keine Aussage zur tatsächlichen Clientlast): '+h.channel_utilization.map(u=>(u.device_ids||[]).map(label).join(', ')+' '+fmt(u.percent)+' %').join(' · '),'muted'));
+}
 async function poll(){if(stopped||polling||startPending||monitorPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
@@ -297,7 +319,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||!token)
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
-  currentRun=id;renderHistory(s.history);renderMonitor(s.monitor);toggle(s.running);
+  currentRun=id;renderHistory(s.history);renderMonitor(s.monitor);renderHealth(s.health);toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
@@ -307,7 +329,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||!token)
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else hideReport();
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderMonitor(null);toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderMonitor(null);renderHealth(null);toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
