@@ -50,6 +50,8 @@ jobs:
   package:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      portable_sha256: ${{ steps.package.outputs.portable_sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -61,11 +63,16 @@ jobs:
       - name: Notice packaging contract tests
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Deterministic clean builds and packaging
-        run: python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
+        id: package
+        run: |
+          python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
+          hash="$(cut -d ' ' -f 1 "$RUNNER_TEMP/fmhc-dist/SHA256SUMS.txt")"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          echo "portable_sha256=$hash" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fmhc-qualified-package-${{ github.sha }}
-          path: ${{ runner.temp }}/fmhc-dist/*
+          path: ${{ runner.temp }}/fmhc-dist/*-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -79,21 +86,19 @@ jobs:
           path: ${{ runner.temp }}/fmhc-dist
       - name: Verify and execute the exact packaged Windows EXE
         shell: pwsh
+        env:
+          EXPECTED_PORTABLE_SHA256: ${{ needs.package.outputs.portable_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $dist = Join-Path $env:RUNNER_TEMP 'fmhc-dist'
-          $manifest = Get-Content (Join-Path $dist 'SHA256SUMS.txt')
-          if ($manifest.Count -ne 2) { throw 'Unexpected checksum manifest' }
-          foreach ($line in $manifest) {
-            if ($line -notmatch '^([a-f0-9]{64})  (fritz-mesh-health-center-v[0-9.]+-(windows-x64|source)\.zip)$') { throw 'Invalid checksum entry' }
-            $hash = $Matches[1]
-            $file = Join-Path $dist $Matches[2]
-            if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Package hash mismatch' }
-          }
           $zip = @(Get-ChildItem $dist -Filter '*-windows-x64.zip')
-          if ($zip.Count -ne 1) { throw 'Expected one Windows ZIP' }
+          if ($zip.Count -ne 1 -or @(Get-ChildItem $dist -File -Recurse).Count -ne 1) { throw 'Expected only one portable Windows ZIP' }
+          if ($env:EXPECTED_PORTABLE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXPECTED_PORTABLE_SHA256) { throw 'Portable package hash mismatch' }
           $unpack = Join-Path $env:RUNNER_TEMP 'fmhc-unpack'
           Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpack
+          $roots = @(Get-ChildItem -LiteralPath $unpack | ForEach-Object Name | Sort-Object)
+          $expectedRoots = @('BUILD-INFO.json','CHANGELOG.md','FRITZ-Mesh-Health-Center.exe','licenses','PRIVATE-USE.txt','README.md','THIRD-PARTY-NOTICES.txt') | Sort-Object
+          if (Compare-Object $roots $expectedRoots) { throw 'Unexpected portable ZIP root entries' }
           $meta = Get-Content (Join-Path $unpack 'BUILD-INFO.json') -Raw | ConvertFrom-Json
           if ($meta.source_commit -ne $env:GITHUB_SHA -or $meta.toolchain -ne 'go1.27.5' -or $meta.goarch -ne 'amd64' -or $meta.goos -ne 'windows') { throw 'Wrong build metadata' }
           if ($meta.usage_policy -ne 'private_personal_use_only' -or $meta.goexperiment -ne '' -or $meta.cgo_enabled -ne $false) { throw 'Wrong build policy' }

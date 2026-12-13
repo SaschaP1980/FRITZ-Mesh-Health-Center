@@ -56,7 +56,7 @@ def main():
     metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "private_personal_use_only"}, indent=2, sort_keys=True).encode()+b"\n"
     readme = ("FMHC Capability Explorer - Windows x64\n\n"
               "Extract this ZIP; start FRITZ-Mesh-Health-Center.exe. The local browser UI opens on loopback. "
-              "Use only your own confirmed LAN devices; no configuration writes, service activation or reboot. Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
+              "Use only your own confirmed LAN devices; no configuration writes, service activation or reboot. The Mesh-Telemetrie action reads only the confirmed master snapshot; no periodic collection yet. Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
               "HTTPS with validated certificate or independently verified SHA-256 pin; HTTP only without credentials. "
               "The private local evidence export may contain IP/MAC addresses and must not be shared. "
               "The sanitized report is separate. Close the application via its Beenden control. "
@@ -90,7 +90,9 @@ def main():
         raise SystemExit("reproducibility failed: clean builds differ")
     out = Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    names = {f"fritz-mesh-health-center-v{version}-windows-x64.zip": builds[0][1], f"fritz-mesh-health-center-v{version}-source.zip": source}
+    names = {f"fritz-mesh-health-center-v{version}-windows-x64.zip": builds[0][1]}
+    if any(out.iterdir()):
+        raise SystemExit("output directory must be empty")
     lines = []
     for name,data in sorted(names.items()):
         (out/name).write_bytes(data)

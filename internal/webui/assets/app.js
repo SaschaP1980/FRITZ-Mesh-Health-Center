@@ -112,6 +112,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token
 }
 const startErrors={
  latency_requires_one_target_without_credentials:"Latenztest benötigt genau ein Ziel ohne Zugangsdaten.",
+ mesh_telemetry_requires_one_https_master:'Mesh-Telemetrie benötigt genau einen gespeicherten HTTPS-Master.',
  managed_credentials_missing:'Gespeicherte Zugangsdaten fehlen. Bitte unter Einstellungen ergänzen.',
  managed_stale:'Einrichtung wurde geändert. Bitte neu laden.',
  confirm_own_network_and_targets:'Mindestens ein eigenes Ziel muss ausgewählt sein.',
@@ -202,7 +203,9 @@ function render(result){
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
- $('result-title').textContent=r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('result-title').textContent=r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('auth-description').textContent=r.run_kind==='mesh_telemetry'?'Nur der Master wurde abgefragt. Authentifizierung bezieht sich auf den Mesh-List-SOAP-Aufruf, nicht auf Repeater. Abrufzeit ist nicht Geräte-Messzeit.':'Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.';
+ if(r.run_kind==='mesh_telemetry')$('summary').append(stat('Abrufdauer (s)',((new Date(r.ended_at)-new Date(r.started_at))/1000).toFixed(2)));
  const t=r.throughput;
  $('throughput-result').replaceChildren();
  if(t){
@@ -254,10 +257,10 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
   }
   currentRun=id;toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
-  $('status').textContent=s.running?(p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+  $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':authText(s.result.report.devices?.[0]?.auth_preflight))));activeRow=null}
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'nur Master abgefragt'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':authText(s.result.report.devices?.[0]?.auth_preflight))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
   }else hideReport();
   toggle(s.running)
@@ -309,7 +312,7 @@ async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
   if(stopped||at!==epoch)return;
   if(ack.started!==true||!validRunID(ack.run_id))throw Error('Keine eindeutige Startbestätigung erhalten.');
   rows.forEach(r=>r.clearSecret());currentRun=expectedRun=ack.run_id;priorReportID='';activeRow=feedbackRow;
-  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.latency_only?'Latenzmessung läuft':cfg.throughput_only?'Durchsatzmessung läuft':cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
+  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.mesh_only?'Mesh-Telemetrie läuft':cfg.latency_only?'Latenzmessung läuft':cfg.throughput_only?'Durchsatzmessung läuft':cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
  }catch(e){
   if(stopped||at!==epoch)return;
   const rejected=e.httpStatus>=400&&e.httpStatus<500;

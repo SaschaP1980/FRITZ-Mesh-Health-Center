@@ -10,6 +10,10 @@ Der [Toolchain-, Packaging- und CI-Plan](https://github.com/SaschaP1980/FRITZ-Me
 
 Die spätere ausdrückliche Implementierungsfreigabe ist im Issue-Body dokumentiert. Keine Geräteoperationen; private Sichtbarkeit vor jeder technischen Veröffentlichung prüfen. Binärpaket muss unveränderte Go-Lizenz-/Patentdateien der gepinnten Toolchain und Standardbibliotheks-Vendor-Module enthalten; neue Abhängigkeiten oder Toolchain-Änderungen blockieren Packaging bis zur erneuten Prüfung. SHA-256 der Hinweise in BUILD-INFO.json, eigenständige ZIP-Prüfung und native Verifikation sind Pflicht.
 
+## Download-Vertrag (13.12.2026)
+
+Nur ein Windows-x64-Portable-ZIP im Download-Angebot: BUILD-INFO.json, CHANGELOG.md, FRITZ-Mesh-Health-Center.exe, PRIVATE-USE.txt, README.md, THIRD-PARTY-NOTICES.txt und licenses/. Git bleibt kanonische Source-Basis. Interne Source-Extraktion zur reproduzierbaren Clean-Build-Qualifikation und SHA-256-Nachweise bleiben verpflichtend; keine Source-ZIP-Auslieferung. GitHub Actions kann das portable ZIP in einem äußeren Artifact-ZIP verpacken. Keine neue Release-Freigabe.
+
 ## Entwicklungsabschluss und Veröffentlichung
 
 Dokumentations-only: atomarer verifizierter main-Commit, kein Produktrelease. Für ausführbare Änderungen Scope, Zielversion (erst nach Versionsschema-Entscheidung), Issue, Testplan, erlaubte/geschützte Dateien dokumentieren. Major/Minor/Patch grundsätzlich Issue-backed, eng begrenzter Hotfix kann nach expliziter Freigabe direkt erfolgen; Root cause, RED/GREEN und Release-Evidenz dennoch dauerhaft festhalten. Work-Path für riskante/mehrphasige Arbeiten; normale kleine Patches atomar.

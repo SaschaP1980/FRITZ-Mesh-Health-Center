@@ -2,6 +2,12 @@
 
 Änderungen werden chronologisch, neueste zuerst, dokumentiert. Semantische Release-Versionen sind vorgesehen, aber noch nicht vergeben.
 
+## [Unreleased] – 2026-12-13
+
+### Added
+- FMHC-3 / M01: gezielter Mesh-Master-Telemetrieabruf mit vorhandener Parser-/TLS-/Reportlogik, begrenztem Zeitbudget und expliziter Dashboard-Aktion. Snapshot-Abrufzeit ist keine Hersteller-Messzeit; keine direkte Slave-Prüfung oder automatische Überwachung.
+- Portable-only Download: kein ausgeliefertes Source-ZIP; interne reproduzierbare Clean-Builds, exakter SHA-256-Nachweis und Lizenzhinweise bleiben erhalten.
+
 ## [Unreleased] – 2026-12-11
 
 ### Added
