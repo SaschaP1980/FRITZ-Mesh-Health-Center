@@ -63,6 +63,7 @@ type Server struct {
 	previousTelemetryRevision string
 	history                   *history.Store
 	healthReport              health.Report
+	dashboard                 dashboardView
 	monitor                   monitorSession
 }
 
@@ -151,6 +152,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.managedRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
+	case "GET /api/dashboard":
+		s.dashboardRequest(w)
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
