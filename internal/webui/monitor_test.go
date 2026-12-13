@@ -1,0 +1,300 @@
+package webui
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
+)
+
+func monitorFixture(t *testing.T, run RunFunc) (*Server, managedProfile, *history.Store) {
+	t.Helper()
+	h := history.Open(t.TempDir())
+	t.Cleanup(h.Close)
+	s, err := New("127.0.0.1:12345", run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.profile = testProfile(t)
+	s.SetHistory(h)
+	p, err := adoptLegacy(legacyFixture())
+	if err != nil || saveManaged(s.managedStore(), p) != nil {
+		t.Fatal("profile fixture failed")
+	}
+	t.Cleanup(s.Stop)
+	return s, p, h
+}
+
+func monitorRequestFixture(s *Server, method, path, body, token, origin, runID string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://127.0.0.1:12345"+path, strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:12346"
+	r.Header.Set("X-FMHC-Token", token)
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-FMHC-Run-ID", runID)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
+func monitorPost(s *Server, path, body string) *httptest.ResponseRecorder {
+	return monitorRequestFixture(s, "POST", path, body, s.token, "http://127.0.0.1:12345", "")
+}
+
+func monitorBody(p managedProfile, seconds int, probe bool) string {
+	b, _ := json.Marshal(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: seconds, Probe: probe})
+	return string(b)
+}
+
+func monitorView(s *Server) monitorStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.monitorViewLocked()
+}
+
+func waitMonitor(t *testing.T, s *Server, predicate func(monitorStatus) bool) monitorStatus {
+	t.Helper()
+	limit := time.Now().Add(5 * time.Second)
+	for {
+		v := monitorView(s)
+		if predicate(v) {
+			return v
+		}
+		if time.Now().After(limit) {
+			t.Fatalf("monitor did not reach expected state: %+v", v)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func syntheticMonitorResult(status string) app.Result {
+	r := normalizedFixture()
+	now := time.Now().UTC()
+	r.StartedAt, r.EndedAt = now.Add(-time.Millisecond), now
+	r.Devices[0].Capabilities[0].ObservedAt = now
+	r.SourceCommit = strings.Repeat("a", 40)
+	r.CompletionStatus = status
+	r.TargetScope.Confirmed, r.TargetScope.Requested = true, 1
+	if status != "complete" {
+		r.TargetScope.MeshSnapshotAvailable = false
+	}
+	return app.Result{Report: r}
+}
+
+func TestMonitorHTTPExclusiveCancellation(t *testing.T) {
+	entered, cancelled, release := make(chan struct{}, 2), make(chan struct{}, 2), make(chan struct{}, 2)
+	s, p, h := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if !cfg.MeshOnly || cfg.Probe || cfg.ThroughputOnly || len(cfg.Targets) != 1 {
+			return syntheticMonitorResult("failed")
+		}
+		entered <- struct{}{}
+		<-ctx.Done()
+		cancelled <- struct{}{}
+		<-release
+		return syntheticMonitorResult("cancelled")
+	})
+	// Release a deliberately delayed synthetic collector even if an assertion fails.
+	defer func() { release <- struct{}{} }()
+	if monitorView(s).Active || h.Status().Records != 0 {
+		t.Fatal("monitor auto-started")
+	}
+	path, body := "/api/monitor/start", monitorBody(p, 60, false)
+	if monitorRequestFixture(s, "POST", path, body, "", "http://127.0.0.1:12345", "").Code != 403 ||
+		monitorRequestFixture(s, "POST", path, body, s.token, "http://bad.example", "").Code != 403 {
+		t.Fatal("monitor bypassed HTTP boundary")
+	}
+	for _, bad := range []string{monitorBody(p, 0, false), monitorBody(p, 61, false), monitorBody(p, 3660, false), strings.Replace(body, "true", "false", 1)} {
+		if monitorPost(s, path, bad).Code != 400 {
+			t.Fatal("invalid interval or consent accepted")
+		}
+	}
+	stale := p
+	stale.Revision = strings.Repeat("0", 32)
+	if monitorPost(s, path, monitorBody(stale, 60, false)).Code != 409 {
+		t.Fatal("stale config accepted")
+	}
+	if monitorPost(s, path, body).Code != 200 {
+		t.Fatal("monitor start failed")
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first cycle was not immediate")
+	}
+	v := monitorView(s)
+	if !v.Active || v.Phase != "collecting" || !managedIDValid(v.LastRunID) {
+		t.Fatal("missing active session")
+	}
+	if s.start(legacyFixture(), strings.Repeat("f", 32)) || monitorPost(s, path, body).Code != 409 ||
+		monitorPost(s, "/api/managed/edit", "{}").Code != 409 ||
+		monitorPost(s, "/api/profile/delete", "{}").Code != 409 ||
+		monitorPost(s, "/api/observe-certificate", `{"confirmed":true,"endpoint":"https://10.123.0.1:49443"}`).Code != 409 ||
+		monitorRequestFixture(s, "POST", "/api/cancel", "{}", s.token, "http://127.0.0.1:12345", v.LastRunID).Code != 409 {
+		t.Fatal("exclusive monitor owner bypassed")
+	}
+	if monitorPost(s, "/api/monitor/stop", `{"session_id":"stale"}`).Code != 409 {
+		t.Fatal("stale stop accepted")
+	}
+	stop := `{"session_id":"` + v.SessionID + `"}`
+	if monitorPost(s, "/api/monitor/stop", stop).Code != 200 {
+		t.Fatal("stop failed")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation did not reach collector")
+	}
+	if !monitorView(s).Active || monitorView(s).Phase != "stopping" || s.start(legacyFixture(), "new") {
+		t.Fatal("run owner released before worker finished")
+	}
+	release <- struct{}{}
+	v = waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	if v.Cycles != 1 || v.Unavailable != 1 || v.Phase != "stopped" || h.Status().Records != 1 || v.NextAt != nil {
+		t.Fatalf("cancelled gap not stored: %+v", v)
+	}
+	if monitorPost(s, path, body).Code != 200 {
+		t.Fatal("restart after stop failed")
+	}
+	second := monitorView(s)
+	if second.SessionID == v.SessionID || monitorPost(s, "/api/monitor/stop", stop).Code != 409 {
+		t.Fatal("session generation reused or stale stop accepted")
+	}
+	if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+second.SessionID+`"}`).Code != 200 {
+		t.Fatal("second stop failed")
+	}
+	// The second session may have been stopped before acquiring the first cycle.
+	release <- struct{}{}
+	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+}
+
+func TestMonitorFixedDelayRotationAndGap(t *testing.T) {
+	var mu sync.Mutex
+	var starts []time.Time
+	var probes []string
+	var active, maxActive atomic.Int32
+	s, p, h := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		n := active.Add(1)
+		defer active.Add(-1)
+		if n > maxActive.Load() {
+			maxActive.Store(n)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if cfg.LatencyOnly {
+			if len(cfg.Targets) != 1 || cfg.Targets[0].Username != "" || cfg.Targets[0].Password != "" || cfg.ThroughputOnly {
+				t.Error("unsafe companion probe")
+			}
+			probes = append(probes, cfg.Targets[0].Endpoint)
+			zero, one := 0.0, 1.0
+			return app.Result{Report: model.Report{RunKind: "latency_test", CompletionStatus: "complete", Measurements: []model.Measurement{{Metric: "icmp_rtt", Unit: "ms", Status: model.VerifiedRead, Sent: 10, Received: 10, Attempted: 10, Samples: []float64{1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, MeanRTT: &one, LossPercent: &zero}}}}
+		}
+		if !cfg.MeshOnly || cfg.Probe || cfg.ThroughputOnly || len(cfg.Targets) != 1 {
+			t.Error("unexpected monitoring operation")
+		}
+		starts = append(starts, time.Now())
+		// Nonzero work duration distinguishes fixed delay from fixed-rate scheduling.
+		time.Sleep(20 * time.Millisecond)
+		if len(starts) == 2 {
+			return syntheticMonitorResult("partial")
+		}
+		return syntheticMonitorResult("complete")
+	})
+	s.mu.Lock()
+	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60, Probe: true}, strings.Repeat("a", 32), 200*time.Millisecond)
+	s.mu.Unlock()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles >= 3 && v.Phase == "waiting" })
+	if v.Available != 2 || v.Unavailable != 1 || v.LastProbe == nil || v.LastProbe.TargetPosition != 3 || v.NextAt == nil || h.Status().Records != 3 {
+		t.Fatalf("wrong cycle or gap accounting: %+v", v)
+	}
+	if monitorPost(s, "/api/managed/forget", "{}").Code != 409 || s.start(legacyFixture(), "manual") {
+		t.Fatal("idle interval lost exclusive owner")
+	}
+	w := monitorRequestFixture(s, "GET", "/api/export/json", "", s.token, "", v.LastRunID)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "explicit_monitoring_session") {
+		t.Fatal("monitor provenance missing from report")
+	}
+	s.Stop()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(starts) != 3 || len(probes) != 2 || probes[0] != p.Devices[1].Endpoint || probes[1] != p.Devices[2].Endpoint || maxActive.Load() != 1 {
+		t.Fatalf("unexpected scheduling/rotation: %d %d", len(starts), len(probes))
+	}
+	for i := 1; i < len(starts); i++ {
+		if starts[i].Sub(starts[i-1]) < 220*time.Millisecond {
+			t.Fatal("fixed-delay interval violated")
+		}
+	}
+	raw, err := h.ExportRecent()
+	var out history.Export
+	if err != nil || json.Unmarshal(raw, &out) != nil || len(out.Records) != 3 {
+		t.Fatal("history export failed")
+	}
+	for i, want := range []string{"baseline", "snapshot_unavailable", "baseline"} {
+		var record history.Record
+		if json.Unmarshal(out.Records[i], &record) != nil || record.Batch.ComparisonStatus != want {
+			t.Fatalf("incorrect comparison across failed snapshot: %d", i)
+		}
+	}
+}
+
+func TestMonitorStopsOnChangedRevision(t *testing.T) {
+	var calls atomic.Int32
+	s, p, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		calls.Add(1)
+		return syntheticMonitorResult("complete")
+	})
+	s.mu.Lock()
+	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60}, strings.Repeat("a", 32), 250*time.Millisecond)
+	s.mu.Unlock()
+	waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" })
+	s.mu.Lock()
+	p.Revision = strings.Repeat("b", 32)
+	err := saveManaged(s.managedStore(), p)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	if v.Phase != "blocked" || v.Reason != "configuration_changed" || calls.Load() != 1 {
+		t.Fatalf("stale revision continued: %+v", v)
+	}
+}
+
+func TestMonitorStopsOnStorageFailure(t *testing.T) {
+	var calls atomic.Int32
+	entered, release := make(chan struct{}), make(chan struct{})
+	s, p, h := monitorFixture(t, func(ctx context.Context, _ app.Config, _ func(app.Progress)) app.Result {
+		calls.Add(1)
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return syntheticMonitorResult("complete")
+	})
+	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
+		t.Fatal("start failed")
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no collector")
+	}
+	h.Close()
+	close(release)
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	if v.Phase != "blocked" || v.Reason != "history_write_failed" || calls.Load() != 1 || h.Status().Records != 0 {
+		t.Fatalf("storage failure not surfaced: %+v", v)
+	}
+	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 409 {
+		t.Fatal("monitor started with closed history")
+	}
+}

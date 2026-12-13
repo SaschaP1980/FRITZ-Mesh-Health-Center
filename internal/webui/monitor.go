@@ -243,6 +243,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			probe = s.monitorICMP(ctx, p, pos)
 		}
 
+		// Do not retain a decrypted profile across the idle interval.
+		p, cfg = managedProfile{}, app.Config{}
 		s.mu.Lock()
 		s.state.Running = false
 		s.state.Result = &result
