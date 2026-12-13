@@ -3,7 +3,10 @@ package probe
 import (
 	"context"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLinuxPingOutcomeContract(t *testing.T) {
@@ -44,5 +47,36 @@ func TestLinuxEchoRejectsUnsafeTargets(t *testing.T) {
 	cancel()
 	if _, result := NativeProvider().Echo(ctx, netip.MustParseAddr("10.123.0.1")); result != Unavailable {
 		t.Fatal("cancelled call accepted")
+	}
+}
+
+func TestLinuxEchoFixedCommand(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	script := "#!/bin/sh\n" +
+		"[ \"$#\" = 7 ] && [ \"$1\" = -c ] && [ \"$2\" = 1 ] && [ \"$3\" = -W ] && [ \"$4\" = 2 ] && [ \"$5\" = -s ] && [ \"$6\" = 16 ] && [ \"$7\" = 10.123.0.1 ] && [ \"$LC_ALL\" = C ] || exit 2\n" +
+		"printf '64 bytes: time=1.5 ms\\n1 packets transmitted, 1 received, 0%% packet loss\\n'\n"
+	path := filepath.Join(dir, "ping")
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ip := netip.MustParseAddr("10.123.0.1")
+	if rtt, result := NativeEcho(context.Background(), ip); result != Reply || rtt != 1.5 {
+		t.Fatalf("fixed command failed: %v %v", rtt, result)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nwhile :; do :; done\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, result := NativeEcho(ctx, ip); result != ProbeError || time.Since(start) > 2*time.Second {
+		t.Fatal("cancellation failed")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, result := NativeEcho(context.Background(), ip); result != Unavailable {
+		t.Fatal("missing binary not reported")
 	}
 }

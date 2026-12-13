@@ -3,10 +3,11 @@ const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
 let credentialProvider=null;
-const credentialAvailable=()=>credentialProvider?.available===true;
+const credentialUnavailable=()=>credentialProvider?.available===false;
 function renderCredentialProvider(info){
  credentialProvider=info||null;
- $('credential-provider').textContent=info?.provider==='windows_dpapi'&&info.available?'Windows DPAPI schützt die Datei für den aktuellen Benutzer.':info?.available?'Der aktive Plattformanbieter schützt die Profildatei.':'Kein geschützter Profilspeicher für diese Plattform verfügbar. Kein Klartext-Fallback.';
+ const description=info?.provider==='windows_dpapi'&&info.available?'Windows DPAPI schützt die Datei für den aktuellen Benutzer.':info?.available?'Der aktive Plattformanbieter schützt die Profildatei.':'Kein geschützter Profilspeicher für diese Plattform verfügbar. Kein Klartext-Fallback.';
+ $('credential-provider').textContent=description;$('managed-provider').textContent=description;
 }
 let epoch=0,startPending=false,currentRun='',expectedRun='',priorReportID='',activeRow=null;
 const targetRows=()=>[...$('targets').children];
@@ -115,7 +116,8 @@ function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  $('history-export').disabled=locked||!historyReady;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
- for(const id of ['probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
+ for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=locked;
+ for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked||credentialUnavailable();
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
  if(typeof managedToggle==='function')managedToggle(locked);
 }

@@ -426,10 +426,6 @@ func (s *Server) Stop() {
 func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := loadManaged(s.managedStore()); !errors.Is(err, os.ErrNotExist) {
-		http.Error(w, "managed_profile_active_or_unreadable", 409)
-		return
-	}
 	if s.state.Running || s.stopping || s.observing {
 		http.Error(w, "Anwendung beschäftigt", 409)
 		return
@@ -441,6 +437,10 @@ func (s *Server) profileRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if decode(w, r, &req) != nil || !req.Confirmed {
 		http.Error(w, "Lokale Speicherung oder Laden ausdrücklich bestätigen", 400)
+		return
+	}
+	if _, err := loadManaged(s.managedStore()); !errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "managed_profile_active_or_unreadable", 409)
 		return
 	}
 	switch r.URL.Path {

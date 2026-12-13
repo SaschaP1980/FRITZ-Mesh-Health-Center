@@ -97,6 +97,7 @@ func serve(noBrowser bool, override string) error {
 	defer cancel()
 	return srv.Shutdown(shutdown)
 }
+
 // Native smoke uses an actual loopback listener but no FRITZ! device or network target.
 func smoke() error {
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
