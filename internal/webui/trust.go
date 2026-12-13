@@ -158,7 +158,11 @@ func canonicalPin(pin string) string {
 func (s *Server) prepareManagedPin(ctx context.Context, revision *string, id, endpoint string) (string, error) {
 	s.mu.Lock()
 	p, err := loadManaged(s.managedStore())
-	allowed := err == nil && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && s.state.Running
+	selected := false
+	for _, d := range p.Devices {
+		selected = selected || d.ID == id && d.Endpoint == endpoint
+	}
+	allowed := err == nil && selected && strings.HasPrefix(endpoint, "https://") && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && s.state.Running
 	observer := s.observeCertificate
 	if observer == nil {
 		observer = tr064.ObserveCertificate
@@ -166,6 +170,9 @@ func (s *Server) prepareManagedPin(ctx context.Context, revision *string, id, en
 	s.mu.Unlock()
 	if !allowed {
 		return "", tr064.ErrPinMismatch
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	info, err := observer(ctx, endpoint)
 	if err != nil {

@@ -30,14 +30,15 @@ var assets embed.FS
 type RunFunc func(context.Context, app.Config, func(app.Progress)) app.Result
 
 type state struct {
-	RunID           string          `json:"run_id"`
-	Running         bool            `json:"running"`
-	Progress        app.Progress    `json:"progress"`
-	Result          *app.Result     `json:"result,omitempty"`
-	InventoryUpdate string          `json:"inventory_update,omitempty"`
-	ManagedView     *managedView    `json:"managed_view,omitempty"`
-	History         *history.Status `json:"history,omitempty"`
-	Monitor         *monitorStatus  `json:"monitor,omitempty"`
+	RunID           string             `json:"run_id"`
+	Running         bool               `json:"running"`
+	Progress        app.Progress       `json:"progress"`
+	Result          *app.Result        `json:"result,omitempty"`
+	InventoryUpdate string             `json:"inventory_update,omitempty"`
+	ManagedView     *managedView       `json:"managed_view,omitempty"`
+	History         *history.Status    `json:"history,omitempty"`
+	Monitor         *monitorStatus     `json:"monitor,omitempty"`
+	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -233,7 +234,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, struct {
 			Started bool   `json:"started"`
-			RunID   string `json:"run_id"`
+			RunID           string             `json:"run_id"`
 		}{true, id})
 	case "POST /api/cancel":
 		s.mu.Lock()
@@ -408,6 +409,7 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}
 		s.publishTrustView(before, revision)
+		s.publishDiagnostics(revision, cfg, r.Report)
 		s.state.Running = false
 		s.state.Result = &r
 		s.cancel = nil

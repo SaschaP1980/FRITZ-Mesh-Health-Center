@@ -293,6 +293,9 @@ func applyManagedEdit(old managedProfile, req managedEdit) (managedProfile, erro
 				next.SourceID = ""
 			}
 		}
+		if unchanged && prior.origin() == "pending_manual" && d.Fingerprint == "" {
+			return managedProfile{}, bad
+		}
 		if d.Fingerprint != "" && (!unchanged || d.Fingerprint != prior.Fingerprint) && !e.Trust {
 			return managedProfile{}, bad
 		}

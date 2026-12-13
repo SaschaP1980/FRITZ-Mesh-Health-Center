@@ -29,6 +29,7 @@ type Target struct {
 	Fingerprint string             `json:"fingerprint"`
 	Preparation *TargetPreparation `json:"-"`
 }
+
 // TargetPreparation is an internal, server-owned hook. JSON cannot set it.
 // It must persist and return an exact pin before the transport is created.
 type TargetPreparation struct {

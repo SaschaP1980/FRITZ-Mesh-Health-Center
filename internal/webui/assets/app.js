@@ -175,7 +175,8 @@ const diagnosticText={
  tls_hostname_mismatch:'Zertifikat passt nicht zum Zielnamen. Endpunkt und unabhängig bestätigtes Gerätezertifikat prüfen.',
  tls_certificate_invalid:'Zertifikat ungültig oder abgelaufen. Datum und Gerätezertifikat prüfen.',
  tls_pin_invalid:'Fingerabdruck ungültig. SHA-256 oder Zertifikatsdatei prüfen.',
- tls_pin_mismatch:'Gerätezertifikat stimmt nicht mit dem bestätigten Fingerabdruck überein. Nicht ungeprüft erneut bestätigen.',
+ tls_pin_mismatch:'Gerätezertifikat stimmt nicht mit dem bestätigten Fingerabdruck überein oder eine unabhängige Bestätigung fehlt. Im Mesh-Management das angebotene Zertifikat auslesen und unabhängig abgleichen.',
+ trust_store_failed:'Zertifikat konnte nicht geschützt gespeichert werden. Zugriff wurde blockiert.',
  tls_handshake_error:'TLS-Handshake fehlgeschlagen.',
  tcp_connection_refused:'TCP-Verbindung abgewiesen. Lokalen Endpunkt prüfen.',
  transport_timeout:'Zeitlimit bei der Kommunikation überschritten.',
@@ -268,7 +269,7 @@ function render(result){
  if(!candidates.length)$('candidates').append(node('p','Keine zusätzlichen eindeutigen lokalen Kandidaten gefunden. Manuelle Ziele sind möglich.','muted'));
  }
  const modelLabels=new Map(ds.map(d=>[d.id,d.model]));
- $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064-Beschreibung','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,a.error_class,a.probe_status])));
+ $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064-Beschreibung','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,diagnosticText[a.error_class]||a.error_class,a.probe_status])));
  const mc=r.measurement_context||{};
  $('vantage-result').textContent=mc.source_target?'Messstandort: Ziel '+mc.source_target+' · '+mc.medium+' (Nutzerangabe, kein verifizierter Paketpfad).':'Messstandort nicht angegeben.';
  toggle(running);
@@ -301,7 +302,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||!token)
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'nur Master abgefragt'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':authText(s.result.report.devices?.[0]?.auth_preflight))));activeRow=null}
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'nur Master abgefragt'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
   }else hideReport();
   toggle(s.running)

@@ -224,6 +224,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		s.mu.Lock()
 		s.recordTelemetry(req.Revision, result.Report)
 		s.publishTrustView(before, req.Revision)
+		s.publishDiagnostics(req.Revision, cfg, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
 		for _, attempt := range result.Report.TargetAttempts {
 			if attempt.ErrorClass != "" {
