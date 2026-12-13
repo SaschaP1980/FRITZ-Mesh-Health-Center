@@ -26,6 +26,7 @@ type monitorStatus struct {
 	NextAt          *time.Time    `json:"next_at,omitempty"`
 	LastDurationMS  int64         `json:"last_duration_ms"`
 	Reason          string        `json:"reason,omitempty"`
+	LastErrorClass  string        `json:"last_error_class,omitempty"`
 	LastProbe       *monitorProbe `json:"last_probe,omitempty"`
 }
 
@@ -202,6 +203,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		start := time.Now()
 		at := start.UTC()
 		v.Phase, v.Reason, v.NextAt = "collecting", "", nil
+		v.LastErrorClass = ""
 		v.LastRunID, v.LastStartedAt = id, &at
 		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
 		s.mu.Unlock()
@@ -216,9 +218,16 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		runCancel()
 		result.Report.RunID = id
 		result.Report.TargetScope.Authorization = "explicit_monitoring_session"
+		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
 		s.recordTelemetry(req.Revision, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
+		for _, attempt := range result.Report.TargetAttempts {
+			if attempt.ErrorClass != "" {
+				v.LastErrorClass = attempt.ErrorClass
+				break
+			}
+		}
 		v.Cycles++
 		if available {
 			v.Available++
@@ -263,6 +272,11 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
+		if !available && terminalMonitorError(v.LastErrorClass) {
+			block("master_access_blocked")
+			s.mu.Unlock()
+			return
+		}
 		// Start-to-start is interval plus work duration, never a catch-up queue.
 		next := end.Add(interval).UTC()
 		v.Phase, v.NextAt = "waiting", &next
@@ -274,6 +288,20 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			return
 		case <-timer.C:
 		}
+	}
+}
+
+// Terminal trust/authentication failures require a new explicit operator start.
+// A transient transport outage instead records a gap and waits the full interval.
+func terminalMonitorError(code string) bool {
+	switch code {
+	case "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_pin_invalid", "tls_pin_mismatch",
+		"authentication_required_or_rejected", "http_unauthorized", "auth_credentials_missing", "auth_challenge_unsupported",
+		"auth_challenge_invalid", "auth_digest_rejected", "auth_retry_suppressed", "http_forbidden", "soap_not_authorized",
+		"target_not_approved", "identity_conflict", "action_not_allowlisted", "http_redirect_denied":
+		return true
+	default:
+		return false
 	}
 }
 

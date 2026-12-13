@@ -211,7 +211,7 @@ func TestMonitorFixedDelayRotationAndGap(t *testing.T) {
 	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60, Probe: true}, strings.Repeat("a", 32), 200*time.Millisecond)
 	s.mu.Unlock()
 	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles >= 3 && v.Phase == "waiting" })
-	if v.Available != 2 || v.Unavailable != 1 || v.LastProbe == nil || v.LastProbe.TargetPosition != 3 || v.NextAt == nil || h.Status().Records != 3 {
+	if v.Available != 2 || v.Unavailable != 1 || v.LastProbe == nil || v.LastProbe.TargetPosition != 3 || v.LastProbe.Received != 10 || v.LastProbe.Status != "verified_read" || v.LastProbe.MeanRTT == nil || *v.LastProbe.MeanRTT != 1 || v.NextAt == nil || h.Status().Records != 3 {
 		t.Fatalf("wrong cycle or gap accounting: %+v", v)
 	}
 	if monitorPost(s, "/api/managed/forget", "{}").Code != 409 || s.start(legacyFixture(), "manual") {
@@ -296,5 +296,26 @@ func TestMonitorStopsOnStorageFailure(t *testing.T) {
 	}
 	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 409 {
 		t.Fatal("monitor started with closed history")
+	}
+}
+
+func TestMonitorTerminalAccessFailureStopsWithoutRetry(t *testing.T) {
+	for _, code := range []string{"tls_pin_mismatch", "auth_digest_rejected", "identity_conflict"} {
+		t.Run(code, func(t *testing.T) {
+			var calls atomic.Int32
+			s, p, h := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+				calls.Add(1)
+				r := syntheticMonitorResult("partial")
+				r.Report.TargetAttempts[0].ErrorClass = code
+				return r
+			})
+			if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, true)).Code != 200 {
+				t.Fatal("start failed")
+			}
+			v := waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+			if v.Phase != "blocked" || v.Reason != "master_access_blocked" || v.LastErrorClass != code || v.Unavailable != 1 || calls.Load() != 1 || h.Status().Records != 1 {
+				t.Fatalf("terminal access failure not blocked: %+v", v)
+			}
+		})
 	}
 }
