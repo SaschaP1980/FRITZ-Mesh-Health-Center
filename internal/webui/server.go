@@ -19,6 +19,7 @@ import (
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -34,6 +35,8 @@ type state struct {
 	Result          *app.Result  `json:"result,omitempty"`
 	InventoryUpdate string       `json:"inventory_update,omitempty"`
 	ManagedView     *managedView `json:"managed_view,omitempty"`
+
+	normalized *telemetry.Batch
 }
 
 type Server struct {
@@ -48,6 +51,9 @@ type Server struct {
 	done      chan struct{}
 	profile   *profileStore
 	observing bool
+
+	previousTelemetry         *telemetry.Snapshot
+	previousTelemetryRevision string
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -215,6 +221,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.exit != nil {
 			go s.exit()
 		}
+	case "GET /api/export/telemetry":
+		s.mu.Lock()
+		var batch *telemetry.Batch
+		if id := r.Header.Get("X-FMHC-Run-ID"); id != "" && id == s.state.RunID && !s.state.Running {
+			batch = s.state.normalized
+		}
+		s.mu.Unlock()
+		if batch == nil {
+			http.Error(w, "Keine normalisierte Telemetrie vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(batch)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-telemetry.json", "application/json", b)
 	case "GET /api/export/json", "GET /api/export/markdown":
 		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil {
@@ -320,6 +343,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		r.Report.RunID = id
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
+		if cfg.MeshOnly {
+			s.recordTelemetry(revision, r.Report)
+		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}

@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
+let lastKind='';
 let epoch=0,startPending=false,currentRun='',expectedRun='',priorReportID='',activeRow=null;
 const targetRows=()=>[...$('targets').children];
 function endpointKey(value){try{const u=new URL(value);return u.protocol+'//'+u.host.toLowerCase()}catch{return value.trim()}}
@@ -105,6 +106,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
 }
 function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token;$('start').disabled=locked||!pinsReady();$('cancel').disabled=!v||stopped||startPending||!currentRun;$('add').disabled=locked;
  for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
+ $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
@@ -197,7 +199,8 @@ function render(result){
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');
  $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id;
  $('export-context').textContent=$('result-context').textContent;
- if(r.run_id===lastRun)return;lastRun=r.run_id;
+ if(r.run_id===lastRun)return;lastRun=r.run_id;lastKind=r.run_kind;
+ for(const id of ['telemetry-json','telemetry-export-hint'])$(id).classList.toggle('hidden',lastKind!=='mesh_telemetry');
  $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
@@ -329,6 +332,7 @@ $('start').onclick=async()=>{if(running||busy||!pinsReady()||stopped||!token)ret
 $('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||!id||startPending||stopped)return;try{await request('/api/cancel','POST',{},id);if(at===epoch&&currentRun===id)$('phase').textContent='Abbruch angefordert.'}catch(e){if(at===epoch){err(e.message);if(typeof meshMsg==='function')meshMsg(e.message)}}};
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
+$('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);

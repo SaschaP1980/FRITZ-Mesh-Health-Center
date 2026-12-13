@@ -5,6 +5,9 @@
 ## [Unreleased] – 2026-12-13
 
 ### Added
+- FMHC-4 / M02: versioniertes normalisiertes Messdatenmodell mit getrennten Geräte-, Interface-, Radio-Assoziations- und Link-Sichten; gruppierte gerichtete Linkraten, Unsicherheitsstatus, Beobachtungszeit und Topologievergleich im RAM. Separater bereinigter JSON-Export für M01-Abrufe. Keine dauerhafte Historie oder automatische Messung.
+
+### Added
 - FMHC-3 / M01: gezielter Mesh-Master-Telemetrieabruf mit vorhandener Parser-/TLS-/Reportlogik, begrenztem Zeitbudget und expliziter Dashboard-Aktion. Snapshot-Abrufzeit ist keine Hersteller-Messzeit; keine direkte Slave-Prüfung oder automatische Überwachung.
 - Portable-only Download: kein ausgeliefertes Source-ZIP; interne reproduzierbare Clean-Builds, exakter SHA-256-Nachweis und Lizenzhinweise bleiben erhalten.
 
