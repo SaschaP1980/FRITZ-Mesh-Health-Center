@@ -10,6 +10,12 @@ Der [Toolchain-, Packaging- und CI-Plan](https://github.com/SaschaP1980/FRITZ-Me
 
 Die spätere ausdrückliche Implementierungsfreigabe ist im Issue-Body dokumentiert. Keine Geräteoperationen; private Sichtbarkeit vor jeder technischen Veröffentlichung prüfen. Binärpaket muss unveränderte Go-Lizenz-/Patentdateien der gepinnten Toolchain und Standardbibliotheks-Vendor-Module enthalten; neue Abhängigkeiten oder Toolchain-Änderungen blockieren Packaging bis zur erneuten Prüfung. SHA-256 der Hinweise in BUILD-INFO.json, eigenständige ZIP-Prüfung und native Verifikation sind Pflicht.
 
+## Download-Vertrag (13.12.2026)
+
+Verbindliche Eigentümervorgabe für alle künftigen Test- und Release-Downloads: genau eine Windows-x64-Portable-ZIP-Datei. Nach einmaligem Entpacken ist die Anwendung direkt startbereit. Auf ZIP-Root-Ebene ausschließlich BUILD-INFO.json, CHANGELOG.md, FRITZ-Mesh-Health-Center.exe, PRIVATE-USE.txt, README.md, THIRD-PARTY-NOTICES.txt und licenses/. Keine zusätzlichen Oberordner, verschachtelten ZIPs, Source-ZIPs oder separaten Quellcodepakete im Download-Angebot.
+
+Git bleibt kanonische Source-Basis. Interne Source-Extraktion zur reproduzierbaren Clean-Build-Qualifikation und SHA-256-Nachweise bleiben verpflichtend. GitHub Actions darf intern ein äußeres Artifact-ZIP erzeugen; dieses ist ausdrücklich **kein** zulässiger Nutzerdownload, wenn es das Portable-ZIP nochmals umschließt. Vor Auslieferung das CI-qualifizierte innere Portable-ZIP unverändert extrahieren, SHA-256 gegen exakte CI-Evidenz, ZIP-Integrität, Root-Einträge und Abwesenheit verschachtelter ZIPs prüfen und ausschließlich die direkt nutzbare Datei anbieten. Kein erneutes Verpacken. Falls direkter Dateizugriff nicht möglich ist, Einschränkung transparent melden, statt das äußere Artifact als vertragskonformen Download auszugeben. Keine neue Release-Freigabe.
+
 ## Entwicklungsabschluss und Veröffentlichung
 
 Dokumentations-only: atomarer verifizierter main-Commit, kein Produktrelease. Für ausführbare Änderungen Scope, Zielversion (erst nach Versionsschema-Entscheidung), Issue, Testplan, erlaubte/geschützte Dateien dokumentieren. Major/Minor/Patch grundsätzlich Issue-backed, eng begrenzter Hotfix kann nach expliziter Freigabe direkt erfolgen; Root cause, RED/GREEN und Release-Evidenz dennoch dauerhaft festhalten. Work-Path für riskante/mehrphasige Arbeiten; normale kleine Patches atomar.
