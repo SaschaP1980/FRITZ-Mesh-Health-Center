@@ -4,6 +4,9 @@
 
 ## [Unreleased] – 2026-12-13
 
+### Changed
+- FMHC-6 / PAL: plattformabhängiger Credential- und ICMP-Provider, zentrale Datenpfade, Lifecycle und Browserstart, Linux-Ping und Linux/MIPS-Cross-Build-Gate. Windows-DPAPI-Dateiformat und Sicherheitsgrenzen unverändert. OpenWrt-Schlüsselbackend und native Hardwarequalifikation noch offen.
+
 ### Added
 - FMHC-5 / M03: lokale, komprimierte und versionierte Historie für normalisierte Telemetrie und Ereignisse inkl. Datenlücken. Prozessübergreifende Sperre, Prüfsummen, begrenzte Aufbewahrung, Status und expliziter begrenzter Export. Keine neuen Netzwerkabfragen oder automatische Überwachung.
 

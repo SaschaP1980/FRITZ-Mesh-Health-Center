@@ -2,6 +2,12 @@
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
+let credentialProvider=null;
+const credentialAvailable=()=>credentialProvider?.available===true;
+function renderCredentialProvider(info){
+ credentialProvider=info||null;
+ $('credential-provider').textContent=info?.provider==='windows_dpapi'&&info.available?'Windows DPAPI schützt die Datei für den aktuellen Benutzer.':info?.available?'Der aktive Plattformanbieter schützt die Profildatei.':'Kein geschützter Profilspeicher für diese Plattform verfügbar. Kein Klartext-Fallback.';
+}
 let epoch=0,startPending=false,currentRun='',expectedRun='',priorReportID='',activeRow=null;
 const targetRows=()=>[...$('targets').children];
 function endpointKey(value){try{const u=new URL(value);return u.protocol+'//'+u.host.toLowerCase()}catch{return value.trim()}}
@@ -294,7 +300,7 @@ $('share-credentials').onclick=()=>{
 $('save-profile').onclick=async()=>{
  if(running||busy||!pinsReady()){err('Zuerst alle eingetragenen Fingerabdrücke bestätigen.');return}
  const keep=$('keep-credentials').checked;
- if(!confirm('Aktuelle Einrichtung lokal unter deinem Windows-Benutzer speichern und ein vorhandenes Profil ersetzen? '+(keep?'Zugangsdaten werden DPAPI-geschützt mitgespeichert.':'Zugangsdaten werden nicht gespeichert.')+' Die Konfiguration wird beim nächsten Lauf erneut geprüft.'))return;
+ if(!confirm('Aktuelle Einrichtung lokal im geschützten lokalen Profil speichern und ein vorhandenes Profil ersetzen? '+(keep?'Zugangsdaten werden durch den aktiven Schutzanbieter mitgespeichert.':'Zugangsdaten werden nicht gespeichert.')+' Die Konfiguration wird beim nächsten Lauf erneut geprüft.'))return;
  setBusy(true);
  try{await request('/api/profile/save','POST',{confirmed:true,keep_credentials:keep,config:currentConfig()});err('Lokale Einrichtung gespeichert.')}catch(e){err('Speichern fehlgeschlagen: '+e.message)}finally{setBusy(false)}
 };
@@ -350,4 +356,4 @@ $('history-export').onclick=async()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{token=(await(await request('/api/session')).json()).token;toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();

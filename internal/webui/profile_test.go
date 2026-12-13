@@ -74,3 +74,22 @@ func TestProfileRejectsUnsafeEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialProviderPathCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	p := nativeCredentialProtector()
+	one, two := profileStoreAt(dir, 1, p), profileStoreAt(dir, 2, p)
+	if one.protector != p || two.protector != p {
+		t.Fatal("provider not shared")
+	}
+	if runtime.GOOS == "windows" {
+		if !p.Info().Available || filepath.Base(one.path) != "setup-v1.dpapi" || filepath.Base(two.path) != "setup-v2.dpapi" {
+			t.Fatal("Windows profile compatibility lost")
+		}
+	} else if p.Info().Available || one.writeProtected([]byte("secret")) == nil {
+		t.Fatal("unsupported provider did not fail closed")
+	}
+	if _, err := os.Stat(one.path); !os.IsNotExist(err) {
+		t.Fatal("unexpected file")
+	}
+}
