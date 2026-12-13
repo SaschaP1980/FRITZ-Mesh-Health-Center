@@ -26,12 +26,13 @@ type credentialPair struct {
 }
 
 type managedDevice struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Endpoint    string         `json:"endpoint"`
-	Fingerprint string         `json:"fingerprint"`
-	Mode        string         `json:"mode"`
-	Override    credentialPair `json:"override"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Endpoint    string              `json:"endpoint"`
+	Fingerprint string              `json:"fingerprint"`
+	Mode        string              `json:"mode"`
+	Override    credentialPair      `json:"override"`
+	Last        *managedObservation `json:"last_observation,omitempty"`
 }
 
 type managedProfile struct {
@@ -45,12 +46,13 @@ type managedProfile struct {
 }
 
 type managedDeviceView struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Endpoint    string `json:"endpoint"`
-	Fingerprint string `json:"fingerprint"`
-	Mode        string `json:"mode"`
-	Configured  bool   `json:"configured"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Endpoint    string              `json:"endpoint"`
+	Fingerprint string              `json:"fingerprint"`
+	Mode        string              `json:"mode"`
+	Configured  bool                `json:"configured"`
+	Last        *managedObservation `json:"last_observation,omitempty"`
 }
 
 type managedView struct {
@@ -137,13 +139,18 @@ func validManaged(p managedProfile) bool {
 			return false
 		}
 	}
+	for _, d := range p.Devices {
+		if !validObservation(d.Last, d.ID, ids) {
+			return false
+		}
+	}
 	return p.SourceID == "" || ids[p.SourceID]
 }
 
 func (p managedProfile) view() managedView {
 	v := managedView{State: "ready", Revision: p.Revision, CommonUsername: p.Common.Username, CommonConfigured: p.Common.configured(), Probe: p.Probe, SourceID: p.SourceID, Medium: p.Medium}
 	for _, d := range p.Devices {
-		v.Devices = append(v.Devices, managedDeviceView{d.ID, d.Name, d.Endpoint, d.Fingerprint, d.Mode, p.credentials(d).configured()})
+		v.Devices = append(v.Devices, managedDeviceView{ID: d.ID, Name: d.Name, Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Mode: d.Mode, Configured: p.credentials(d).configured(), Last: d.Last})
 	}
 	return v
 }
@@ -280,6 +287,9 @@ func applyManagedEdit(old managedProfile, req managedEdit) (managedProfile, erro
 		if d.Fingerprint != "" && (!unchanged || d.Fingerprint != prior.Fingerprint) && !e.Trust {
 			return managedProfile{}, bad
 		}
+		if unchanged && d.Fingerprint == prior.Fingerprint {
+			d.Last = prior.Last
+		}
 		if d.Mode == "override" {
 			if e.Override != nil {
 				d.Override = *e.Override
@@ -307,6 +317,8 @@ func applyManagedEdit(old managedProfile, req managedEdit) (managedProfile, erro
 	if !found {
 		next.SourceID = ""
 	}
+	// Keep only historical relationships whose endpoints/trust are still unchanged.
+	pruneObservations(&next)
 	var err error
 	next.Revision, err = newManagedID()
 	if err != nil || !validManaged(next) {
@@ -336,6 +348,8 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 		}
 		cfg.Probe = p.Probe
 		cfg.Vantage = model.MeasurementContext{Medium: p.Medium}
+	case "latency":
+		cfg.LatencyOnly, cfg.Probe = true, true
 	case "auth":
 		cfg.AuthOnly = true
 	case "throughput":
@@ -348,7 +362,9 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 			continue
 		}
 		c := p.credentials(d)
-		if d.Mode != "none" && !c.configured() {
+		if req.Kind == "latency" {
+			c = credentialPair{}
+		} else if d.Mode != "none" && !c.configured() {
 			return app.Config{}, errors.New("managed_credentials_missing")
 		}
 		cfg.Targets = append(cfg.Targets, app.Target{Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Username: c.Username, Password: c.Password})
@@ -476,7 +492,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "run_id_unavailable", 500)
 			return
 		}
-		if !s.startLocked(cfg, id) {
+		if !s.startManagedLocked(cfg, id, p.Revision) {
 			http.Error(w, "run_busy", 409)
 			return
 		}

@@ -28,10 +28,12 @@ var assets embed.FS
 type RunFunc func(context.Context, app.Config, func(app.Progress)) app.Result
 
 type state struct {
-	RunID    string       `json:"run_id"`
-	Running  bool         `json:"running"`
-	Progress app.Progress `json:"progress"`
-	Result   *app.Result  `json:"result,omitempty"`
+	RunID           string       `json:"run_id"`
+	Running         bool         `json:"running"`
+	Progress        app.Progress `json:"progress"`
+	Result          *app.Result  `json:"result,omitempty"`
+	InventoryUpdate string       `json:"inventory_update,omitempty"`
+	ManagedView     *managedView `json:"managed_view,omitempty"`
 }
 
 type Server struct {
@@ -283,7 +285,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 func startErrorCode(err error) string {
 	switch err.Error() {
-	case "confirm_own_network_and_targets", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
+	case "confirm_own_network_and_targets", "latency_requires_one_target_without_credentials", "throughput_requires_confirmed_https_target", "auth_test_requires_one_https_target", "measurement_context_invalid", "target_input_invalid", "provide_both_username_and_password_or_neither":
 		return err.Error()
 	default:
 		return "target_input_invalid"
@@ -297,6 +299,10 @@ func (s *Server) start(cfg app.Config, id string) bool {
 }
 
 func (s *Server) startLocked(cfg app.Config, id string) bool {
+	return s.startManagedLocked(cfg, id, "")
+}
+
+func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 	if s.state.Running || s.stopping || s.observing {
 		return false
 	}
@@ -310,6 +316,9 @@ func (s *Server) startLocked(cfg app.Config, id string) bool {
 		r.Report.RunID = id
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
+		if revision != "" && r.Report.RunKind == "discovery" {
+			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
+		}
 		s.state.Running = false
 		s.state.Result = &r
 		s.cancel = nil

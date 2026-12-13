@@ -33,6 +33,7 @@ type Config struct {
 	Confirmed           bool                     `json:"confirmed"`
 	Probe               bool                     `json:"probe"`
 	AuthOnly            bool                     `json:"auth_only,omitempty"`
+	LatencyOnly         bool                     `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
 	ThroughputConfirmed bool                     `json:"throughput_confirmed,omitempty"`
 	Vantage             model.MeasurementContext `json:"measurement_context"`
@@ -92,6 +93,9 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
+	if cfg.LatencyOnly && (cfg.AuthOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || !cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || cfg.Targets[0].Username != "" || cfg.Targets[0].Password != "") {
+		return errors.New("latency_requires_one_target_without_credentials")
+	}
 	if cfg.ThroughputConfirmed != cfg.ThroughputOnly || cfg.ThroughputOnly && (cfg.AuthOnly || cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://") || cfg.Targets[0].Username == "" || cfg.Targets[0].Password == "") {
 		return errors.New("throughput_requires_confirmed_https_target")
 	}
@@ -135,6 +139,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	if cfg.ThroughputOnly {
 		r.Report.RunKind = "throughput_test"
 	}
+	if cfg.LatencyOnly {
+		r.Report.RunKind = "latency_test"
+	}
 	r.Report.TargetScope = model.TargetScope{Confirmed: cfg.Confirmed, Requested: len(cfg.Targets)}
 	r.Report.MeasurementContext = model.MeasurementContext{SourceTarget: cfg.Vantage.SourceTarget, Medium: cfg.Vantage.Medium}
 	r.Report.ProbeParameters = model.ProbeParameters{Enabled: cfg.Probe, Count: probe.MaxCount, IntervalMS: int(probe.MinInterval.Milliseconds()), TimeoutMS: probe.TimeoutMilliseconds, PayloadBytes: probe.PayloadBytes}
@@ -162,6 +169,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)
+	}
+	if cfg.LatencyOnly {
+		return e.runLatency(ctx, cfg.Targets[0], r, progress)
 	}
 	partial := false
 	seen := map[string]bool{}

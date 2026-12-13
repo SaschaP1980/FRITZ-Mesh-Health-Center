@@ -16,7 +16,7 @@ function meshSelect(label,options,value){
  for(const [v,t] of options){const o=node('option',t);o.value=v;input.append(o)}
  input.value=value;l.append(input);return {l,input}
 }
-function meshLabel(d,i){return d.name|| (i===0?'Mesh Master':'Gerät '+(i+1))}
+function meshLabel(d,i){return d.name||d.last_observation?.model|| (i===0?'Mesh Master':'Gerät '+(i+1))}
 function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoint:d.endpoint,fingerprint:d.fingerprint,mode:d.mode,trust:false}))}
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
 function meshNav(tab){
@@ -84,8 +84,10 @@ function meshRender(){
  for(const [i,d] of meshView.devices.entries()){
   const card=node('article',undefined,'mesh-card'),actions=node('div',undefined,'actions'),feedback=node('p','Noch kein aktueller Messnachweis','managed-note');
   card.append(node('h3',meshLabel(d,i)),node('p',i===0?'Mesh Master':'Mesh-Gerät','muted'),node('p',d.endpoint,'muted'),node('p',(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung')+' · '+(d.configured?(d.mode==='shared'?'Standard-Zugang':'Individueller Zugang'):'Kein Zugang hinterlegt'),'managed-note'));
+  const o=d.last_observation;
+  if(o){const parent=meshView.devices.find(x=>x.id===o.parent_id);card.append(node('p',o.model+' · FRITZ!OS '+o.firmware,'managed-note'),node('p','Letzte Discovery: '+new Date(o.observed_at).toLocaleString('de-DE')+' · '+(parent?'Uplink '+o.uplink+' über '+meshLabel(parent,meshView.devices.indexOf(parent))+' (abgeleitet)':o.role==='master'?'Mesh Master':'Parent nicht eindeutig'),'managed-note'))}
   const fb={setRunFeedback:m=>{feedback.textContent=m;meshMsg(m)}};
-  actions.append(meshButton('Authentifizierung',()=>meshRun('auth',d,fb)),meshButton('Durchsatz messen',()=>meshRun('throughput',d,fb)),meshButton('Bearbeiten',()=>{meshNav('inventory');const el=$('managed-edit-'+d.id);if(el){el.open=true;el.scrollIntoView({block:'start'})}}));
+  actions.append(meshButton('Authentifizierung',()=>meshRun('auth',d,fb)),meshButton('Latenz messen',()=>meshRun('latency',d,fb)),meshButton('Durchsatz messen',()=>meshRun('throughput',d,fb)),meshButton('Bearbeiten',()=>{meshNav('inventory');const el=$('managed-edit-'+d.id);if(el){el.open=true;el.scrollIntoView({block:'start'})}}));
   card.append(actions,feedback);cards.append(card);
   meshRenderDevice(d,i)
  }
@@ -157,13 +159,13 @@ function meshAddForm(){
 }
 async function meshRun(kind,d,feedback){
  if(meshBusy()||!managedActive())return;
- if(d&&!isHTTPS(d.endpoint)){meshMsg('Für diese Aktion ist ein HTTPS-Ziel erforderlich.');return}
+ if(d&&kind!=='latency'&&!isHTTPS(d.endpoint)){meshMsg('Für diese Aktion ist ein HTTPS-Ziel erforderlich.');return}
  if(kind==='throughput'&&!d.configured){meshMsg('Zugangsdaten für dieses Gerät fehlen.');return}
  if(kind==='throughput'&&!confirm('Aktive TCP-Messung für '+d.endpoint+'? Bis zu 16 MiB / 5 Sekunden, kann laufende Verbindungen belasten. Nur bereits aktivierter lokaler Dienst.'))return;
  const req={confirmed:true,revision:meshView.revision,kind};
  if(d)req.device_id=d.id;
  if(kind==='throughput')req.throughput_confirmed=true;
- await startRun({confirmed:true,targets:[],auth_only:kind==='auth',throughput_only:kind==='throughput'},[],feedback||{setRunFeedback:meshMsg},req);
+ await startRun({confirmed:true,targets:[],auth_only:kind==='auth',latency_only:kind==='latency',throughput_only:kind==='throughput'},[],feedback||{setRunFeedback:meshMsg},req);
  if(currentRun&&currentRun===expectedRun)meshNav('diagnostics')
 }
 function managedCandidateRender(candidates){
@@ -215,6 +217,12 @@ async function meshBatch(files){
   const edits=meshEdits();for(const e of edits){const m=matches.find(x=>x.id===e.id);if(m){e.fingerprint=m.fingerprint;e.trust=true}}
   await meshSave(meshEditBody(edits))
  },false))
+}
+let lastObservationRun='';
+function managedObserveState(s){
+ if(!managedActive()||!s.inventory_update||lastObservationRun===s.run_id)return;
+ lastObservationRun=s.run_id;
+ if(s.inventory_update==='saved'&&s.managed_view?.revision===meshView.revision){meshView=s.managed_view;meshRender();meshMsg('Historische Mesh-Topologie geschützt aktualisiert. Kein Live-Status.')}else if(s.inventory_update==='not_saved')meshMsg('Messbericht vorhanden, Topologie konnte nicht gespeichert werden.');
 }
 function managedResult(result){
  meshResult=result;

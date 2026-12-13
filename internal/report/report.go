@@ -128,7 +128,7 @@ func cleanCapability(c model.Capability) model.Capability {
 // serial numbers, SOAP output maps, or credential fields.
 func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
-	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test", "throughput_test")
+	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test", "throughput_test", "latency_test")
 	if out.RunKind == "throughput_test" && r.Throughput != nil {
 		out.Throughput = cleanThroughput(r.Throughput)
 	}
@@ -206,6 +206,9 @@ func Sanitize(r model.Report) model.Report {
 	if out.RunKind == "throughput_test" {
 		out.Limitations[0] = "Explicitly confirmed bounded TCP upload experiment; no reboot, configuration write, service activation or counter reset."
 		out.Limitations = append(out.Limitations, "TCP socket-write rate is sender-side, can include buffering and a 24-byte legacy header, and is not receiver goodput. Receiver statistics aggregate incoming speedtest traffic across ports/clients, including possible overhead; no per-flow attribution. Counter reset/wrap or unchanged counters are inconclusive. The finite byte/time budget does not establish maximum capacity. No reverse, UDP, or automatic test.")
+	}
+	if out.RunKind == "latency_test" {
+		out.Limitations = append(out.Limitations, "Targeted bounded ICMP only; no HTTPS, SOAP, authentication or mesh discovery. A reply is not verified physical device identity.")
 	}
 	if out.RunKind == "authentication_test" {
 		out.Limitations = append(out.Limitations, "Targeted authentication test only: one device description, DeviceInfo service and GetInfo read; no mesh discovery or ICMP.")

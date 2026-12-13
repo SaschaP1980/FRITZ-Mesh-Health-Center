@@ -111,6 +111,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token
  if(typeof managedToggle==='function')managedToggle(locked);
 }
 const startErrors={
+ latency_requires_one_target_without_credentials:"Latenztest benötigt genau ein Ziel ohne Zugangsdaten.",
  managed_credentials_missing:'Gespeicherte Zugangsdaten fehlen. Bitte unter Einstellungen ergänzen.',
  managed_stale:'Einrichtung wurde geändert. Bitte neu laden.',
  confirm_own_network_and_targets:'Mindestens ein eigenes Ziel muss ausgewählt sein.',
@@ -201,7 +202,7 @@ function render(result){
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
- $('result-title').textContent=r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('result-title').textContent=r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
  const t=r.throughput;
  $('throughput-result').replaceChildren();
  if(t){
@@ -253,10 +254,11 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
   }
   currentRun=id;toggle(s.running);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
-  $('status').textContent=s.running?(p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+  $('status').textContent=s.running?(p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||authText(s.result.report.devices?.[0]?.auth_preflight)));activeRow=null}
+   if(typeof managedObserveState==='function')managedObserveState(s);
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':authText(s.result.report.devices?.[0]?.auth_preflight))));activeRow=null}
   }else hideReport();
   toggle(s.running)
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
@@ -307,7 +309,7 @@ async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
   if(stopped||at!==epoch)return;
   if(ack.started!==true||!validRunID(ack.run_id))throw Error('Keine eindeutige Startbestätigung erhalten.');
   rows.forEach(r=>r.clearSecret());currentRun=expectedRun=ack.run_id;priorReportID='';activeRow=feedbackRow;
-  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.throughput_only?'Durchsatzmessung läuft':cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
+  hideReport();toggle(true);feedback('Lauf angenommen · '+ack.run_id);$('status').textContent=cfg.latency_only?'Latenzmessung läuft':cfg.throughput_only?'Durchsatzmessung läuft':cfg.auth_only?'Authentifizierungstest läuft':'Lesender Test läuft';$('phase').textContent='Start bestätigt · '+ack.run_id;
  }catch(e){
   if(stopped||at!==epoch)return;
   const rejected=e.httpStatus>=400&&e.httpStatus<500;
