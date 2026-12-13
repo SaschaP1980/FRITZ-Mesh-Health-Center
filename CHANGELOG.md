@@ -5,6 +5,9 @@
 ## [Unreleased] – 2026-12-13
 
 ### Added
+- FMHC-9 / M06: serverseitige beobachtende Health Engine aus begrenzter verifizierter M03-Historie, individuelle gerichtete Median/MAD-Referenzen mit separatem Dreierfenster, Trend-/Persistenz- und Rate-/Signal-Korrelation, abgeleitete Parent-Pfad-Hinweise, Frische-/Vergleichsgrenzen und minimales lokales Dashboard. Keine neuen Netzwerkabfragen, Profil-/History-Schemaänderungen oder Recovery. Experimentelle Parameter, Langzeitkalibrierung offen.
+
+### Added
 - FMHC-8 / M05: konfigurierbares Zertifikatsvertrauen (manuell als Default; automatische Annahme nur nach explizitem Opt-in), geschützte Herkunft und lokale Ereignisse, zielkorrelierte TLS-/Transport-/Auth-Diagnostik, credential-freie Zertifikatsbeobachtung. Exakter TLS-Pin bleibt erforderlich; keine Recovery.
 
 ### Added

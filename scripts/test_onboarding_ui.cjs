@@ -239,6 +239,11 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   fetch=async(path,options)=>{check(path==='/api/managed/trust-policy','policy local request only');const body=JSON.parse(options.body);check(body.policy==='automatic'&&body.confirmed&&body.risk_acknowledged&&body.revision===next,'trust scope and consent');trustPosts++;return reply({...view,trust_policy:'automatic',revision:'9'.repeat(32)})};
   await meshSetTrust('automatic');check(trustPosts===1&&meshView.trust_policy==='automatic','persisted trust reflected');
   check(targetDiagnosticText({error_class:'tls_pin_mismatch'}).includes('Fingerabdruck'),'TLS error not rendered as untested auth');
+  renderHealth({schema_version:1,state:'learning',reason:'insufficient_reference_samples',mode:'active_session',run_id:'health-run',window_records:3,continuity_records:3,devices:[],links:[]});
+  check($('health-status').textContent.includes('Lernphase')&&$('health-status').textContent.includes('Abgeschlossener Monitoringzyklus'),'health learning and active session rendered');
+  renderHealth({schema_version:1,state:'stale',reason:'acquisition_too_old',mode:'historical',run_id:'health-run',window_records:3,continuity_records:3});
+  check($('health-status').textContent.includes('Veraltet')&&$('health-status').textContent.includes('kein Live-Status')&&$('health-details').children.length===0,'stale health does not expose live assessment');
+  renderHealth(null);check($('health-status').textContent.includes('nicht verfügbar')&&$('health-details').children.length===0,'missing health clears prior assessment');
  })()`,context);
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');

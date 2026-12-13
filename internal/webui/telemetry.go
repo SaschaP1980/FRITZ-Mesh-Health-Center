@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
@@ -23,7 +24,11 @@ func (s *Server) recordTelemetry(revision string, r model.Report) {
 	if s.history != nil && revision != "" {
 		// Store owns the write outcome and exposes it in the local status.
 		// A failed local write does not invalidate the current M02 evidence.
-		_ = s.history.Append(batch)
+		if err := s.history.Append(batch); err != nil {
+			s.healthReport = health.Unavailable("history_write_failed", s.monitor.status.IntervalSeconds)
+		} else {
+			s.refreshHealthLocked(s.monitor.status.IntervalSeconds, current.RunID)
+		}
 	}
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
