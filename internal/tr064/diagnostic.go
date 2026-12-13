@@ -15,6 +15,7 @@ var (
 	ErrTLSHandshake   = errors.New("tls_handshake_error")
 	ErrPinInvalid     = errors.New("tls_pin_invalid")
 	ErrPinMismatch    = errors.New("tls_pin_mismatch")
+	ErrTrustStore     = errors.New("trust_store_failed")
 	ErrTimeout        = errors.New("transport_timeout")
 	ErrRefused        = errors.New("tcp_connection_refused")
 	ErrDNS            = errors.New("dns_resolution_error")
@@ -30,7 +31,7 @@ func TransportClass(err error) error {
 	if err == nil {
 		return nil
 	}
-	for _, e := range []error{context.Canceled, ErrTarget, ErrPinInvalid, ErrPinMismatch, ErrTLSCertificate, ErrRedirect} {
+	for _, e := range []error{context.Canceled, ErrTarget, ErrPinInvalid, ErrPinMismatch, ErrTrustStore, ErrTLSCertificate, ErrRedirect} {
 		if errors.Is(err, e) {
 			return e
 		}
@@ -68,7 +69,7 @@ func AccessError(err error) bool {
 	if AuthTerminal(err) && !errors.Is(err, ErrHTTPUnavailable) {
 		return true
 	}
-	for _, e := range []error{ErrTarget, ErrTransport, ErrAuth, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect} {
+	for _, e := range []error{ErrTarget, ErrTransport, ErrAuth, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTrustStore, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -78,7 +79,7 @@ func AccessError(err error) bool {
 
 // Code returns a safe error vocabulary for sanitized reports.
 func Code(err error) string {
-	for _, e := range []error{ErrTarget, ErrTransport, ErrResponse, ErrAuth, ErrDenied, ErrLimit, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect, ErrHTTPClient, ErrHTTPServer, ErrHTTPUnexpected, ErrHTTPUnauthorized, ErrAuthMissing, ErrAuthUnsupported, ErrAuthChallenge, ErrAuthRejected, ErrAuthSuppressed, ErrHTTPForbidden, ErrHTTPUnavailable, ErrSOAPFault, ErrSOAPUnauthorized} {
+	for _, e := range []error{ErrTarget, ErrTransport, ErrResponse, ErrAuth, ErrDenied, ErrLimit, ErrTLSUntrusted, ErrTLSHostname, ErrTLSCertificate, ErrTLSHandshake, ErrPinInvalid, ErrPinMismatch, ErrTrustStore, ErrTimeout, ErrRefused, ErrDNS, ErrRedirect, ErrHTTPClient, ErrHTTPServer, ErrHTTPUnexpected, ErrHTTPUnauthorized, ErrAuthMissing, ErrAuthUnsupported, ErrAuthChallenge, ErrAuthRejected, ErrAuthSuppressed, ErrHTTPForbidden, ErrHTTPUnavailable, ErrSOAPFault, ErrSOAPUnauthorized} {
 		if errors.Is(err, e) {
 			return e.Error()
 		}

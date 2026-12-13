@@ -71,7 +71,7 @@ func (e *Engine) runThroughput(parent context.Context, t Target, r Result, progr
 	}()
 	out.Report.TargetScope.Attempted = 1
 	progress(Progress{0, 1, "throughput_test"})
-	c, err := e.Factory(ctx, t)
+	c, err := e.connect(ctx, t)
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		d.Capabilities = append(d.Capabilities, capability("TR064", "inventory", "auth_transport", d.Reachability, errClass(err)))

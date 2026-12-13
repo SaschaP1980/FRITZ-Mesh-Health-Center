@@ -1,7 +1,9 @@
 'use strict';
 // UI only holds the redacted view; passwords are accepted once on explicit
 // edits and never hydrated from storage or used to build run requests.
-let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[];
+let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[],meshDiagnostics=new Map();
+const trustLabel=d=>({manual:'Unabhängig bestätigt',legacy_manual:'Bisheriger bestätigter Pin',automatic:'Automatisch angenommen (Identität nicht unabhängig bestätigt)',pending_manual:'Unabhängige Bestätigung erforderlich',none:'Kein Pin · reguläre PKI-Prüfung'}[d.trust_origin]||(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung'));
+const targetDiagnosticText=d=>d.error_class?(diagnosticText[d.error_class]||d.error_class):d.auth_outcome?(diagnosticText[d.auth_outcome]||d.auth_outcome):'TR-064: '+(d.transport||'nicht geprüft')+' · Authentifizierung nicht nachgewiesen';
 const managedActive=()=>meshView.state==='ready';
 const meshBusy=()=>running||busy||startPending||monitorActive()||monitorPending||stopped||!token;
 const meshMsg=s=>{$('managed-message').textContent=s};
@@ -43,7 +45,7 @@ function managedToggle(locked){
 async function meshLoad(){
  const v=await(await request('/api/managed')).json();
  if(!['ready','legacy','none','blocked'].includes(v.state))throw Error('Ungültiger Profilstatus');
- meshView=v;meshRender();
+ if(meshView.revision!==v.revision)meshDiagnostics.clear();meshView=v;meshRender();
 }
 async function meshSave(body){
  if(meshBusy()||!managedActive())return false;
@@ -51,7 +53,7 @@ async function meshSave(body){
  try{
   const v=await(await request('/api/managed/edit','POST',body)).json();
   if(v.state!=='ready')throw Error('Ungültige Speicherbestätigung');
-  meshView=v;meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.');return true;
+  meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.');return true;
  }catch(ex){
   meshMsg('Änderung nicht gespeichert. Bisherige Einrichtung bleibt erhalten. '+ex.message);
   if(ex.httpStatus===409)try{await meshLoad()}catch{}
@@ -83,8 +85,8 @@ function meshRender(){
  }
  meshMsg(meshView.devices.length+' Geräte aus geschützter lokaler Einrichtung geladen. Kein automatischer Netzwerktest.');
  for(const [i,d] of meshView.devices.entries()){
-  const card=node('article',undefined,'mesh-card'),actions=node('div',undefined,'actions'),feedback=node('p','Noch kein aktueller Messnachweis','managed-note');
-  card.append(node('h3',meshLabel(d,i)),node('p',i===0?'Mesh Master':'Mesh-Gerät','muted'),node('p',d.endpoint,'muted'),node('p',(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung')+' · '+(d.configured?(d.mode==='shared'?'Standard-Zugang':'Individueller Zugang'):'Kein Zugang hinterlegt'),'managed-note'));
+  const card=node('article',undefined,'mesh-card'),actions=node('div',undefined,'actions'),feedback=node('p',meshDiagnostics.has(d.id)?'Letzter Zielnachweis: '+targetDiagnosticText(meshDiagnostics.get(d.id)):'Noch kein aktueller Messnachweis','managed-note');
+  card.append(node('h3',meshLabel(d,i)),node('p',i===0?'Mesh Master':'Mesh-Gerät','muted'),node('p',d.endpoint,'muted'),node('p',trustLabel(d)+(d.trust_at?' · '+new Date(d.trust_at).toLocaleString('de-DE'):'')+' · '+(d.configured?(d.mode==='shared'?'Standard-Zugang':'Individueller Zugang'):'Kein Zugang hinterlegt'),'managed-note'));
   const o=d.last_observation;
   if(o){const parent=meshView.devices.find(x=>x.id===o.parent_id);card.append(node('p',o.model+' · FRITZ!OS '+o.firmware,'managed-note'),node('p','Letzte Discovery: '+new Date(o.observed_at).toLocaleString('de-DE')+' · '+(parent?'Uplink '+o.uplink+' über '+meshLabel(parent,meshView.devices.indexOf(parent))+' (abgeleitet)':o.role==='master'?'Mesh Master':'Parent nicht eindeutig'),'managed-note'))}
   const fb={setRunFeedback:m=>{feedback.textContent=m;meshMsg(m)}};
@@ -103,7 +105,14 @@ function meshRenderDevice(d,i){
  const mode=meshSelect('Zugangsdaten',[['shared','Standard'],['override','Individuell'],['none','Ohne Zugangsdaten']],d.mode);
  const user=meshField('Individueller Benutzername (nur bei Änderung)'),pass=meshField('Individuelles Kennwort (nur bei Änderung)','','password');
  const cert=meshField('Einzelnes Zertifikat importieren','','file');cert.input.accept='.cer,.crt,.der,.pem';
- const trust=node('p','Pins werden bei jeder Verbindung erneut geprüft. Bei Änderung des Endpunkts werden Pin und Zugangsdatenzuordnung verworfen.','managed-note wide');
+ const trust=node('p','Pins werden bei jeder Verbindung erneut geprüft. Bei Änderung des Endpunkts werden Pin und Zugangsdatenzuordnung verworfen. '+trustLabel(d),'managed-note wide');
+ const observed=node('p','','managed-note wide');
+ const observe=meshButton('Angebotenes TR-064-Zertifikat auslesen',async()=>{
+  if(meshBusy()||ep.input.value.trim()!==d.endpoint||!isHTTPS(d.endpoint))return;
+  if(!confirm('Zertifikat dieses gespeicherten HTTPS-Endpunkts ohne Zugangsdaten auslesen? Die Beobachtung bestätigt nicht die Identität.'))return;
+  setBusy(true);
+  try{const info=await(await request('/api/observe-certificate','POST',{confirmed:true,endpoint:d.endpoint})).json();if(info.trust!=='unverified'||!info.fingerprint)throw Error(diagnosticText[info.error_class]||info.error_class||'Keine Beobachtung');observed.textContent='Angeboten (nicht verifiziert): '+info.fingerprint+' · gültig bis '+new Date(info.not_after).toLocaleString('de-DE');}catch(ex){observed.textContent='Zertifikat nicht ausgelesen: '+ex.message}finally{setBusy(false)}
+ });
  cert.input.addEventListener('change',async()=>{
   const selected=cert.input.files?.[0];cert.input.value='';
   if(!selected||meshBusy())return;
@@ -114,14 +123,22 @@ function meshRenderDevice(d,i){
   if(meshBusy())return;
   const endpoint=ep.input.value.trim(),changed=endpoint!==d.endpoint,fp=pin.input.value.trim();
   if(changed&&!confirm('Endpunkt ändern? Bisheriger Pin, individuelle Zugangsdaten und Zugangsdatenzuordnung werden verworfen. Danach neu zuordnen.'))return;
-  if(!changed&&fp!==d.fingerprint&&!confirm(fp?'Bestätige diesen Fingerprint nur, wenn er unabhängig für genau dieses Gerät geprüft wurde: '+endpoint+' · '+fp:'Pin entfernen? Künftig wird ausschließlich die reguläre PKI-Prüfung verwendet.'))return;
-  const edits=meshEdits(),e=edits[i];e.name=name.input.value.trim();e.endpoint=endpoint;e.fingerprint=changed?'':fp;e.mode=changed?'none':mode.input.value;e.trust=!changed&&fp!==d.fingerprint&&!!fp;
+  const reconfirm=!changed&&!!fp&&(d.trust_origin==='pending_manual'||d.trust_origin==='automatic');
+  if(!changed&&(fp!==d.fingerprint||reconfirm)&&!confirm(fp?'Bestätige diesen Fingerprint nur, wenn er unabhängig für genau dieses Gerät geprüft wurde: '+endpoint+' · '+fp:'Pin entfernen? Künftig wird ausschließlich die reguläre PKI-Prüfung verwendet.'))return;
+  const edits=meshEdits(),e=edits[i];e.name=name.input.value.trim();e.endpoint=endpoint;e.fingerprint=changed?'':fp;e.mode=changed?'none':mode.input.value;e.trust=!changed&&!!fp&&(fp!==d.fingerprint||reconfirm);
   if(!changed&&e.mode==='override'&&(user.input.value||pass.input.value))e.override={username:user.input.value,password:pass.input.value};
   if(await meshSave(meshEditBody(edits))){user.input.value='';pass.input.value=''}
  },false);
  const actions=node('div',undefined,'actions');actions.append(apply);
  if(i>0)actions.append(meshButton('Gerät entfernen',async()=>{if(!meshBusy()&&confirm('Dieses Gerät nur aus der lokalen Einrichtung entfernen?'))await meshSave(meshEditBody(meshEdits().filter(x=>x.id!==d.id)))}));
- body.append(name.l,ep.l,mode.l,user.l,pass.l,pin.l,cert.l,trust,actions);detail.append(head,body);$('managed-device-editor').append(detail)
+ body.append(name.l,ep.l,mode.l,user.l,pass.l,pin.l,cert.l,trust,observe,observed,actions);detail.append(head,body);$('managed-device-editor').append(detail)
+}
+async function meshSetTrust(policy){
+ if(meshBusy()||!managedActive()||policy===(meshView.trust_policy||'manual'))return;
+ const automatic=policy==='automatic';
+ if(!confirm(automatic?'Automatische Zertifikatsannahme aktivieren? Neue und geänderte Zertifikate gespeicherter HTTPS-Geräte werden ohne unabhängige Identitätsprüfung akzeptiert. Ein Angreifer im Heimnetz könnte Zugangsdaten abfangen. HTTPS und exakter Pin-Abgleich bleiben aktiv.':'Manuelle Bestätigung wieder aktivieren? Automatisch akzeptierte Pins müssen unabhängig erneut bestätigt werden.'))return;
+ setBusy(true);
+ try{const v=await(await request('/api/managed/trust-policy','POST',{confirmed:true,revision:meshView.revision,policy,risk_acknowledged:automatic})).json();if(v.state!=='ready'||v.trust_policy!==policy)throw Error('Keine eindeutige Speicherbestätigung');meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Vertrauenspolitik lokal gespeichert. Keine Geräteabfrage gestartet.')}catch(ex){meshMsg('Vertrauenspolitik nicht gespeichert: '+ex.message)}finally{setBusy(false)}
 }
 function meshRenderSettings(){
  const username=meshField('Standard-Benutzername',meshView.common_username||''),password=meshField('Neues Standard-Kennwort','','password'),el=$('managed-credential-editor');
@@ -142,12 +159,16 @@ function meshRenderSettings(){
  const host=meshSelect('Messstandort',[['','Unbekannt'],...meshView.devices.map((d,i)=>[d.id,meshLabel(d,i)])],meshView.source_id||'');
  const medium=meshSelect('Anbindung',[['unknown','Unbekannt'],['LAN','LAN-Kabel'],['WLAN','WLAN']],meshView.medium||'unknown');
  const probe=node('input');probe.type='checkbox';probe.checked=meshView.probe;const l=node('label',undefined,'check');l.append(probe,node('span','Begrenzte ICMP-Messungen bei Discovery'));
+ const policy=meshSelect('Zertifikatsvertrauen',[['manual','Manuelle unabhängige Bestätigung (Standard)'],['automatic','Automatische Annahme neuer und geänderter Zertifikate']],meshView.trust_policy||'manual');
+ el.append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
+ const events=meshView.trust_events||[];
+ if(events.length){const names={policy_automatic:'Automatik aktiviert',policy_manual:'Manuell aktiviert',manual_confirmed:'Unabhängig bestätigt',automatic_accepted:'Automatisch angenommen',automatic_changed:'Automatisch geändert',manual_required:'Erneute Bestätigung erforderlich'};el.append(node('h3','Lokale Vertrauenshistorie'));for(const e of events.slice().reverse()){const d=meshView.devices.find(x=>x.id===e.device_id);el.append(node('p',new Date(e.at).toLocaleString('de-DE')+' · '+(d?meshLabel(d,meshView.devices.indexOf(d))+' · ':'')+(names[e.action]||e.action),'managed-note'))}}
  $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false),node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
 }
 async function meshForget(){
  if(meshBusy()||!managedActive()||!confirm('V2-Einrichtung einschließlich gespeicherter Kennwörter und Pins lokal entfernen? Ein früheres V1-Profil bleibt unverändert. FRITZ!-Geräte werden nicht verändert.'))return;
  setBusy(true);
- try{await request('/api/managed/forget','POST',{confirmed:true,revision:meshView.revision});meshView={state:'loading'};await meshLoad();meshNav('dashboard');meshMsg('V2-Einrichtung entfernt. Kein Gerät verändert.')}catch(ex){meshMsg('Entfernen fehlgeschlagen: '+ex.message)}finally{setBusy(false)}
+ try{await request('/api/managed/forget','POST',{confirmed:true,revision:meshView.revision});meshView={state:'loading'};meshDiagnostics.clear();await meshLoad();meshNav('dashboard');meshMsg('V2-Einrichtung entfernt. Kein Gerät verändert.')}catch(ex){meshMsg('Entfernen fehlgeschlagen: '+ex.message)}finally{setBusy(false)}
 }
 function meshAddForm(){
  if(meshBusy()||!managedActive())return;
@@ -222,9 +243,10 @@ async function meshBatch(files){
 }
 let lastObservationRun='';
 function managedObserveState(s){
- if(!managedActive()||!s.inventory_update||lastObservationRun===s.run_id)return;
+ if(!managedActive()||(!s.inventory_update&&!s.target_diagnostics?.length)||lastObservationRun===s.run_id)return;
  lastObservationRun=s.run_id;
- if(s.inventory_update==='saved'&&s.managed_view?.revision===meshView.revision){meshView=s.managed_view;meshRender();meshMsg('Historische Mesh-Topologie geschützt aktualisiert. Kein Live-Status.')}else if(s.inventory_update==='not_saved')meshMsg('Messbericht vorhanden, Topologie konnte nicht gespeichert werden.');
+ for(const d of s.target_diagnostics||[])meshDiagnostics.set(d.device_id,d);
+ if(s.inventory_update==='trust_saved'&&s.managed_view?.state==='ready'){meshView=s.managed_view;meshRender();meshMsg('Zertifikatsvertrauen lokal aktualisiert. Automatisch angenommene Pins sind nicht unabhängig verifiziert.')}else if(s.inventory_update==='saved'&&s.managed_view?.revision===meshView.revision){meshView=s.managed_view;meshRender();meshMsg('Historische Mesh-Topologie geschützt aktualisiert. Kein Live-Status.')}else if(s.inventory_update==='not_saved')meshMsg('Messbericht vorhanden, Topologie konnte nicht gespeichert werden.');else if(s.target_diagnostics?.length)meshRender();
 }
 function managedResult(result){
  meshResult=result;

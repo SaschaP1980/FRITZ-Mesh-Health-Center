@@ -14,6 +14,7 @@ import (
 type monitorStatus struct {
 	Active          bool          `json:"active"`
 	SessionID       string        `json:"session_id,omitempty"`
+	ProfileRevision string        `json:"profile_revision,omitempty"`
 	Phase           string        `json:"phase"`
 	IntervalSeconds int           `json:"interval_seconds"`
 	ProbeEnabled    bool          `json:"probe_enabled"`
@@ -139,7 +140,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	s.monitor = monitorSession{
-		status: monitorStatus{Active: true, SessionID: id, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
+		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
 		cancel: cancel,
 		done:   done,
 	}
@@ -205,6 +206,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.Phase, v.Reason, v.NextAt = "collecting", "", nil
 		v.LastErrorClass = ""
 		v.LastRunID, v.LastStartedAt = id, &at
+		before := req.Revision
+		s.attachManagedTrust(&cfg, p, &req.Revision)
 		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
 		s.mu.Unlock()
 
@@ -221,6 +224,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
 		s.recordTelemetry(req.Revision, result.Report)
+		v.ProfileRevision = req.Revision
+		s.publishTrustView(before, req.Revision)
+		s.publishDiagnostics(req.Revision, cfg, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
 		for _, attempt := range result.Report.TargetAttempts {
 			if attempt.ErrorClass != "" {
@@ -295,7 +301,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 // A transient transport outage instead records a gap and waits the full interval.
 func terminalMonitorError(code string) bool {
 	switch code {
-	case "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_pin_invalid", "tls_pin_mismatch",
+	case "tls_untrusted_root", "tls_hostname_mismatch", "tls_certificate_invalid", "tls_pin_invalid", "tls_pin_mismatch", "trust_store_failed",
 		"authentication_required_or_rejected", "http_unauthorized", "auth_credentials_missing", "auth_challenge_unsupported",
 		"auth_challenge_invalid", "auth_digest_rejected", "auth_retry_suppressed", "http_forbidden", "soap_not_authorized",
 		"target_not_approved", "identity_conflict", "action_not_allowlisted", "http_redirect_denied":

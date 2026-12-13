@@ -5,6 +5,9 @@
 ## [Unreleased] – 2026-12-13
 
 ### Added
+- FMHC-8 / M05: konfigurierbares Zertifikatsvertrauen (manuell als Default; automatische Annahme nur nach explizitem Opt-in), geschützte Herkunft und lokale Ereignisse, zielkorrelierte TLS-/Transport-/Auth-Diagnostik, credential-freie Zertifikatsbeobachtung. Exakter TLS-Pin bleibt erforderlich; keine Recovery.
+
+### Added
 - FMHC-7 / M04: explizit gestartetes, serverseitiges Monitoring mit konfigurierbarer Zykluspause, Stop/Shutdown-Cancellation, exklusivem Run-Owner, Historienintegration und optionalem rotierendem ICMP-Nachweis. Kein Autostart, Health oder Recovery.
 
 ### Changed

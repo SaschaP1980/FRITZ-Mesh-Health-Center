@@ -63,7 +63,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		return
 	}
 	out.Report.TargetScope.Attempted = 1
-	c, err := e.Factory(ctx, t)
+	c, err := e.connect(ctx, t)
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		attempt.TR064Status = d.Reachability

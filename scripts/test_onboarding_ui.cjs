@@ -232,6 +232,13 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   fetch=async()=>reply('failed',400);
   const bad=meshEdits();bad[0].name='Nicht gespeichert';
   check(!await meshSave(meshEditBody(bad))&&meshView.devices[0].name==='Neu','failed persistence leaves prior view');
+  let trustPosts=0;confirm=()=>false;
+  fetch=async()=>{trustPosts++;throw Error('declined trust must not send')};
+  await meshSetTrust('automatic');check(trustPosts===0,'automatic trust requires explicit consent');
+  confirm=()=>true;
+  fetch=async(path,options)=>{check(path==='/api/managed/trust-policy','policy local request only');const body=JSON.parse(options.body);check(body.policy==='automatic'&&body.confirmed&&body.risk_acknowledged&&body.revision===next,'trust scope and consent');trustPosts++;return reply({...view,trust_policy:'automatic',revision:'9'.repeat(32)})};
+  await meshSetTrust('automatic');check(trustPosts===1&&meshView.trust_policy==='automatic','persisted trust reflected');
+  check(targetDiagnosticText({error_class:'tls_pin_mismatch'}).includes('Fingerabdruck'),'TLS error not rendered as untested auth');
  })()`,context);
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
