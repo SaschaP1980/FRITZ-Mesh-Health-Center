@@ -9,7 +9,7 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header><div class="brand"><div class="logo" aria-hidden="true">F</div><div><div class="eyebrow">FRITZ!Mesh Health Center</div><h1>Capability Explorer</h1></div></div><div class="pill">Phase 0 · Read-only</div></header>
+<header><div class="brand"><div class="logo" aria-hidden="true">F</div><div><div class="eyebrow">FRITZ!Mesh Health Center</div><h1>Capability Explorer</h1></div></div><div class="pill">Monitoring · Read-only</div></header>
 <main>
 <nav class="main-nav" aria-label="Arbeitsbereiche">
 <button class="nav-tab" id="nav-dashboard" type="button" aria-current="page">Dashboard</button>
@@ -20,8 +20,9 @@
 <div id="managed-message" class="hint" role="status">Lokale Einrichtung wird geladen …</div>
 <section id="managed-dashboard" class="panel">
 <div class="section-title"><div><div class="eyebrow">Mein FRITZ!Mesh</div><h2>Dashboard</h2></div><div class="actions"><button id="managed-refresh" class="secondary" disabled>Einrichtung aktualisieren</button><button id="managed-discover" class="secondary" disabled>Discovery starten</button><button id="managed-telemetry" disabled>Mesh-Telemetrie abrufen</button></div></div>
-<p class="muted">Gespeichertes Inventar, kein Live-Health-Status. Mesh-Telemetrie liest nur den Master; keine Einzelgerätetests. Messungen starten nur durch deine Auswahl.</p>
+<p class="muted">Gespeichertes Inventar, kein Live-Health-Status. Mesh-Telemetrie liest nur den Master. Automatische Abrufe erst nach ausdrücklich gestartetem Monitoring.</p>
 <p id="managed-provider" class="muted"></p><div id="managed-setup"></div><div id="managed-cards" class="device-grid"></div>
+<div class="hint"><h3>Monitoring</h3><p id="monitor-status" role="status">Monitoringstatus wird geladen …</p><p id="monitor-times" class="muted"></p><p id="monitor-probe-status" class="muted"></p><label class="managed-field">Pause zwischen zwei abgeschlossenen Zyklen (Minuten, 1–60)<input id="monitor-interval" type="number" min="1" max="60" step="1" value="5" disabled></label><label class="check"><input id="monitor-probe" type="checkbox" disabled> Zusätzlich einen Repeater je erfolgreichem Zyklus per ICMP prüfen (10 kleine Pakete, rotierend)</label><div class="actions"><button id="monitor-start" disabled>Monitoring starten</button><button id="monitor-stop" class="secondary" disabled>Monitoring stoppen</button></div><p id="monitor-feedback" role="status"></p><p class="muted">Erster Abruf sofort, danach Pause ab Zyklusende. Während der Überwachung sind andere Messläufe und Änderungen der Einrichtung gesperrt. Browser darf geschlossen werden; nach Neustart der Anwendung bleibt Monitoring gestoppt. ICMP-Nachweis und Sitzungszähler nur im RAM. Keine Health-Bewertung, keine Recovery oder Durchsatzmessung.</p></div>
 <div class="hint"><h3>Lokale Messdatenhistorie</h3><p id="history-status" role="status">Speicherstatus wird geladen …</p><p id="history-range" class="muted"></p><p class="muted">Nur normalisierte Messdaten und Ereignisse, keine Zugangsdaten oder Rohdiagnosen. Historie bleibt bei einem Neustart erhalten. Aufbewahrung: maximal 30 Tage, 10.000 Läufe oder 128 MiB komprimiert; älteste Einträge werden zuerst entfernt. Beim Zurücksetzen der Einrichtung bleibt die getrennte Historie erhalten.</p><button id="history-export" class="secondary" disabled>Historie exportieren (letzte 20 Läufe, max. 8 MiB)</button></div>
 </section>
 <section id="managed-inventory" class="panel hidden"><div class="section-title"><div><div class="eyebrow">Inventar</div><h2>Mesh-Management</h2></div><button id="managed-add" disabled>+ Gerät hinzufügen</button></div>

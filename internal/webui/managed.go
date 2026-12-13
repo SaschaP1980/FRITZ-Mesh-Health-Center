@@ -408,7 +408,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if s.state.Running || s.stopping || s.observing {
+	if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
 		http.Error(w, "run_busy", 409)
 		return
 	}

@@ -199,6 +199,25 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('3 Datensätze'),'history export after restart without run');
   fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
   await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
+  const stoppedMonitor={active:false,phase:'stopped',cycles:0,available:0,unavailable:0,interval_seconds:0};
+  const monitorID='8'.repeat(32);
+  let currentMonitor=stoppedMonitor,monitorPosts=0;
+  fetch=async(path,options)=>{
+   if(path==='/api/monitor/start'){
+    const cfg=JSON.parse(options.body);check(cfg.confirmed&&cfg.revision===rev&&cfg.interval_seconds===60&&!cfg.probe&&!('targets' in cfg),'monitor explicit scope and interval');monitorPosts++;
+    currentMonitor={active:true,phase:'waiting',session_id:monitorID,cycles:1,available:1,unavailable:0,interval_seconds:60};return reply(currentMonitor);
+   }
+   if(path==='/api/monitor/stop'){
+    check(JSON.parse(options.body).session_id===monitorID,'session-correlated stop');monitorPosts++;currentMonitor={...currentMonitor,active:false,phase:'stopped'};return reply(currentMonitor);
+   }
+   check(path==='/api/status','monitor UI status reads only');return reply({running:false,run_id:'',history,monitor:currentMonitor});
+  };
+  await poll();check(!$('monitor-start').disabled&&$('monitor-stop').disabled&&monitorPosts===0,'monitor starts only explicitly');
+  $('monitor-interval').value='1';confirm=()=>false;await $('monitor-start').onclick();check(monitorPosts===0,'declined monitoring performs no write');
+  confirm=()=>true;await $('monitor-start').onclick();
+  check(monitorPosts===1&&$('monitor-start').disabled&&!$('monitor-stop').disabled&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
+  await $('monitor-stop').onclick();
+  check(monitorPosts===2&&!$('monitor-start').disabled&&$('monitor-stop').disabled&&!$('managed-telemetry').disabled,'stop releases controls');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
