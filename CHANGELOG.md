@@ -5,6 +5,7 @@
 ## [Unreleased] – 2026-12-11
 
 ### Added
+- CP-17: persistentes DPAPI-v2-Mesh-Inventar, einmalige V1-Übernahme, automatisches Laden, Standard-/individuelle Zugangsdaten serverseitig, Dashboard/Inventar/Diagnose/Einstellungen, eindeutige Mehrfach-Zertifikatszuordnung nach Bestätigung, direkte Messaktionen.
 - CP-16: separat bestätigter begrenzter TCP-Durchsatzversuch, authentifizierte Endpoint-Vorprüfung, Sender-/aggregierte Empfängerevidenz, keine Aktivierung oder Counter-Reset, kein automatischer Lasttest; reale Kompatibilität offen.
 - CP-15: direkter Read-only-Start ohne globalen Bestätigungshaken und Auth-Test-Modal; zielbezogenes Startfeedback, sichere Validierungsfehler, serverseitige Lauf-ID für Bestätigung/Status/Ergebnis/Abbruch/Export, Schutz vor verspäteter Statusantwort und Erhalt der Eingaben bei Ablehnung. Separate Vertrauens- und Profilbestätigungen bleiben erhalten.
 - CP-14: gezielte Authentifizierungsvorprüfung, HTTP/Digest-/SOAP-Klassifikation, unterdrückte geschützte Reads nach terminaler Ablehnung, Einzelgerätetest und bereinigte Authentifizierungsevidenz in UI/JSON/Markdown. Keine neuen Geräteaktionen.

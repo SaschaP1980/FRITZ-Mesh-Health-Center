@@ -5,13 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FMHC · Capability Explorer</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/managed.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
 <header><div class="brand"><div class="logo" aria-hidden="true">F</div><div><div class="eyebrow">FRITZ!Mesh Health Center</div><h1>Capability Explorer</h1></div></div><div class="pill">Phase 0 · Read-only</div></header>
 <main>
-<section class="intro"><div><div class="eyebrow">Lokale Netzwerkdiagnose</div><h2>Fähigkeiten deines Mesh ermitteln.</h2><p>Untersuche die verfügbaren Schnittstellen, Topologie und Telemetrie deiner Geräte. Es werden keine Einstellungen verändert, keine Dienste aktiviert und keine Neustarts ausgelöst.</p></div><div class="intro-side"><strong>Nur lokal</strong><span>Keine Cloud-Verbindung</span><strong>Discovery ohne Lasttest</strong><span>Aktiver TCP-Test nur separat bestätigt</span></div></section>
-<section class="panel"><div class="section-title"><div><div class="eyebrow">01 · Ziele</div><h2>Geräte und Zugang</h2></div><button id="add" class="secondary">+ Gerät hinzufügen</button></div>
+<nav class="main-nav" aria-label="Arbeitsbereiche">
+<button class="nav-tab" id="nav-dashboard" type="button" aria-current="page">Dashboard</button>
+<button class="nav-tab" id="nav-inventory" type="button">Mesh-Management</button>
+<button class="nav-tab" id="nav-diagnostics" type="button">Diagnose &amp; Messungen</button>
+<button class="nav-tab" id="nav-settings" type="button">Einstellungen</button>
+</nav>
+<div id="managed-message" class="hint" role="status">Lokale Einrichtung wird geladen …</div>
+<section id="managed-dashboard" class="panel">
+<div class="section-title"><div><div class="eyebrow">Mein FRITZ!Mesh</div><h2>Dashboard</h2></div><button id="managed-discover" disabled>Discovery starten</button></div>
+<p class="muted">Gespeichertes Inventar, kein Live-Health-Status. Messungen starten nur durch deine Auswahl.</p>
+<div id="managed-setup"></div><div id="managed-cards" class="device-grid"></div>
+</section>
+<section id="managed-inventory" class="panel hidden"><div class="section-title"><div><div class="eyebrow">Inventar</div><h2>Mesh-Management</h2></div><button id="managed-add" disabled>+ Gerät hinzufügen</button></div>
+<p class="muted">Das erste Gerät ist der Mesh Master. Bestätigte Änderungen werden direkt lokal gespeichert. Ein geänderter Endpunkt verliert die bisherigen Zugangsdatenzuordnung und den Pin.</p>
+<div id="managed-device-editor"></div>
+<h3>Zertifikate gesammelt importieren</h3><p class="muted">Wähle die unabhängig aus den vertrauenswürdigen Geräteoberflächen exportierten Zertifikate. FMHC gleicht sie mit den angebotenen Fingerprints der gespeicherten HTTPS-Ziele ab, ohne Zugangsdaten zu übertragen. Nur eindeutige Treffer können nach deiner Bestätigung übernommen werden.</p>
+<label class="managed-field">Zertifikatsdateien (DER / PEM, max. 32 KiB je Datei)<input id="managed-certs" type="file" multiple accept=".cer,.crt,.der,.pem" disabled></label>
+<div id="managed-cert-result"></div>
+</section>
+<section id="managed-settings" class="panel hidden"><div class="eyebrow">Lokal geschützt</div><h2>Einstellungen</h2>
+<p class="muted">Gemeinsame Zugangsdaten werden serverseitig bereitgestellt. Individuelle Kennwörter können je Gerät abweichen. Bestehende Kennwörter werden nicht in den Browser zurückgeladen.</p>
+<div id="managed-credential-editor"></div><div id="managed-measurement-editor"></div>
+</section>
+<section id="legacy-intro" class="intro hidden"><div><div class="eyebrow">Lokale Netzwerkdiagnose</div><h2>Fähigkeiten deines Mesh ermitteln.</h2><p>Untersuche die verfügbaren Schnittstellen, Topologie und Telemetrie deiner Geräte. Es werden keine Einstellungen verändert, keine Dienste aktiviert und keine Neustarts ausgelöst.</p></div><div class="intro-side"><strong>Nur lokal</strong><span>Keine Cloud-Verbindung</span><strong>Discovery ohne Lasttest</strong><span>Aktiver TCP-Test nur separat bestätigt</span></div></section>
+<section id="legacy-setup" class="panel hidden"><div class="section-title"><div><div class="eyebrow">01 · Ziele</div><h2>Geräte und Zugang</h2></div><button id="add" class="secondary">+ Gerät hinzufügen</button></div>
 <p class="muted">Das erste Gerät ist der von dir bestätigte Mesh Master. Weitere Geräte werden erst nach ausdrücklicher Aufnahme in diese Liste abgefragt. Für jedes Gerät sind eigene Zugangsdaten möglich. Mit „Authentifizierung testen“ prüfst du ausschließlich ein ausgewähltes HTTPS-Ziel, ohne vollständige Discovery oder ICMP. „Durchsatz messen“ erzeugt separat bestätigten, begrenzten TCP-Testverkehr zu einem bereits aktivierten lokalen Messdienst. Nicht während wichtiger Videoanrufe oder Streams starten.</p>
 <div id="targets"></div>
 <div class="actions"><button id="share-credentials" class="secondary">Master-Zugangsdaten übernehmen</button></div>
@@ -25,7 +49,7 @@
 <p class="muted">Mit „Discovery starten“ oder „Authentifizierung testen“ autorisierst du den jeweiligen lesenden Lauf für deine eigenen lokalen Geräte. Vertrauens- und Speicherentscheidungen bleiben separat.</p>
 <div class="actions"><button id="start" disabled>Discovery starten</button><button id="cancel" class="secondary" disabled>Abbrechen</button><button id="exit" class="secondary">Anwendung beenden</button></div>
 <p id="start-feedback" role="status" class="hint"></p><div id="error" role="alert" class="error"></div></section>
-<section class="panel" aria-live="polite"><div class="section-title"><div><div class="eyebrow">02 · Laufstatus</div><h2 id="status">Bereit</h2></div><span id="counter" class="pill">0 / 0</span></div><progress id="progress" max="1" value="0"></progress><p id="phase" class="muted">Noch kein Lauf gestartet.</p></section>
+<section id="run-panel" class="panel" aria-live="polite"><div class="section-title"><div><div class="eyebrow">02 · Laufstatus</div><h2 id="status">Bereit</h2></div><span id="counter" class="pill">0 / 0</span></div><progress id="progress" max="1" value="0"></progress><p id="phase" class="muted">Noch kein Lauf gestartet.</p><div class="actions"><button id="managed-cancel" class="secondary" disabled>Abbrechen</button><button id="managed-exit" class="secondary">Anwendung beenden</button><button id="managed-show-results" class="secondary" disabled>Ergebnis anzeigen</button></div></section>
 <section id="results" class="panel hidden"><div class="section-title"><div><div class="eyebrow">03 · Ergebnisse</div><h2 id="result-title">Capability-Matrix</h2></div><span id="run-status" class="pill"></span></div><p id="result-context" class="muted"></p><p class="muted">Advertised bedeutet nur angeboten; verified_read bedeutet lesend abgerufen. Unbekannte Daten sind nicht gleich null oder gesund.</p>
 <div id="summary" class="stats"></div><h3>Authentifizierung</h3><p class="muted">Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.</p><div id="auth-summary"></div><h3>Zielversuche</h3><p class="muted">Eine Zuordnung nur über die Snapshot-Adresse ist kein Identitätsnachweis. Die Versuchs-ID bleibt von der Kandidaten-ID getrennt.</p><div id="attempts"></div><p id="vantage-result" class="muted"></p><h3>Mesh-Verbindungen</h3><p class="muted">TX und RX aus Sicht des jeweiligen Geräts; einzelne Link-IDs bleiben getrennt. Linkraten sind keine Nutzdatenrate.</p><div id="links"></div><h3>Funkzuordnung und logische Schnittstellen</h3><p class="muted">Gemeldete Radio-IDs gruppieren Schnittstellen. Sie sind kein Nachweis der Anzahl physischer Funkmodule.</p><div id="radios"></div><h3>Mesh-Geräte und Topologie</h3><div id="devices"></div>
 <h3>Erkannte lokale Zielkandidaten</h3><p class="muted">Diese Adressen werden nur lokal angezeigt. Übernimm zusätzliche Geräte einzeln oder gemeinsam. Sie werden erst durch die ausdrückliche Startaktion untersucht.</p><div id="candidates"></div>

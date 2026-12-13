@@ -108,8 +108,11 @@ function toggle(v){running=v;const locked=v||busy||startPending||stopped||!token
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=locked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials','save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=locked;
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=locked;
+ if(typeof managedToggle==='function')managedToggle(locked);
 }
 const startErrors={
+ managed_credentials_missing:'Gespeicherte Zugangsdaten fehlen. Bitte unter Einstellungen ergänzen.',
+ managed_stale:'Einrichtung wurde geändert. Bitte neu laden.',
  confirm_own_network_and_targets:'Mindestens ein eigenes Ziel muss ausgewählt sein.',
  throughput_requires_confirmed_https_target:'Durchsatzmessung benötigt eine separate Bestätigung, genau ein HTTPS-Ziel und vollständige Zugangsdaten.',
  auth_test_requires_one_https_target:'Der Authentifizierungstest erfordert genau ein HTTPS-Ziel ohne ICMP.',
@@ -126,7 +129,7 @@ async function request(path,method='GET',body,runID=''){
  const r=await fetch(path,options);
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
-  if(path==='/api/start'||path==='/api/throughput'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
+  if(path==='/api/start'||path==='/api/throughput'||path==='/api/managed/start'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
   const ex=Error(message);ex.httpStatus=r.status;throw ex
  }
  return r;
@@ -218,6 +221,7 @@ function render(result){
  $('candidates').replaceChildren();
  const masterIDs=new Set(ds.filter(d=>d.role==='master').map(d=>d.id));
  const candidates=(result.candidates||[]).filter(c=>!masterIDs.has(c.id));
+ if(typeof managedActive==='function'&&managedActive()){managedCandidateRender(candidates)}else{
  if(candidates.length){
   const all=node('button','Alle erkannten Mesh-Geräte übernehmen','secondary');
   all.onclick=()=>{if(!running&&!busy){const count=candidates.filter(c=>addCandidate(c)).length;err(count?count+' zusätzliche Ziele übernommen. Zertifikate individuell prüfen.':'Keine weiteren eindeutigen Ziele hinzuzufügen.');toggle(false)}};
@@ -225,6 +229,7 @@ function render(result){
  }
  for(const c of candidates){const row=node('div',undefined,'candidate'),label=node('span',c.model+' · '+c.address+' · '+c.id),b=node('button','Zur Zielliste','secondary');b.onclick=()=>{if(!running&&!busy){if(addCandidate(c))$('targets').lastElementChild.scrollIntoView({block:'center',behavior:'smooth'});else err('Ziel bereits vorhanden oder Zielliste voll.')}};row.append(label,b);$('candidates').append(row)}
  if(!candidates.length)$('candidates').append(node('p','Keine zusätzlichen eindeutigen lokalen Kandidaten gefunden. Manuelle Ziele sind möglich.','muted'));
+ }
  const modelLabels=new Map(ds.map(d=>[d.id,d.model]));
  $('attempts').replaceChildren(table(['Ziel-Nr.','Mesh-Kandidat','Versuchs-ID','Identitätsevidenz','TR-064-Beschreibung','Fehler','ICMP'],(r.target_attempts||[]).map(a=>[a.index,a.candidate_id?(modelLabels.get(a.candidate_id)||'')+' · '+a.candidate_id:'—',a.device_id,a.identity_evidence,a.tr064_status,a.error_class,a.probe_status])));
  const mc=r.measurement_context||{};
@@ -233,6 +238,7 @@ function render(result){
  const fmt=v=>typeof v==='number'?v.toFixed(2):'—';
  $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
  $('limits').replaceChildren(...(r.limitations||[]).map(l=>node('li',l)));
+ if(typeof managedResult==='function')managedResult(result);
 }
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
@@ -287,7 +293,7 @@ $('delete-profile').onclick=async()=>{
  if(running||busy||!confirm('Nur die lokal gespeicherte Einrichtung löschen? Geräte bleiben unverändert.'))return;
  setBusy(true);try{await request('/api/profile/delete','POST',{confirmed:true});err('Lokales Profil gelöscht. Aktuelle Zielliste bleibt erhalten.')}catch(e){err(e.message)}finally{setBusy(false)}
 };
-async function startRun(cfg,rows,feedbackRow=null){
+async function startRun(cfg,rows,feedbackRow=null,managedRequest=null){
  if(running||busy||startPending||stopped||!token||!cfg.confirmed)return;
  const feedback=msg=>{$('start-feedback').textContent=msg;if(feedbackRow)feedbackRow.setRunFeedback(msg)};
  const incomplete=cfg.targets.findIndex(t=>!!t.username!==!!t.password);
@@ -297,7 +303,7 @@ async function startRun(cfg,rows,feedbackRow=null){
  if(lastRun){$('result-context').textContent='Vorheriger Bericht · neuer Start wird geprüft · '+lastRun;$('export-context').textContent=$('result-context').textContent}
  err('');setBusy(true);feedback('Start wird geprüft …');$('status').textContent='Start wird geprüft';
  try{
-  const ack=await(await request(cfg.throughput_only?'/api/throughput':'/api/start','POST',cfg)).json();
+  const ack=await(await request(managedRequest?'/api/managed/start':cfg.throughput_only?'/api/throughput':'/api/start','POST',managedRequest||cfg)).json();
   if(stopped||at!==epoch)return;
   if(ack.started!==true||!validRunID(ack.run_id))throw Error('Keine eindeutige Startbestätigung erhalten.');
   rows.forEach(r=>r.clearSecret());currentRun=expectedRun=ack.run_id;priorReportID='';activeRow=feedbackRow;
@@ -321,4 +327,4 @@ $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{token=(await(await request('/api/session')).json()).token;toggle(false);await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{token=(await(await request('/api/session')).json()).token;toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
