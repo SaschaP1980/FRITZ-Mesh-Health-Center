@@ -15,7 +15,7 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-M03 [FMHC-5](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/5) und PAL [FMHC-6](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/6) integriert, Merge-CI und native Abnahme PASS, geschlossen. Aktives M04-Issue [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) aus Epic #2, dessen Ledger bestimmt den nächsten verifizierten Arbeitsschritt. M05 nicht autorisiert.
+M01–M05 und PAL integriert und qualifiziert; die native M05-Abnahme 10/10 + 13/13 und exakte Merge-CI 4/4 sind PASS. Nächster geplanter Arbeitsschritt M06 Health Engine im Beobachtungsmodus, Spezifikation und ausdrückliche Freigabe ausstehend. Kein aktives autorisiertes Implementierungs-Issue; [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) bleibt offen.
 
 ## Offene Entscheidungen
 
@@ -31,3 +31,5 @@ Priorität: Präventive Erkennung und möglichst Wiederherstellung vor einer Nut
 13.12.2026: M04 native 10/10 PASS; Merge und Schließung ausdrücklich autorisiert, Merge-CI vor Schließung prüfen. M05 autorisiert, siehe Epic #2.
 
 13.12.2026: M04 [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) gemergt (8187fbcc), exakte Merge-CI 49137547408 PASS und geschlossen. [FMHC-8 M05](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8) autorisiert, aktiver Work-Path; M06 nicht autorisiert.
+
+13.12.2026: M05 [FMHC-8](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8) abgenommen und integriert (c8098a316248f95734f52241c6efd0df823bf4e4), [Merge-CI 49148307654](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49148307654) 4/4 PASS. Automatische Pin-Annahme und Persistenz praktisch belegt, ursprüngliche Rückkehr zur manuellen Einstellung im Wiederholungstest nicht reproduzierbar. Keine zusätzliche Geräteprüfung, kein Release, M06 nicht autorisiert.
