@@ -73,17 +73,17 @@ type entry struct {
 }
 
 type Store struct {
-	mu                 sync.Mutex
-	dir                string
-	lock               *os.File
-	limits             Limits
-	now         func() time.Time
-	entries            []entry
-	state              string
-	code               string
-	lastWrite          string
-	pruned             int
-	total              int64
+	mu        sync.Mutex
+	dir       string
+	lock      *os.File
+	limits    Limits
+	now       func() time.Time
+	entries   []entry
+	state     string
+	code      string
+	lastWrite string
+	pruned    int
+	total     int64
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
