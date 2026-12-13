@@ -79,6 +79,10 @@ func TestManagedMigrationAndRunResolution(t *testing.T) {
 			t.Fatal("unsafe run accepted")
 		}
 	}
+	got, err = managedConfig(p, managedRun{Confirmed: true, Revision: p.Revision, Kind: "latency", DeviceID: p.Devices[1].ID})
+	if err != nil || !got.LatencyOnly || !got.Probe || len(got.Targets) != 1 || got.Targets[0].Username != "" || got.Targets[0].Password != "" || got.Targets[0].Endpoint != cfg.Targets[1].Endpoint {
+		t.Fatal("direct latency scope or credential suppression incorrect")
+	}
 	got, err = managedConfig(p, managedRun{Confirmed: true, Revision: p.Revision, Kind: "throughput", DeviceID: p.Devices[1].ID, ThroughputConfirmed: true})
 	if err != nil || !got.ThroughputOnly || !got.ThroughputConfirmed || len(got.Targets) != 1 || got.Targets[0] != cfg.Targets[1] {
 		t.Fatal("explicit throughput scope lost")

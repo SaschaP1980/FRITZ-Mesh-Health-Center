@@ -257,8 +257,8 @@ async function poll(){if(stopped||polling||startPending||!token)return;polling=t
   $('status').textContent=s.running?(p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result);
-   if(typeof managedObserveState==='function')managedObserveState(s);
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':authText(s.result.report.devices?.[0]?.auth_preflight))));activeRow=null}
+   if(typeof managedObserveState==='function')managedObserveState(s);
   }else hideReport();
   toggle(s.running)
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}

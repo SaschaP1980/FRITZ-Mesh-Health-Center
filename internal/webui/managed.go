@@ -453,6 +453,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "managed_save_failed", 400)
 			return
 		}
+		s.state.ManagedView, s.state.InventoryUpdate = nil, ""
 		writeJSON(w, next.view())
 	case "/api/managed/forget":
 		var req struct {
@@ -467,6 +468,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "managed_save_failed", 400)
 			return
 		}
+		s.state.ManagedView, s.state.InventoryUpdate = nil, ""
 		writeJSON(w, map[string]bool{"removed": true})
 	case "/api/managed/start":
 		var req managedRun

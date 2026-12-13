@@ -169,6 +169,21 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   };
   await meshRun('auth',dev);await meshRun('auth',dev);
   check(posts===2&&meshView.devices[0].configured&&meshView.revision===rev&&meshTab==='diagnostics','two consecutive managed runs without reentry');
+  const lat='6'.repeat(32);
+  fetch=async(path,options)=>{
+   if(path==='/api/managed/start'){
+    const cfg=JSON.parse(options.body);check(cfg.kind==='latency'&&cfg.device_id===id&&!('targets' in cfg)&&!cfg.throughput_confirmed,'direct latency request without credentials or discovery');
+    return reply({started:true,run_id:lat});
+   }
+   check(path==='/api/status','unexpected direct latency request');
+   return reply({running:false,run_id:lat,result:{report:{run_id:lat,run_kind:'latency_test',completion_status:'complete',devices:[],measurements:[]}}});
+  };
+  await meshRun('latency',dev);
+  check($('result-title').textContent==='Gezielte Latenzmessung','direct latency result title');
+  const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
+  const observed={...view,devices:[{...dev,last_observation:observation}]};
+  managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
+  check(meshView.devices[0].last_observation.model==='FRITZ!Box 5690 Pro','historical topology received from server');
   fetch=async(path,options)=>{
    check(path==='/api/managed/edit','edit only local API');
    const body=JSON.parse(options.body);check(body.revision===rev&&body.devices[0].name==='Neu'&&!('override' in body.devices[0]),'redacted edit preserves credentials');

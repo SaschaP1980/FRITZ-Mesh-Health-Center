@@ -35,6 +35,7 @@ function managedToggle(locked){
   for(const n of $(id).querySelectorAll('button,input,select'))n.disabled=locked;
  }
  for(const id of ['managed-add','managed-certs','managed-discover'])$(id).disabled=locked||!managedActive();
+ $('managed-refresh').disabled=locked;
  $('managed-cancel').disabled=$('cancel').disabled;
  $('managed-exit').disabled=stopped;
  $('managed-show-results').disabled=locked||!lastRun||lastRun!==currentRun;
@@ -232,6 +233,7 @@ function managedResult(result){
 async function initManaged(){
  for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>meshNav(tab);
  $('managed-discover').onclick=()=>meshRun('discovery');
+ $('managed-refresh').onclick=async()=>{if(meshBusy())return;setBusy(true);try{await meshLoad()}catch(ex){meshMsg('Laden fehlgeschlagen: '+ex.message)}finally{setBusy(false)}};
  $('managed-add').onclick=meshAddForm;
  $('managed-cancel').onclick=()=>$('cancel').onclick();
  $('managed-exit').onclick=()=>$('exit').onclick();
