@@ -50,6 +50,8 @@ Aktueller GitHub-Stand: tatsächlicher Code/Refs/Workflows/Tests sind Evidenz de
 
 Analyse/Planung/Backlog ist keine Build-Freigabe. „Implementiere“, „baue“ und „baue die nächste Version“ autorisieren den bezeichneten Implementierungsumfang inklusive anwendbarer Tests und vereinbarter Publikation; keine zusätzliche Geräte-Mutation, produktive Recovery oder neue Architekturpolitik daraus ableiten. Reine Dokumentation direkt atomar auf main, keine Produktversion/Work-Branch/Release dafür. Bei materiell ungeklärter Produkt- oder Sicherheitsentscheidung die konkret offene Entscheidung klären und bereits autorisierten, unabhängigen Teil soweit möglich fortführen.
 
+Ein ausdrücklicher Auftrag zur Issue-Schließung bzw. zum Issue-Abschluss autorisiert stets auch den noch offenen Merge des zugehörigen qualifizierten Work-Branches in main; keine separate Merge-Freigabe einholen. Merge und Verifikation erfolgen vor Schließung nach [Development Guidelines](DEVELOPMENT_GUIDELINES.md) und [GitHub How-To](GITHUB_HOWTO.md). Pflicht-Gates bleiben wirksam; bei echtem Blocker Issue offen halten. Keine implizite Release-, Tag- oder Branch-Löschfreigabe.
+
 ## 3. Fortsetzung und Chat-Wechsel
 
 Für jeden Work-Path gilt [Rolling-Comment-Standard](templates/WORK_PATH_ROLLING_COMMENT.md). Pro Ausführungschat neue sichtbare Work-Chat-ID, Ursprung unverändert erhalten. Ein aktives Ledger pro Issue, kumulative Historie, Heartbeat maximal ca. 3 Minuten bei ACTIVE, kohärente Git-Checkpoints ca. alle 10–15 Minuten. Vor riskanten Sequenzen und bei Unterbrechung Zwischenstand sichern. Kein Hintergrundbetrieb behaupten, sofern kein unabhängig laufender verifizierter Workflow existiert.

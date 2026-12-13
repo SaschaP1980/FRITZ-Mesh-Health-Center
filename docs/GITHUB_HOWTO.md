@@ -12,6 +12,15 @@ Planung/Backlog bleibt Planung. Explizite Implementierungsfreigabe dokumentieren
 
 Issue während Umsetzung, Fehlerkorrektur und offener erforderlicher Abnahme offen halten. Nach technischer Publikation/Verifikation und ggf. ausdrücklich vereinbarter Praxisabnahme abschließen; Dokumentations-Issues nach verifiziertem Dokumentcommit ohne Release. Direkt zugehörige Regressionen am ursprünglichen Issue wiedereröffnen, andersartige Probleme separat erfassen. Abschluss/Statuswechsel unabhängig prüfen. Kein neuer Abschlusskommentar, wenn terminales Rolling Comment bereits alles enthält.
 
+### Verbindliche Merge-/Schließreihenfolge (13.12.2026)
+
+Ein ausdrücklicher Nutzerauftrag, ein Issue zu schließen bzw. abzuschließen, enthält automatisch die Freigabe für dessen noch ausstehenden Merge nach `main` (siehe [Development Guidelines](DEVELOPMENT_GUIDELINES.md)). Kein separates Nachfragen nach einer Merge-Freigabe. Bei reinem Planungs-/Statusauftrag oder bloßem Upload von Abnahmedaten liegt dagegen noch kein Schließauftrag vor.
+
+1. Tatsächlichen Issue-, Work-Branch-, main- und ggf. PR-Stand sowie die erforderlichen Test-/Abnahmenachweise am exakten Stand prüfen. Bereits integrierte Arbeit nicht erneut mergen. Bei Dokumentations-/Planungs-Issue ohne offenen Work-Branch ist kein Merge erforderlich.
+2. Zugehörigen qualifizierten Work-Stand vor Schließung in main integrieren; neuere main-Änderungen und normative Projektregeln erhalten, Konflikte fachlich auflösen. Keine Force-Updates. Bei geändertem Merge-Tree betroffene Qualifikation gemäß Development Guidelines erneuern; erforderliche Gates nicht überspringen.
+3. Tatsächlichen main-Head, Integration des zugehörigen Work-Stands, Merge-Diff und erforderliche CI-/Abnahmenachweise unabhängig verifizieren. Bei einem echten Blocker Issue offen halten, konkrete Ursache und verbleibende Schritte dokumentieren.
+4. Erst danach Abschlussnachweise, terminales Rolling Comment (falls vorhanden), HANDOVER und ggf. Steuerungs-Epic aktualisieren, Issue schließen und tatsächlichen Status rücklesen. Kein Release, Tag, Branch-Löschung oder Merge anderer Issues ohne entsprechende Freigabe.
+
 ## Work-Path Rolling Comment
 
 Normative Struktur und Statusdefinitionen: [Template](templates/WORK_PATH_ROLLING_COMMENT.md). Genau ein aktives Rolling Comment pro Work-Path-Issue (Marker FMHC_ROLLING_LEDGER_V1), ursprüngliche Comment-ID behalten. Work-Chat-ID je Ausführungschat. Aktive und historische Evidenz nicht nur als Chattext halten. Heartbeat ca. alle 3 Minuten bei ACTIVE; ab ca. 3 Minuten missed, ab ca. 5 Minuten ohne direkt verifiziert laufenden Actions-Run als unterbrochen behandeln. Checkpoints separat auf Work-Branch.
