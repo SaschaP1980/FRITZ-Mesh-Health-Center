@@ -766,9 +766,9 @@ async function history2PolicyAction(save){
   if(!confirm('Diese V2-Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
   body={confirmed:true,revision:history2Policy.revision,limits};
  }
- history2Pending=true;setBusy(true);
- try{const v=await(await request('/api/history/policy',save?'POST':'GET',body)).json();history2PolicyRender(v)}
- catch(e){history2Policy=null;$('history2-policy-status').textContent='Aufbewahrung nicht verfügbar oder geändert. Neu laden und prüfen: '+e.message}
+ history2Pending=true;setBusy(true);const at=epoch;
+ try{const v=await(await request('/api/history/policy',save?'POST':'GET',body)).json();if(at===epoch&&!stopped)history2PolicyRender(v)}
+ catch(e){if(at===epoch&&!stopped){history2Policy=null;$('history2-policy-status').textContent='Aufbewahrung nicht verfügbar oder geändert. Neu laden und prüfen: '+e.message}}
  finally{history2Pending=false;setBusy(false)}
 }
 $('history2-policy-load').onclick=()=>history2PolicyAction(false);$('history2-policy-save').onclick=()=>history2PolicyAction(true);

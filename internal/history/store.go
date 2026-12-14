@@ -102,7 +102,7 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 
 // OpenExtended owns an independent directory and does not migrate V1.
 func OpenExtended(dir string) *Store {
-	limits, err := loadRawPolicy(filepath.Join(filepath.Dir(dir), "history-v2-policy.json"))
+	limits, err := loadRawPolicy(filepath.Join(filepath.Dir(dir), policyName))
 	if err != nil {
 		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_policy_invalid", limits: DefaultLimits(), now: time.Now}
 	}
