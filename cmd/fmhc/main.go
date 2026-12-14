@@ -28,7 +28,21 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
+	backup := flag.String("history-backup", "", "Offline: save history to a new absolute directory")
+	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
+	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
 	flag.Parse()
+	if *backup != "" || *restore != "" || *restoreTo != "" {
+		if *versionFlag || *selfTest || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
+			os.Exit(1)
+		}
+		if err := historyMaintenance(*dataDir, *backup, *restore, *restoreTo); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *versionFlag {
 		fmt.Printf("FMHC %s %s\n", version, commit)
 		return
@@ -38,6 +52,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "SMOKE FAIL:", e)
 			os.Exit(1)
 		}
+		if e := historyBackupSmoke(); e != nil {
+			fmt.Fprintln(os.Stderr, "HISTORY SMOKE FAIL:", e)
+			os.Exit(1)
+		}
+		fmt.Println("FMHC_NATIVE_HISTORY_BACKUP_SMOKE=PASS")
 		fmt.Println("FMHC_NATIVE_SMOKE=PASS")
 		return
 	}
