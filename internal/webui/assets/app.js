@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
+let history2Ready=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let monitorState=null,monitorPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
@@ -137,6 +138,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  $('extended-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='extended_discovery';
  $('history-export').disabled=locked||!historyReady;
+ history2Toggle(manualLocked);
  $('collector-json').disabled=locked||!lastCollectorRun||lastCollectorRun!==currentRun;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=manualLocked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=manualLocked;
@@ -569,7 +571,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
-  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderMonitor(s.monitor);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
+  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
   await syncDashboard(s.health,at);if(stopped||at!==epoch||startPending||monitorPending)return;
   renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
@@ -581,7 +583,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else{hideReport();renderCollector(null,null)}
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -672,6 +674,72 @@ $('history-export').onclick=async()=>{
  if(!historyReady||running||busy||startPending||stopped||!token)return;
  const at=epoch;setBusy(true);
  try{const r=await request('/api/export/history'),blob=await r.blob();if(at!==epoch||stopped||running)return;const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='fmhc-history.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){err(e.message);$('history-status').textContent='Historienexport fehlgeschlagen. Speicherstatus erneut prüfen.'}finally{setBusy(false)}
+};
+function history2Kind(){return $('history2-kind').value||'legacy'}
+function history2Window(){return $('history2-window').value||'30m'}
+function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
+ const available=history2Kind()==='legacy'?historyReady:history2Ready;
+ const busyRange=locked||history2Pending;
+ $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
+ $('history2-catalog').disabled=busyRange||!available;
+ $('history2-series').disabled=busyRange||!available||!history2Catalog.length;
+ $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
+ $('history2-export').disabled=busyRange||!history2Result;
+}
+function renderHistory2Storage(v){
+ history2Ready=v?.state==='ready';
+ $('history2-storage').textContent=v?'V2: '+v.state+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+}
+function history2Key(m){return m.master_id+'|'+m.id}
+function history2Label(m){
+ const label=id=>dashLabel(dashboardData?.devices||[],id,m.master_id);
+ const metric={peer_channel_width:'Peer-Kanalbreite',radio_channel_width:'Radio-Kanalbreite',max_data_rate_tx:'Max. PHY TX',max_data_rate_rx:'Max. PHY RX',icmp_mean_rtt:'ICMP – Zyklusmittelwert',icmp_loss:'ICMP – Zyklusverlust'}[m.metric]||m.metric;
+ const scope=m.kind==='path'?'Konfiguriertes Ziel '+dashShort(m.scope_id)+' (Identität/Pfad unbestätigt)':(m.from?label(m.from):m.scope_id)+(m.to?' → '+label(m.to):'');
+ return scope+' · '+metric+' · '+m.unit+(m.band?' · '+m.band:'')+(m.direction?' · '+m.direction:'')+' · Master '+dashShort(m.master_id)
+}
+function history2Reset(){
+ history2Catalog=[];history2Result=null;$('history2-series').replaceChildren();$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();
+ $('history2-status').textContent='Messreihen für den gewählten Zeitraum laden.';history2Toggle()
+}
+function history2Render(v){
+ const fmt=t=>t?dashExactDate(t):'—';
+ const val=x=>x==null?'—':String(x);
+ const coverage='Geprüfte Läufe: '+v.scanned+' · tatsächlicher Abrufbereich: '+fmt(v.oldest_scanned)+' – '+fmt(v.newest_scanned)+' · ungeklärte Snapshot-Lücken: '+v.unscoped_gaps+(v.truncated?' · Ergebnis begrenzt (Zeit-/Ausgabebudget), nicht vollständig':'');
+ if(!v.request.series_id){
+  history2Catalog=v.catalog||[];history2Result=null;
+  const select=$('history2-series');select.replaceChildren();
+  for(const m of history2Catalog){const o=node('option',history2Label(m));o.value=history2Key(m);select.append(o)}
+  if(history2Catalog.length)select.value=history2Key(history2Catalog[0]);
+  $('history2-buckets').replaceChildren();$('history2-points').replaceChildren();
+  $('history2-status').textContent=history2Catalog.length+' Messreihen · '+coverage;return
+ }
+ history2Result=v;
+ $('history2-status').textContent=(v.selected?history2Label(v.selected):'Keine belegte Reihe im Zeitraum')+' · '+coverage+' · Aggregationsintervall '+(v.bucket_seconds/60)+' Min. · nicht belegte Zeiträume werden nicht aufgefüllt.'+(v.points_truncated?' · Exaktwerte auf jüngste 200 begrenzt':'');
+ const rows=(v.buckets||[]).map(b=>[fmt(b.start),String(b.segment),fmt(b.first)+' – '+fmt(b.last),String(b.valid),String(b.missing),val(b.min),val(b.median),val(b.max),Object.entries(b.categories||{}).map(([k,n])=>k+': '+n).join(' · ')||'—']);
+ $('history2-buckets').replaceChildren(table(['UTC-Fenster','Segment','Beobachtet (UTC)','Gültig','Fehlend','Min','Median','Max','Diskrete Werte (Anzahl)'],rows));
+ $('history2-points').replaceChildren(table(['Zeit (UTC)','Segment','Status','Wert','Run-ID'],(v.points||[]).map(p=>[fmt(p.at),String(p.segment),p.state,p.category||val(p.value),p.run_id])));
+}
+async function history2Load(selected){
+ if(history2Pending||busy||running||monitorActive()||stopped||!token)return;
+ const q={kind:history2Kind(),window:history2Window()};
+ if(selected){const m=history2Catalog.find(x=>history2Key(x)===$('history2-series').value);if(!m)return;q.master_id=m.master_id;q.series_id=m.id}
+ history2Pending=true;history2Result=null;setBusy(true);$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Gespeicherte Daten werden geprüft …';
+ const at=epoch;
+ try{
+  const v=await(await request('/api/history/range','POST',q)).json();
+  if(at!==epoch||stopped)return;
+  if(v.schema_version!==1||v.request.kind!==q.kind||v.request.window!==q.window||(v.request.series_id||'')!==(q.series_id||'')||(v.request.master_id||'')!==(q.master_id||''))throw Error('Keine eindeutige Abfrageantwort.');
+  history2Render(v)
+ }catch(e){if(at===epoch&&!stopped)$('history2-status').textContent='Auswertung nicht verfügbar: '+e.message}
+ finally{history2Pending=false;setBusy(false)}
+}
+$('history2-kind').onchange=history2Reset;$('history2-window').onchange=history2Reset;
+$('history2-series').onchange=()=>{history2Result=null;$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Auswertung für diese Messreihe laden.';history2Toggle()};
+$('history2-catalog').onclick=()=>history2Load(false);$('history2-query').onclick=()=>history2Load(true);
+$('history2-export').onclick=()=>{
+ if(!history2Result||$('history2-export').disabled)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(history2Result,null,2)],{type:'application/json'})),a=node('a');
+ a.href=url;a.download='fmhc-history-range.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
 };
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};

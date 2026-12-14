@@ -39,6 +39,17 @@
 <label class="managed-field">Messreihe auswählen<select id="dashboard-series" disabled></select></label>
 <div id="dashboard-chart"></div><details><summary>Exakte Werte und Zeitstempel</summary><div id="dashboard-points" class="body"></div></details>
 <p class="muted">Letzte bis zu 20 gespeicherte Läufe (max. 8 MiB Exportfenster). Abrufreihenfolge, keine zeitproportionale Achse. Lücken und Vergleichsgrenzen bleiben getrennt. Keine Interpolation fehlender Werte.</p>
+<details id="history2-panel"><summary>History Engine 2.0 · Zeitbasierte Auswertung</summary><div class="body">
+<p id="history2-storage" role="status">Erweiterter Speicherstatus wird geladen …</p>
+<p class="muted">Nur gespeicherte Beobachtungen. Die Abfrage ist unabhängig vom 20-Läufe-Health-Fenster und nur bei gestopptem Monitoring verfügbar. Keine Interpolation, keine neuen Geräteabfragen, keine Baseline-Qualifikation. Der separate V2-Speicher besitzt vorläufig dieselben Obergrenzen wie V1 (zusätzlich maximal 30 Tage, 10.000 Läufe oder 128 MiB komprimiert).</p>
+<label class="managed-field">Datenquelle<select id="history2-kind"><option value="legacy">Bisherige Mesh-Telemetrie (V1)</option><option value="collector">Erweiterte Telemetrie (V2)</option><option value="path">Zentrale ICMP-Zielproben (V2, physischer Pfad nicht verifiziert)</option></select></label>
+<label class="managed-field">Zeitraum bis jetzt<select id="history2-window"><option value="30m">30 Minuten</option><option value="6h">6 Stunden</option><option value="24h">24 Stunden</option><option value="7d">7 Tage</option><option value="30d">30 Tage</option></select></label>
+<div class="actions"><button id="history2-catalog" class="secondary" disabled>Messreihen laden</button></div>
+<label class="managed-field">Messreihe auswählen<select id="history2-series" disabled></select></label>
+<div class="actions"><button id="history2-query" class="secondary" disabled>Zeitraum auswerten</button><button id="history2-export" class="secondary" disabled>Auswertung exportieren (JSON)</button></div>
+<p id="history2-status" role="status">Datenquelle und Zeitraum wählen.</p>
+<div id="history2-buckets"></div><details><summary>Exakte jüngste Werte (max. 200)</summary><div id="history2-points" class="body"></div></details>
+</div></details>
 </section>
 <section class="dash-section" aria-labelledby="events-heading"><div class="eyebrow">04 · Evidenz</div><h3 id="events-heading">Ereignisse und Datenlücken</h3><div id="dashboard-events"></div></section>
 <details class="dash-inventory"><summary>Lokale Einrichtung und manuelle Gerätetests</summary><div class="body"><p class="muted">Konfiguriertes Inventar. Namen werden nur bei belegter Zuordnung aus der zentralen Namensverwaltung übernommen; sonst vorläufige Bezeichnung. Historische Discovery und Zielnachweise, kein Live-Health-Status.</p><div id="managed-cards" class="device-grid"></div></div></details>
