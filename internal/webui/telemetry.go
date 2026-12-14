@@ -26,6 +26,7 @@ func (s *Server) recordTelemetry(revision string, r model.Report) {
 		// A failed local write does not invalidate the current M02 evidence.
 		if err := s.history.Append(batch); err != nil {
 			s.healthReport = health.Unavailable("history_write_failed", s.monitor.status.IntervalSeconds)
+			s.dashboard = dashboardUnavailable()
 		} else {
 			s.refreshHealthLocked(s.monitor.status.IntervalSeconds, current.RunID)
 		}

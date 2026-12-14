@@ -14,6 +14,7 @@ import (
 // devices or re-read history on UI polling. Caller owns the server mutex.
 func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 	s.healthReport = health.Unavailable("history_unavailable", pause)
+	s.dashboard = dashboardUnavailable()
 	if s.history == nil {
 		return
 	}
@@ -39,6 +40,7 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 		return
 	}
 	s.healthReport = out
+	s.dashboard = projectDashboard(batches, exported.Truncated, pause)
 }
 
 // Mode is current-session only after the matching monitoring cycle has

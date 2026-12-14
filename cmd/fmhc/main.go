@@ -77,7 +77,7 @@ func serve(noBrowser bool, override string) error {
 	fail := make(chan error, 1)
 	go func() { fail <- srv.Serve(l) }()
 	address := "http://" + host + "/"
-	fmt.Println("FMHC", version, "· Read-only Capability Explorer")
+	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")
 	fmt.Println("Local UI:", address)
 	fmt.Println("Zum Beenden die Schaltfläche in der Oberfläche oder Ctrl+C verwenden.")
 	if !noBrowser {
@@ -124,8 +124,9 @@ func smoke() error {
 	}
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	res.Body.Close()
-	if res.StatusCode != 200 || !strings.Contains(string(body), "Capability Explorer") {
-		return fmt.Errorf("UI asset smoke failed")
+	if res.StatusCode != 200 || !strings.Contains(string(body), "FRITZ!Mesh Health Center · Dashboard") ||
+		!strings.Contains(string(body), `id="dashboard-series"`) || !strings.Contains(string(body), `id="dashboard-topology"`) {
+		return fmt.Errorf("M07 UI asset smoke failed")
 	}
 	res, e = client.Get(base + "/api/session")
 	if e != nil {
@@ -159,6 +160,32 @@ func smoke() error {
 	res.Body.Close()
 	if res.StatusCode != 200 {
 		return fmt.Errorf("authorized status failed")
+	}
+	res, e = client.Get(base + "/api/dashboard")
+	if e != nil {
+		return e
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		return fmt.Errorf("dashboard token boundary failed")
+	}
+	r, e = http.NewRequest("GET", base+"/api/dashboard", nil)
+	if e != nil {
+		return e
+	}
+	r.Header.Set("X-FMHC-Token", session.Token)
+	res, e = client.Do(r)
+	if e != nil {
+		return e
+	}
+	var dashboard struct {
+		SchemaVersion int    `json:"schema_version"`
+		State         string `json:"state"`
+	}
+	e = json.NewDecoder(res.Body).Decode(&dashboard)
+	res.Body.Close()
+	if e != nil || res.StatusCode != 200 || dashboard.SchemaVersion != 1 || dashboard.State != "unavailable" {
+		return fmt.Errorf("authorized empty dashboard failed")
 	}
 	r, e = http.NewRequest("POST", base+"/api/start", strings.NewReader(`{"confirmed":true,"targets":[{"endpoint":"https://10.0.0.1:49443"}]}`))
 	if e != nil {

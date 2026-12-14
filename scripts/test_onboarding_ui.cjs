@@ -23,7 +23,7 @@ class Element {
  focus(){}
 }
 const elements=new Map();
-const doc={body:new Element('body'),createElement:tag=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element(id.startsWith('vantage-')?'select':'div'));return elements.get(id)}};
+const doc={body:new Element('body'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element(id.startsWith('vantage-')?'select':'div'));return elements.get(id)}};
 const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new Promise(()=>{}),console,setTimeout(){},setInterval(){}});
 vm.runInContext(source+`
 token='test-token';toggle(false);
@@ -244,6 +244,27 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   renderHealth({schema_version:1,state:'stale',reason:'acquisition_too_old',mode:'historical',run_id:'health-run',window_records:3,continuity_records:3});
   check($('health-status').textContent.includes('Veraltet')&&$('health-status').textContent.includes('kein Live-Status')&&$('health-details').children.length===0,'stale health does not expose live assessment');
   renderHealth(null);check($('health-status').textContent.includes('nicht verfügbar')&&$('health-details').children.length===0,'missing health clears prior assessment');
+  const dashID='c'.repeat(32),deviceA='dev-a',deviceB='dev-b',seriesID='rate',linkID='link';
+  const dash={schema_version:1,state:'ready',run_id:dashID,snapshot_run_id:dashID,acquired_at:'2026-12-13T10:00:00Z',devices:[{id:deviceA,model:'Repeater',role:'master'},{id:deviceB,model:'Repeater',role:'slave',parent_id:deviceA,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:linkID,medium:'WLAN',endpoints:[{device_id:deviceA},{device_id:deviceB}]}],series:[{id:seriesID,scope:'directed_link',scope_id:linkID,metric:'link_rate',unit:'kbit/s',from_device_id:deviceA,to_device_id:deviceB}],frames:[{run_id:'old',at:'2026-12-13T09:57:00Z',available:true,values:{rate:1000}},{run_id:'gap',at:'2026-12-13T09:58:00Z',available:false,boundary:'snapshot_gap',values:{}},{run_id:'new',at:'2026-12-13T09:59:00Z',available:true,boundary:'comparison_boundary',values:{rate:2000}},{run_id:dashID,at:'2026-12-13T10:00:00Z',available:true,values:{rate:3000}}]};
+  check(dashValue({unit:'kbit/s'},432400)==='432,4'&&dashValue({unit:'kbit/s'},0)==='0'&&dashValue({unit:'kbit/s'},null)==='—','SI conversion and missing/zero distinct');
+  check(dashLabel(dash.devices,deviceA)!==dashLabel(dash.devices,deviceB),'duplicate model disambiguation');
+  check(dashLabel([dash.devices[0]],deviceA)===dashLabel(dash.devices,deviceA),'stable friendly identity even if duplicate disappears');
+  check(dashSeriesLabel({...dash,links:[{id:linkID,medium:'LAN'}]},dash.series[0]).includes(' · LAN · '),'verified LAN label is not WLAN');
+  check(dashSeriesLabel({...dash,links:[]},dash.series[0]).includes(' · Medium unbekannt · '),'missing historical medium is unknown');
+  const radio={...dash,interfaces:[{id:'if-a',band:'5 GHz',channel_context:'valid'}],series:[...dash.series,{id:'chan',metric:'current_channel',interface_ids:['if-a']}],frames:dash.frames.map(f=>({...f,values:{...f.values,chan:36}}))};
+  check(dashEndpoint(radio,'if-a')==='5 GHz · Kanal 36'&&dashEndpoint(radio,'missing')==='Band/Kanal unbekannt','verified interface channel, missing remains unknown');
+  check(dashCoverage({medium:'WLAN',endpoints:[deviceA,deviceB],coverage:'rate_and_signal_both_directions',metrics:[]}).includes('2 RSNI nicht verfügbar'),'optional absent RSNI shown separately');
+  check(dashExactValue({unit:'kbit/s'},432400)==='432,4 Mbit/s (432400 kbit/s)'&&dashExactDate('2026-12-13T10:00:00.123456Z').includes('.123456Z'),'exact raw value and UTC timestamp retained');
+  renderDashboardHistory(dash);check($('dashboard-series').value===seriesID&&!$('dashboard-series').disabled,'series selection available');
+  const svg=$('dashboard-chart').querySelectorAll('svg')[0];
+  check(svg&&svg.querySelectorAll('circle').length===3&&svg.querySelectorAll('line').filter(n=>n.class==='dash-series-line').length===1,'chart never bridges gap or comparison boundary');
+  check($('dashboard-points').querySelectorAll('td').some(n=>n.textContent==='Nicht verfügbar'),'missing value explicit in exact table');
+  renderDashboardTopology(dash,{run_id:dashID,mode:'historical',state:'stale',devices:[]});check($('dashboard-topology-status').textContent.includes('kein Live-Status'),'historical topology not live');
+  let dashboardGets=0;
+  fetch=async(path)=>{check(path==='/api/dashboard','dashboard read-only API');dashboardGets++;return reply(dash)};
+  await syncDashboard({schema_version:1,run_id:dashID,mode:'historical'},epoch);await syncDashboard({schema_version:1,run_id:dashID,mode:'historical'},epoch);
+  check(dashboardGets===1,'dashboard projection cached between status polls');
+  await syncDashboard(null,epoch);check($('dashboard-series').disabled&&$('dashboard-chart').children.length===0&&$('dashboard-topology').children.length===0,'no stale projection after missing status');
  })()`,context);
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');

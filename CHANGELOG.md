@@ -2,7 +2,10 @@
 
 Änderungen werden chronologisch, neueste zuerst, dokumentiert. Semantische Release-Versionen sind vorgesehen, aber noch nicht vergeben.
 
-## [Unreleased] – 2026-12-13
+## [Unreleased] – 2026-12-14
+
+### Added
+- FMHC-10 / M07: lokale Health-Übersicht mit aufklappbaren Linkdetails, abgeleitete Topologie mit getrennten Funkverbindungen, Mbit/s-Anzeige, selektierbarer Verlauf mit expliziten Datenlücken und Vergleichsgrenzen, Ereignisse und getrennte lokale Einrichtung. Begrenzte read-only Historienprojektion; M06-Bewertungslogik, Monitoring, Trust-Gates und Dateischemas unverändert.
 
 ### Added
 - FMHC-9 / M06: serverseitige beobachtende Health Engine aus begrenzter verifizierter M03-Historie, individuelle gerichtete Median/MAD-Referenzen mit separatem Dreierfenster, Trend-/Persistenz- und Rate-/Signal-Korrelation, abgeleitete Parent-Pfad-Hinweise, Frische-/Vergleichsgrenzen und minimales lokales Dashboard. Keine neuen Netzwerkabfragen, Profil-/History-Schemaänderungen oder Recovery. Experimentelle Parameter, Langzeitkalibrierung offen.
