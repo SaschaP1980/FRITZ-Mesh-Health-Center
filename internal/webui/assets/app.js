@@ -143,6 +143,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=manualLocked||credentialUnavailable();
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=manualLocked;
  if(typeof managedToggle==='function')managedToggle(manualLocked);
+ aliasControlsLocked(manualLocked);
  monitorToggle();
 }
 const startErrors={
@@ -229,13 +230,13 @@ function renderLinksAndRadios(ds,master=''){
  $('links').replaceChildren(table(['Gerät','Gegenstelle','Medium / Link','TX Mbit/s','RX Mbit/s','RCPI dBm','RSNI dB','Funkband / Evidenz'],[...links.values()].map(l=>[labels.get(l.device)||l.device,labels.get(l.peer)||l.peer,l.medium+' · '+l.id,rate(l.fields.current_link_rate_tx),rate(l.fields.current_link_rate_rx),l.fields.rcpi,l.fields.rsni,[l.ctx?.band,l.conflict?'Widersprüchliche Linkdaten':''].filter(Boolean).join(' · ')||'—'])));
  $('radios').replaceChildren(table(['Gerät','Gemeldete Radio-ID','Zugeordnete logische Schnittstellen'],[...radios.values()].map(g=>[labels.get(g.device)||g.device,g.id,[...g.members].join(', ')])),table(['Gerät','Logische Schnittstelle','Modus','Radio-Zuordnung','Band / Kontext','Kanal','Auslastung %','Breite'],[...interfaces.values()].map(i=>[labels.get(i.device)||i.device,i.ctx.id,i.ctx.mode,(i.ctx.radio_ids||[]).join(', ')||'unbekannt',i.ctx.band+' / '+i.ctx.channel_context,i.fields.current_channel,i.fields.channel_utilization,i.fields.channel_width])));
 }
-function renderExtended(report){
+function renderExtended(report,scope=''){
  const root=$('extended-result');root.replaceChildren();root.classList.toggle('hidden',!report);if(!report)return;
  const fields=report.fields||[],devices=report.devices||[];
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',unsupported:'Nicht unterstützt',conflicting:'Widersprüchlich',inaccessible:'Nicht zugänglich',error:'Fehler'};
  root.append(node('h3','Erweiterter Feldkatalog'),node('p','Mesh-Schema: '+(report.mesh_schema||'—')+' · '+report.mesh_state+' · '+fields.length+' Felder · '+(report.peer_queries||0)+' gezielte Peer-Abfragen'+(report.truncated?' · Fenster begrenzt':''),'muted'),node('p','Radio- und Peer-Kanalbreite sind verschiedene Messgrößen. Unterstützte Streams sind keine aktiven Streams. Peer-Speed/Signal-Rohwerte sind noch nicht skalen-/richtungsqualifiziert; Kandidaten-Präsenz ist kein Messwert. AP-Service-Eigenschaften sind keine Peer-Aushandlung. Aliase bleiben im ausdrücklich bestätigten lokalen Export. Keine Health-Bewertung.','hint'));
  root.append(table(['Status','Anzahl'],Object.entries(states).map(([k,v])=>[v,fields.filter(f=>f.state===k).length])));
- for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',d.model+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
+ for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',dashLabel(devices,d.id,scope)+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
 }
 let lastCollectorRun='',collectorRenderKey='';
 function renderCollector(v,r){
@@ -257,17 +258,18 @@ function renderCollector(v,r){
  }
 }
 $('collector-json').onclick=()=>download('/api/export/collector','fmhc-collector.json');
-function render(result){
+function render(result,targetDiagnostics=[]){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];
- const master=ds.filter(d=>d.role==='master');const aliasScope=master.length===1&&r.run_id===aliasData?.snapshot_run_id?master[0].id:'';
+ const master=ds.filter(d=>d.role==='master');const aliasScope=master.length===1&&master[0].id===aliasData?.master_id?master[0].id:'';
  const deviceLabel=id=>dashLabel(ds,id,aliasScope);
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');
- $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id;
+ const targetLabels=typeof meshRunTargetLabels==='function'?meshRunTargetLabels(r.run_id,targetDiagnostics):[];
+ $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id+(targetLabels.length?' · Konfigurierte Ziele (kein zusätzlicher Identitätsnachweis): '+targetLabels.join(', '):'');
  $('export-context').textContent=$('result-context').textContent;
  if(r.run_id===lastRun&&lastReportAliasKey===aliasLabelKey)return;lastRun=r.run_id;lastKind=r.run_kind;lastReportAliasKey=aliasLabelKey;
  for(const id of ['telemetry-json','telemetry-export-hint'])$(id).classList.toggle('hidden',lastKind!=='mesh_telemetry');
  $('extended-json').classList.toggle('hidden',lastKind!=='extended_discovery');
- renderExtended(lastKind==='extended_discovery'?result.extended:null);
+ renderExtended(lastKind==='extended_discovery'?result.extended:null,aliasScope);
  $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
@@ -295,7 +297,7 @@ function render(result){
  $('candidates').replaceChildren();
  const masterIDs=new Set(ds.filter(d=>d.role==='master').map(d=>d.id));
  const candidates=(result.candidates||[]).filter(c=>!masterIDs.has(c.id));
- if(typeof managedActive==='function'&&managedActive()){managedCandidateRender(candidates)}else{
+ if(typeof managedActive==='function'&&managedActive()){managedCandidateRender(candidates,aliasScope)}else{
  if(candidates.length){
   const all=node('button','Alle erkannten Mesh-Geräte übernehmen','secondary');
   all.onclick=()=>{if(!running&&!busy){const count=candidates.filter(c=>addCandidate(c)).length;err(count?count+' zusätzliche Ziele übernommen. Zertifikate individuell prüfen.':'Keine weiteren eindeutigen Ziele hinzuzufügen.');toggle(false)}};
@@ -310,7 +312,7 @@ function render(result){
  $('vantage-result').textContent=mc.source_target?'Messstandort: Ziel '+mc.source_target+' · '+mc.medium+' (Nutzerangabe, kein verifizierter Paketpfad).':'Messstandort nicht angegeben.';
  toggle(running);
  const fmt=v=>typeof v==='number'?v.toFixed(2):'—';
- $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
+ $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[ds.some(d=>d.id===m.device_id)?deviceLabel(m.device_id)+' · '+m.device_id:m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
  $('limits').replaceChildren(...(r.limitations||[]).map(l=>node('li',l)));
  if(typeof managedResult==='function')managedResult(result);
 }
@@ -344,49 +346,61 @@ function dashValue(m,v){return dashFmt(dashScale(m,v))}
 function dashExactValue(m,v){if(!dashNumber(v))return 'Nicht verfügbar';const converted=m.unit==='kbit/s'||m.unit==='kHz';return converted?dashValue(m,v)+' '+dashUnit(m)+' ('+String(v)+' '+m.unit+')':String(v)+' '+dashUnit(m)}
 function dashMetric(m){return ({link_rate:'Linkrate',rcpi:'Empfangssignal (RCPI)',rsni:'Signal/Rausch-Abstand (RSNI)',channel_utilization:'Kanalauslastung',current_channel:'Kanal',primary_freq:'Primärfrequenz'})[m.metric]||'Messwert'}
 let aliasData=null,aliasRenderKey='',aliasLabelKey='',lastReportAliasKey='',aliasPending=false;
+const aliasErrors=new Map();
 const aliasSourceText={local:'Lokaler Alias',device_name:'FRITZ!OS-Gerätename',device_friendly_name:'FRITZ!OS-Anzeigename',fallback:'Technische Kennung'};
 const aliasEvidenceText={reported_mac:'Eindeutig gemeldete MAC-Basis',historical:'Historische Zuordnung – nicht aktuell bestätigt',unverified:'Identität nicht eindeutig',identity_conflict:'Identitätskonflikt',name_collision:'Namenskollision – bitte lokal benennen',not_present:'Nicht im letzten Snapshot – keine automatische Übertragung'};
-function renderAliases(v){
+function aliasCardKey(v,r){return v.master_id+'|'+r.id}
+function aliasControlsLocked(locked){
+ for(const el of $('alias-rows').querySelectorAll('input,button'))el.disabled=locked||el.aliasDisabled===true;
+}
+function renderAliases(v,force=false){
  aliasData=v||null;
- aliasLabelKey=JSON.stringify([v?.master_id,(v?.rows||[]).map(r=>[r.id,r.model,r.name,r.source])]);
+ const previous=aliasLabelKey;
+ aliasLabelKey=JSON.stringify([v?.master_id,v?.profile_revision,v?.bindings,(v?.rows||[]).map(r=>[r.id,r.model,r.name,r.source,r.qualified,r.conflict])]);
  const key=JSON.stringify(v||null);
- if(key===aliasRenderKey)return;
+ if(key===aliasRenderKey&&!force)return;
  aliasRenderKey=key;
  const root=$('alias-rows');root.replaceChildren();
- $('alias-status').textContent=v?.state==='blocked'?'Alias-Speicher blockiert – keine Überschreibung.':v?.state!=='ready'?'Geschützter Alias-Speicher nicht verfügbar.':!v.master_id?'Zuerst eine erfolgreiche Mesh-Telemetrie abrufen.':'Lokale Zuordnungen · '+v.master_id;
+ $('alias-status').textContent=v?.state==='blocked'?'Geschützter Namensspeicher blockiert – keine Überschreibung.':v?.state!=='ready'?'Geschützter Namensspeicher nicht verfügbar.':!v.master_id?'Zuerst eine erfolgreiche Mesh-Telemetrie abrufen.':'Lokale Zuordnungen · '+v.master_id;
  for(const r of v?.rows||[]){
-  const card=node('article',undefined,'dash-device');
-  card.append(node('strong',(r.name||r.model)+' · '+(aliasSourceText[r.source]||r.source)),node('p',r.model+' · '+r.id,'dash-id'),node('p',(aliasEvidenceText[r.evidence]||r.evidence)+(r.address?' · IP (Hinweis): '+r.address:''),'muted'));
-  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source),'muted'));
+  const card=node('article',undefined,'dash-device'),errorKey=aliasCardKey(v,r),feedback=node('p',aliasErrors.get(errorKey)||'','alias-error');
+  feedback.setAttribute('role','alert');
+  card.append(node('strong',(r.name||r.model)+' · '+(aliasSourceText[r.source]||r.source)),node('p',r.model+' · '+r.id,'dash-id'),node('p',(aliasEvidenceText[r.evidence]||r.evidence)+(r.historical?' · historisch':'')+(r.address?' · IP (Hinweis): '+r.address:''),'muted'));
+  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source)+(r.historical?' (historisch)':'')+(r.reported_at?' · '+new Date(r.reported_at).toLocaleString('de-DE'):''),'muted'));
+  if(r.conflict)card.append(node('p','Namenskonflikt mit einem anderen Gerät. Zuordnung anhand der technischen ID prüfen.','alias-error'));
   if(r.alias&&r.alias!==r.name)card.append(node('p','Reservierter lokaler Alias: '+r.alias,'muted'));
   if(r.can_edit){
-   const f=field('Lokaler Alias','text','z. B. AP Büro',r.alias||r.reported_name||'');f.input.maxLength=100;f.input.disabled=!r.present;
+   const f=field('Lokaler Alias','text','z. B. AP Büro',r.alias||r.reported_name||'');f.input.maxLength=100;f.input.aliasDisabled=!r.present&&!r.qualified;
    const actions=node('div',undefined,'actions'),save=node('button','Alias speichern','secondary'),clear=node('button','Alias entfernen','secondary');
-   save.type=clear.type='button';save.disabled=!r.present;clear.disabled=!r.alias;
+   save.type=clear.type='button';save.aliasDisabled=f.input.aliasDisabled;clear.aliasDisabled=!r.alias;
+   const saved=node('p',r.alias?'Gespeichert: '+r.alias:'Kein lokaler Alias gespeichert.','muted');
+   f.input.addEventListener('input',()=>{saved.textContent=(f.input.value.trim()===(r.alias||r.reported_name||'')?(r.alias?'Gespeichert: '+r.alias:'Kein lokaler Alias gespeichert.'):'Ungespeicherter Entwurf · '+(r.alias?'Gespeichert: '+r.alias:'kein lokaler Alias'))});
    save.onclick=()=>editAlias(v,r,f.input.value.trim());clear.onclick=()=>editAlias(v,r,'');
-   actions.append(save,clear);card.append(f.label,actions);
+   actions.append(save,clear);card.append(f.label,saved,actions);
   }
-  root.append(card);
+  card.append(feedback);root.append(card);
  }
+ aliasControlsLocked(running||busy||startPending||monitorPending||monitorActive()||stopped||!token);
+ if(previous!==aliasLabelKey&&typeof meshRender==='function'&&typeof managedActive==='function'&&managedActive())meshRender();
 }
 async function editAlias(v,r,name){
- if(aliasPending||busy||running||startPending||monitorPending||stopped||!token||!r.can_edit||!aliasData||v.revision!==aliasData.revision||v.snapshot_run_id!==aliasData.snapshot_run_id)return;
+ if(aliasPending||busy||running||startPending||monitorPending||monitorActive()||stopped||!token||!r.can_edit||!aliasData||v.revision!==aliasData.revision||v.snapshot_run_id!==aliasData.snapshot_run_id)return;
  if(!confirm((name?'Diesen lokalen Alias für genau diese Geräte-ID speichern? '+name:'Lokalen Alias dieser Geräte-ID entfernen?')+'\n'+r.model+' · '+r.id+(r.address?'\nIP-Hinweis: '+r.address:'')))return;
- aliasPending=true;const at=++epoch;setBusy(true);
+ aliasPending=true;const at=++epoch,errorKey=aliasCardKey(v,r);setBusy(true);
  try{
   const result=await(await request('/api/aliases/edit','POST',{confirmed:true,revision:v.revision,snapshot_run_id:v.snapshot_run_id,master_id:v.master_id,device_id:r.id,alias:name})).json();
-  if(at===epoch&&!stopped){renderAliases(result);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
- }catch(e){if(at===epoch)$('alias-feedback').textContent='Zuordnung nicht bestätigt. Identität, Namenskollision und aktuellen Snapshot prüfen. '+e.message}
+  if(at===epoch&&!stopped){aliasErrors.delete(errorKey);renderAliases(result,true);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
+ }catch(e){if(at===epoch&&!stopped){aliasErrors.set(errorKey,'Nicht gespeichert. '+e.message+' Der bisherige Name bleibt erhalten.');$('alias-feedback').textContent='Zuordnung nicht gespeichert.';renderAliases(aliasData,true)}}
  finally{aliasPending=false;setBusy(false)}
  if(at===epoch&&!stopped)await poll();
 }
 function dashLabel(ds,id,scope=''){
- const a=scope&&scope===aliasData?.master_id?(aliasData.rows||[]).find(x=>x.id===id&&x.name):null;
+ const a=scope&&scope===aliasData?.master_id?(aliasData.rows||[]).find(x=>x.id===id):null;
  const d=ds.find(x=>x.id===id);
- if(!d)return (a&&!a.present?a.name+' · '+a.model:'Gerät')+' · '+dashShort(id);
+ if(!d)return (a&&!a.present&&a.name?a.name+' · '+a.model:'Gerät')+' · '+dashShort(id)+(a?.conflict?' · Namenskonflikt':'');
  const model=d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät';
  const suffix=dashShort(id);
- return (a&&a.model===d.model?a.name+' · ':'')+model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix);
+ return (a&&a.model===d.model&&a.name?a.name+' · ':'')+model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix)+(a&&a.model===d.model&&a.conflict?' · Namenskonflikt':'');
 }
 function dashTable(headers,rows){
  const t=table(headers,rows);t.className='scroll dash-table';return t;
@@ -561,7 +575,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
-   render(s.result);renderCollector(s.result.collector,s.result.report);
+   render(s.result,s.target_diagnostics||[]);renderCollector(s.result.collector,s.result.report);
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'Master-Snapshot'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}

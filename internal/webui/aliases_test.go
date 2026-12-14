@@ -227,7 +227,125 @@ func TestAliasAPIConfirmedEditAndRestart(t *testing.T) {
 	restarted := &Server{profile: profileStoreAt(dir, 1, p)}
 	restarted.SetHistory(h)
 	reloaded := restarted.aliasViewLocked()
-	if len(reloaded.Rows) != 1 || reloaded.Rows[0].Name != "Fixture Local" || reloaded.Rows[0].CanEdit || reloaded.Rows[0].Evidence != "historical" {
+	if len(reloaded.Rows) != 1 || reloaded.Rows[0].Name != "Fixture Local" || !reloaded.Rows[0].CanEdit || reloaded.Rows[0].Evidence != "historical" || reloaded.Rows[0].ReportedName != "Fixture Reported" || !reloaded.Rows[0].Historical {
 		t.Fatalf("restart did not restore historical alias: %+v", reloaded)
+	}
+	// Edit after restart without a new observation, and preserve the profile/history.
+	restarted.host, restarted.token = s.host, s.token
+	s = restarted
+	req.Revision, req.SnapshotRunID, req.Alias = reloaded.Revision, reloaded.SnapshotRunID, "Fixture Offline"
+	w = post(req, s.token, origin)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Rows[0].Name != "Fixture Offline" || h.Status().Records != 1 {
+		t.Fatalf("offline edit failed: %d %s", w.Code, w.Body.String())
+	}
+	// Changing the managed profile must invalidate offline edit authority.
+	profile.Revision, err = newManagedID()
+	if err != nil || saveManaged(s.managedStore(), profile) != nil {
+		t.Fatal("profile change fixture failed")
+	}
+	req.Revision = got.Revision
+	if post(req, s.token, origin).Code != 409 || s.aliasViewLocked().Rows[0].CanEdit {
+		t.Fatal("offline edit permitted across profile revision change")
+	}
+}
+
+func TestAliasRejectsReportedNameCollision(t *testing.T) {
+	m, a, b := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24), "dev-"+strings.Repeat("c", 24)
+	book := aliasBook{Version: 1, Revision: strings.Repeat("a", 32)}
+	v := aliasView{State: "ready", MasterID: m, Revision: book.Revision, SnapshotRunID: strings.Repeat("b", 32),
+		Rows: []aliasRow{{ID: a, Model: "FRITZ!Repeater 6000", Present: true, CanEdit: true},
+			{ID: b, Model: "FRITZ!Repeater 6000", Present: true, CanEdit: true, ReportedName: "Fixture Other"}}}
+	req := aliasEdit{Confirmed: true, MasterID: m, DeviceID: a, Revision: v.Revision, SnapshotRunID: v.SnapshotRunID, Alias: "fixture  other"}
+	next, err := editAliases(book, v, req)
+	if err == nil || err.Error() != "alias_name_collision" || !reflect.DeepEqual(next, book) {
+		t.Fatal("reported name collision accepted or state mutated")
+	}
+}
+
+func TestAliasHistoricalNamesAndConflictEvidence(t *testing.T) {
+	dir := t.TempDir()
+	h := history.Open(filepath.Join(dir, "history"))
+	defer h.Close()
+	p := &testProtector{protect: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil },
+		open: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil }}
+	s := &Server{profile: profileStoreAt(dir, 1, p)}
+	s.SetHistory(h)
+	profile, err := adoptLegacy(app.Config{Confirmed: true, Targets: []app.Target{{Endpoint: "https://10.123.0.1:49443"}}})
+	if err != nil || saveManaged(s.managedStore(), profile) != nil {
+		t.Fatal("profile fixture failed")
+	}
+	r := normalizedFixture()
+	m := r.Devices[0].ID
+	r.Devices[0].Model = "FRITZ!Box 5690 Pro"
+	a := "dev-" + strings.Repeat("c", 24)
+	r.Devices = append(r.Devices, model.Device{ID: a, Model: "FRITZ!Repeater 6000", Role: "slave", ParentID: m})
+	r.TargetScope.MeshMembers = 2
+	s.recordTelemetry(profile.Revision, r)
+	s.observeAliasesLocked(profile.Revision, app.Result{Report: r, Identities: []discovery.DeviceIdentity{
+		{ID: m, Model: "FRITZ!Box 5690 Pro", Name: "Fixture Master", NameSource: "device_name"},
+		{ID: a, Model: "FRITZ!Repeater 6000", Name: "Fixture AP", NameSource: "device_friendly_name"},
+	}})
+	restarted := &Server{profile: profileStoreAt(dir, 1, p)}
+	restarted.SetHistory(h)
+	v := restarted.aliasViewLocked()
+	if len(v.Rows) != 2 || v.Rows[1].Name != "Fixture AP" || v.Rows[1].ReportedAt == nil || !v.Rows[1].Historical || !v.Rows[1].CanEdit {
+		t.Fatalf("historical names lost or not editable: %+v", v)
+	}
+	req := aliasEdit{Confirmed: true, MasterID: m, DeviceID: m, Revision: v.Revision, SnapshotRunID: v.SnapshotRunID, Alias: "fixture ap"}
+	if _, err := editAliases(restarted.aliasBook, v, req); err == nil || err.Error() != "alias_name_collision" {
+		t.Fatal("historical name collision accepted")
+	}
+	restarted.aliasBook.Entries = []aliasRecord{{MasterID: m, DeviceID: m, Model: "FRITZ!Box 5690 Pro", Alias: "Fixture AP"}}
+	v = restarted.aliasViewLocked()
+	if !v.Rows[0].Conflict || !v.Rows[1].Conflict || v.Rows[1].ReportedName != "Fixture AP" || v.Rows[0].Alias != "Fixture AP" {
+		t.Fatal("existing collision not explicitly represented")
+	}
+	restarted.state.normalized = s.state.normalized
+	restarted.observeAliasesLocked(profile.Revision, app.Result{Report: r, Identities: []discovery.DeviceIdentity{
+		{ID: m, Model: "FRITZ!Box 5690 Pro", Name: "Fixture Master", NameSource: "device_name"},
+	}})
+	again := &Server{profile: profileStoreAt(dir, 1, p)}
+	again.SetHistory(h)
+	v = again.aliasViewLocked()
+	if v.Rows[1].CanEdit || v.Rows[1].Qualified || v.Rows[1].Evidence != "identity_conflict" {
+		t.Fatalf("ambiguous current identity regained edit authority after restart: %+v", v)
+	}
+}
+
+func TestAliasVerifiedInventoryBinding(t *testing.T) {
+	dir := t.TempDir()
+	h := history.Open(filepath.Join(dir, "history"))
+	defer h.Close()
+	p := &testProtector{protect: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil },
+		open: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil }}
+	s := &Server{profile: profileStoreAt(dir, 1, p)}
+	s.SetHistory(h)
+	profile, err := adoptLegacy(legacyFixture())
+	if err != nil || saveManaged(s.managedStore(), profile) != nil {
+		t.Fatal("profile fixture failed")
+	}
+	r := observationFixture(profile)
+	r.TargetAttempts[1].IdentityEvidence = "snapshot_address_only"
+	if _, state := s.persistObservation(profile.Revision, r); state != "not_verified" || len(s.aliasCache.Bindings) != 0 {
+		t.Fatal("unverified binding accepted")
+	}
+	r = observationFixture(profile)
+	if _, state := s.persistObservation(profile.Revision, r); state != "saved" || len(s.aliasCache.Bindings) != len(profile.Devices) {
+		t.Fatal("qualified direct inventory binding not saved")
+	}
+	for i, d := range profile.Devices {
+		if s.aliasCache.Bindings[d.ID] != r.TargetAttempts[i].DeviceID {
+			t.Fatal("binding does not correspond to verified target")
+		}
+	}
+	restarted := &Server{profile: profileStoreAt(dir, 1, p)}
+	restarted.SetHistory(h)
+	if !reflect.DeepEqual(restarted.aliasCache, s.aliasCache) {
+		t.Fatal("verified binding not persisted")
+	}
+	// The separate cache must not become alias edit authority without
+	// independently qualified mesh identity evidence.
+	if len(restarted.aliasCache.Devices) != 0 {
+		t.Fatal("inventory discovery promoted unqualified MAC evidence")
 	}
 }

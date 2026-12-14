@@ -115,6 +115,7 @@ func (s *Server) persistObservation(revision string, r model.Report) (*managedVi
 	if saveManaged(store, next) != nil {
 		return nil, "not_saved"
 	}
+	s.cacheInventoryBindingsLocked(revision, next, r)
 	v := next.view()
 	return &v, "saved"
 }

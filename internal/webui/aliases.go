@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
@@ -40,25 +41,31 @@ type aliasObservation struct {
 }
 
 type aliasRow struct {
-	ID             string `json:"id"`
-	Model          string `json:"model"`
-	Name           string `json:"name,omitempty"`
-	Source         string `json:"source"`
-	Alias          string `json:"alias,omitempty"`
-	ReportedName   string `json:"reported_name,omitempty"`
-	ReportedSource string `json:"reported_source,omitempty"`
-	Address        string `json:"address,omitempty"`
-	Evidence       string `json:"evidence"`
-	CanEdit        bool   `json:"can_edit"`
-	Present        bool   `json:"present"`
+	ID             string     `json:"id"`
+	Model          string     `json:"model"`
+	Name           string     `json:"name,omitempty"`
+	Source         string     `json:"source"`
+	Alias          string     `json:"alias,omitempty"`
+	ReportedName   string     `json:"reported_name,omitempty"`
+	ReportedSource string     `json:"reported_source,omitempty"`
+	Address        string     `json:"address,omitempty"`
+	Evidence       string     `json:"evidence"`
+	CanEdit        bool       `json:"can_edit"`
+	Present        bool       `json:"present"`
+	Historical     bool       `json:"historical,omitempty"`
+	Conflict       bool       `json:"conflict,omitempty"`
+	Qualified      bool       `json:"qualified,omitempty"`
+	ReportedAt     *time.Time `json:"reported_at,omitempty"`
 }
 
 type aliasView struct {
-	State         string     `json:"state"`
-	MasterID      string     `json:"master_id,omitempty"`
-	SnapshotRunID string     `json:"snapshot_run_id,omitempty"`
-	Revision      string     `json:"revision"`
-	Rows          []aliasRow `json:"rows"`
+	State           string            `json:"state"`
+	MasterID        string            `json:"master_id,omitempty"`
+	SnapshotRunID   string            `json:"snapshot_run_id,omitempty"`
+	Revision        string            `json:"revision"`
+	Rows            []aliasRow        `json:"rows"`
+	ProfileRevision string            `json:"profile_revision,omitempty"`
+	Bindings        map[string]string `json:"bindings,omitempty"`
 }
 
 type aliasEdit struct {
@@ -132,6 +139,7 @@ func saveAliases(store *profileStore, b aliasBook) error {
 func (s *Server) initAliasesLocked() {
 	s.aliasState = "unavailable"
 	s.aliasBook = aliasBook{}
+	s.aliasCache = aliasCache{}
 	if !s.historyReadyLocked() || s.aliasStore() == nil {
 		return
 	}
@@ -141,6 +149,12 @@ func (s *Server) initAliasesLocked() {
 		return
 	}
 	s.aliasBook, s.aliasState = b, "ready"
+	cache, err := loadAliasCache(s.aliasCacheStore())
+	if err != nil {
+		s.aliasState = "blocked"
+		return
+	}
+	s.aliasCache = cache
 }
 
 // Only accepted, persisted telemetry can supply current alias evidence.
@@ -183,6 +197,7 @@ func (s *Server) observeAliasesLocked(revision string, r app.Result) {
 		}
 	}
 	s.aliasObservation = o
+	s.cacheAliasObservationLocked(o, n.AcquiredAt, models, r)
 }
 
 func (s *Server) aliasViewLocked() aliasView {
@@ -198,57 +213,139 @@ func (s *Server) aliasViewLocked() aliasView {
 		return v
 	}
 	v.MasterID, v.SnapshotRunID = s.dashboard.MasterID, s.dashboard.SnapshotRunID
-	o := s.aliasObservation
+	o, cache := s.aliasObservation, s.aliasCache
 	current := o.RunID == v.SnapshotRunID && o.MasterID == v.MasterID
 	masterVerified := current && o.Devices[v.MasterID].ID != ""
-	editable := v.State == "ready" && masterVerified && s.dashboard.RunID == o.RunID &&
-		!s.state.Running && !s.stopping && !s.observing
-	records, reserved := map[string]aliasRecord{}, map[string]string{}
+	cached := cache.MasterID == v.MasterID && cache.Devices[v.MasterID].ID != "" && (!current || cache.ProfileRevision == o.ProfileRevision)
+	cacheMasterValid := cached && !cache.Devices[v.MasterID].Invalid
+	if cached && cache.Devices[v.MasterID].Invalid {
+		masterVerified = false
+	}
+	if cached {
+		v.ProfileRevision = cache.ProfileRevision
+		v.Bindings = cache.Bindings
+	}
+	if current {
+		v.ProfileRevision = o.ProfileRevision
+	}
+	editable := v.State == "ready" && (masterVerified || !current && cacheMasterValid) &&
+		!s.state.Running && !s.stopping && !s.observing && !s.monitor.status.Active
+	if editable && s.profile != nil {
+		p, err := loadManaged(s.managedStore())
+		editable = err == nil && p.Revision == v.ProfileRevision
+		if !editable {
+			v.Bindings = nil
+		}
+	}
+	records := map[string]aliasRecord{}
 	for _, e := range s.aliasBook.Entries {
 		if e.MasterID == v.MasterID {
-			records[e.DeviceID], reserved[aliasNameKey(e.Alias)] = e, e.DeviceID
+			records[e.DeviceID] = e
 		}
 	}
-	names := map[string]int{}
-	for _, d := range o.Devices {
-		if d.Name != "" {
-			names[aliasNameKey(d.Name)]++
-		}
-	}
+	present := map[string]bool{}
 	for _, d := range s.dashboard.Devices {
-		row := aliasRow{ID: d.ID, Model: d.Model, Source: "fallback", Evidence: "historical", Present: true}
+		present[d.ID] = true
+		row := aliasRow{ID: d.ID, Model: d.Model, Source: "fallback", Evidence: "historical", Present: true, Historical: !current}
 		e, saved := records[d.ID]
 		if current {
 			row.Evidence = "unverified"
 		}
-		i, verified := o.Devices[d.ID]
-		verified = verified && masterVerified && i.Model == d.Model
+		fresh, verified := o.Devices[d.ID]
+		verified = verified && masterVerified && fresh.Model == d.Model
+		old, known := cache.Devices[d.ID]
+		known = cacheMasterValid && !old.Invalid && old.Model == d.Model && (!current || verified)
+		if cached && old.Invalid {
+			verified = false
+		}
 		if verified {
 			row.Evidence = "reported_mac"
-			row.ReportedName, row.ReportedSource, row.Address = i.Name, i.NameSource, o.Addresses[d.ID]
-			row.CanEdit = editable
+			row.ReportedName, row.ReportedSource, row.Address = fresh.Name, fresh.NameSource, o.Addresses[d.ID]
+			row.Qualified = true
+			if s.state.normalized != nil && s.state.normalized.Snapshot.RunID == o.RunID {
+				row.ReportedAt = s.state.normalized.Snapshot.AcquiredAt
+			}
 		}
+		if known {
+			row.Qualified = true
+			if row.ReportedName == "" && old.Name != "" {
+				row.ReportedName, row.ReportedSource, row.Historical, row.ReportedAt = old.Name, old.NameSource, true, old.NameAt
+			}
+		}
+		if cached && old.Invalid {
+			row.Evidence = "identity_conflict"
+			row.ReportedName, row.ReportedSource, row.Historical, row.ReportedAt = old.Name, old.NameSource, true, old.NameAt
+		}
+		row.CanEdit = editable && row.Qualified
 		if saved {
-			delete(records, d.ID)
 			row.Alias = e.Alias
 			if e.Model != d.Model {
-				row.Evidence, row.CanEdit = "identity_conflict", false
-			} else if verified || !current {
+				row.Evidence, row.CanEdit, row.Qualified = "identity_conflict", false, false
+			} else if verified || !current && (!cached || !old.Invalid) {
 				row.Name, row.Source = e.Alias, "local"
 			}
-		} else if verified && i.Name != "" {
-			key := aliasNameKey(i.Name)
-			if names[key] == 1 && (reserved[key] == "" || reserved[key] == d.ID) {
-				row.Name, row.Source = i.Name, i.NameSource
-			} else {
-				row.Evidence = "name_collision"
-			}
+		}
+		if row.Name == "" && row.Qualified && row.ReportedName != "" {
+			row.Name, row.Source = row.ReportedName, row.ReportedSource
 		}
 		v.Rows = append(v.Rows, row)
 	}
-	for _, e := range records {
-		v.Rows = append(v.Rows, aliasRow{ID: e.DeviceID, Model: e.Model, Alias: e.Alias, Name: e.Alias, Source: "local",
-			Evidence: "not_present", CanEdit: editable})
+	if cached {
+		for id, d := range cache.Devices {
+			if present[id] {
+				continue
+			}
+			e := records[id]
+			row := aliasRow{ID: id, Model: d.Model, Alias: e.Alias, ReportedName: d.Name, ReportedSource: d.NameSource,
+				Evidence: "not_present", Historical: true, Qualified: cacheMasterValid && !d.Invalid, CanEdit: editable && !d.Invalid && (e.Model == "" || e.Model == d.Model), Source: "fallback", ReportedAt: d.NameAt}
+			if d.Invalid || e.Model != "" && e.Model != d.Model {
+				row.Evidence, row.Qualified = "identity_conflict", false
+			} else if e.Alias != "" {
+				row.Name, row.Source = e.Alias, "local"
+			} else if d.Name != "" {
+				row.Name, row.Source = d.Name, d.NameSource
+			}
+			present[id] = true
+			v.Rows = append(v.Rows, row)
+		}
+	}
+	for id, e := range records {
+		if !present[id] {
+			v.Rows = append(v.Rows, aliasRow{ID: id, Model: e.Model, Alias: e.Alias, Name: e.Alias, Source: "local",
+				Evidence: "not_present", Historical: true, CanEdit: editable && masterVerified})
+		}
+	}
+	// Detect collisions across all reserved local and manufacturer names.
+	// Keep local assignments intact and expose existing conflicts on both
+	// rows. Duplicate reported names alone have no unique automatic label.
+	owners := map[string]map[string]bool{}
+	for _, row := range v.Rows {
+		for _, name := range []string{row.Alias, row.ReportedName} {
+			if name == "" {
+				continue
+			}
+			key := aliasNameKey(name)
+			if owners[key] == nil {
+				owners[key] = map[string]bool{}
+			}
+			owners[key][row.ID] = true
+		}
+	}
+	for i := range v.Rows {
+		row := &v.Rows[i]
+		for _, name := range []string{row.Alias, row.ReportedName} {
+			if name != "" && len(owners[aliasNameKey(name)]) > 1 {
+				row.Conflict = true
+			}
+		}
+		if row.Conflict && row.Evidence != "identity_conflict" && row.Evidence != "unverified" {
+			row.Evidence = "name_collision"
+		}
+		if row.Conflict && row.Source != "local" {
+			// Preserve the reported name as explicit conflict evidence;
+			// the visible automatic label falls back to the unique ID.
+			row.Name, row.Source = "", "fallback"
+		}
 	}
 	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].ID < v.Rows[j].ID })
 	return v
@@ -270,8 +367,15 @@ func editAliases(b aliasBook, v aliasView, req aliasEdit) (aliasBook, error) {
 			break
 		}
 	}
-	if !row.CanEdit || (!row.Present && req.Alias != "") {
+	if !row.CanEdit || (!row.Present && !row.Qualified && req.Alias != "") {
 		return b, errors.New("alias_identity_unverified")
+	}
+	if req.Alias != "" {
+		for _, other := range v.Rows {
+			if other.ID != req.DeviceID && other.ReportedName != "" && aliasNameKey(other.ReportedName) == aliasNameKey(req.Alias) {
+				return b, errors.New("alias_name_collision")
+			}
+		}
 	}
 	next := aliasBook{Version: 1}
 	for _, e := range b.Entries {
@@ -305,12 +409,13 @@ func (s *Server) aliasRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	v := s.aliasViewLocked()
 	p, err := loadManaged(s.managedStore())
-	if err != nil || p.Revision != s.aliasObservation.ProfileRevision {
+	if err != nil || p.Revision != v.ProfileRevision {
 		http.Error(w, "alias_profile_changed", 409)
 		return
 	}
-	next, err := editAliases(s.aliasBook, s.aliasViewLocked(), req)
+	next, err := editAliases(s.aliasBook, v, req)
 	if err != nil {
 		http.Error(w, err.Error(), 409)
 		return

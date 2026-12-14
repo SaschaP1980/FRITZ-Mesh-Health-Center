@@ -15,3 +15,5 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 #dashboard-chart svg{width:100%;height:auto;min-height:180px;display:block;background:#f8fafc;border:1px solid var(--line);border-radius:8px}.dash-gridline{stroke:#dae2ec;stroke-width:1}.dash-axis{font-size:10px;fill:#586878}.dash-series-line{stroke:#245ba7;stroke-width:2;stroke-linecap:round}.dash-point{fill:#245ba7;stroke:white;stroke-width:1}.dash-boundary{stroke:#946113;stroke-width:1.5;stroke-dasharray:5 4}.dash-gap{stroke:#84909c;stroke-width:2.5}
 .dash-inventory{margin:18px 0}.dash-inventory>.body{padding-top:8px}
 @media(max-width:720px){.dash-section{padding:12px}.dash-link summary{flex-wrap:wrap}.dash-tree ul{margin-left:6px;padding-left:8px}.dash-table table{min-width:580px}.dash-link .dash-table table{min-width:900px}.device-grid{grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr))}}
+
+#managed-names{margin:16px 0 24px}#managed-names .device-grid{align-items:start}#managed-names .dash-device{min-width:0}#managed-names .alias-error{color:#b42318;font-weight:600;overflow-wrap:anywhere}#managed-names .alias-error:empty{display:none}

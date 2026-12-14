@@ -58,7 +58,10 @@ check(authText({outcome:'auth_digest_rejected',initial_http_status:401,final_htt
 check(authText({outcome:'read_without_challenge'}).includes('nicht geprüft'),'public read not mislabeled authenticated');
 `,context);
 assert.equal(elements.get('targets').children.length,3);
-assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), /id="confirm"/);
+const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
+assert.doesNotMatch(html, /id="confirm"/);
+assert.ok(html.indexOf('id="managed-names"')>html.indexOf('id="managed-inventory"')&&html.indexOf('id="alias-rows"')<html.indexOf('id="managed-device-editor"'));
+assert.equal((html.match(/id="alias-rows"/g)||[]).length,1);
 (async()=>{
  await vm.runInContext(`(async()=>{
   const check=(v,m)=>{if(!v)throw Error(m)};
@@ -271,6 +274,29 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   renderAliases({...av,revision:'second',rows:[{...av.rows[0],name:'Fixture Renamed'},av.rows[1]]});
   renderDashboardHistory(scoped);
   check($('dashboard-series').value===seriesID&&$('dashboard-series').children[0].textContent.includes('Fixture Renamed'),'rename refreshes labels without changing series');
+  const bound={...av,profile_revision:meshView.revision,bindings:{[meshView.devices[0].id]:deviceA},rows:[{...av.rows[0],qualified:true},av.rows[1]]};
+  const provisional=meshView.devices[0].name;
+  renderAliases(bound);
+  check(meshLabel(meshView.devices[0],0)==='Fixture Ankleide'&&meshEdits()[0].name===provisional,'verified inventory label uses alias without modifying stored name');
+  check(meshRunTargetLabels(dashID,[{run_id:dashID,device_id:meshView.devices[0].id}])[0]==='Fixture Ankleide','target diagnostics use central display label');
+  renderAliases({...bound,profile_revision:'changed'});
+  check(meshLabel(meshView.devices[0],0)===provisional,'profile revision mismatch rejects binding');
+  renderAliases({...bound,bindings:{}});
+  check(meshLabel(meshView.devices[0],0)===provisional,'no guessed name for unbound target');
+  const editable={...av,revision:'third',rows:[{...av.rows[0],alias:'Fixture Ankleide',can_edit:true,qualified:true},av.rows[1]]};
+  renderAliases(editable);
+  const card=$('alias-rows').children[0],input=card.querySelectorAll('input')[0];
+  input.value='Fixture Büro';input.handlers.input();
+  check(card.children.some(x=>x.textContent.includes('Ungespeicherter Entwurf')),'draft explicitly unsaved');
+  const save=card.querySelectorAll('button').find(x=>x.textContent==='Alias speichern');
+  confirm=()=>true;
+  fetch=async(path)=>path==='/api/aliases/edit'?reply('alias_name_collision',409):path==='/api/status'?reply({running:false,aliases:editable}):reply({});
+  await save.onclick();
+  const rejected=$('alias-rows').children[0];
+  check(rejected.querySelectorAll('input')[0].value==='Fixture Ankleide','rejected draft resets to saved name');
+  check(rejected.children.some(x=>x.textContent.includes('Nicht gespeichert.')&&x.textContent.includes('bereits einem anderen Gerät')),'visible card-local collision error');
+  renderAliases(editable,true);
+  check($('alias-rows').children[0].children.some(x=>x.textContent.includes('Nicht gespeichert.')),'error retained through render');
   renderAliases(null);
   check(!dashLabel(dash.devices,deviceA,deviceA).includes('Fixture Renamed'),'missing alias view clears names');
   let dashboardGets=0;
