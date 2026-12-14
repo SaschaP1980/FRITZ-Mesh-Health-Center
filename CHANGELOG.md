@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 – Dashboard 2.0 (Entwicklung)
+
+- Dynamische grafische Mesh-Startansicht mit separatem Geräte-/Link-Drilldown, Messkennzahlen, selektiven Verläufen und eingeklappter Expertenevidenz. Bestehende Health-, History-, Identity- und Sicherheitsverträge bleiben unverändert. Standardpause 60 Sekunden nach Zyklusende; native UI-Abnahme offen.
+
 ## FMHC-13 – Extended Capability Discovery (Entwicklung)
 
 - Separater lesender Capability-Lauf mit Feldkatalog, begrenzter gezielter Peer-Breitenabfrage und separatem Export; keine Health-/History-/Scheduler-Änderung. Reale Gerätequalifikation ausstehend.

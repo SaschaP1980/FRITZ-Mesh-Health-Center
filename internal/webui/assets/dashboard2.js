@@ -1,0 +1,322 @@
+'use strict';
+// Dashboard 2.0 is a presentation controller. It does not evaluate health,
+// start device requests, infer link identities or mutate stored observations.
+function createDashboard2(ui){
+ const {get,node,svg,label,shortName,metricName,valueText,unitText,dateText,reasonText,linkContext,table,canRange,readRange}=ui;
+ const arr=v=>Array.isArray(v)?v:[];
+ const finite=v=>typeof v==='number'&&Number.isFinite(v);
+ const cut=(s,n)=>String(s||'').length>n?String(s).slice(0,n-1)+'…':String(s||'');
+ const tags={observed:['ok','Unauffällig beobachtet'],watch:['watch','Beobachtungshinweis'],correlated_deviation:['alert','Korrelierte Abweichung'],learning:['unknown','Lernphase'],stale:['unknown','Veraltet'],unknown:['unknown','Nicht beurteilbar'],not_assessed:['unknown','Nicht bewertet']};
+ const groups={link_rate:'PHY-Linkrate',rcpi:'Empfangssignal',rsni:'Signal-Rausch-Abstand',peer_channel_width:'Peer-Kanalbreite',max_phy:'Maximale PHY-Rate',radio_channel_width:'Radio-Kanalbreite',channel_utilization:'Kanalauslastung',current_channel:'Funkkanal',primary_freq:'Primärfrequenz',streams:'Unterstützte Datenströme'};
+ const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',unsupported:'Nicht unterstützt',inaccessible:'Nicht zugänglich',error:'Fehler'};
+ let p=null,h=null,c=null,aliasKey='',scope='',selection=null,group='',metric='',zoom=1,window='24h',range=null,rangeMessage='',generation=0,renderKey='',focusTargets=new Map();
+ function isCurrent(){
+  return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
+ }
+ function devices(){return arr(p?.devices)}
+ function links(){const ids=new Set(devices().map(d=>d.id));return arr(p?.links).filter(l=>l.id&&l.endpoints?.length===2&&l.endpoints[0].device_id!==l.endpoints[1].device_id&&l.endpoints.every(e=>ids.has(e.device_id)))}
+ function dname(id){const d=devices().find(x=>x.id===id);return d?shortName(p,d):label(devices(),id,p?.master_id)}
+ function endpoints(l){return l.endpoints.map(e=>e.device_id)}
+ function linkName(l){return endpoints(l).map(dname).join(' ↔ ')}
+ function linkHealth(l){
+  if(h?.run_id!==p?.snapshot_run_id)return null;
+  const ids=endpoints(l);
+  return arr(h.links).find(x=>x.id===l.id&&x.endpoints?.length===2&&ids.every(id=>x.endpoints.includes(id)))||null;
+ }
+ function deviceHealth(d){return h?.run_id===p?.snapshot_run_id?arr(h.devices).find(x=>x.id===d.id)||null:null}
+ function visual(state){return isCurrent()?(tags[state]||tags.unknown):['unknown',state==='stale'?'Veraltet':'Historischer Abruf']}
+ function linkTag(l){return visual(linkHealth(l)?.state)}
+ function deviceTag(d){return visual(deviceHealth(d)?.direct_state)}
+ function element(tag,text,cls){return node(tag,text,cls)}
+ function pill(t){const n=element('span',t[1],'mesh2-tag');n.setAttribute('data-state',t[0]);return n}
+ function activate(n,key,title,action){
+  n.setAttribute('data-mesh-focus',key);focusTargets.set(key,n);
+  n.onclick=action;n.setAttribute('aria-label',title);
+  return n
+ }
+ function button(title,action,key=title){
+  const b=element('button',title,'secondary mesh2-button');b.type='button';
+  return activate(b,key,title,action)
+ }
+ function resetMetric(){group='';metric='';range=null;rangeMessage='';generation++}
+ function choose(type,id){selection={type,id};resetMetric();draw(true)}
+ function backMesh(){selection=null;resetMetric();draw(true)}
+ function chooseGroup(id){group=id;metric='';range=null;rangeMessage='';generation++;draw(true)}
+ function chooseMetric(id){metric=id;range=null;rangeMessage='';generation++;draw(true)}
+ function svgText(x,y,text,cls,attrs={}){
+  const n=svg('text',{x,y,class:cls,...attrs});n.textContent=text;return n;
+ }
+ function svgButton(kind,id,title,tag,action){
+  const key=kind+'|'+id,g=svg('g',{class:'mesh2-'+kind,role:'button',tabindex:0,'data-state':tag[0],'aria-pressed':String(selection?.type===kind&&selection.id===id)});
+  activate(g,key,title,action);
+  g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();action()}};
+  const tip=svg('title',{});tip.textContent=title;g.append(tip);return g;
+ }
+ // Only qualified parent evidence is used for placement. All actual observed
+ // link instances remain separate interactive edges, including cross-links.
+ function layout(ds){
+  const sorted=ds.slice().sort((a,b)=>(a.role==='master'?-1:0)-(b.role==='master'?-1:0)||a.id.localeCompare(b.id));
+  const ids=new Set(sorted.map(d=>d.id)),depth=new Map();
+  const hasParent=d=>d.role!=='master'&&d.parent_evidence==='inferred_unique_shortest_path'&&ids.has(d.parent_id)&&d.parent_id!==d.id;
+  for(const d of sorted)if(!hasParent(d))depth.set(d.id,0);
+  for(let i=0;i<sorted.length;i++){
+   let changed=false;
+   for(const d of sorted)if(!depth.has(d.id)&&depth.has(d.parent_id)){depth.set(d.id,depth.get(d.parent_id)+1);changed=true}
+   if(!changed)break;
+  }
+  for(const d of sorted)if(!depth.has(d.id))depth.set(d.id,0);
+  const rows=new Map();
+  for(const d of sorted){const k=depth.get(d.id);if(!rows.has(k))rows.set(k,[]);rows.get(k).push(d)}
+  const w=Math.max(790,...Array.from(rows.values(),r=>r.length*248+36)),height=Math.max(142,...Array.from(rows.keys(),k=>k*184+142));
+  const pos=new Map();
+  for(const [k,row] of rows)row.forEach((d,i)=>pos.set(d.id,{x:(i+.5)*w/row.length,y:k*184+65}));
+  return {w,height,pos};
+ }
+ function bandLabel(l){
+  if(l.medium!=='WLAN')return l.medium||'Medium unbekannt';
+  const bands=[...new Set(l.endpoints.map(e=>arr(p.interfaces).find(i=>i.id===e.interface_id&&i.device_id===e.device_id&&i.channel_context==='valid')?.band).filter(b=>b&&b!=='unknown'))];
+  return bands.length?'WLAN · '+bands.join(' / '):'WLAN · Band unklar';
+ }
+ function borderPoint(a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,ratio=1/Math.max(Math.abs(dx)/106,Math.abs(dy)/43,1);
+  return {x:a.x+dx*ratio,y:a.y+dy*ratio};
+ }
+ function drawGraph(ds,ls){
+  const {w,height,pos}=layout(ds);
+  const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive Mesh-Topologie'});
+  const pairs=new Map();
+  for(const l of ls){const key=JSON.stringify(endpoints(l).slice().sort());if(!pairs.has(key))pairs.set(key,[]);pairs.get(key).push(l)}
+  for(const pair of pairs.values()){
+   pair.sort((a,b)=>a.id.localeCompare(b.id));
+   pair.forEach((l,i)=>{
+    const ids=endpoints(l).slice().sort(),a=pos.get(ids[0]),b=pos.get(ids[1]),tag=linkTag(l);
+    if(!a||!b)return;
+    const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy)||1,off=(i-(pair.length-1)/2)*70;
+    const mid={x:(a.x+b.x)/2-dy/dist*off,y:(a.y+b.y)/2+dx/dist*off};
+    const s=borderPoint(a,mid),e=borderPoint(b,mid);
+    const path='M '+s.x+' '+s.y+' Q '+mid.x+' '+mid.y+' '+e.x+' '+e.y;
+    const tx=(s.x+2*mid.x+e.x)/4,ty=(s.y+2*mid.y+e.y)/4;
+    const title=linkName(l)+' · '+linkContext(p,l)+' · '+tag[1];
+    const g=svgButton('link',l.id,title,tag,()=>choose('link',l.id));
+    g.append(svg('path',{d:path,class:'mesh2-edge-line'}),svg('path',{d:path,class:'mesh2-edge-hit'}));
+    const badge=bandLabel(l)+(pair.length>1?' · '+(i+1):'');
+    const bw=Math.min(170,Math.max(58,badge.length*6+14));
+    g.append(svg('rect',{x:tx-bw/2,y:ty-11,width:bw,height:22,rx:11,class:'mesh2-edge-label'}),svgText(tx,ty+4,cut(badge,26),'mesh2-edge-text',{'text-anchor':'middle'}));
+    graph.append(g);
+   });
+  }
+  for(const d of ds){
+   const {x,y}=pos.get(d.id),tag=deviceTag(d),name=dname(d.id);
+   const full=label(ds,d.id,p.master_id),g=svgButton('device',d.id,full+' · '+tag[1],tag,()=>choose('device',d.id));
+   g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-node-card'}));
+   g.append(svg('circle',{cx:x-85,cy:y-20,r:6,class:'mesh2-node-dot'}));
+   g.append(svgText(x-72,y-15,cut(name,23),'mesh2-node-name'));
+   g.append(svgText(x-87,y+5,cut(d.role==='master'?'Mesh Master · '+(d.model||''):d.model||'Mesh-Gerät',30),'mesh2-node-sub'));
+   g.append(svgText(x-87,y+26,tag[1],'mesh2-node-state'));
+   graph.append(g);
+  }
+  get('mesh2-graph').replaceChildren(graph);
+ }
+ function issueList(ls){
+  const root=get('mesh2-issues'),items=ls.filter(l=>['watch','correlated_deviation'].includes(linkHealth(l)?.state));
+  root.replaceChildren();
+  root.append(element('h3',isCurrent()?'Was fällt aktuell auf?':'Letzte Beobachtungen'));
+  if(!isCurrent())root.append(element('p','Keine aktuelle Health-Aussage. Die Karte zeigt den letzten gespeicherten Abruf.','mesh2-note'));
+  if(!items.length){root.append(element('p',isCurrent()?'Keine korrelierte Abweichung oder Beobachtungshinweise in den bewerteten Links gemeldet. Unbekannte Links sind keine Entwarnung.':'Keine auswertbaren Hinweise zum aktuellen Abruf.','mesh2-note'));return}
+  for(const l of items.slice().sort((a,b)=>(linkHealth(a).state==='correlated_deviation'?-1:0)-(linkHealth(b).state==='correlated_deviation'?-1:0))){
+   const ev=linkHealth(l),b=button(linkName(l),()=>choose('link',l.id),'issue|'+l.id);
+   const card=element('div',undefined,'mesh2-issue');card.append(pill(linkTag(l)),b,element('p',reasonText(ev.reason)+' · '+bandLabel(l),'mesh2-note'));root.append(card)
+  }
+  root.append(element('p','Hinweise der experimentellen M06-Auswertung, kein Defekt- oder Störungsnachweis.','mesh2-note'));
+ }
+ function matchingCollector(){return c&&p?.master_id&&c.master_id===p.master_id&&c.run_id===p.snapshot_run_id&&c.acquired_at===p.acquired_at?c:null}
+ function frame(){return arr(p?.frames).find(f=>f.run_id===p.snapshot_run_id&&f.available&&f.master_id===p.master_id)}
+ function groupFor(m){return m.metric.startsWith('supported_streams_at_')?'streams':m.metric.startsWith('max_data_rate_')?'max_phy':m.metric}
+ function metricRows(type,id){
+  const l=type==='link'?links().find(x=>x.id===id):null;
+  const rows=[];
+  for(const m of arr(p?.series)){
+   if(!p.master_id||m.master_id!==p.master_id||!groups[groupFor(m)])continue;
+   if(type==='link'?(m.scope!=='directed_link'||m.scope_id!==id||!endpoints(l).includes(m.from_device_id)||!endpoints(l).includes(m.to_device_id)):(m.scope==='directed_link'||!arr(m.device_ids).includes(id)))continue;
+   const v=frame()?.values?.[m.id];
+   rows.push({...m,kind:'legacy',key:'legacy|'+m.id,group:groupFor(m),display:finite(v)?valueText(m,v)+' '+unitText(m):'Nicht verfügbar',valid:finite(v)});
+  }
+  for(const m of arr(matchingCollector()?.rows)){
+   if(!groups[groupFor(m)])continue;
+   if(type==='link'?(!['peer','link'].includes(m.scope)||m.scope_id!==id||!endpoints(l).includes(m.device_id)||!endpoints(l).includes(m.peer_id)):(m.scope!=='interface'||m.device_id!==id))continue;
+   const valid=['reported','verified_read'].includes(m.state)&&typeof m.value==='string'&&m.value!=='';
+   const display=valid?(m.unit==='kbit/s'?valueText(m,Number(m.value))+' '+unitText(m):m.unit==='width_text'?m.value:m.value+' '+m.unit):states[m.state]||'Nicht verfügbar';
+   rows.push({...m,master_id:p.master_id,kind:'collector',key:'collector|'+m.id,group:groupFor(m),display,valid});
+  }
+  return rows.sort((a,b)=>a.group.localeCompare(b.group)||a.key.localeCompare(b.key))
+ }
+ function metricScope(m){
+  if(m.kind==='legacy'){
+   if(m.scope==='directed_link')return dname(m.from_device_id)+' → '+dname(m.to_device_id);
+   const contexts=arr(m.interface_ids).map(id=>arr(p.interfaces).find(i=>i.id===id)).filter(Boolean);
+   return [...new Set(contexts.map(i=>(i.band||'Band unbekannt')+' · '+i.id.slice(-8)))].join(' / ')||'Schnittstellenkontext unbekannt';
+  }
+  const pair=dname(m.device_id)+(m.peer_id?' / '+dname(m.peer_id):'');
+  const direction={query_side:'Abfrageseite → Gegenstelle',node1_to_node2:'Node 1 → Node 2',node2_to_node1:'Node 2 → Node 1',tx:'TX (unterstützt)',rx:'RX (unterstützt)'}[m.direction]||'';
+  return pair+' · '+(m.band||'Band unbekannt')+(direction?' · '+direction:'')+' · '+m.scope_id.slice(-8);
+ }
+ function metricTitle(m){
+  if(m.group==='streams')return 'Unterstützte Streams bei '+m.metric.slice('supported_streams_at_'.length).replaceAll('_',' ');
+  if(m.group==='max_phy')return m.metric==='max_data_rate_tx'?'Max. PHY TX':'Max. PHY RX';
+  return groups[m.group]||metricName(m);
+ }
+ function metricButton(m){const b=button(metricTitle(m)+' · '+m.display,()=>chooseMetric(m.key),'metric|'+m.key);return b}
+ function groupList(root,rows){
+  const grouped=new Map();
+  for(const m of rows){if(!grouped.has(m.group))grouped.set(m.group,[]);grouped.get(m.group).push(m)}
+  const grid=element('div',undefined,'mesh2-metric-grid');
+  for(const [key,ms] of grouped){
+   const b=button(groups[key],()=>chooseGroup(key),'group|'+key);b.className='mesh2-metric';
+   b.replaceChildren(element('strong',groups[key]),element('span',ms.length===1?ms[0].display:ms.filter(m=>m.valid).length+'/'+ms.length+' Werte verfügbar'),element('small',ms.length===1?metricScope(ms[0]):'Richtungen und Funkkontexte öffnen →'));
+   grid.append(b)
+  }
+  if(grouped.size)root.append(grid);else root.append(element('p','Keine eindeutig zugeordneten Messreihen in diesem Abruf.','mesh2-note'))
+ }
+ function facts(root,items){const list=element('div',undefined,'mesh2-facts');for(const [k,v] of items){const box=element('div',undefined,'mesh2-fact');box.append(element('small',k),element('strong',v));list.append(box)}root.append(list)}
+ function technical(root,items){const d=element('details'),b=element('div',undefined,'body');d.append(element('summary','Technische Evidenz'));for(const [k,v] of items)b.append(element('p',k+': '+String(v??'Nicht verfügbar'),'mesh2-note'));d.append(b);root.append(d)}
+ function graphChart(m,records,from,to,caption,category=false){
+  if(!finite(from)||!finite(to)||to<=from||!records.length)return element('p','Keine darstellbaren Werte im ausgewählten Zeitraum.','mesh2-note');
+  const values=records.flatMap(r=>[r.min,r.max,r.median]).filter(finite);
+  const cats=category?[...new Set(records.flatMap(r=>Object.keys(r.categories||{})))].sort((a,b)=>parseFloat(a)-parseFloat(b)||a.localeCompare(b)):[];
+  if(category?!cats.length:!values.length)return element('p','Keine gültigen Werte. Fehlend ist nicht null.','mesh2-note');
+  let low=category?0:Math.min(...values),high=category?Math.max(1,cats.length-1):Math.max(...values);
+  if(low===high){const pad=Math.max(1,Math.abs(low)*.05);low-=pad;high+=pad}
+  const x=t=>68+(t-from)/(to-from)*615,y=v=>174-(v-low)/(high-low)*142;
+  const chart=svg('svg',{viewBox:'0 0 720 218',class:'mesh2-chart',role:'img','aria-label':caption});
+  const axis=category?cats.map((v,i)=>[i,v]):Array.from({length:5},(_,i)=>{const v=low+(high-low)*i/4;return [v,valueText(m,v)]});
+  for(const [v,t] of axis){chart.append(svg('line',{x1:68,x2:683,y1:y(v),y2:y(v),class:'dash-gridline'}),svgText(60,y(v)+4,t,'dash-axis',{'text-anchor':'end'}))}
+  for(const r of records){
+   if(!finite(r.time)||r.time<from||r.time>to)continue;
+   const xx=x(r.time);
+   if(category){
+    for(const [v,count] of Object.entries(r.categories||{})){const i=cats.indexOf(v);if(i<0||!finite(count)||count<=0)continue;const dot=svg('circle',{cx:xx,cy:y(i),r:Math.min(7,3+Math.log2(count)),class:'dash-point'}),tip=svg('title',{});tip.textContent=dateText(new Date(r.time).toISOString())+' · '+v+' · '+count+' Werte';dot.append(tip);chart.append(dot)}
+   }else if(finite(r.min)&&finite(r.max)){
+    chart.append(svg('line',{x1:xx,x2:xx,y1:y(r.min),y2:y(r.max),class:'mesh2-range-band'}));
+    if(finite(r.median)){const dot=svg('circle',{cx:xx,cy:y(r.median),r:3.4,class:'dash-point'}),tip=svg('title',{});tip.textContent=dateText(new Date(r.time).toISOString())+' · '+valueText(m,r.median)+' '+unitText(m);dot.append(tip);chart.append(dot)}
+   }
+  }
+  chart.append(svgText(68,200,dateText(new Date(from).toISOString()),'dash-axis'),svgText(683,200,dateText(new Date(to).toISOString()),'dash-axis',{'text-anchor':'end'}));
+  const wrap=element('div',undefined,'mesh2-chart-wrap');wrap.append(chart,element('p',caption,'mesh2-note'));return wrap
+ }
+ function shortHistory(root,m){
+  if(m.kind!=='legacy')return;
+  const fs=arr(p.frames).filter(f=>f.master_id===p.master_id&&finite(Date.parse(f.at)));
+  const points=fs.flatMap(f=>{const v=f.available?f.values?.[m.id]:null;return finite(v)?[{time:Date.parse(f.at),min:v,max:v,median:v}]:[]});
+  if(!points.length){root.append(element('p','Keine gültigen Werte im jüngsten V1-Fenster.','mesh2-note'));return}
+  const from=Math.min(...fs.map(f=>Date.parse(f.at))),to=Math.max(...fs.map(f=>Date.parse(f.at)));
+  root.append(graphChart(m,points,from===to?from-1000:from,to===from?to+1000:to,points.length+'/'+fs.length+' gültige Werte · jüngstes V1-Fenster · Einzelpunkte, keine Interpolation über Lücken.'));
+ }
+ function displayRange(root,m){
+  if(rangeMessage)root.append(element('p',rangeMessage,'mesh2-note'));
+  if(!range)return;
+  if(!range.selected){root.append(element('p','Keine belegte Reihe im Zeitraum.','mesh2-note'));return}
+  const bs=arr(range.buckets),category=bs.some(b=>Object.keys(b.categories||{}).length>0);
+  const rec=bs.map(b=>({time:Date.parse(b.start),min:b.min,max:b.max,median:b.median,categories:b.categories}));
+  root.append(element('p','Auswertung: '+dateText(range.from)+' – '+dateText(range.to)+' · '+range.scanned+' geprüfte Läufe · '+range.unscoped_gaps+' ungeklärte Snapshot-Lücken'+(range.truncated?' · Budget erreicht, nicht vollständig':''),'mesh2-note'));
+  root.append(graphChart(m,rec,Date.parse(range.from),Date.parse(range.to),category?'Diskrete beobachtete Werte je Zeitfenster; Punktgröße = Häufigkeit, keine Zwischenwerte.':'Min/Max und Median je UTC-Zeitfenster ('+range.bucket_seconds/60+' min), keine interpolierten Lücken.',category));
+  const evidence=element('details'),body=element('div',undefined,'body');
+  evidence.append(element('summary','Exakte Werte und Aggregationsnachweis'));
+  body.append(table(['UTC-Fenster','Segment','Gültig','Fehlend','Min','Median','Max','Kategorien'],bs.map(b=>[b.start,b.segment,b.valid,b.missing,b.min??'—',b.median??'—',b.max??'—',Object.entries(b.categories||{}).map(([v,n])=>v+': '+n).join(' · ')||'—'])));
+  body.append(table(['Zeit (UTC)','Segment','Status','Wert'],arr(range.points).map(r=>[r.at,r.segment,r.state,r.category||(r.value??'—')])));
+  evidence.append(body);root.append(evidence);
+ }
+ async function loadMetricRange(m){
+  if(!canRange(m.kind))return;
+  const q={kind:m.kind,window,master_id:p.master_id,series_id:m.id},ticket=++generation;
+  range=null;rangeMessage='Gespeicherte Reihe wird ausgewertet …';draw(true);
+  try{
+   const v=await readRange(q);
+   if(ticket!==generation||!p||p.master_id!==q.master_id||metric!==m.key)return;
+   if(v.selected&&(v.selected.id!==m.id||v.selected.master_id!==q.master_id||v.selected.metric!==m.metric||v.selected.scope_id!==m.scope_id||v.selected.unit!==m.unit))throw Error('Messreihen-Evidenz stimmt nicht überein.');
+   range=v;rangeMessage='';
+  }catch(e){if(ticket===generation)rangeMessage='Verlauf nicht verfügbar: '+e.message}
+  finally{if(ticket===generation)draw(true)}
+ }
+ function drilldown(){
+  const root=get('mesh2-detail');root.replaceChildren();
+  if(!selection){root.append(element('p','Wähle ein Gerät oder eine Verbindung in der Karte, um gezielt tiefer einzusteigen.','mesh2-note'));return}
+  const obj=selection.type==='device'?devices().find(d=>d.id===selection.id):links().find(l=>l.id===selection.id);
+  if(!obj){root.append(element('p','Die bisherige Auswahl ist im jüngsten Snapshot nicht eindeutig vorhanden.','mesh2-note'),button('Zur Mesh-Übersicht',backMesh,'back-mesh'));return}
+  const type=selection.type,id=selection.id,name=type==='device'?dname(id):linkName(obj),tag=type==='device'?deviceTag(obj):linkTag(obj),ev=type==='device'?deviceHealth(obj):linkHealth(obj);
+  const nav=element('nav',undefined,'mesh2-crumb');nav.setAttribute('aria-label','Drill-down');
+  nav.append(button('Mesh',backMesh,'back-mesh'));
+  if(group)nav.append(button(name,()=>{resetMetric();draw(true)},'back-object'));
+  if(metric)nav.append(button(groups[group]||'Messreihen',()=>chooseGroup(group),'back-group'));
+  root.append(nav,element('h3',group?groups[group]||name:name),pill(tag));
+  const rows=metricRows(type,id);
+  if(metric){
+   const m=rows.find(x=>x.key===metric);
+   if(!m){root.append(element('p','Die gewählte Reihe ist im letzten Abruf nicht verfügbar. Keine Gegenrichtung oder Nullwert wird ergänzt.','mesh2-note'));return}
+   root.append(element('h4',metricTitle(m)),element('p',metricScope(m),'mesh2-note'));
+   facts(root,[[isCurrent()?'Letzter abgeschlossener Zyklus':'Letzter gespeicherter Abruf',m.display],['Abrufzeit',dateText(m.observed_at||p.acquired_at)]]);
+   const hm=type==='link'?arr(ev?.metrics).find(x=>x.series_id===m.id):null;
+   root.append(element('p',hm?reasonText(hm.reason):'Keine qualifizierte individuelle Health-Bewertung für diese Kennzahl.','mesh2-note'));
+   if(m.group==='link_rate'||m.group==='max_phy')root.append(element('p','PHY-Rate ist nicht tatsächlicher Nutzdatendurchsatz.','mesh2-note'));
+   if(m.group==='streams')root.append(element('p','Unterstützte Datenströme sind keine aktuell aktiven Datenströme.','mesh2-note'));
+   if(m.group==='peer_channel_width'||m.group==='radio_channel_width')root.append(element('p','Peer- und Radio-Breite bleiben getrennt. Noch keine qualifizierte Sollbreite oder Downgrade-Bewertung.','mesh2-note'));
+   shortHistory(root,m);
+   const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');select.setAttribute('aria-label','Verlaufszeitraum');
+   for(const [key,name] of [['30m','30 Minuten'],['6h','6 Stunden'],['24h','24 Stunden'],['7d','7 Tage'],['30d','30 Tage']]){const opt=element('option',name);opt.value=key;select.append(opt)}
+   select.value=window;select.onchange=()=>{window=select.value;range=null;rangeMessage='';generation++;draw(true)};
+   const load=button('Zeitraum auswerten',()=>loadMetricRange(m),'range-load');load.disabled=!canRange(m.kind);
+   controls.append(select,load);root.append(controls);
+   if(load.disabled)root.append(element('p','Erweiterte Historienabfrage nur bei gestopptem Monitoring und verfügbarem Speicher. Jüngstes V1-Fenster bleibt sichtbar.','mesh2-note'));
+   displayRange(root,m);
+   technical(root,[['Reihen-ID',m.id],['Master',p.master_id],['Scope',m.scope+' · '+m.scope_id],['Quelle',m.source||'Normalisierter Master-Snapshot'],['Status',m.kind==='collector'?states[m.state]||m.state:m.valid?'Verifizierter Gruppenwert':'Nicht verfügbar'],['Richtung',m.direction||metricScope(m)],['Referenzumfang (M06)',hm?.baseline_samples],['Median (M06)',hm?.median],['MAD (M06)',hm?.mad]]);
+   return;
+  }
+  if(group){
+   for(const m of rows.filter(x=>x.group===group)){const card=element('div',undefined,'mesh2-row');card.append(metricButton(m),element('p',metricScope(m),'mesh2-note'));root.append(card)}
+   if(!rows.some(x=>x.group===group))root.append(element('p','Keine passende Reihe in diesem Abruf.','mesh2-note'));
+   return;
+  }
+  if(type==='device'){
+   const parent=devices().find(d=>d.id===obj.parent_id);
+   facts(root,[['Modell',obj.model||'Unbekannt'],['Uplink',obj.role==='master'?'Mesh Master':obj.parent_evidence==='inferred_unique_shortest_path'&&parent?dname(parent.id)+' · '+(obj.uplink||'Medium unklar'):'Parent nicht eindeutig'],['Gerätezugriff',obj.reachability==='verified_read'?'Direkter Lesezugriff belegt':obj.reachability==='not_tested'?'Nicht direkt geprüft':'Nicht belegt'],['Letzter Abruf',dateText(p.acquired_at)]]);
+   root.append(element('p','Direkter Verbindungsbefund, kein bewiesener Geräte-Health- oder Erreichbarkeitsstatus.','mesh2-note'));
+   if(ev?.upstream_hints?.length)root.append(element('p','Vorgelagerte Beobachtungen vorhanden; keine automatische Übertragung eines Defekts.','mesh2-note'));
+   root.append(element('h4','Verbindungen'));
+   for(const l of links().filter(l=>endpoints(l).includes(id))){const row=element('div',undefined,'mesh2-row');row.append(button(endpoints(l).filter(x=>x!==id).map(dname).join(' / ')+' · '+bandLabel(l),()=>choose('link',l.id),'related|'+l.id),pill(linkTag(l)));root.append(row)}
+  }else{
+   facts(root,[['Verbindung',bandLabel(obj)],['Band / Kanal',linkContext(p,obj)],['Letzter Abruf',dateText(p.acquired_at)],['Bewertung',tag[1]]]);
+   root.append(element('p',ev?reasonText(ev.reason):'Keine passende Health-Evidenz.','mesh2-note'),element('p','Die bestehende M06-Bewertung ist experimentell. Eine Nutzerbeeinträchtigung oder Ursache ist damit nicht nachgewiesen.','mesh2-note'));
+  }
+  root.append(element('h4','Messkennzahlen'));groupList(root,rows);
+  if(!matchingCollector())root.append(element('p','Erweiterte Telemetrie des passenden Abrufs nicht im aktuellen Arbeitsspeicher verfügbar. Gespeicherte Reihen sind in der Experten-Historie abrufbar.','mesh2-note'));
+  technical(root,type==='device'?[['Geräte-ID',id],['Firmware',obj.firmware],['Parent-Evidenz',obj.parent_evidence],['Abrufstatus',obj.reachability]]:[['Link-ID',id],['Endpunkte',endpoints(obj).join(' ↔ ')],['Familienabdeckung',ev?.coverage],['Bewertungsgrund',ev?.reason]]);
+ }
+ function draw(force=false){
+  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,matchingCollector()?.run_id,matchingCollector()?.peer_state,selection,group,metric,zoom,window,canRange('legacy'),canRange('collector')]);
+  if(!force&&key===renderKey)return;renderKey=key;
+  const focused=document.activeElement?.getAttribute?.('data-mesh-focus');focusTargets=new Map();
+  const status=get('mesh2-summary'),caption=get('mesh2-caption');
+  const valid=p?.state==='ready'&&p.snapshot_run_id&&devices().length;
+  for(const id of ['mesh2-zoom-in','mesh2-zoom-out','mesh2-zoom-reset'])get(id).disabled=!valid;
+  get('mesh2-zoom-label').textContent=Math.round(zoom*100)+' %';
+  if(!valid){status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Starte einen lesenden Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';return}
+  const ds=devices(),ls=links(),attention=ls.filter(l=>['watch','correlated_deviation'].includes(linkHealth(l)?.state)).length,unknown=ls.filter(l=>linkTag(l)[0]==='unknown').length;
+  status.replaceChildren();facts(status,[['Geräte im Snapshot',String(ds.length)],['Beobachtete Links',String(ls.length)],[isCurrent()?'Links mit Hinweisen':'Aktuelle Lage',isCurrent()?String(attention):'Nicht beurteilbar'],['Nicht aktuell bewertbar',String(unknown)]]);
+  caption.textContent=(isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status')+' · Abruf '+dateText(p.acquired_at)+' · Parent-Pfade abgeleitet; Linien = beobachtete Link-Instanzen. Kein physischer Paketpfadnachweis.';
+  drawGraph(ds,ls);issueList(ls);drilldown();
+  if(focused)focusTargets.get(focused)?.focus({preventScroll:true});
+ }
+ function render(data,health,key=''){
+  p=data;h=health;aliasKey=key;
+  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;resetMetric();zoom=1;c=null}
+  if(p?.master_id)scope=p.master_id;
+  // Do not discard selection during the transient fetch of the next snapshot.
+  // Never draw cached data while the authoritative projection is absent.
+  draw();
+ }
+ function collector(v,r){
+  if(v?.schema_version===1&&r?.run_kind==='mesh_telemetry'&&v.run_id===r.run_id){c=v;draw()}
+  else if(c&&c.run_id!==p?.snapshot_run_id){c=null;draw()}
+ }
+ for(const [id,delta] of [['mesh2-zoom-in',.2],['mesh2-zoom-out',-.2],['mesh2-zoom-reset',0]])get(id).onclick=()=>{zoom=delta?Math.max(.6,Math.min(1.8,Math.round((zoom+delta)*10)/10)):1;draw(true)};
+ return {render,collector};
+}

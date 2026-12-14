@@ -130,6 +130,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			s.asset(w, "app.js", "text/javascript; charset=utf-8")
 			return
+		case "/dashboard2.js":
+			s.asset(w, "dashboard2.js", "text/javascript; charset=utf-8")
+			return
 		case "/managed.js":
 			s.asset(w, "managed.js", "text/javascript; charset=utf-8")
 			return

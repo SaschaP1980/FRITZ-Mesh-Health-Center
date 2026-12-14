@@ -243,6 +243,7 @@ function renderExtended(report,scope=''){
 }
 let lastCollectorRun='',collectorRenderKey='';
 function renderCollector(v,r){
+ dashboard2.collector(v,r);
  const current=v&&r&&v.run_id===r.run_id&&r.run_kind==='mesh_telemetry';
  const key=current?JSON.stringify([v.run_id,v.state,v.peer_state,aliasLabelKey]):'none';
  lastCollectorRun=current?v.run_id:'';
@@ -435,6 +436,13 @@ function dashCoverage(l){
  const cover={partial:'Familienabdeckung unvollständig',rate_and_signal_both_directions:'Rate und mindestens eine Signalmetrik je Richtung',rate_both_directions_only:'Rate beider Richtungen'};
  return (cover[l.coverage]||'Abdeckung unklar')+(count?' · '+count+' RSNI nicht verfügbar (optionale Signalmetrik; M06-Urteil unverändert)':'');
 }
+const dashboard2=createDashboard2({
+ get:$,node,svg:dashSVG,label:dashLabel,shortName:(p,d)=>{
+  const a=p.master_id&&p.master_id===aliasData?.master_id?aliasData.rows?.find(x=>x.id===d.id&&x.model===d.model&&x.name&&!x.conflict):null;
+  return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
+ },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
+ canRange:canReadHistoryRange,readRange:requestHistoryRange
+});
 function renderHealth(h,p=null){
  const status=$('health-status'),details=$('health-details');
  if(!h||h.schema_version!==1){status.textContent='Health-Bewertung nicht verfügbar.';details.replaceChildren();lastHealthRenderKey='';return}
@@ -465,6 +473,7 @@ function renderHealth(h,p=null){
  }
 }
 function renderDashboardTopology(p,h){
+ dashboard2.render(p,h,aliasLabelKey);
  const target=$('dashboard-topology'),status=$('dashboard-topology-status');
  if(!p||p.state!=='ready'||!p.snapshot_run_id){status.textContent='Keine verifizierte gespeicherte Topologie verfügbar.';target.replaceChildren();lastTopologyKey='';return}
  const current=p.snapshot_run_id===h?.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition'&&h.devices?.length>0;
@@ -730,19 +739,29 @@ function history2Render(v){
  $('history2-buckets').replaceChildren(table(['UTC-Fenster','Segment','Beobachtet (UTC)','Gültig','Fehlend','Min','Median','Max','Diskrete Werte (Anzahl)'],rows));
  $('history2-points').replaceChildren(table(['Zeit (UTC)','Segment','Status','Wert','Run-ID'],(v.points||[]).map(p=>[fmt(p.at),String(p.segment),p.state,p.category||val(p.value),p.run_id])));
 }
-async function history2Load(selected){
- if(history2Pending||busy||running||monitorActive()||stopped||!token)return;
- const q={kind:history2Kind(),window:history2Window()};
- if(selected){const m=history2Catalog.find(x=>history2Key(x)===$('history2-series').value);if(!m)return;q.master_id=m.master_id;q.series_id=m.id}
- history2Pending=true;history2Result=null;setBusy(true);$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Gespeicherte Daten werden geprüft …';
- const at=epoch;
+function canReadHistoryRange(kind){
+ const available=kind.startsWith('archive_')?history2ArchiveReady:kind==='legacy'?historyReady:history2Ready;
+ return available&&!history2Pending&&!busy&&!running&&!startPending&&!monitorPending&&!monitorActive()&&!stopped&&!!token;
+}
+async function requestHistoryRange(q){
+ if(!canReadHistoryRange(q.kind))throw Error('Historienabfrage derzeit nicht verfügbar.');
+ const at=epoch;history2Pending=true;setBusy(true);
  try{
   const v=await(await request('/api/history/range','POST',q)).json();
-  if(at!==epoch||stopped)return;
+  if(at!==epoch||stopped)throw Error('Abfragekontext hat sich geändert.');
   if(v.schema_version!==1||v.request.kind!==q.kind||v.request.window!==q.window||(v.request.series_id||'')!==(q.series_id||'')||(v.request.master_id||'')!==(q.master_id||''))throw Error('Keine eindeutige Abfrageantwort.');
-  history2Render(v)
- }catch(e){if(at===epoch&&!stopped)$('history2-status').textContent='Auswertung nicht verfügbar: '+e.message}
- finally{history2Pending=false;setBusy(false)}
+  return v
+ }finally{history2Pending=false;setBusy(false)}
+}
+async function history2Load(selected){
+ const q={kind:history2Kind(),window:history2Window()};
+ if(!canReadHistoryRange(q.kind))return;
+ if(selected){const m=history2Catalog.find(x=>history2Key(x)===$('history2-series').value);if(!m)return;q.master_id=m.master_id;q.series_id=m.id}
+ history2Result=null;$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Gespeicherte Daten werden geprüft …';
+ const at=epoch;
+ try{const v=await requestHistoryRange(q);if(at===epoch&&!stopped)history2Render(v)}
+ catch(e){if(at===epoch&&!stopped)$('history2-status').textContent='Auswertung nicht verfügbar: '+e.message}
+ finally{history2Toggle()}
 }
 $('history2-archive-build').onclick=async()=>{
  if($('history2-archive-build').disabled||!confirm('Vorhandene V2-Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;

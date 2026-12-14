@@ -37,6 +37,7 @@ def portable_readme():
             "Mesh-Telemetrie reads the confirmed master snapshot; explicitly started monitoring repeats the read. "
             "Additional peer channel-width reads require explicit opt-in and remain bounded. "
             "Health evaluation is experimental, not a confirmed health or recovery verdict. "
+            "Dashboard 2.0: select a device or observed link in the topology, then drill down to metrics and history. Expert evidence is expandable. Default monitoring pause: 1 minute after each completed cycle; explicit start only. "
             "Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
             "HTTPS with validated certificate or exact SHA-256 pin; automatic pin acceptance only after explicit risk consent, not independent identity verification. HTTP only without credentials. "
             "The private local evidence export may contain IP/MAC addresses and must not be shared. The sanitized report is separate. "
@@ -56,7 +57,7 @@ def portable_readme():
             "Ursprüngliches Profil separat geschützt erhalten; Backup enthält pseudonymisierte, nicht verschlüsselte Messdaten. "
             "Nur erfolgreicher Abschluss (FMHC_HISTORY_MAINTENANCE=PASS) qualifiziert die Sicherung. "
             "Bei Fehler unvollständiges Ziel nicht verwenden.\n\n"
-            "Dashboard > Messverlauf > History Engine 2.0 > Aufbewahrung der V2-Rohdaten: bei gestopptem Monitoring laden und für den nächsten Start speichern. "
+            "Dashboard > Expertenansicht > Messverlauf > History Engine 2.0 > Aufbewahrung der V2-Rohdaten: bei gestopptem Monitoring laden und für den nächsten Start speichern. "
             "Aktive Grenzen ändern sich dabei nicht; kleinere Grenzen können nach Neustart Rohdaten erst nach verifizierter Archivierung entfernen. Vor Reduktion offline sichern. "
             "Kein automatisches Löschen von Archivdaten. Keine garantierte 365-Tage-Abdeckung. "
             "Automatische Backups, produktiver Restore, Archivrotation und Live-Abfragen sind noch nicht implementiert.\n").encode("utf-8")

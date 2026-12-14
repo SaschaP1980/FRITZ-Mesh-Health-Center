@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('internal/webui/assets/app.js','utf8');
+const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}}
@@ -90,6 +90,10 @@ assert.doesNotMatch(html, /id="confirm"/);
 assert.ok(html.indexOf('id="managed-names"')>html.indexOf('id="managed-inventory"')&&html.indexOf('id="alias-rows"')<html.indexOf('id="managed-device-editor"'));
 assert.equal((html.match(/id="alias-rows"/g)||[]).length,1);
 assert.equal((html.match(/id="history2-panel"/g)||[]).length,1);
+assert.match(html, /id="monitor-interval"[^>]*value="1"/);
+assert.ok(html.indexOf('id="mesh2-overview"')<html.indexOf('id="dashboard2-expert"'),'topology before expert data');
+assert.match(html, /<details id="dashboard2-expert">/);
+assert.match(html, /<script src="\/dashboard2.js" defer>/);
 assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint must not contradict History V2");
 (async()=>{
  await vm.runInContext(`(async()=>{
@@ -292,7 +296,26 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(svg&&svg.querySelectorAll('circle').length===3&&svg.querySelectorAll('line').filter(n=>n.class==='dash-series-line').length===1,'chart never bridges gap or comparison boundary');
   check($('dashboard-points').querySelectorAll('td').some(n=>n.textContent==='Nicht verfügbar'),'missing value explicit in exact table');
   renderDashboardTopology(dash,{run_id:dashID,mode:'historical',state:'stale',devices:[]});check($('dashboard-topology-status').textContent.includes('kein Live-Status'),'historical topology not live');
-  const scoped={...dash,master_id:deviceA,series:dash.series.map(s=>({...s,master_id:deviceA}))};
+  const scoped={...dash,master_id:deviceA,series:dash.series.map(s=>({...s,master_id:deviceA})),frames:dash.frames.map(f=>({...f,master_id:deviceA}))};
+  const secondLink={...scoped.links[0],id:'link-2'};
+  const graphFixture={...scoped,links:[...scoped.links,secondLink],devices:[...scoped.devices,{id:'dev-unbound',model:'Unbound',role:'slave',parent_evidence:'unknown'}]};
+  const activeHealth={schema_version:1,run_id:dashID,mode:'active_session',freshness:'recent_acquisition',state:'watch',devices:[{id:deviceA,direct_state:'not_assessed'},{id:deviceB,direct_state:'watch'}],links:[{id:linkID,endpoints:[deviceA,deviceB],state:'watch',reason:'single_metric_persistent_deviation',metrics:[]}]};
+  renderDashboardTopology(graphFixture,activeHealth);
+  let graph=$('mesh2-graph').querySelectorAll('svg')[0];
+  check(graph.querySelectorAll('g').filter(n=>n.class==='mesh2-device').length===3&&graph.querySelectorAll('g').filter(n=>n.class==='mesh2-link').length===2,'all observed devices and separate links, no guessed parent edge');
+  const linkButton=graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='link|'+linkID);
+  check(linkButton['data-state']==='watch','exact observed link status');
+  linkButton.onclick();
+  check($('mesh2-detail').querySelectorAll('button').some(n=>n['data-mesh-focus']==='group|link_rate'),'link-specific metric group');
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
+  check($('mesh2-detail').querySelectorAll('svg').length===1,'metric drilldown contains actual recent values');
+  renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
+  graph=$('mesh2-graph').querySelectorAll('svg')[0];
+  check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');
+  renderDashboardTopology(null,null);
+  check($('mesh2-graph').children.length===0&&$('mesh2-detail').children.length===0,'missing authoritative projection clears new display');
+
   const av={state:'ready',master_id:deviceA,snapshot_run_id:dashID,revision:'first',rows:[{id:deviceA,model:'Repeater',name:'Fixture Ankleide',source:'local',present:true,evidence:'reported_mac'},{id:deviceB,model:'Repeater',name:'Fixture Büro',source:'device_name',present:true,evidence:'reported_mac'}]};
   renderAliases(av);
   check(dashLabel(dash.devices,deviceA,deviceA).includes('Fixture Ankleide'),'local alias label');
