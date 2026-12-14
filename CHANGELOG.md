@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP4 – Dashboard-Korrekturen D01–D03
+
+- Healthstatus von manuellen Sollbeobachtungen und Abdeckung getrennt; unbekannte Aktivität bleibt explizit. Logische Gerätepaarungen mit Band-/Link-Drilldown, qualifizierte gerichtete PHY-Summen, nach belegter Kaskadentiefe/Alias und Band gruppierte Sollwertübersicht. Keine Änderung gespeicherter Sollwerte oder Messidentitäten; keine neue Health Engine oder Geräteabfragen. Native Abnahme offen.
+
 ## FMHC-17 CP2 – Sollwert- und UI-Nacharbeit
 
 - Manuelle per Link/Band geschützte Sollwerte, unmittelbare Soll/Ist-Erklärung, Geräteaggregation einschließlich Master, getrennte Bandlabels und wirksamer SVG-Zoom, begrenzter pseudonymisierter Dashboard-Evidenzexport. Keine Lernphase für Ampel; Rot mangels freigegebener Regel inaktiv. Native Abnahme offen.
