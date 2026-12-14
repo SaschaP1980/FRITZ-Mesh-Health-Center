@@ -56,6 +56,7 @@ type Config struct {
 	Confirmed           bool                     `json:"confirmed"`
 	Probe               bool                     `json:"probe"`
 	MeshOnly            bool                     `json:"mesh_only,omitempty"`
+	ExtendedOnly        bool                     `json:"-"`
 	AuthOnly            bool                     `json:"auth_only,omitempty"`
 	LatencyOnly         bool                     `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
@@ -76,11 +77,13 @@ type LocalService struct {
 type LocalEvidence struct {
 	Mesh      json.RawMessage  `json:"mesh,omitempty"`
 	Inventory []LocalInventory `json:"inventory"`
+	ExtendedNames []discovery.ExtendedName `json:"extended_names,omitempty"`
 }
 type Result struct {
 	Report     model.Report          `json:"report"`
 	Candidates []discovery.Candidate `json:"candidates"`
 	Local      LocalEvidence         `json:"-"`
+	Extended *discovery.ExtendedReport `json:"extended,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -116,6 +119,16 @@ func NewEngine(key []byte, version, commit string) *Engine {
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if cfg.ExtendedOnly {
+		if cfg.MeshOnly || cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || cfg.Probe || cfg.Vantage.SourceTarget != 0 {
+			return errors.New("extended_discovery_requires_https_targets")
+		}
+		for _, t := range cfg.Targets {
+			if !strings.HasPrefix(t.Endpoint, "https://") {
+				return errors.New("extended_discovery_requires_https_targets")
+			}
+		}
 	}
 	if cfg.MeshOnly && (cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || cfg.Probe || len(cfg.Targets) != 1 || cfg.Vantage.SourceTarget != 0 || !strings.HasPrefix(cfg.Targets[0].Endpoint, "https://")) {
 		return errors.New("mesh_telemetry_requires_one_https_master")
@@ -160,6 +173,10 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	defer cancel()
 	r := Result{Report: model.Report{SchemaVersion: 1, ToolVersion: e.Version, SourceCommit: e.SourceCommit, StartedAt: time.Now().UTC(), CompletionStatus: "partial"}}
 	r.Report.RunKind = "discovery"
+	if cfg.ExtendedOnly {
+		r.Report.RunKind = "extended_discovery"
+		r.Extended = discovery.NewExtendedReport()
+	}
 	if cfg.MeshOnly {
 		r.Report.RunKind = "mesh_telemetry"
 	}
@@ -221,8 +238,11 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		}
 		progress(Progress{i, len(cfg.Targets), phase})
 		dctx, dcancel := context.WithTimeout(ctx, 2*time.Minute)
-		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0 && !cfg.AuthOnly, r.Candidates, cfg.Probe, seen, cfg.AuthOnly)
+		d, inv, mesh, measurement, ok := e.inspect(dctx, t, i == 0 && !cfg.AuthOnly, r.Candidates, cfg.Probe, seen, cfg.AuthOnly, r.Extended)
 		dcancel()
+		if r.Extended != nil {
+			extendedDirect(r.Extended, d, inv.Address)
+		}
 		if !ok {
 			partial = true
 		}
@@ -341,12 +361,20 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	} else {
 		r.Report.CompletionStatus = "complete"
 	}
+	if r.Extended != nil {
+		r.Extended.Finalize()
+		r.Local.ExtendedNames = r.Extended.PrivateNames
+	}
 	r.Report.EndedAt = time.Now().UTC()
 	r.Report = report.Sanitize(r.Report)
 	return r
 }
 
-func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates []discovery.Candidate, doProbe bool, seen map[string]bool, authOnly bool) (model.Device, LocalInventory, *discovery.Mesh, *model.Measurement, bool) {
+func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates []discovery.Candidate, doProbe bool, seen map[string]bool, authOnly bool, extension ...*discovery.ExtendedReport) (model.Device, LocalInventory, *discovery.Mesh, *model.Measurement, bool) {
+	var ext *discovery.ExtendedReport
+	if len(extension) == 1 {
+		ext = extension[0]
+	}
 	d := model.Device{ID: discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint), Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
 	if master {
 		d.Role = "master"
@@ -444,6 +472,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 				return actions[i].Name == "GetInfo" && actions[j].Name != "GetInfo"
 			})
 		}
+		bssid := ""
 		for _, a := range actions {
 			local.Actions = append(local.Actions, a.Name)
 			if authOnly && a.Name != "GetInfo" {
@@ -468,6 +497,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 					partial = true
 				} else if a.Name == "X_AVM-DE_GetMeshListPath" {
 					if master && mesh == nil {
+						started := time.Now()
 						raw, re := c.ReadMesh(ctx, s)
 						q.Authentication = lastAuthentication(c, re)
 						if tr064.AuthTerminal(re) {
@@ -488,6 +518,10 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 								partial = true
 							} else {
 								mesh = &parsed
+								if ext != nil {
+									at := time.Now()
+									ext.CaptureMesh(raw, parsed, e.Key, inv.Address, d.Model, at.UTC(), at.Sub(started))
+								}
 								q.Status = model.VerifiedRead
 								q.Source = "tr064_soap"
 								q.Limits = ""
@@ -516,10 +550,17 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 						q.Source = "tr064_soap"
 						q.Limits = ""
 						e.extract(&d, name, a.Name, instance, values)
+						if ext != nil && name == "WLANConfiguration" && a.Name == "GetInfo" {
+							bssid = values["NewBSSID"]
+						}
 					}
 				}
 			}
 			d.Capabilities = append(d.Capabilities, q)
+		}
+		if ext != nil && !protectedBlocked && !soapBlocked && bssid != "" && extendedPeers(ctx, ext, c, s, d.Model, bssid) {
+			protectedBlocked = true
+			partial = true
 		}
 		inv.Services = append(inv.Services, local)
 	}

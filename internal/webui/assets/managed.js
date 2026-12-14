@@ -36,7 +36,7 @@ function managedToggle(locked){
  for(const id of ['managed-cards','managed-device-editor','managed-credential-editor','managed-measurement-editor','managed-setup','managed-cert-result']){
   for(const n of $(id).querySelectorAll('button,input,select'))n.disabled=locked;
  }
- for(const id of ['managed-add','managed-certs','managed-discover','managed-telemetry'])$(id).disabled=locked||!managedActive();
+ for(const id of ['managed-add','managed-certs','managed-discover','managed-telemetry','managed-extended'])$(id).disabled=locked||!managedActive();
  $('managed-refresh').disabled=locked;
  $('managed-cancel').disabled=$('cancel').disabled;
  $('managed-exit').disabled=stopped;
@@ -181,6 +181,8 @@ function meshAddForm(){
 }
 async function meshRun(kind,d,feedback){
  if(meshBusy()||!managedActive())return;
+ if(kind==='extended'&&(!meshView.devices.length||meshView.devices.some(x=>!isHTTPS(x.endpoint)))){meshMsg('Extended Discovery benötigt ausschließlich gespeicherte HTTPS-Ziele.');return}
+ if(kind==='extended'&&!confirm('Erweiterte lesende Discovery für alle gespeicherten HTTPS-Geräte starten? Keine ICMP- oder Durchsatzlast, kein Neustart. Monitoring muss gestoppt sein.'))return;
  if(kind==='telemetry'&&(!meshView.devices.length||!isHTTPS(meshView.devices[0].endpoint))){meshMsg('Mesh-Telemetrie benötigt den gespeicherten HTTPS-Master.');return}
  if(d&&kind!=='latency'&&!isHTTPS(d.endpoint)){meshMsg('Für diese Aktion ist ein HTTPS-Ziel erforderlich.');return}
  if(kind==='throughput'&&!d.configured){meshMsg('Zugangsdaten für dieses Gerät fehlen.');return}
@@ -257,6 +259,7 @@ async function initManaged(){
  for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>meshNav(tab);
  $('managed-discover').onclick=()=>meshRun('discovery');
  $('managed-telemetry').onclick=()=>meshRun('telemetry');
+ $('managed-extended').onclick=()=>meshRun('extended');
  $('managed-refresh').onclick=async()=>{if(meshBusy())return;setBusy(true);try{await meshLoad()}catch(ex){meshMsg('Laden fehlgeschlagen: '+ex.message)}finally{setBusy(false)}};
  $('managed-add').onclick=meshAddForm;
  $('managed-cancel').onclick=()=>$('cancel').onclick();

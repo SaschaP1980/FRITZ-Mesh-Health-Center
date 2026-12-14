@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-13 – Extended Capability Discovery (Entwicklung)
+
+- Separater lesender Capability-Lauf mit Feldkatalog, begrenzter gezielter Peer-Breitenabfrage und separatem Export; keine Health-/History-/Scheduler-Änderung. Reale Gerätequalifikation ausstehend.
+
 Änderungen werden chronologisch, neueste zuerst, dokumentiert. Semantische Release-Versionen sind vorgesehen, aber noch nicht vergeben.
 
 ## [Unreleased] – 2026-12-14

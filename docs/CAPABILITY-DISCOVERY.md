@@ -50,3 +50,9 @@ Jedes Zielgerät untersucht oder Blocker dokumentiert; unbekannte Fähigkeiten n
 - [iPerf3-Dokumentation](https://software.es.net/iperf/invoking.html)
 
 Die genannten Service-/Action-Namen sind Untersuchungskandidaten aus der bisherigen Planung, keine bestätigten Capabilities der konkreten Geräte.
+
+## Erweiterte Discovery (FMHC-13)
+
+Separater manueller V2-HTTPS-Lauf, bestehende Run- und Trust-Gates, keine zusätzlichen Ziele oder aktive Lastmessung. Feldbezogene Projektion des erfolgreich gelesenen Master-Snapshots (Schema 8.7/9.5 bekannter Teilumfang); nur Mesh-Mitglieder, keine fremden Client-Werte. Pseudonymisierte Device-/Interface-/Link-Scopes, originale Richtung, Einheit, Abrufzeit und Abfragedauer; fehlende oder ungültige Werte bleiben unknown, widersprüchliche Spiegelbelege conflicting. Gerätealias im privaten lokalen Export, nicht im bereinigten Feldkatalog. Supported streams sind Fähigkeiten pro Breite, keine aktiven Streams. WAN-Bytezähler sind keine Peer-Bytezähler. Letzte Herstellerlatenz nur bei SUCCESS, Messpfad unbekannt. Die zusätzliche Peer-Breitenabfrage GetSpecificAssociatedDeviceInfo (WLANConfiguration §2.21) benötigt eindeutig korrelierte lokale BSSID und Peer-Interface-MAC desselben Snapshots sowie exakt advertisiertes einziges Eingabeargument. 0 bedeutet unbekannt. Maximal 64 Aufrufe, bestehende Auth-Abbruchgrenze; kein generischer SOAP-Input. GetWLANConnectionInfo beschreibt den anfragenden Client, wird nicht als Uplink benutzt. Andere Quellen bleiben Kandidaten. Keine Historien-/Health-Schemaänderung; keine automatische Alias-Zuordnung. GUI-Korrelation und Aktualisierungsfrequenz bleiben offene native Qualifikation.
+
+Quellen: https://fritz.support/resources/Mesh-Topology_Schema_v8.7.json und https://fritz.support/resources/TR-064_WLAN_Configuration.pdf.

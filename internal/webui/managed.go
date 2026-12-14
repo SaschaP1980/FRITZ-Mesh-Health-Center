@@ -370,6 +370,11 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 		}
 		cfg.Probe = p.Probe
 		cfg.Vantage = model.MeasurementContext{Medium: p.Medium}
+	case "extended":
+		if req.DeviceID != "" {
+			return cfg, bad
+		}
+		cfg.ExtendedOnly = true
 	case "telemetry":
 		if req.DeviceID != "" {
 			return cfg, bad
@@ -388,7 +393,7 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 		if cfg.MeshOnly && i != 0 {
 			continue
 		}
-		if !cfg.MeshOnly && req.Kind != "discovery" && d.ID != req.DeviceID {
+		if !cfg.MeshOnly && req.Kind != "discovery" && req.Kind != "extended" && d.ID != req.DeviceID {
 			continue
 		}
 		c := p.credentials(d)
