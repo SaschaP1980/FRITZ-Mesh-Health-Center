@@ -224,6 +224,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
 		s.recordTelemetry(req.Revision, result.Report)
+		s.observeAliasesLocked(req.Revision, result)
 		v.ProfileRevision = req.Revision
 		s.publishTrustView(before, req.Revision)
 		s.publishDiagnostics(req.Revision, cfg, result.Report)
