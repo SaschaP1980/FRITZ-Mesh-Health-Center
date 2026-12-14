@@ -529,6 +529,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 						}
 					}
 				} else {
+					started := time.Now()
 					values, _, re := c.Read(ctx, s, a.Name)
 					q.Authentication = lastAuthentication(c, re)
 					if preflight {
@@ -552,6 +553,12 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 						e.extract(&d, name, a.Name, instance, values)
 						if ext != nil && name == "WLANConfiguration" && a.Name == "GetInfo" {
 							bssid, channel = values["NewBSSID"], values["NewChannel"]
+							id := ext.BoundDevice(inv.Address, d.Model)
+							if id == "" {
+								id = d.ID
+							}
+							at := time.Now()
+							ext.ObserveWLANService(id, instance, values, at.UTC(), at.Sub(started))
 						}
 					}
 				}

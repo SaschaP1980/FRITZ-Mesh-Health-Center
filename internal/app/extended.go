@@ -72,11 +72,7 @@ func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transpo
 			}
 			continue
 		}
-		if v["NewAssociatedDeviceAuthState"] != "1" && v["NewAssociatedDeviceAuthState"] != "true" {
-			ext.PeerResult(p, "unknown", "association_not_authenticated", "", at.UTC(), at.Sub(start))
-			continue
-		}
-		ext.PeerResult(p, "verified_read", "associated_peer_not_radio", v["NewX_AVM-DE_ChannelWidth"], at.UTC(), at.Sub(start))
+		ext.ObservePeerProperties(p, v, at.UTC(), at.Sub(start))
 	}
 	return nil
 }

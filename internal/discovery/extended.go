@@ -293,6 +293,8 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			r.Add(f)
 		}
 		metrics := rawMap(n["metrics"])
+		r.captureCandidateShapes(base, "node", n)
+		r.captureCandidateShapes(base, "metrics", metrics)
 		wan := rawMap(metrics["wan_counters"])
 		bytes := rawMap(wan["bytes"])
 		r.addRaw(base, "wan_bytes_rx", "bytes", "rx", "wan_only_not_link_traffic", bytes["rx"], intDecoder(0, 1<<63-1))
@@ -362,6 +364,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			r.addRaw(f, "security", "", "", "interface_security", i["security"], enumDecoder("NONE|WEP_OPEN|WEP_SHARED|WPAPSK|WPA2PSK|WPA_WPA2_MIXED|WPAENT|WPA2ENT|WPA3PSK|WPA2_WPA3_MIXED|OWE"))
 			r.addRaw(f, "supported_streams_tx", "streams", "tx", "supported_not_active", i["supported_streams_tx"], streams)
 			r.addRaw(f, "supported_streams_rx", "streams", "rx", "supported_not_active", i["supported_streams_rx"], streams)
+			r.captureStreamProfile(f, "tx", i["supported_streams_tx"])
+			r.captureStreamProfile(f, "rx", i["supported_streams_rx"])
+			r.captureInterfaceProperties(f, i, channel, ctx.ChannelContext == "valid")
+			r.captureCandidateShapes(f, "interface", i)
 		}
 	}
 	type edge struct{ a, b, ia, ib, state, medium string }
@@ -397,6 +403,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 					r.addRaw(f, field, "kbit/s", dir, "not_goodput", l[field], intDecoder(0, 1000000000))
 				}
 				if e.medium == "WLAN" {
+					r.captureCandidateShapes(f, "link", l)
+					for _, field := range []string{"cur_availability_rx", "cur_availability_tx"} {
+						r.addRaw(f, field, "%", "", "manufacturer_label_direction_unverified_not_packet_loss", l[field], intDecoder(0, 100))
+					}
 					for _, field := range []string{"rx_rcpi", "tx_rcpi", "rx_rsni", "tx_rsni"} {
 						endpoint, unit, min, max := "node1_receiver", "dBm", int64(-150), int64(0)
 						if strings.HasPrefix(field, "tx") {
@@ -534,6 +544,13 @@ func (r *ExtendedReport) PeerResult(p ExtendedPeer, state, reason, width string,
 		}
 	}
 	r.Add(f)
+	if state != "verified_read" {
+		for _, name := range []string{"peer_speed_raw", "peer_signal_strength_raw"} {
+			extra := f
+			extra.Field, extra.Unit, extra.Value, extra.State, extra.Limit = name, "", "", state, reason
+			r.Add(extra)
+		}
+	}
 }
 
 func (r *ExtendedReport) Finalize() {
