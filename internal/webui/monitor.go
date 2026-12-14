@@ -36,6 +36,7 @@ type monitorStatus struct {
 
 type monitorProbe struct {
 	TargetPosition int       `json:"target_position"`
+	TargetID       string    `json:"-"`
 	At             time.Time `json:"at"`
 	Status         string    `json:"status"`
 	RunStatus      string    `json:"run_status"`
@@ -281,6 +282,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if probe != nil {
 			v.LastProbe = probe
 		}
+		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
 		end := time.Now()
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
@@ -337,6 +339,9 @@ func (s *Server) monitorICMP(ctx context.Context, p managedProfile, pos int) *mo
 	r := report.Sanitize(s.run(probeCtx, cfg, func(app.Progress) {}).Report)
 	out.At = time.Now().UTC()
 	out.RunStatus = r.CompletionStatus
+	if len(r.TargetAttempts) == 1 {
+		out.TargetID = r.TargetAttempts[0].DeviceID
+	}
 	if len(r.Measurements) == 1 && r.Measurements[0].Metric == "icmp_rtt" {
 		m := r.Measurements[0]
 		out.Status = string(m.Status)

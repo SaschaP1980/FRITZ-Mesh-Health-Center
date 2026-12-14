@@ -38,6 +38,7 @@ type state struct {
 	InventoryUpdate string             `json:"inventory_update,omitempty"`
 	ManagedView     *managedView       `json:"managed_view,omitempty"`
 	History         *history.Status    `json:"history,omitempty"`
+	HistoryExtended *history.Status    `json:"history_extended,omitempty"`
 	Health          *health.Report     `json:"health,omitempty"`
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
@@ -63,6 +64,7 @@ type Server struct {
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
 	history                   *history.Store
+	historyExtended           *history.Store
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -158,6 +160,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.managedRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
+	case "POST /api/history/range":
+		s.historyRangeRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
 	case "POST /api/aliases/edit":
@@ -170,6 +174,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.history != nil {
 			status := s.history.Status()
 			v.History = &status
+		}
+		if s.historyExtended != nil {
+			status := s.historyExtended.Status()
+			v.HistoryExtended = &status
 		}
 		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
 		v.Health = &healthView
@@ -451,6 +459,7 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if cfg.MeshOnly {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
+			s.recordExtendedLocked(revision, r, nil, "")
 		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)

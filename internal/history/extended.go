@@ -56,17 +56,17 @@ func validRecord(r Record, schema int) bool {
 	if schema != ExtendedSchemaVersion || !telemetry.ValidCollectorCycle(r.Batch.Snapshot, r.Collector) {
 		return false
 	}
-	return r.Path == nil || validPath(r.Batch.Snapshot, *r.Path)
+	return r.Path == nil || ValidPathObservation(r.Batch.Snapshot, *r.Path)
 }
 
 func finiteBetween(v *float64, lo, hi float64) bool {
 	return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= lo && *v <= hi
 }
 
-func validPath(s telemetry.Snapshot, p PathObservation) bool {
+func ValidPathObservation(s telemetry.Snapshot, p PathObservation) bool {
 	if s.Status != "available" || !validDeviceID.MatchString(p.TargetID) || !validRunID.MatchString(p.SessionID) ||
 		p.At.Before(s.EndedAt) || p.At.After(s.EndedAt.Add(time.Minute)) ||
-		!slices.Contains([]string{"verified_read", "unknown", "not_tested", "unsupported", "inaccessible", "error"}, p.Status) ||
+		!slices.Contains([]string{"verified_read", "unknown", "not_tested", "unsupported", "inaccessible", "error", "unavailable"}, p.Status) ||
 		!slices.Contains([]string{"complete", "partial", "failed", "cancelled", "not_tested"}, p.RunStatus) ||
 		p.Sent < 0 || p.Sent > 10 || p.Received < 0 || p.Timeouts < 0 || p.Errors < 0 ||
 		p.Received+p.Timeouts > p.Sent || p.Errors > 10 {

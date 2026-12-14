@@ -131,7 +131,7 @@ func rangeSamples(r Record, kind string) []rangeSample {
 				From: g.FromDeviceID, To: g.ToDeviceID, Source: "manufacturer_mesh_schema"}
 			p := RangePoint{RunID: s.RunID, At: *s.AcquiredAt, State: "unknown"}
 			if g.Status == "verified_read" && (g.Quality == "reported" || g.Quality == "consistent_shared_evidence") &&
-				g.Text == nil && g.Value != nil && !math.IsNaN(*g.Value) && !math.IsInf(*g.Value, 0) {
+				g.Text == nil && legacyNumber(g) {
 				p.Value, p.State = g.Value, "verified_read"
 			}
 			out = append(out, rangeSample{m, p})
@@ -168,10 +168,29 @@ func rangeSamples(r Record, kind string) []rangeSample {
 			if p.RunStatus == "complete" && p.Status == "verified_read" && p.Errors == 0 {
 				point.Value = g.value
 			}
+			if point.Value == nil {
+				point.State = "probe_value_unavailable"
+			}
 			out = append(out, rangeSample{m, point})
 		}
 	}
 	return out
+}
+
+func legacyNumber(g telemetry.Series) bool {
+	if g.Value == nil || math.IsNaN(*g.Value) || math.IsInf(*g.Value, 0) {
+		return false
+	}
+	switch g.Metric {
+	case "link_rate":
+		return *g.Value >= 0
+	case "channel_utilization":
+		return *g.Value >= 0 && *g.Value <= 100
+	case "current_channel", "primary_freq":
+		return *g.Value > 0
+	default:
+		return true
+	}
 }
 
 func legacyMetric(g telemetry.Series) bool {
@@ -299,7 +318,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		point := RangePoint{RunID: snap.RunID, At: at, State: "not_observed"}
 		metaConflict := false
 		for _, sample := range samples {
-			if sample.meta.ID == q.SeriesID {
+			if sample.meta.ID == q.SeriesID && !sample.point.At.Before(out.From) && !sample.point.At.After(out.To) {
 				if out.Selected == nil {
 					m := sample.meta
 					out.Selected = &m
@@ -321,7 +340,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		valid := point.Value != nil || point.Category != ""
 		contextKey := rangeContext(r, q.Kind)
 		if nextRun == "" || nextPrevious != snap.RunID || nextComparison != "compared" || nextContext != contextKey ||
-			!nextAt.After(point.At) || nextValid != valid || metaConflict {
+			!nextAt.After(point.At) || nextAt.Sub(point.At) > 75*time.Minute || nextValid != valid || metaConflict {
 			segment++
 		}
 		point.Segment = segment

@@ -73,6 +73,9 @@ func serve(noBrowser bool, override string) error {
 	defer historyStore.Close()
 	ui.SetDataDirectory(dir)
 	ui.SetHistory(historyStore)
+	extendedStore := history.OpenExtended(filepath.Join(dir, "history-v2"))
+	defer extendedStore.Close()
+	ui.SetExtendedHistory(extendedStore)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
 	go func() { fail <- srv.Serve(l) }()
