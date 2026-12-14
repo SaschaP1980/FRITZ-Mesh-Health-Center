@@ -35,8 +35,8 @@ type aliasBook struct {
 
 type aliasObservation struct {
 	RunID, MasterID, ProfileRevision string
-	Devices                           map[string]discovery.DeviceIdentity
-	Addresses                         map[string]string
+	Devices                          map[string]discovery.DeviceIdentity
+	Addresses                        map[string]string
 }
 
 type aliasRow struct {
@@ -247,7 +247,7 @@ func (s *Server) aliasViewLocked() aliasView {
 		v.Rows = append(v.Rows, row)
 	}
 	for _, e := range records {
-		v.Rows = append(v.Rows, aliasRow{ID: e.DeviceID, Model: e.Model, Alias: e.Alias, Source: "fallback",
+		v.Rows = append(v.Rows, aliasRow{ID: e.DeviceID, Model: e.Model, Alias: e.Alias, Name: e.Alias, Source: "local",
 			Evidence: "not_present", CanEdit: editable})
 	}
 	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].ID < v.Rows[j].ID })

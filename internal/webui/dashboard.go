@@ -25,7 +25,7 @@ type dashboardSeries struct {
 	From         string   `json:"from_device_id,omitempty"`
 	To           string   `json:"to_device_id,omitempty"`
 	InterfaceIDs []string `json:"interface_ids,omitempty"`
-	DeviceIDs    []string `json:"device_ids,omitempty"
+	DeviceIDs    []string `json:"device_ids,omitempty"`
 	MasterID     string   `json:"master_id,omitempty"`
 }
 
@@ -43,7 +43,7 @@ type dashboardFrame struct {
 	Reason    string             `json:"reason,omitempty"`
 	Boundary  string             `json:"boundary,omitempty"`
 	Values    map[string]float64 `json:"values"`
-	Events    []dashboardEvent   `json:"events,omitempty"
+	Events    []dashboardEvent   `json:"events,omitempty"`
 	MasterID  string             `json:"master_id,omitempty"`
 }
 

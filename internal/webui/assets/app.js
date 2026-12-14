@@ -360,7 +360,7 @@ async function editAlias(v,r,name){
 function dashLabel(ds,id,scope=''){
  const a=scope&&scope===aliasData?.master_id?(aliasData.rows||[]).find(x=>x.id===id&&x.name):null;
  const d=ds.find(x=>x.id===id);
- if(!d)return 'Gerät · '+dashShort(id);
+ if(!d)return (a&&!a.present?a.name+' · '+a.model:'Gerät')+' · '+dashShort(id);
  const model=d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät';
  const suffix=dashShort(id);
  return (a&&a.model===d.model?a.name+' · ':'')+model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix);

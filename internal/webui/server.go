@@ -40,7 +40,7 @@ type state struct {
 	History         *history.Status    `json:"history,omitempty"`
 	Health          *health.Report     `json:"health,omitempty"`
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
-	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"
+	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 	Aliases         *aliasView         `json:"aliases,omitempty"`
 
 	normalized *telemetry.Batch
