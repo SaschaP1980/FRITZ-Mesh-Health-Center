@@ -75,15 +75,15 @@ type LocalService struct {
 	Instance string       `json:"instance"`
 }
 type LocalEvidence struct {
-	Mesh      json.RawMessage  `json:"mesh,omitempty"`
-	Inventory []LocalInventory `json:"inventory"`
+	Mesh          json.RawMessage          `json:"mesh,omitempty"`
+	Inventory     []LocalInventory         `json:"inventory"`
 	ExtendedNames []discovery.ExtendedName `json:"extended_names,omitempty"`
 }
 type Result struct {
-	Report     model.Report          `json:"report"`
-	Candidates []discovery.Candidate `json:"candidates"`
-	Local      LocalEvidence         `json:"-"`
-	Extended *discovery.ExtendedReport `json:"extended,omitempty"`
+	Report     model.Report              `json:"report"`
+	Candidates []discovery.Candidate     `json:"candidates"`
+	Local      LocalEvidence             `json:"-"`
+	Extended   *discovery.ExtendedReport `json:"extended,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -558,9 +558,12 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 			}
 			d.Capabilities = append(d.Capabilities, q)
 		}
-		if ext != nil && !protectedBlocked && !soapBlocked && bssid != "" && extendedPeers(ctx, ext, c, s, d.Model, bssid) {
-			protectedBlocked = true
-			partial = true
+		if ext != nil && !protectedBlocked && !soapBlocked && bssid != "" {
+			if peerErr := extendedPeers(ctx, ext, c, s, d.Model, bssid); peerErr != nil {
+				protectedBlocked = true
+				soapBlocked = errors.Is(peerErr, tr064.ErrHTTPUnavailable)
+				partial = true
+			}
 		}
 		inv.Services = append(inv.Services, local)
 	}

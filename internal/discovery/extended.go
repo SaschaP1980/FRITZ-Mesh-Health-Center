@@ -333,6 +333,11 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			if ctx.ChannelContext == "valid" {
 				width, ch, freq = channel["channel_width"], i["current_channel"], channel["primary_freq"]
 			}
+			if len(ctx.RadioIDs) > 0 {
+				radio := f
+				radio.Field, radio.State, radio.Value, radio.Limit = "radio_ids", "reported", strings.Join(ctx.RadioIDs, "; "), "pseudonymized_radio_association"
+				r.Add(radio)
+			}
 			r.addRaw(f, "radio_channel_width", "", "", "not_peer_width", width, enumDecoder("20 MHz|40 MHz|80 MHz|160 MHz|80+80 MHz|320 MHz"))
 			r.addRaw(f, "current_channel", "channel", "", "interface_context", ch, intDecoder(1, 233))
 			r.addRaw(f, "primary_freq", "kHz", "", "interface_context", freq, intDecoder(2400000, 7200000))
@@ -402,6 +407,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		}
 		a, b := interfaces[e.a+"|"+e.ia], interfaces[e.b+"|"+e.ib]
 		if e.state != "CONNECTED" || e.medium != "WLAN" || a.mac == "" || b.mac == "" || a.mac == b.mac || a.band == "" || a.band == "unknown" || a.band != b.band || interfaceCount[e.a+"|"+e.ia] != 1 || interfaceCount[e.b+"|"+e.ib] != 1 || macCount[a.mac] != 1 || macCount[b.mac] != 1 {
+			if e.medium == "WLAN" && e.state == "CONNECTED" {
+				r.PeerResult(ExtendedPeer{DeviceID: nodes[e.a], PeerID: nodes[e.b], LinkID: lid, Band: a.band}, "not_tested", "interface_identity_or_band_unknown", "", at, 0)
+				r.PeerResult(ExtendedPeer{DeviceID: nodes[e.b], PeerID: nodes[e.a], LinkID: lid, Band: b.band}, "not_tested", "interface_identity_or_band_unknown", "", at, 0)
+			}
 			continue
 		}
 		r.peers = append(r.peers, ExtendedPeer{DeviceID: nodes[e.a], PeerID: nodes[e.b], LinkID: lid, InterfaceID: a.id, Band: a.band, BSSID: a.mac, MAC: b.mac}, ExtendedPeer{DeviceID: nodes[e.b], PeerID: nodes[e.a], LinkID: lid, InterfaceID: b.id, Band: b.band, BSSID: b.mac, MAC: a.mac})

@@ -33,23 +33,27 @@ func extendedDirect(ext *discovery.ExtendedReport, d model.Device, address strin
 		}
 		f := discovery.ExtendedField{DeviceID: id, Scope: "service", ScopeID: c.Instance, Source: "tr064/" + c.Service + "/" + c.Action, Field: c.Field, State: string(c.Status), Unit: c.Unit, Direction: c.Direction, ObservedAt: c.ObservedAt, Limit: c.Limits}
 		if c.Status == model.VerifiedRead && c.Value != nil {
-			f.Value = strconv.FormatFloat(*c.Value, 'f', -1, 64)
+			if *c.Value > 1<<53 {
+				f.State, f.Limit = "unknown", "legacy_numeric_precision_limit"
+			} else {
+				f.Value = strconv.FormatFloat(*c.Value, 'f', -1, 64)
+			}
 		}
 		ext.Add(f)
 	}
 }
 
-func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transport, s tr064.Service, model, bssid string) (blocked bool) {
+func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transport, s tr064.Service, model, bssid string) error {
 	if ext == nil || !tr064.SpecificAssociatedAllowed(s) || (c.TrustMode() != "https_pki" && c.TrustMode() != "https_pinned") {
-		return false
+		return nil
 	}
 	reader, ok := c.(associatedReader)
 	if !ok {
-		return false
+		return nil
 	}
 	for _, p := range ext.PeerTargets(c.Address().String(), model, bssid) {
 		if ctx.Err() != nil {
-			return false
+			return nil
 		}
 		if !ext.BeginPeer(p) {
 			continue
@@ -63,8 +67,8 @@ func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transpo
 				state = "inaccessible"
 			}
 			ext.PeerResult(p, state, tr064.Code(err), "", at.UTC(), at.Sub(start))
-			if tr064.AuthTerminal(err) {
-				return true
+			if tr064.AuthTerminal(err) || tr064.Code(err) == "http_service_unavailable" {
+				return err
 			}
 			continue
 		}
@@ -74,5 +78,5 @@ func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transpo
 		}
 		ext.PeerResult(p, "verified_read", "associated_peer_not_radio", v["NewX_AVM-DE_ChannelWidth"], at.UTC(), at.Sub(start))
 	}
-	return false
+	return nil
 }
