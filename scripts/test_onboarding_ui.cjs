@@ -28,6 +28,9 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+check($('client-refresh').disabled&&$('client-read').disabled,'client reads require managed profile');
+check(clientValue({state:'unknown',unit:'kbit/s'})==='—','missing client telemetry is not zero');
+check(clientValue({state:'reported',unit:'kbit/s',value:'585000'})==='585 Mbit/s','client PHY unit conversion');
 const master=targetRows()[0];
 const masterInputs=master.querySelectorAll('input');
 masterInputs[1].value='user';masterInputs[2].value='password';masterInputs[3].value='a'.repeat(64);masterInputs[3].handlers.input();
@@ -91,6 +94,9 @@ assert.ok(html.indexOf('id="managed-names"')>html.indexOf('id="managed-inventory
 assert.equal((html.match(/id="alias-rows"/g)||[]).length,1);
 assert.equal((html.match(/id="history2-panel"/g)||[]).length,1);
 assert.match(html, /id="monitor-interval"[^>]*value="1"/);
+assert.match(html, /id="client-telemetry-panel"/);
+assert.match(html, /id="client-refresh"[^>]*disabled/);
+assert.match(html, /id="client-read"[^>]*disabled/);
 assert.ok(html.indexOf('id="mesh2-overview"')<html.indexOf('id="dashboard2-expert"'),'topology before expert data');
 assert.match(html, /<details id="dashboard2-expert">/);
 assert.match(html, /<script src="\/dashboard2.js" defer>/);

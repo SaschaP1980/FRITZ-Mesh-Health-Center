@@ -183,6 +183,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.historyPolicyRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/clients/snapshot":
+		s.clientRequest(w, r)
 	case "POST /api/manual-targets/edit":
 		s.manualRequest(w, r)
 	case "POST /api/aliases/edit":

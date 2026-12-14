@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP5 – Endgeräte-Erkennung und Telemetrie
+
+- Separater manueller temporärer Master-Snapshot für Endgeräte, AP/Band-Zuordnung und gerichtete PHY-/Signal-Evidenz. Ausgewählte Assoziation über bereits gebundenen vertrauenswürdigen AP lesend prüfen, mit Zeit-/Operationsbudget und genau einem Peer-Aufruf. Ungeklärte Felder bleiben unbekannt; keine Pings, dauerhafte Client-Historisierung, Health-/Sollprofil- oder Recovery-Aktion. Native Feld-/Freshness-Qualifikation offen.
+
 ## FMHC-17 CP4 – Dashboard-Korrekturen D01–D03
 
 - Healthstatus von manuellen Sollbeobachtungen und Abdeckung getrennt; unbekannte Aktivität bleibt explizit. Logische Gerätepaarungen mit Band-/Link-Drilldown, qualifizierte gerichtete PHY-Summen, nach belegter Kaskadentiefe/Alias und Band gruppierte Sollwertübersicht. Keine Änderung gespeicherter Sollwerte oder Messidentitäten; keine neue Health Engine oder Geräteabfragen. Native Abnahme offen.

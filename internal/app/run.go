@@ -53,18 +53,21 @@ func (e *Engine) connect(ctx context.Context, t Target) (Transport, error) {
 }
 
 type Config struct {
-	Targets             []Target                 `json:"targets"`
-	Confirmed           bool                     `json:"confirmed"`
-	Probe               bool                     `json:"probe"`
-	MeshOnly            bool                     `json:"mesh_only,omitempty"`
-	ExtendedOnly        bool                     `json:"-"`
-	CollectPeers        bool                     `json:"-"`
-	PeerTargets         []Target                 `json:"-"`
-	AuthOnly            bool                     `json:"auth_only,omitempty"`
-	LatencyOnly         bool                     `json:"latency_only,omitempty"`
-	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
-	ThroughputConfirmed bool                     `json:"throughput_confirmed,omitempty"`
-	Vantage             model.MeasurementContext `json:"measurement_context"`
+	Targets             []Target                   `json:"targets"`
+	Confirmed           bool                       `json:"confirmed"`
+	Probe               bool                       `json:"probe"`
+	MeshOnly            bool                       `json:"mesh_only,omitempty"`
+	ExtendedOnly        bool                       `json:"-"`
+	CollectPeers        bool                       `json:"-"`
+	PeerTargets         []Target                   `json:"-"`
+	CollectClients      bool                       `json:"-"`
+	ClientSelection     *discovery.ClientSelection `json:"-"`
+	ClientTargets       []Target                   `json:"-"`
+	AuthOnly            bool                       `json:"auth_only,omitempty"`
+	LatencyOnly         bool                       `json:"latency_only,omitempty"`
+	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
+	ThroughputConfirmed bool                       `json:"throughput_confirmed,omitempty"`
+	Vantage             model.MeasurementContext   `json:"measurement_context"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -89,6 +92,7 @@ type Result struct {
 	Extended   *discovery.ExtendedReport  `json:"extended,omitempty"`
 	Identities []discovery.DeviceIdentity `json:"-"`
 	Collector  *telemetry.CollectorCycle  `json:"collector,omitempty"`
+	Clients    *discovery.ClientSnapshot  `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -124,6 +128,17 @@ func NewEngine(key []byte, version, commit string) *Engine {
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if cfg.CollectClients || cfg.ClientSelection != nil || len(cfg.ClientTargets) != 0 {
+		if !cfg.MeshOnly || !cfg.CollectClients || cfg.CollectPeers || len(cfg.PeerTargets) != 0 || len(cfg.ClientTargets) > 1 ||
+			(cfg.ClientSelection == nil && len(cfg.ClientTargets) != 0) || (cfg.ClientSelection != nil && !cfg.ClientSelection.Valid()) {
+			return errors.New("client_scope_invalid")
+		}
+		for _, t := range cfg.ClientTargets {
+			if t.Endpoint == cfg.Targets[0].Endpoint || t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+				return errors.New("client_scope_invalid")
+			}
+		}
 	}
 	if cfg.CollectPeers || len(cfg.PeerTargets) != 0 {
 		if !cfg.MeshOnly || !cfg.CollectPeers || len(cfg.PeerTargets) > 15 {
@@ -216,6 +231,11 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			cfg.Targets[i].Username = ""
 			cfg.Targets[i].Fingerprint = ""
 		}
+		for i := range cfg.ClientTargets {
+			cfg.ClientTargets[i].Username = ""
+			cfg.ClientTargets[i].Password = ""
+			cfg.ClientTargets[i].Fingerprint = ""
+		}
 		for i := range cfg.PeerTargets {
 			cfg.PeerTargets[i].Password = ""
 			cfg.PeerTargets[i].Username = ""
@@ -238,7 +258,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientTargets)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

@@ -1,0 +1,102 @@
+package discovery
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+const clientFixture = `{
+  "schema_version":"8.7","nodes":[
+  {"uid":"m","mesh_role":"master","device_model":"FRITZ!Box 5690 Pro","device_mac_address":"02:00:00:00:00:01","node_interfaces":[
+    {"uid":"a","type":"WLAN","mac_address":"02:00:00:00:00:11","opmode":"AP","current_channel":36,"current_channel_info":{"primary_freq":5180000,"channel_width":"80 MHz"},"node_links":[
+      {"uid":"l","type":"WLAN","state":"CONNECTED","node_1_uid":"m","node_2_uid":"c","node_interface_1_uid":"a","node_interface_2_uid":"b","cur_data_rate_tx":585000,"cur_data_rate_rx":234000,"max_data_rate_tx":866000,"max_data_rate_rx":866000,"tx_rcpi":-73,"rx_rsni":255}
+    ]}
+  ]},
+  {"uid":"c","mesh_role":"client","device_mac_address":"02:00:00:00:00:02","device_friendly_name":"Fixture TV","ip_addresses":[{"value":"10.123.0.2"}],"node_interfaces":[
+    {"uid":"b","type":"WLAN","mac_address":"02:00:00:00:00:12","opmode":"STATION","current_channel":36,"current_channel_info":{"primary_freq":5180000},"11k_friendly":true,"11v_friendly":"PRIVATE_INVALID_VALUE","phymodes":["ac"],"supported_streams_tx":[["80 MHz",2]]}
+  ]}
+]}`
+
+func parseClientFixture(t *testing.T, raw string) *ClientSnapshot {
+	t.Helper()
+	key := make([]byte, 32)
+	at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	mesh, err := ParseMesh([]byte(raw), key, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := ParseClients([]byte(raw), key, mesh, mesh.Devices[0].ID, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mesh.Devices) != 1 {
+		t.Fatal("client polluted infrastructure")
+	}
+	return snap
+}
+
+func TestClientSnapshotDirectionAndPrivacy(t *testing.T) {
+	s := parseClientFixture(t, clientFixture)
+	if len(s.Rows) != 1 || s.Rows[0].Name != "Fixture TV" || s.Rows[0].Band != "5 GHz" || !s.Rows[0].QueryReady {
+		t.Fatal("unexpected client association")
+	}
+	r := &s.Rows[0]
+	check := func(name, value, direction, state string) {
+		t.Helper()
+		for _, f := range r.Fields {
+			if f.Field == name && f.Value == value && f.Direction == direction && f.State == state {
+				return
+			}
+		}
+		t.Fatalf("missing field %s", name)
+	}
+	check("cur_data_rate_tx", "585000", "ap_to_client", "reported")
+	check("cur_data_rate_rx", "234000", "client_to_ap", "reported")
+	check("tx_rcpi", "-73", "ap_to_client", "reported")
+	check("rx_rsni", "", "client_to_ap", "unknown")
+	check("peer_channel_width", "", "", "not_tested")
+	check("11v_friendly", "", "client_interface", "unknown")
+	check("supported_streams_tx", "2", "client_tx", "reported")
+	q := ClientSelection{ID: r.ID, MasterID: s.MasterID, APID: r.APID, Band: r.Band}
+	if s.Selected(q) != r {
+		t.Fatal("exact scope not selected")
+	}
+	q.Band = "2.4 GHz"
+	if s.Selected(q) != nil {
+		t.Fatal("changed band accepted")
+	}
+	if r.ObserveAssociation(map[string]string{"NewX_AVM-DE_ChannelWidth": "80"}, s.AcquiredAt) {
+		t.Fatal("unconfirmed association accepted")
+	}
+	if !r.ObserveAssociation(map[string]string{"NewAssociatedDeviceAuthState": "1", "NewX_AVM-DE_ChannelWidth": "80", "NewX_AVM-DE_Speed": "585", "NewX_AVM-DE_SignalStrength": "73", "Unrecognized": "PRIVATE_INVALID_VALUE"}, s.AcquiredAt) {
+		t.Fatal("valid association rejected")
+	}
+	check("peer_channel_width", "80", "", "verified_read")
+	check("peer_speed_raw", "585", "", "verified_read")
+	check("peer_signal_strength_raw", "73", "", "verified_read")
+	b, err := json.Marshal(s)
+	if err != nil || strings.Contains(string(b), "02:00:") || strings.Contains(string(b), "10.123.") || strings.Contains(string(b), "PRIVATE_INVALID_VALUE") {
+		t.Fatal("private raw evidence escaped projection")
+	}
+}
+
+func TestClientSnapshotBandAndAmbiguity(t *testing.T) {
+	bad := strings.Replace(clientFixture, "\"current_channel\":36,\"current_channel_info\":{\"primary_freq\":5180000},\"11k_friendly\"", "\"current_channel\":1,\"current_channel_info\":{\"primary_freq\":2412000},\"11k_friendly\"", 1)
+	s := parseClientFixture(t, bad)
+	if len(s.Rows) != 1 || s.Rows[0].Band != "unknown" || s.Rows[0].QueryReady {
+		t.Fatal("conflicting channel context accepted")
+	}
+	duplicate := strings.Replace(clientFixture, "\"uid\":\"b\",\"type\":\"WLAN\"", "\"uid\":\"b\",\"type\":\"WLAN\"", 1)
+	duplicate = strings.Replace(duplicate, "\"mac_address\":\"02:00:00:00:00:12\"", "\"mac_address\":\"02:00:00:00:00:11\"", 1)
+	s = parseClientFixture(t, duplicate)
+	if s.Rows[0].QueryReady {
+		t.Fatal("shared interface MAC accepted")
+	}
+	disconnected := strings.Replace(clientFixture, "\"state\":\"CONNECTED\"", "\"state\":\"DISCONNECTED\"", 1)
+	s = parseClientFixture(t, disconnected)
+	if s.Rows[0].State == "observed" || s.Rows[0].QueryReady || len(s.Rows[0].Fields) != 0 {
+		t.Fatal("disconnected association treated as observed")
+	}
+}
