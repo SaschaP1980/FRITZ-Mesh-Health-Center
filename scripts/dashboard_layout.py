@@ -1,0 +1,49 @@
+"""Real Chromium dashboard zoom and parallel-band layout contract."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "internal/webui/assets"
+
+
+class DashboardLayout(unittest.TestCase):
+    def test_zoom_dimensions(self):
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "dashboard2.js").read_text()
+        fixture = r"""
+const get=id=>document.getElementById(id);
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
+const ui=createDashboard2({get,node,svg,label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
+const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
+for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
+ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
+const size=()=>get('mesh2-graph').querySelector('svg').getBoundingClientRect().width;
+const a=size();get('mesh2-zoom-out').click();get('mesh2-zoom-out').click();const b=size();for(let i=0;i<6;i++)get('mesh2-zoom-in').click();const c=size();
+get('mesh2-zoom-reset').click();const r=size();
+const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
+const pass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===2&&getComputedStyle(paths[0]).strokeDasharray!==getComputedStyle(paths[1]).strokeDasharray&&labels.some(t=>t.includes('2,4 GHz'))&&labels.some(t=>t.includes('5 GHz'));
+document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
+document.body.setAttribute('data-widths',[a,b,c,r].join(','));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            html = pathlib.Path(d) / "layout.html"
+            ids = ("mesh2-summary", "mesh2-caption", "mesh2-issues", "mesh2-detail", "mesh2-zoom-label", "manual-target-rows", "mesh2-export-feedback")
+            buttons = ("mesh2-zoom-in", "mesh2-zoom-out", "mesh2-zoom-reset", "mesh2-export")
+            markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
+            markup += "".join('<div id="' + x + '"></div>' for x in ids)
+            markup += "".join('<button id="' + x + '"></button>' for x in buttons)
+            html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
+            output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
+                "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
+            self.assertIn('data-layout="PASS"', output)
+
+
+if __name__ == "__main__":
+    unittest.main()

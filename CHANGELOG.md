@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP2 – Sollwert- und UI-Nacharbeit
+
+- Manuelle per Link/Band geschützte Sollwerte, unmittelbare Soll/Ist-Erklärung, Geräteaggregation einschließlich Master, getrennte Bandlabels und wirksamer SVG-Zoom, begrenzter pseudonymisierter Dashboard-Evidenzexport. Keine Lernphase für Ampel; Rot mangels freigegebener Regel inaktiv. Native Abnahme offen.
+
 ## FMHC-17 – Dashboard 2.0 (Entwicklung)
 
 - Dynamische grafische Mesh-Startansicht mit separatem Geräte-/Link-Drilldown, Messkennzahlen, selektiven Verläufen und eingeklappter Expertenevidenz. Bestehende Health-, History-, Identity- und Sicherheitsverträge bleiben unverändert. Standardpause 60 Sekunden nach Zyklusende; native UI-Abnahme offen.

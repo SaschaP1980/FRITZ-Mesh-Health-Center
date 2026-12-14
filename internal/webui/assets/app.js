@@ -5,6 +5,7 @@ let lastKind='',historyReady=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let history2Policy=null;
 let monitorState=null,monitorPending=false;
+let dashboardBuild={},manualPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
  const busyUI=busy||startPending||monitorPending||stopped||!token;
@@ -148,6 +149,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  if(typeof managedToggle==='function')managedToggle(manualLocked);
  aliasControlsLocked(manualLocked);
  monitorToggle();
+ dashboard2.renderEditor();
 }
 const startErrors={
  latency_requires_one_target_without_credentials:"Latenztest benötigt genau ein Ziel ohne Zugangsdaten.",
@@ -441,7 +443,15 @@ const dashboard2=createDashboard2({
   const a=p.master_id&&p.master_id===aliasData?.master_id?aliasData.rows?.find(x=>x.id===d.id&&x.model===d.model&&x.name&&!x.conflict):null;
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
- canRange:canReadHistoryRange,readRange:requestHistoryRange
+ canRange:canReadHistoryRange,readRange:requestHistoryRange,
+ canEditManual:()=>!running&&!busy&&!startPending&&!monitorPending&&!monitorActive()&&!stopped&&!!token&&!manualPending,
+ saveManual:async q=>{
+  if(manualPending||busy||running||monitorActive()||stopped||!token)throw Error('Anwendung beschäftigt.');
+  if(!confirm('Diese Sollwerte für genau diese Verbindung und dieses Frequenzband lokal speichern?'))throw Error('Abgebrochen');
+  manualPending=true;epoch++;setBusy(true);
+  try{const v=await(await request('/api/manual-targets/edit','POST',q)).json();if(v.state!=='ready')throw Error('Speicherbestätigung fehlt');dashboard2.setTargets(v,aliasData)}
+  finally{manualPending=false;setBusy(false)}
+ }
 });
 function renderHealth(h,p=null){
  const status=$('health-status'),details=$('health-details');
@@ -572,7 +582,7 @@ async function syncDashboard(h,at){
  renderDashboardTopology(dashboardData,h);renderDashboardHistory(dashboardData);
 }
 
-async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
   if(stopped||startPending||monitorPending||at!==epoch)return;
@@ -581,9 +591,11 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
+  dashboard2.setContext(null);
   currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
   await syncDashboard(s.health,at);if(stopped||at!==epoch||startPending||monitorPending)return;
   renderHealth(s.health,dashboardData);
+  dashboard2.setTargets(s.manual_targets,s.aliases);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
@@ -592,8 +604,9 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(typeof managedObserveState==='function')managedObserveState(s);
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else{hideReport();renderCollector(null,null)}
-  toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+  toggle(s.running);
+  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -802,4 +815,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();

@@ -96,6 +96,7 @@ func serve(noBrowser bool, override string) error {
 	}
 	historyStore := history.Open(filepath.Join(dir, "history-v1"))
 	defer historyStore.Close()
+	ui.SetBuildIdentity(version, commit)
 	ui.SetDataDirectory(dir)
 	ui.SetHistory(historyStore)
 	extendedStore := history.OpenExtended(filepath.Join(dir, "history-v2"))

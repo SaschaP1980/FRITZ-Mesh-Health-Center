@@ -43,6 +43,7 @@ type state struct {
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 	Aliases         *aliasView         `json:"aliases,omitempty"`
+	ManualTargets   *manualView        `json:"manual_targets,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -72,6 +73,11 @@ type Server struct {
 	aliasState                string
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
+
+	manualBook   manualBook
+	manualState  string
+	buildVersion string
+	buildCommit  string
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -101,6 +107,12 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.history = store
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
+	s.initManualLocked()
+}
+
+// SetBuildIdentity is called before the server starts serving.
+func (s *Server) SetBuildIdentity(version, commit string) {
+	s.buildVersion, s.buildCommit = version, commit
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +158,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				info = s.profile.protector.Info()
 			}
 			s.mu.Unlock()
-			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info})
+			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit})
 			return
 		}
 	}
@@ -171,6 +183,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.historyPolicyRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/manual-targets/edit":
+		s.manualRequest(w, r)
 	case "POST /api/aliases/edit":
 		s.aliasRequest(w, r)
 	case "GET /api/status":
@@ -190,6 +204,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.Health = &healthView
 		aliases := s.aliasViewLocked()
 		v.Aliases = &aliases
+		manual := s.manualViewLocked()
+		v.ManualTargets = &manual
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":
