@@ -31,16 +31,19 @@ type Mesh struct {
 	Compatibility string
 	Devices       []model.Device
 	Candidates    []Candidate
+	Identities    []DeviceIdentity
 }
 
 type meshNode struct {
-	UID          string `json:"uid"`
-	Model        string `json:"device_model"`
-	Firmware     string `json:"device_firmware_version"`
-	Manufacturer string `json:"device_manufacturer"`
-	MAC          string `json:"device_mac_address"`
-	Role         string `json:"mesh_role"`
-	Meshed       *bool  `json:"is_meshed"`
+	UID          string          `json:"uid"`
+	Model        string          `json:"device_model"`
+	Firmware     string          `json:"device_firmware_version"`
+	Manufacturer string          `json:"device_manufacturer"`
+	MAC          string          `json:"device_mac_address"`
+	FriendlyName json.RawMessage `json:"device_friendly_name,omitempty"`
+	DeviceName   json.RawMessage `json:"device_name,omitempty"`
+	Role         string          `json:"mesh_role"`
+	Meshed       *bool           `json:"is_meshed"`
 	Addresses    []struct {
 		Value      string   `json:"value"`
 		Attributes []string `json:"attributes"`
@@ -142,6 +145,9 @@ func ParseMesh(data, key []byte, now time.Time) (Mesh, error) {
 	if !versionPattern.MatchString(raw.Schema) {
 		raw.Schema = "unknown"
 	}
+	// Names are local presentation evidence only; keep the existing raw
+	// diagnostic projection unchanged, including for non-Mesh clients.
+	names := takeMeshNames(raw.Nodes)
 	local, err := json.Marshal(raw)
 	if err != nil {
 		return Mesh{}, errors.New("mesh_projection_failed")
@@ -380,6 +386,7 @@ func ParseMesh(data, key []byte, now time.Time) (Mesh, error) {
 			out.Candidates = append(out.Candidates, Candidate{ID: d.ID, Address: addresses[0], Model: d.Model})
 		}
 	}
+	out.Identities = meshIdentities(raw.Nodes, ids, key, names)
 	return out, nil
 }
 
