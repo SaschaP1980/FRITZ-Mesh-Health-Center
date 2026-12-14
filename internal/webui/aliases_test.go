@@ -231,3 +231,16 @@ func TestAliasAPIConfirmedEditAndRestart(t *testing.T) {
 		t.Fatalf("restart did not restore historical alias: %+v", reloaded)
 	}
 }
+
+func TestAliasRejectsReportedNameCollision(t *testing.T) {
+	m, a, b := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24), "dev-"+strings.Repeat("c", 24)
+	book := aliasBook{Version: 1, Revision: strings.Repeat("a", 32)}
+	v := aliasView{State: "ready", MasterID: m, Revision: book.Revision, SnapshotRunID: strings.Repeat("b", 32),
+		Rows: []aliasRow{{ID: a, Model: "FRITZ!Repeater 6000", Present: true, CanEdit: true},
+			{ID: b, Model: "FRITZ!Repeater 6000", Present: true, CanEdit: true, ReportedName: "Fixture Other"}}}
+	req := aliasEdit{Confirmed: true, MasterID: m, DeviceID: a, Revision: v.Revision, SnapshotRunID: v.SnapshotRunID, Alias: "fixture  other"}
+	next, err := editAliases(book, v, req)
+	if err == nil || err.Error() != "alias_name_collision" || !reflect.DeepEqual(next, book) {
+		t.Fatal("reported name collision accepted or state mutated")
+	}
+}
