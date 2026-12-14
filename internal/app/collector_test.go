@@ -39,12 +39,12 @@ func (m *collectorMock) DescribeService(ctx context.Context, s tr064.Service) ([
 
 func (m *collectorMock) Read(_ context.Context, _ tr064.Service, action string) (map[string]string, []byte, error) {
 	m.calls = append(m.calls, action)
-	return map[string]string{"NewBSSID": "02:00:00:01:01", "NewChannel": m.channel}, nil, nil
+	return map[string]string{"NewBSSID": "02:00:00:00:01:01", "NewChannel": m.channel}, nil, nil
 }
 
 func (m *collectorMock) ReadSpecificAssociated(_ context.Context, _ tr064.Service, mac string) (map[string]string, error) {
 	m.peerCalls++
-	if mac != "02:00:00:01:02" {
+	if mac != "02:00:00:00:01:02" {
 		return nil, tr064.ErrDenied
 	}
 	if m.peerErr != nil {

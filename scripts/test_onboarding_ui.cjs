@@ -192,7 +192,7 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   };
   check(!$('managed-telemetry').disabled,'collector action available after managed setup');
   await $('managed-telemetry').onclick();
-  check(telemetryPosts===1&&$('result-title').textContent==='Mesh-Master-Telemetrie'&&$('auth-description').textContent.includes('Nur der Master'),'collector result and coverage explained');
+  check(telemetryPosts===1&&$('result-title').textContent==='Mesh-Master-Telemetrie'&&$('auth-description').textContent.includes('Der Basissnapshot stammt vom Master')&&$('auth-description').textContent.includes('optionale Peer-Abfragen sind getrennte Evidenz'),'collector result and coverage explained');
   check(!$('telemetry-json').disabled&&!$('telemetry-json').classList.contains('hidden'),'normalized export available only for telemetry result');
   const history={state:'ready',records:3,bytes:12000,last_write:'saved',oldest_stored_at:'2026-12-13T10:00:00Z',newest_stored_at:'2026-12-13T10:01:00Z',pruned_this_process:0};
   fetch=async(path)=>{check(path==='/api/status','history status performs no acquisition');return reply({running:false,run_id:'',history})};
