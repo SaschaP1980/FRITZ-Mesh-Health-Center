@@ -16,14 +16,21 @@ import (
 
 // Separate from v1 aliases and managed profile for rollback compatibility.
 // Only local, previously accepted identity metadata; never exported.
+type cachedIdentity struct {
+	discovery.DeviceIdentity
+	ObservedAt time.Time  `json:"observed_at"`
+	NameAt     *time.Time `json:"name_at,omitempty"`
+	Invalid    bool       `json:"invalid,omitempty"`
+}
+
 type aliasCache struct {
-	Version         int                                 `json:"version"`
-	MasterID        string                              `json:"master_id"`
-	ProfileRevision string                              `json:"profile_revision"`
-	RunID           string                              `json:"run_id"`
-	ObservedAt      time.Time                           `json:"observed_at"`
-	Devices         map[string]discovery.DeviceIdentity `json:"devices"`
-	Bindings        map[string]string                   `json:"bindings,omitempty"`
+	Version         int                       `json:"version"`
+	MasterID        string                    `json:"master_id"`
+	ProfileRevision string                    `json:"profile_revision"`
+	RunID           string                    `json:"run_id"`
+	ObservedAt      time.Time                 `json:"observed_at"`
+	Devices         map[string]cachedIdentity `json:"devices"`
+	Bindings        map[string]string         `json:"bindings,omitempty"`
 }
 
 func (s *Server) aliasCacheStore() *profileStore {
@@ -40,8 +47,8 @@ func validAliasCache(c aliasCache) bool {
 	}
 	for id, d := range c.Devices {
 		if id != d.ID || !aliasID.MatchString(id) || d.Model == "unknown" || discovery.Product(d.Model) != d.Model ||
-			(d.Name == "" && d.NameSource != "") ||
-			(d.Name != "" && (!discovery.ValidAliasName(d.Name) || (d.NameSource != "device_name" && d.NameSource != "device_friendly_name"))) {
+			d.ObservedAt.IsZero() || (d.Name == "" && (d.NameSource != "" || d.NameAt != nil)) ||
+			(d.Name != "" && (d.NameAt == nil || d.NameAt.IsZero() || !discovery.ValidAliasName(d.Name) || (d.NameSource != "device_name" && d.NameSource != "device_friendly_name"))) {
 			return false
 		}
 	}
@@ -92,7 +99,7 @@ func (s *Server) saveAliasCacheLocked(c aliasCache) {
 
 func (s *Server) cacheForScope(master, revision, run string, at time.Time) aliasCache {
 	c := aliasCache{Version: 1, MasterID: master, ProfileRevision: revision, RunID: run, ObservedAt: at,
-		Devices: map[string]discovery.DeviceIdentity{}, Bindings: map[string]string{}}
+		Devices: map[string]cachedIdentity{}, Bindings: map[string]string{}}
 	if s.aliasCache.MasterID == master && s.aliasCache.ProfileRevision == revision {
 		for id, d := range s.aliasCache.Devices {
 			c.Devices[id] = d
@@ -105,7 +112,7 @@ func (s *Server) cacheForScope(master, revision, run string, at time.Time) alias
 }
 
 func (s *Server) cacheAliasObservationLocked(o aliasObservation, at *time.Time, models map[string]string, r app.Result) {
-	if s.aliasState != "ready" || s.aliasCacheStore() == nil || at == nil || o.Devices[o.MasterID].ID == "" {
+	if s.aliasState != "ready" || s.aliasCacheStore() == nil || at == nil {
 		return
 	}
 	p, err := loadManaged(s.managedStore())
@@ -113,36 +120,44 @@ func (s *Server) cacheAliasObservationLocked(o aliasObservation, at *time.Time, 
 		return
 	}
 	c := s.cacheForScope(o.MasterID, o.ProfileRevision, o.RunID, *at)
-	// A present but ambiguous/conflicting identity must not survive restart
-	// as editable historical evidence. Absent IDs retain qualified metadata.
-	for id := range models {
-		if o.Devices[id].ID == "" {
-			delete(c.Devices, id)
-			for target, device := range c.Bindings {
-				if device == id {
-					delete(c.Bindings, target)
-				}
-			}
+	// Preserve old names only as explicitly historical conflict evidence
+	// when a present identity is unverified. Never enable its edits.
+	for id, old := range c.Devices {
+		if _, present := models[id]; present && o.Devices[id].ID == "" {
+			old.Invalid = true
+			c.Devices[id] = old
 		}
 	}
 	for id, d := range o.Devices {
 		if old, ok := c.Devices[id]; ok && old.Model != d.Model {
-			delete(c.Devices, id)
-			for target, device := range c.Bindings {
-				if device == id {
-					delete(c.Bindings, target)
-				}
-			}
+			old.Invalid = true
+			c.Devices[id] = old
 			continue
 		}
-		if old := c.Devices[id]; d.Name == "" && old.Model == d.Model {
-			d.Name, d.NameSource = old.Name, old.NameSource
+		e := cachedIdentity{DeviceIdentity: d, ObservedAt: *at}
+		if d.Name != "" {
+			e.NameAt = at
+		} else if old := c.Devices[id]; old.Model == d.Model {
+			e.Name, e.NameSource, e.NameAt = old.Name, old.NameSource, old.NameAt
 		}
-		c.Devices[id] = d
+		c.Devices[id] = e
+	}
+	if o.Devices[o.MasterID].ID == "" {
+		// Invalidate durable edit eligibility when the latest accepted
+		// snapshot lacks the master's MAC evidence.
+		for id, old := range c.Devices {
+			old.Invalid = true
+			c.Devices[id] = old
+		}
+	}
+	for target, device := range c.Bindings {
+		if d, ok := c.Devices[device]; ok && d.Invalid {
+			delete(c.Bindings, target)
+		}
 	}
 	// A master mapping is only learned from the explicitly selected,
 	// directly correlated and authenticated master read.
-	if len(r.Report.TargetAttempts) == 1 && len(p.Devices) > 0 {
+	if len(r.Report.TargetAttempts) == 1 && len(p.Devices) > 0 && c.Devices[o.MasterID].ID != "" && !c.Devices[o.MasterID].Invalid {
 		a := r.Report.TargetAttempts[0]
 		for _, d := range r.Report.Devices {
 			if a.Index == 1 && a.DeviceID == o.MasterID && a.CandidateID == o.MasterID && a.IdentityEvidence == "direct_model_and_address" &&

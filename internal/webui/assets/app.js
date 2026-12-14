@@ -343,7 +343,7 @@ function renderAliases(v,force=false){
   const card=node('article',undefined,'dash-device'),errorKey=aliasCardKey(v,r),feedback=node('p',aliasErrors.get(errorKey)||'','alias-error');
   feedback.setAttribute('role','alert');
   card.append(node('strong',(r.name||r.model)+' · '+(aliasSourceText[r.source]||r.source)),node('p',r.model+' · '+r.id,'dash-id'),node('p',(aliasEvidenceText[r.evidence]||r.evidence)+(r.historical?' · historisch':'')+(r.address?' · IP (Hinweis): '+r.address:''),'muted'));
-  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source)+(r.historical?' (historisch)':''),'muted'));
+  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source)+(r.historical?' (historisch)':'')+(r.reported_at?' · '+new Date(r.reported_at).toLocaleString('de-DE'):''),'muted'));
   if(r.conflict)card.append(node('p','Namenskonflikt mit einem anderen Gerät. Zuordnung anhand der technischen ID prüfen.','alias-error'));
   if(r.alias&&r.alias!==r.name)card.append(node('p','Reservierter lokaler Alias: '+r.alias,'muted'));
   if(r.can_edit){
