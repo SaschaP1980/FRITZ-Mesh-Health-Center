@@ -128,7 +128,7 @@ func cleanCapability(c model.Capability) model.Capability {
 // serial numbers, SOAP output maps, or credential fields.
 func Sanitize(r model.Report) model.Report {
 	out := model.Report{SchemaVersion: 1, StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), CompletionStatus: allowed(r.CompletionStatus, "complete", "partial", "cancelled", "failed"), ToolVersion: "unknown", SourceCommit: "unknown", RunID: "unknown"}
-	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test", "throughput_test", "latency_test", "mesh_telemetry")
+	out.RunKind = allowed(r.RunKind, "discovery", "authentication_test", "throughput_test", "latency_test", "mesh_telemetry", "extended_discovery")
 	if out.RunKind == "throughput_test" && r.Throughput != nil {
 		out.Throughput = cleanThroughput(r.Throughput)
 	}

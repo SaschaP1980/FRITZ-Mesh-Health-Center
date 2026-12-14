@@ -298,6 +298,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		download(w, "fmhc-telemetry.json", "application/json", b)
+	case "GET /api/export/extended":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil || res.Extended == nil || res.Report.RunKind != "extended_discovery" {
+			http.Error(w, "Keine Extended Discovery vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(res.Extended)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-extended-discovery.json", "application/json", b)
 	case "GET /api/export/json", "GET /api/export/markdown":
 		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil {

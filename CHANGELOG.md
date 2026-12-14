@@ -1,8 +1,18 @@
 # Changelog
 
+## FMHC-13 – Extended Capability Discovery (Entwicklung)
+
+- Separater lesender Capability-Lauf mit Feldkatalog, begrenzter gezielter Peer-Breitenabfrage und separatem Export; keine Health-/History-/Scheduler-Änderung. Reale Gerätequalifikation ausstehend.
+
 Änderungen werden chronologisch, neueste zuerst, dokumentiert. Semantische Release-Versionen sind vorgesehen, aber noch nicht vergeben.
 
 ## [Unreleased] – 2026-12-14
+
+### Added
+- FMHC-13 Iteration 3: unterstützte Streams pro Breite und sichere Tabellenformdiagnose, zusätzliche dokumentierte Funk-/Steering-Kontexte, vorhandene Peer-Speed-/Signal-Rohwerte und AP-Service-Eigenschaften mit getrenntem Scope, feste Kandidaten-Präsenzdiagnostik für aktive Streams/Signalflags/Fehler-/Traffic-Zähler ohne Rohwerte. Keine zusätzlichen Abfragen, kein History-/Health-/Recovery-Eingriff; native Qualifikation offen.
+
+### Changed
+- FMHC-13 / Extended Discovery iteration 2: directional peer binding with exact BSSID and verified service channel, explicit same-node non-link MLD alias handling, granular rejection reasons and manufacturer RTT timestamp age (clock alignment and path unknown). No new SOAP action, target, scheduler, history or recovery. Actual 5-GHz capability remains subject to device practice.
 
 ### Added
 - FMHC-10 / M07: lokale Health-Übersicht mit aufklappbaren Linkdetails, abgeleitete Topologie mit getrennten Funkverbindungen, Mbit/s-Anzeige, selektierbarer Verlauf mit expliziten Datenlücken und Vergleichsgrenzen, Ereignisse und getrennte lokale Einrichtung. Begrenzte read-only Historienprojektion; M06-Bewertungslogik, Monitoring, Trust-Gates und Dateischemas unverändert.

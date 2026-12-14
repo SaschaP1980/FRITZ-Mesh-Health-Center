@@ -134,6 +134,7 @@ function addTarget(endpoint='',master=false,initial={},model=''){
 function toggle(v){running=v;const locked=v||busy||startPending||monitorPending||stopped||!token,manualLocked=locked||monitorActive();$('start').disabled=manualLocked||!pinsReady();$('cancel').disabled=!v||monitorActive()||stopped||startPending||!currentRun;$('add').disabled=manualLocked;
  for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
+ $('extended-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='extended_discovery';
  $('history-export').disabled=locked||!historyReady;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=manualLocked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=manualLocked;
@@ -225,6 +226,14 @@ function renderLinksAndRadios(ds){
  $('links').replaceChildren(table(['Gerät','Gegenstelle','Medium / Link','TX Mbit/s','RX Mbit/s','RCPI dBm','RSNI dB','Funkband / Evidenz'],[...links.values()].map(l=>[labels.get(l.device)||l.device,labels.get(l.peer)||l.peer,l.medium+' · '+l.id,rate(l.fields.current_link_rate_tx),rate(l.fields.current_link_rate_rx),l.fields.rcpi,l.fields.rsni,[l.ctx?.band,l.conflict?'Widersprüchliche Linkdaten':''].filter(Boolean).join(' · ')||'—'])));
  $('radios').replaceChildren(table(['Gerät','Gemeldete Radio-ID','Zugeordnete logische Schnittstellen'],[...radios.values()].map(g=>[labels.get(g.device)||g.device,g.id,[...g.members].join(', ')])),table(['Gerät','Logische Schnittstelle','Modus','Radio-Zuordnung','Band / Kontext','Kanal','Auslastung %','Breite'],[...interfaces.values()].map(i=>[labels.get(i.device)||i.device,i.ctx.id,i.ctx.mode,(i.ctx.radio_ids||[]).join(', ')||'unbekannt',i.ctx.band+' / '+i.ctx.channel_context,i.fields.current_channel,i.fields.channel_utilization,i.fields.channel_width])));
 }
+function renderExtended(report){
+ const root=$('extended-result');root.replaceChildren();root.classList.toggle('hidden',!report);if(!report)return;
+ const fields=report.fields||[],devices=report.devices||[];
+ const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',unsupported:'Nicht unterstützt',conflicting:'Widersprüchlich',inaccessible:'Nicht zugänglich',error:'Fehler'};
+ root.append(node('h3','Erweiterter Feldkatalog'),node('p','Mesh-Schema: '+(report.mesh_schema||'—')+' · '+report.mesh_state+' · '+fields.length+' Felder · '+(report.peer_queries||0)+' gezielte Peer-Abfragen'+(report.truncated?' · Fenster begrenzt':''),'muted'),node('p','Radio- und Peer-Kanalbreite sind verschiedene Messgrößen. Unterstützte Streams sind keine aktiven Streams. Peer-Speed/Signal-Rohwerte sind noch nicht skalen-/richtungsqualifiziert; Kandidaten-Präsenz ist kein Messwert. AP-Service-Eigenschaften sind keine Peer-Aushandlung. Aliase bleiben im ausdrücklich bestätigten lokalen Export. Keine Health-Bewertung.','hint'));
+ root.append(table(['Status','Anzahl'],Object.entries(states).map(([k,v])=>[v,fields.filter(f=>f.state===k).length])));
+ for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',d.model+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
+}
 function render(result){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');
@@ -232,12 +241,14 @@ function render(result){
  $('export-context').textContent=$('result-context').textContent;
  if(r.run_id===lastRun)return;lastRun=r.run_id;lastKind=r.run_kind;
  for(const id of ['telemetry-json','telemetry-export-hint'])$(id).classList.toggle('hidden',lastKind!=='mesh_telemetry');
+ $('extended-json').classList.toggle('hidden',lastKind!=='extended_discovery');
+ renderExtended(lastKind==='extended_discovery'?result.extended:null);
  $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
- $('result-title').textContent=r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ $('result-title').textContent=r.run_kind==='extended_discovery'?'Extended Capability Discovery':r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
  $('auth-description').textContent=r.run_kind==='mesh_telemetry'?'Nur der Master wurde abgefragt. Authentifizierung bezieht sich auf den Mesh-List-SOAP-Aufruf, nicht auf Repeater. Abrufzeit ist nicht Geräte-Messzeit.':'Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.';
  if(r.run_kind==='mesh_telemetry')$('summary').append(stat('Abrufdauer (s)',((new Date(r.ended_at)-new Date(r.started_at))/1000).toFixed(2)));
  const t=r.throughput;
@@ -558,6 +569,7 @@ $('cancel').onclick=async()=>{const id=currentRun,at=epoch;if(!running||monitorA
 $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf beenden?'))return;try{await request('/api/shutdown','POST',{});stopped=true;epoch++;hideReport();renderHealth(null);clearDashboard();toggle(true);$('status').textContent='Anwendung beendet';$('phase').textContent='Dieser Browser-Tab kann geschlossen werden.'}catch(e){err(e.message)}};
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
+$('extended-json').onclick=()=>{if(lastKind==='extended_discovery')return download('/api/export/extended','fmhc-extended-discovery.json')};
 $('monitor-start').onclick=async()=>{
  if($('monitor-start').disabled)return;
  const minutes=Number($('monitor-interval').value);

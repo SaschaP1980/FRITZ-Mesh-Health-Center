@@ -303,3 +303,30 @@ func TestManagedTelemetryUsesOnlyStoredMaster(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedExtendedUsesStoredHTTPSDevices(t *testing.T) {
+	p, err := adoptLegacy(legacyFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range p.Devices {
+		p.Devices[i].Endpoint = "https://" + strings.Split(strings.TrimPrefix(strings.TrimPrefix(p.Devices[i].Endpoint, "https://"), "http://"), ":")[0] + ":49443"
+	}
+	cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: p.Revision, Kind: "extended"})
+	if err != nil || !cfg.ExtendedOnly || cfg.Probe || cfg.MeshOnly || cfg.ThroughputOnly || cfg.LatencyOnly || len(cfg.Targets) != len(p.Devices) {
+		t.Fatalf("extended config: %v", err)
+	}
+	if validateProfile(cfg) == nil {
+		t.Fatal("extended run persisted as profile")
+	}
+	for _, bad := range []managedRun{
+		{Revision: p.Revision, Kind: "extended"},
+		{Confirmed: true, Revision: "stale", Kind: "extended"},
+		{Confirmed: true, Revision: p.Revision, Kind: "extended", DeviceID: p.Devices[0].ID},
+		{Confirmed: true, Revision: p.Revision, Kind: "extended", ThroughputConfirmed: true},
+	} {
+		if _, err := managedConfig(p, bad); err == nil {
+			t.Fatal("unsafe request accepted")
+		}
+	}
+}

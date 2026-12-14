@@ -46,6 +46,9 @@ func (s *profileStore) available() bool {
 }
 
 func validateProfile(cfg app.Config) error {
+	if cfg.ExtendedOnly {
+		return errors.New("extended_discovery_not_a_profile")
+	}
 	if cfg.MeshOnly {
 		return errors.New("mesh_telemetry_not_a_profile")
 	}
