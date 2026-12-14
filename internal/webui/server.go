@@ -69,6 +69,7 @@ type Server struct {
 	aliasBook                 aliasBook
 	aliasState                string
 	aliasObservation          aliasObservation
+	aliasCache                aliasCache
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
