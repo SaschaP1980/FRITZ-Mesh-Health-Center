@@ -710,7 +710,7 @@ function history2Reset(){
 function history2Render(v){
  const fmt=t=>t?dashExactDate(t):'—';
  const val=x=>x==null?'—':String(x);
- const coverage=(v.archived?'Archiv: getrennte, unveränderliche Abschnitte · '+v.archive_chunks+' Abschnitte · Randabschnitte ausgelassen: '+(v.boundary_skipped||0)+' · ':'')+'Geprüfte Läufe: '+v.scanned+' · tatsächlicher Abrufbereich: '+fmt(v.oldest_scanned)+' – '+fmt(v.newest_scanned)+' · ungeklärte Snapshot-Lücken: '+v.unscoped_gaps+(v.truncated?' · Ergebnis begrenzt (Zeit-/Ausgabebudget), nicht vollständig':'');
+ const coverage=(v.archived?'Archiv: getrennte, unveränderliche Abschnitte · '+(v.archive_chunks||0)+' Abschnitte · Randabschnitte ausgelassen: '+(v.boundary_skipped||0)+' · ':'')+'Geprüfte Läufe: '+v.scanned+' · tatsächlicher Abrufbereich: '+fmt(v.oldest_scanned)+' – '+fmt(v.newest_scanned)+' · ungeklärte Snapshot-Lücken: '+v.unscoped_gaps+(v.truncated?' · Ergebnis begrenzt (Zeit-/Ausgabebudget), nicht vollständig':'');
  if(!v.request.series_id){
   history2Catalog=v.catalog||[];history2Result=null;
   const select=$('history2-series');select.replaceChildren();

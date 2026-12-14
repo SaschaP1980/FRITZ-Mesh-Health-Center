@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
@@ -164,5 +166,26 @@ func TestCollectorBudgetAndInternalScope(t *testing.T) {
 	cfg.PeerTargets = []Target{{Endpoint: "https://10.123.0.2:49443"}}
 	if ValidateConfig(cfg) == nil {
 		t.Fatal("peer targets without opt-in")
+	}
+}
+
+func TestCollectorProjectionCanBeArchived(t *testing.T) {
+	m := &telemetryMock{services: 1, raw: []byte(collectorFixture)}
+	r := telemetryEngine(t, m).Run(context.Background(), telemetryConfig(), nil)
+	s := history.OpenExtended(filepath.Join(t.TempDir(), "history-v2"))
+	defer s.Close()
+	if err := s.AppendExtended(telemetry.Compare(nil, telemetry.Normalize(r.Report)), r.Collector, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.BuildArchive(context.Background()); err != nil || v.AddedRuns != 1 {
+		t.Fatalf("actual projection archive failed: %+v %v", v, err)
+	}
+	v, err := s.Range(context.Background(), history.RangeRequest{Kind: "archive_collector", Window: "90d"})
+	if err != nil || len(v.Catalog) == 0 {
+		t.Fatal("actual collector rows not archived")
+	}
+	raw, _ := json.Marshal(v)
+	if strings.Contains(string(raw), "private-fixture-alias") || strings.Contains(string(raw), "10.123.0.") {
+		t.Fatal("private data in archive catalog")
 	}
 }

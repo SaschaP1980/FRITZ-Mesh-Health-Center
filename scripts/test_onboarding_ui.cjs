@@ -67,7 +67,12 @@ history2Render({schema_version:1,request:{kind:'collector',window:'30m',master_i
 history2Toggle();
 check(!$('history2-export').disabled&&$('history2-buckets').children.length===1,'discrete range result rendered and export ready');
 history2Reset();check($('history2-export').disabled,'stale range export cleared on selection change');
-$('history2-kind').value='legacy';
+renderHistory2Storage({state:'ready',records:2,bytes:1024,pruned_this_process:0,archive:{state:'ready',files:1,runs:2,bytes:512}});
+$('history2-kind').value='archive_collector';$('history2-window').value='90d';history2Toggle();
+check(!$('history2-catalog').disabled&&!$('history2-archive-build').disabled,'archive ready and manual build available');
+history2Render({schema_version:1,request:{kind:'archive_collector',window:'90d',master_id:h2meta.master_id,series_id:h2meta.id},selected:h2meta,archived:true,archive_chunks:1,boundary_skipped:1,scanned:2,unscoped_gaps:0,bucket_seconds:3600,buckets:[{segment:1,valid:2,missing:0,categories:{'80':1,'20':1}}],points:[]});
+check($('history2-status').textContent.includes('Keine Exaktwerte/Mediane')&&$('history2-status').textContent.includes('Randabschnitte ausgelassen: 1'),'archive limitations visible');
+$('history2-kind').value='legacy';history2Reset();check($('history2-window').value==='30d','long window reset on raw source');
 `,context);
 assert.equal(elements.get('targets').children.length,3);
 const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
