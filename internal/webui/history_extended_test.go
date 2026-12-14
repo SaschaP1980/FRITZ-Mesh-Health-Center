@@ -23,7 +23,7 @@ func TestHistory2MonitoringAndRangeBoundary(t *testing.T) {
 			zero, one := 0.0, 1.0
 			return app.Result{Report: model.Report{RunKind: "latency_test", CompletionStatus: "complete",
 				TargetAttempts: []model.TargetAttempt{{Index: 1, DeviceID: target, IdentityEvidence: "unverified"}},
-				Measurements: []model.Measurement{{DeviceID: target, Metric: "icmp_rtt", Unit: "ms", Status: model.VerifiedRead, Sent: 10, Received: 10, MeanRTT: &one, LossPercent: &zero}}}}
+				Measurements:   []model.Measurement{{DeviceID: target, Metric: "icmp_rtt", Unit: "ms", Status: model.VerifiedRead, Sent: 10, Received: 10, MeanRTT: &one, LossPercent: &zero}}}}
 		}
 		if !cfg.MeshOnly || cfg.CollectPeers {
 			t.Error("unexpected request scope")
