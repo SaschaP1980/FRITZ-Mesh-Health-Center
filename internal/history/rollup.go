@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -34,8 +35,10 @@ type ArchiveStatus struct {
 }
 
 type rollupRun struct {
-	ID     string `json:"id"`
-	Digest string `json:"digest"`
+	ID     string    `json:"id"`
+	Digest string    `json:"digest"`
+	At     time.Time `json:"at"`
+	Gap    bool      `json:"gap"`
 }
 
 type rollupRow struct {
@@ -163,6 +166,14 @@ func (a *rollupStore) index(c rollupChunk, digest string, size int64) error {
 		}
 	}
 	e := rollupEntry{id: id, digest: digest, size: size}
+	for _, run := range c.Runs {
+		if e.first.IsZero() || run.At.Before(e.first) {
+			e.first = run.At
+		}
+		if e.last.IsZero() || run.At.After(e.last) {
+			e.last = run.At
+		}
+	}
 	for _, row := range c.Rows {
 		if e.first.IsZero() || row.First.Before(e.first) {
 			e.first = row.First
@@ -213,11 +224,18 @@ func validRollup(c rollupChunk, id string) bool {
 		return false
 	}
 	ids := map[string]bool{}
+	gaps := 0
 	for _, r := range c.Runs {
-		if !validRunID.MatchString(r.ID) || !seriesID.MatchString(r.Digest) || ids[r.ID] {
+		if !validRunID.MatchString(r.ID) || !seriesID.MatchString(r.Digest) || r.At.IsZero() || ids[r.ID] {
 			return false
 		}
 		ids[r.ID] = true
+		if r.Gap {
+			gaps++
+		}
+	}
+	if gaps != c.Gaps {
+		return false
 	}
 	for _, row := range c.Rows {
 		if !validRollupSeries(row.Series) || !seriesID.MatchString(row.Context) || !ids[row.LastRun] ||
@@ -321,7 +339,8 @@ func (a *rollupStore) commit(c rollupChunk) error {
 	}
 	size := int64(buf.Len())
 	if len(a.files) >= archiveMaxFiles || len(a.runs)+len(c.Runs) > archiveMaxRuns || a.total+size > archiveMaxBytes {
-		return a.block("history_archive_limit")
+		a.code = "history_archive_limit"
+		return errors.New(a.code)
 	}
 	for _, run := range c.Runs {
 		if _, exists := a.runs[run.ID]; exists {
@@ -358,6 +377,10 @@ func (a *rollupStore) commit(c rollupChunk) error {
 // Archive a bounded group of same-storage-hour raw records. Some can remain
 // in the raw tier; queries deliberately keep the tiers separate.
 func (s *Store) archiveHour(first entry) error {
+	return s.archiveHourContext(context.Background(), first)
+}
+
+func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
 	a := s.archive
 	if a == nil || a.state != "ready" {
 		return errors.New("history_archive_not_ready")
@@ -368,6 +391,12 @@ func (s *Store) archiveHour(first entry) error {
 	c := rollupChunk{Version: 1, Hour: first.at.Truncate(time.Hour)}
 	last := map[RangeSeries]int{}
 	for _, e := range s.entries {
+		if ctx.Err() != nil {
+			if len(c.Runs) == 0 {
+				return ctx.Err()
+			}
+			break
+		}
 		if e.at.Before(c.Hour) {
 			continue
 		}
@@ -394,7 +423,7 @@ func (s *Store) archiveHour(first entry) error {
 		if len(c.Rows)+len(samples) > archiveMaxRows && len(c.Runs) != 0 {
 			break
 		}
-		c.Runs = append(c.Runs, rollupRun{e.id, e.digest})
+		c.Runs = append(c.Runs, rollupRun{ID: e.id, Digest: e.digest, At: observedAt(r), Gap: r.Batch.Snapshot.Status != "available"})
 		if r.Batch.Snapshot.Status != "available" {
 			c.Gaps++
 		}

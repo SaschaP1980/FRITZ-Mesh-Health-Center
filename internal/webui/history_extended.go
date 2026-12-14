@@ -66,3 +66,29 @@ func (s *Server) historyRangeRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, result)
 }
+
+func (s *Server) historyArchiveRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool `json:"confirmed"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed {
+		http.Error(w, "history_archive_confirmation_required", 400)
+		return
+	}
+	s.mu.Lock()
+	store := s.historyExtended
+	if store == nil || s.state.Running || s.monitor.status.Active || s.stopping || s.observing {
+		s.mu.Unlock()
+		http.Error(w, "history_archive_unavailable_or_busy", 409)
+		return
+	}
+	s.observing = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.observing = false; s.mu.Unlock() }()
+	result, err := store.BuildArchive(r.Context())
+	if err != nil {
+		http.Error(w, "history_archive_unavailable", 409)
+		return
+	}
+	writeJSON(w, result)
+}

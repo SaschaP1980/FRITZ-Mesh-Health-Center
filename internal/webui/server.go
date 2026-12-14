@@ -162,6 +162,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.monitorRequest(w, r)
 	case "POST /api/history/range":
 		s.historyRangeRequest(w, r)
+	case "POST /api/history/archive":
+		s.historyArchiveRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
 	case "POST /api/aliases/edit":

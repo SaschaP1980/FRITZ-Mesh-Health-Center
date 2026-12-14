@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
@@ -86,6 +87,9 @@ type RangeResult struct {
 	Selected        *RangeSeries  `json:"selected,omitempty"`
 	Buckets         []RangeBucket `json:"buckets"`
 	Points          []RangePoint  `json:"points"`
+	Archived        bool          `json:"archived,omitempty"`
+	ArchiveChunks   int           `json:"archive_chunks,omitempty"`
+	BoundarySkipped int           `json:"boundary_skipped,omitempty"`
 }
 
 func rangeWindow(v string) (time.Duration, time.Duration) {
@@ -100,13 +104,20 @@ func rangeWindow(v string) (time.Duration, time.Duration) {
 		return 7 * 24 * time.Hour, time.Hour
 	case "30d":
 		return 30 * 24 * time.Hour, 6 * time.Hour
+	case "90d":
+		return 90 * 24 * time.Hour, time.Hour
+	case "180d":
+		return 180 * 24 * time.Hour, time.Hour
+	case "365d":
+		return 365 * 24 * time.Hour, time.Hour
 	}
 	return 0, 0
 }
 
 func ValidRangeRequest(q RangeRequest) bool {
 	d, _ := rangeWindow(q.Window)
-	return d != 0 && slices.Contains([]string{"legacy", "collector", "path"}, q.Kind) &&
+	archived := strings.HasPrefix(q.Kind, "archive_")
+	return d != 0 && (archived || d <= 30*24*time.Hour) && slices.Contains([]string{"legacy", "collector", "path"}, strings.TrimPrefix(q.Kind, "archive_")) &&
 		(q.SeriesID == "" && q.MasterID == "" || seriesID.MatchString(q.SeriesID) && validDeviceID.MatchString(q.MasterID))
 }
 
@@ -247,6 +258,9 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	defer cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.HasPrefix(q.Kind, "archive_") {
+		return s.rangeArchive(ctx, out)
+	}
 	if s.state != "ready" || (q.Kind == "legacy") != (s.schema == SchemaVersion) {
 		return out, errors.New("history_range_unavailable")
 	}
