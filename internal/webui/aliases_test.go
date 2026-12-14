@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestAliasObservationAndHistoryIsolation(t *testing.T) {
 	a := "dev-" + strings.Repeat("c", 24)
 	b := "dev-" + strings.Repeat("d", 24)
 	for _, id := range []string{a, b} {
-		r.Devices = append(r.Devices, model.Device{ID: id, Model: "FRITZ!Repeater 6000", Role: "repeater", ParentID: m})
+		r.Devices = append(r.Devices, model.Device{ID: id, Model: "FRITZ!Repeater 6000", Role: "slave", ParentID: m})
 	}
 	r.TargetScope.MeshMembers = 3
 	s.recordTelemetry("rev", r)
@@ -132,5 +133,34 @@ func TestAliasObservationAndHistoryIsolation(t *testing.T) {
 	s.ServeHTTP(w, req)
 	if w.Code != 403 {
 		t.Fatal("alias API token boundary bypassed")
+	}
+}
+
+func TestAliasNativeProtection(t *testing.T) {
+	store := &profileStore{path: filepath.Join(t.TempDir(), "aliases.dpapi"), protector: nativeCredentialProtector()}
+	m := "dev-" + strings.Repeat("a", 24)
+	book := aliasBook{Version: 1, Revision: strings.Repeat("b", 32), Entries: []aliasRecord{
+		{MasterID: m, DeviceID: m, Model: "FRITZ!Box 5690 Pro", Alias: "Fixture Native Alias"},
+	}}
+	err := saveAliases(store, book)
+	if runtime.GOOS != "windows" {
+		if err == nil {
+			t.Fatal("plaintext fallback")
+		}
+		if _, err := os.Stat(store.path); !os.IsNotExist(err) {
+			t.Fatal("unexpected file")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(store.path)
+	if err != nil || bytes.Contains(raw, []byte("Fixture Native Alias")) {
+		t.Fatal("plaintext alias")
+	}
+	loaded, err := loadAliases(store)
+	if err != nil || !reflect.DeepEqual(loaded, book) {
+		t.Fatal("native alias round trip failed")
 	}
 }

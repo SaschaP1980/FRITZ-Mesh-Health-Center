@@ -51,7 +51,7 @@ type dashboardView struct {
 	SchemaVersion int                   `json:"schema_version"`
 	State         string                `json:"state"`
 	RunID         string                `json:"run_id,omitempty"`
-	SnapshotRunID string                `json:"snapshot_run_id,omitempty"
+	SnapshotRunID string                `json:"snapshot_run_id,omitempty"`
 	MasterID      string                `json:"master_id,omitempty"`
 	AcquiredAt    *time.Time            `json:"acquired_at,omitempty"`
 	Truncated     bool                  `json:"truncated"`
