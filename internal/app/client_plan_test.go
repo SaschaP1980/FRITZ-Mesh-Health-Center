@@ -33,7 +33,10 @@ func TestClientAPPlanRoutesFailClosed(t *testing.T) {
 		{"invalid identity", func(p *ClientAPPlan) { p.Conflicts[a] = true }, "ap_binding_conflict"},
 		{"changed model", func(p *ClientAPPlan) { p.Models[a] = "FRITZ!Box 7590" }, "ap_binding_conflict"},
 		{"changed address", func(p *ClientAPPlan) { p.Targets[0].BoundID = a; p.Targets[0].Endpoint = "https://10.123.0.9:49443" }, "ap_address_changed"},
-		{"ambiguous endpoints", func(p *ClientAPPlan) { p.Targets = append(p.Targets, p.Targets[0]); p.Targets[1].Endpoint = "https://10.123.0.2:443" }, "ap_target_ambiguous"},
+		{"ambiguous endpoints", func(p *ClientAPPlan) {
+			p.Targets = append(p.Targets, p.Targets[0])
+			p.Targets[1].Endpoint = "https://10.123.0.2:443"
+		}, "ap_target_ambiguous"},
 		{"pending trust", func(p *ClientAPPlan) { p.Targets[0].Gate = "ap_trust_pending" }, "ap_trust_pending"},
 		{"missing credentials", func(p *ClientAPPlan) { p.Targets[0].Gate = "ap_credentials_missing" }, "ap_credentials_missing"},
 		{"missing automatic pin", func(p *ClientAPPlan) { p.Targets[0].Gate = "ap_pin_missing" }, "ap_pin_missing"},
