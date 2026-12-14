@@ -10,21 +10,24 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 )
 
 const (
-	archiveSuffix     = ".rollup.json.gz"
-	archiveMaxFiles   = 4096
-	archiveMaxRuns    = 100000
-	archiveMaxBytes   = 128 << 20
-	archiveMaxRaw     = 4 << 20
-	archiveMaxFile    = 1 << 20
-	archiveChunkRuns  = 64
-	archiveMaxRows    = 8192
+	archiveSuffix    = ".rollup.json.gz"
+	archiveMaxFiles  = 4096
+	archiveMaxRuns   = 100000
+	archiveMaxBytes  = 128 << 20
+	archiveMaxRaw    = 4 << 20
+	archiveMaxFile   = 1 << 20
+	archiveChunkRuns = 64
+	archiveMaxRows   = 8192
 )
+
+var archiveCommit = regexp.MustCompile("^(unknown|[0-9a-f]{40})$")
 
 type ArchiveStatus struct {
 	State  string `json:"state"`
@@ -42,16 +45,18 @@ type rollupRun struct {
 }
 
 type rollupRow struct {
-	Series     RangeSeries    `json:"series"`
-	Context    string         `json:"context"`
-	First      time.Time      `json:"first"`
-	Last       time.Time      `json:"last"`
-	LastRun    string         `json:"last_run"`
-	Valid      int            `json:"valid"`
-	Missing    int            `json:"missing"`
-	Min        *float64       `json:"min,omitempty"`
-	Max        *float64       `json:"max,omitempty"`
-	Categories map[string]int `json:"categories,omitempty"`
+	Series       RangeSeries    `json:"series"`
+	Context      string         `json:"context"`
+	SourceCommit string         `json:"source_commit"`
+	FirstRun     string         `json:"first_run"`
+	First        time.Time      `json:"first"`
+	Last         time.Time      `json:"last"`
+	LastRun      string         `json:"last_run"`
+	Valid        int            `json:"valid"`
+	Missing      int            `json:"missing"`
+	Min          *float64       `json:"min,omitempty"`
+	Max          *float64       `json:"max,omitempty"`
+	Categories   map[string]int `json:"categories,omitempty"`
 }
 
 type rollupChunk struct {
@@ -238,7 +243,7 @@ func validRollup(c rollupChunk, id string) bool {
 		return false
 	}
 	for _, row := range c.Rows {
-		if !validRollupSeries(row.Series) || !seriesID.MatchString(row.Context) || !ids[row.LastRun] ||
+		if !validRollupSeries(row.Series) || !seriesID.MatchString(row.Context) || !archiveCommit.MatchString(row.SourceCommit) || !ids[row.FirstRun] || !ids[row.LastRun] ||
 			row.First.IsZero() || row.Last.Before(row.First) || !row.First.Truncate(time.Hour).Equal(row.Last.Truncate(time.Hour)) ||
 			row.Valid < 0 || row.Missing < 0 || row.Valid+row.Missing < 1 || row.Valid+row.Missing > len(c.Runs) ||
 			row.Valid > 0 && row.Missing > 0 {
@@ -441,7 +446,7 @@ func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
 				p.At.Sub(c.Rows[i].Last) > 75*time.Minute || !p.At.Truncate(time.Hour).Equal(c.Rows[i].Last.Truncate(time.Hour)) ||
 				(c.Rows[i].Valid > 0) != valid {
 				i = len(c.Rows)
-				c.Rows = append(c.Rows, rollupRow{Series: sample.meta, Context: key, First: p.At})
+				c.Rows = append(c.Rows, rollupRow{Series: sample.meta, Context: key, First: p.At, SourceCommit: r.Batch.Snapshot.SourceCommit, FirstRun: p.RunID})
 				last[sample.meta] = i
 			}
 			row := &c.Rows[i]

@@ -56,18 +56,21 @@ type RangePoint struct {
 }
 
 type RangeBucket struct {
-	Start      time.Time      `json:"start"`
-	End        time.Time      `json:"end"`
-	First      time.Time      `json:"first"`
-	Last       time.Time      `json:"last"`
-	Segment    int            `json:"segment"`
-	Valid      int            `json:"valid"`
-	Missing    int            `json:"missing"`
-	Min        *float64       `json:"min,omitempty"`
-	Max        *float64       `json:"max,omitempty"`
-	Median     *float64       `json:"median,omitempty"`
-	Categories map[string]int `json:"categories,omitempty"`
-	values     []float64
+	Start        time.Time      `json:"start"`
+	End          time.Time      `json:"end"`
+	First        time.Time      `json:"first"`
+	Last         time.Time      `json:"last"`
+	Segment      int            `json:"segment"`
+	Valid        int            `json:"valid"`
+	Missing      int            `json:"missing"`
+	Min          *float64       `json:"min,omitempty"`
+	Max          *float64       `json:"max,omitempty"`
+	Median       *float64       `json:"median,omitempty"`
+	Categories   map[string]int `json:"categories,omitempty"`
+	Context      string         `json:"context,omitempty"`
+	SourceCommit string         `json:"source_commit,omitempty"`
+	ArchiveChunk string         `json:"archive_chunk,omitempty"`
+	values       []float64
 }
 
 type RangeResult struct {

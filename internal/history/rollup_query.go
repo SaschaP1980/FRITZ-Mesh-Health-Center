@@ -128,7 +128,8 @@ func (s *Store) rangeArchive(ctx context.Context, out RangeResult) (RangeResult,
 				// Every immutable segment remains separate; no approximate
 				// recombination of different contexts or medians.
 				out.Buckets = append(out.Buckets, RangeBucket{Start: start, End: start.Add(time.Hour), First: row.First, Last: row.Last,
-					Segment: len(out.Buckets) + 1, Valid: row.Valid, Missing: row.Missing, Min: row.Min, Max: row.Max, Categories: row.Categories})
+					Segment: len(out.Buckets) + 1, Valid: row.Valid, Missing: row.Missing, Min: row.Min, Max: row.Max, Categories: row.Categories,
+					Context: row.Context, SourceCommit: row.SourceCommit, ArchiveChunk: e.id})
 			}
 			if out.OldestScanned == nil || row.First.Before(*out.OldestScanned) {
 				at := row.First
@@ -140,6 +141,7 @@ func (s *Store) rangeArchive(ctx context.Context, out RangeResult) (RangeResult,
 			}
 		}
 		if len(out.Buckets) == rangeGroupLimit {
+			out.Truncated = true
 			break
 		}
 	}

@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
-let history2Ready=false,history2Pending=false,history2Catalog=[],history2Result=null;
+let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let monitorState=null,monitorPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
@@ -678,17 +678,22 @@ $('history-export').onclick=async()=>{
 function history2Kind(){return $('history2-kind').value||'legacy'}
 function history2Window(){return $('history2-window').value||'30m'}
 function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
- const available=history2Kind()==='legacy'?historyReady:history2Ready;
+ const archived=history2Kind().startsWith('archive_');
+ const available=archived?history2ArchiveReady:history2Kind()==='legacy'?historyReady:history2Ready;
  const busyRange=locked||history2Pending;
  $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
+ $('history2-archive-build').disabled=busyRange||!history2Ready||!history2ArchiveReady;
+ for(const o of $('history2-window').querySelectorAll('option'))o.disabled=!archived&&['90d','180d','365d'].includes(o.value);
  $('history2-catalog').disabled=busyRange||!available;
  $('history2-series').disabled=busyRange||!available||!history2Catalog.length;
  $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
  $('history2-export').disabled=busyRange||!history2Result;
 }
 function renderHistory2Storage(v){
- history2Ready=v?.state==='ready';
- $('history2-storage').textContent=v?'V2: '+v.state+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+ history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
+ const a=v?.archive;
+ $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+' Abschnitte · '+a.runs+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
+ $('history2-storage').textContent=v?'V2: '+v.state+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
 function history2Label(m){
@@ -698,13 +703,14 @@ function history2Label(m){
  return scope+' · '+metric+' · '+m.unit+(m.band?' · '+m.band:'')+(m.direction?' · '+m.direction:'')+' · Master '+dashShort(m.master_id)
 }
 function history2Reset(){
+ if(!history2Kind().startsWith('archive_')&&['90d','180d','365d'].includes(history2Window()))$('history2-window').value='30d';
  history2Catalog=[];history2Result=null;$('history2-series').replaceChildren();$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();
  $('history2-status').textContent='Messreihen für den gewählten Zeitraum laden.';history2Toggle()
 }
 function history2Render(v){
  const fmt=t=>t?dashExactDate(t):'—';
  const val=x=>x==null?'—':String(x);
- const coverage='Geprüfte Läufe: '+v.scanned+' · tatsächlicher Abrufbereich: '+fmt(v.oldest_scanned)+' – '+fmt(v.newest_scanned)+' · ungeklärte Snapshot-Lücken: '+v.unscoped_gaps+(v.truncated?' · Ergebnis begrenzt (Zeit-/Ausgabebudget), nicht vollständig':'');
+ const coverage=(v.archived?'Archiv: getrennte, unveränderliche Abschnitte · '+v.archive_chunks+' Abschnitte · Randabschnitte ausgelassen: '+(v.boundary_skipped||0)+' · ':'')+'Geprüfte Läufe: '+v.scanned+' · tatsächlicher Abrufbereich: '+fmt(v.oldest_scanned)+' – '+fmt(v.newest_scanned)+' · ungeklärte Snapshot-Lücken: '+v.unscoped_gaps+(v.truncated?' · Ergebnis begrenzt (Zeit-/Ausgabebudget), nicht vollständig':'');
  if(!v.request.series_id){
   history2Catalog=v.catalog||[];history2Result=null;
   const select=$('history2-series');select.replaceChildren();
@@ -714,8 +720,8 @@ function history2Render(v){
   $('history2-status').textContent=history2Catalog.length+' Messreihen · '+coverage;return
  }
  history2Result=v;
- $('history2-status').textContent=(v.selected?history2Label(v.selected):'Keine belegte Reihe im Zeitraum')+' · '+coverage+' · Aggregationsintervall '+(v.bucket_seconds/60)+' Min. · nicht belegte Zeiträume werden nicht aufgefüllt.'+(v.points_truncated?' · Exaktwerte auf jüngste 200 begrenzt':'');
- const rows=(v.buckets||[]).map(b=>[fmt(b.start),String(b.segment),fmt(b.first)+' – '+fmt(b.last),String(b.valid),String(b.missing),val(b.min),val(b.median),val(b.max),Object.entries(b.categories||{}).map(([k,n])=>k+': '+n).join(' · ')||'—']);
+ $('history2-status').textContent=(v.selected?history2Label(v.selected):'Keine belegte Reihe im Zeitraum')+' · '+coverage+' · Aggregationsintervall '+(v.bucket_seconds/60)+' Min. · nicht belegte Zeiträume werden nicht aufgefüllt.'+(v.points_truncated?' · Exaktwerte auf jüngste 200 begrenzt':'')+(v.archived?' · Keine Exaktwerte/Mediane aus verdichteten Daten; Fehlend zählt explizit fehlende Beobachtungen, nicht alle möglichen Abfragelücken.':'');
+ const rows=(v.buckets||[]).map(b=>[fmt(b.start),String(b.segment),fmt(b.first)+' – '+fmt(b.last),String(b.valid),String(b.missing),val(b.min),v.archived?'Nicht gespeichert':val(b.median),val(b.max),Object.entries(b.categories||{}).map(([k,n])=>k+': '+n).join(' · ')||'—']);
  $('history2-buckets').replaceChildren(table(['UTC-Fenster','Segment','Beobachtet (UTC)','Gültig','Fehlend','Min','Median','Max','Diskrete Werte (Anzahl)'],rows));
  $('history2-points').replaceChildren(table(['Zeit (UTC)','Segment','Status','Wert','Run-ID'],(v.points||[]).map(p=>[fmt(p.at),String(p.segment),p.state,p.category||val(p.value),p.run_id])));
 }
@@ -733,6 +739,13 @@ async function history2Load(selected){
  }catch(e){if(at===epoch&&!stopped)$('history2-status').textContent='Auswertung nicht verfügbar: '+e.message}
  finally{history2Pending=false;setBusy(false)}
 }
+$('history2-archive-build').onclick=async()=>{
+ if($('history2-archive-build').disabled||!confirm('Vorhandene V2-Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;
+ history2Pending=true;setBusy(true);$('history2-archive-feedback').textContent='Archiv wird ergänzt …';
+ try{const v=await(await request('/api/history/archive','POST',{confirmed:true})).json();$('history2-archive-feedback').textContent=v.added_runs+' Läufe verdichtet · '+v.remaining_raw_runs+' noch nicht archiviert'+(v.limited?' · Erneut aufrufen für weitere Daten.':' · Fertig.');history2Reset()}
+ catch(e){$('history2-archive-feedback').textContent='Archivierung nicht vollständig: '+e.message}
+ finally{history2Pending=false;setBusy(false);if(!stopped)await poll()}
+};
 $('history2-kind').onchange=history2Reset;$('history2-window').onchange=history2Reset;
 $('history2-series').onchange=()=>{history2Result=null;$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Auswertung für diese Messreihe laden.';history2Toggle()};
 $('history2-catalog').onclick=()=>history2Load(false);$('history2-query').onclick=()=>history2Load(true);
