@@ -36,6 +36,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Report.MeshSchema = ""
 			out.Report.MeshSchemaCompatibility = ""
 			out.Candidates = nil
+			out.Identities = nil
 			out.Local.Mesh = nil
 			attempt.CandidateID = ""
 			attempt.IdentityEvidence = "unverified"
@@ -205,6 +206,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	out.Candidates = mesh.Candidates
 	if mesh.Compatibility != "unverified_subset" {
 		out.Report.CompletionStatus = "complete"
+		out.Identities = mesh.Identities
 	}
 	return
 }

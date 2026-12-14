@@ -485,6 +485,20 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "managed_stale", 409)
 			return
 		}
+		// Once a target has a qualified binding, naming is owned by the alias
+		// registry. Preserve the old provisional label as rollback fallback.
+		if s.aliasCache.ProfileRevision == p.Revision {
+			for i := range req.Devices {
+				e := &req.Devices[i]
+				if id := s.aliasCache.Bindings[e.ID]; id != "" && s.aliasCache.Devices[id].ID == id && !s.aliasCache.Devices[id].Invalid {
+					for _, d := range p.Devices {
+						if d.ID == e.ID && d.Endpoint == e.Endpoint && d.Fingerprint == e.Fingerprint {
+							e.Name = d.Name
+						}
+					}
+				}
+			}
+		}
 		next, err := applyManagedEdit(p, req)
 		if err != nil || saveManaged(store, next) != nil {
 			http.Error(w, "managed_save_failed", 400)

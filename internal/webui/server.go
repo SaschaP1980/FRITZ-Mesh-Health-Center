@@ -41,6 +41,7 @@ type state struct {
 	Health          *health.Report     `json:"health,omitempty"`
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
+	Aliases         *aliasView         `json:"aliases,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -65,6 +66,10 @@ type Server struct {
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
+	aliasBook                 aliasBook
+	aliasState                string
+	aliasObservation          aliasObservation
+	aliasCache                aliasCache
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -93,6 +98,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	defer s.mu.Unlock()
 	s.history = store
 	s.refreshHealthLocked(0, "")
+	s.initAliasesLocked()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +160,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.monitorRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/aliases/edit":
+		s.aliasRequest(w, r)
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
@@ -165,6 +173,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
 		v.Health = &healthView
+		aliases := s.aliasViewLocked()
+		v.Aliases = &aliases
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":
@@ -425,6 +435,7 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		s.mu.Lock()
 		if cfg.MeshOnly {
 			s.recordTelemetry(revision, r.Report)
+			s.observeAliasesLocked(revision, r)
 		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)

@@ -26,6 +26,7 @@ type dashboardSeries struct {
 	To           string   `json:"to_device_id,omitempty"`
 	InterfaceIDs []string `json:"interface_ids,omitempty"`
 	DeviceIDs    []string `json:"device_ids,omitempty"`
+	MasterID     string   `json:"master_id,omitempty"`
 }
 
 type dashboardEvent struct {
@@ -43,6 +44,7 @@ type dashboardFrame struct {
 	Boundary  string             `json:"boundary,omitempty"`
 	Values    map[string]float64 `json:"values"`
 	Events    []dashboardEvent   `json:"events,omitempty"`
+	MasterID  string             `json:"master_id,omitempty"`
 }
 
 type dashboardView struct {
@@ -50,6 +52,7 @@ type dashboardView struct {
 	State         string                `json:"state"`
 	RunID         string                `json:"run_id,omitempty"`
 	SnapshotRunID string                `json:"snapshot_run_id,omitempty"`
+	MasterID      string                `json:"master_id,omitempty"`
 	AcquiredAt    *time.Time            `json:"acquired_at,omitempty"`
 	Truncated     bool                  `json:"truncated"`
 	SeriesLimited bool                  `json:"series_limited"`
@@ -157,6 +160,8 @@ func projectDashboard(batches []telemetry.Batch, truncated bool, pause int) dash
 		f := dashboardFrame{RunID: s.RunID, At: s.EndedAt, Values: map[string]float64{}, Reason: s.Reason, Available: pair.AcquiredAt != nil, Boundary: pair.Boundary}
 		if f.Available {
 			f.At = *pair.AcquiredAt
+			f.MasterID = s.MasterID
+			out.MasterID = s.MasterID
 			out.SnapshotRunID, out.AcquiredAt = s.RunID, pair.AcquiredAt
 			out.Devices, out.Interfaces, out.Links = s.Devices, s.Interfaces, s.Links
 		} else {
@@ -207,13 +212,19 @@ func projectDashboard(batches []telemetry.Batch, truncated bool, pause int) dash
 					continue
 				}
 				m = dashboardMeta(g)
+				m.MasterID = b.Snapshot.MasterID
 				metadata[g.ID] = m
-				out.Series = append(out.Series, m)
+			} else if m.MasterID != b.Snapshot.MasterID {
+				m.MasterID = "" // mixed master scopes: do not resolve an alias
+				metadata[g.ID] = m
 			}
 			if dashboardSameSeries(m, g) && dashboardNumber(g) {
 				f.Values[g.ID] = *g.Value
 			}
 		}
+	}
+	for _, m := range metadata {
+		out.Series = append(out.Series, m)
 	}
 	sort.Slice(out.Series, func(i, j int) bool { return out.Series[i].ID < out.Series[j].ID })
 	return out

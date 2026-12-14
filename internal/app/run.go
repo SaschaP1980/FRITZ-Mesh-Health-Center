@@ -80,10 +80,11 @@ type LocalEvidence struct {
 	ExtendedNames []discovery.ExtendedName `json:"extended_names,omitempty"`
 }
 type Result struct {
-	Report     model.Report              `json:"report"`
-	Candidates []discovery.Candidate     `json:"candidates"`
-	Local      LocalEvidence             `json:"-"`
-	Extended   *discovery.ExtendedReport `json:"extended,omitempty"`
+	Report     model.Report               `json:"report"`
+	Candidates []discovery.Candidate      `json:"candidates"`
+	Local      LocalEvidence              `json:"-"`
+	Extended   *discovery.ExtendedReport  `json:"extended,omitempty"`
+	Identities []discovery.DeviceIdentity `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
