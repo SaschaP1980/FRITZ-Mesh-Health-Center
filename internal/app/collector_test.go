@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -62,6 +63,9 @@ func TestCollectorPassiveP0NoAdditionalRequests(t *testing.T) {
 	if r.Collector == nil || r.Collector.State != "available" || r.Collector.RunID != r.Report.RunID || r.Collector.PeerState != "disabled" || r.Collector.PeerQueries != 0 {
 		t.Fatalf("collector unavailable: %+v", r.Collector)
 	}
+	if !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
+		t.Fatal("actual passive collector output cannot be persisted")
+	}
 	want := map[string]string{"radio_channel_width": "80 MHz", "max_data_rate_tx": "866000", "supported_streams_at_80_MHz": "2"}
 	master := r.Collector.MasterID
 	zeroUnknown := false
@@ -114,6 +118,9 @@ func TestCollectorPeerScopeAndFailureIsolation(t *testing.T) {
 			if r.Report.CompletionStatus != "complete" || r.Collector == nil || r.Collector.PeerState != tc.state || m.peerCalls != tc.calls ||
 				r.Collector.PeerQueries != tc.calls || r.Collector.Operations > collectorMaxOps {
 				t.Fatalf("wrong scope or primary failure: %+v calls=%d", r.Collector, m.peerCalls)
+			}
+			if !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
+				t.Fatal("actual peer collector output cannot be persisted")
 			}
 			verified := 0
 			for _, row := range r.Collector.Rows {

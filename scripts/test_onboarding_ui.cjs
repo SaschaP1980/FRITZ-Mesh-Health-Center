@@ -56,12 +56,25 @@ check(!currentConfig().confirmed&&!authCfg.confirmed,'config assembly never auth
 check(authCfg.auth_only&&authCfg.targets.length===1&&authCfg.targets[0].endpoint===slave.getTarget().endpoint&&!authCfg.probe&&authCfg.measurement_context.source_target===0,'targeted auth mode scope');
 check(authText({outcome:'auth_digest_rejected',initial_http_status:401,final_http_status:401,retry_attempted:true,scheme:'digest',algorithm:'SHA-256',qop:'auth'}).includes('401 → 401'),'auth diagnostic display');
 check(authText({outcome:'read_without_challenge'}).includes('nicht geprüft'),'public read not mislabeled authenticated');
+renderHistory2Storage({state:'ready',records:2,bytes:1024,pruned_this_process:0,last_write:'saved'});
+$('history2-kind').value='collector';$('history2-window').value='30m';history2Toggle();
+check(!$('history2-catalog').disabled&&$('history2-query').disabled,'range source ready but no selected series');
+const h2meta={kind:'collector',master_id:'dev-'+'a'.repeat(24),id:'b'.repeat(64),metric:'peer_channel_width',unit:'MHz',scope:'peer',scope_id:'dev-'+'c'.repeat(24),from:'dev-'+'a'.repeat(24),to:'dev-'+'d'.repeat(24)};
+history2Render({schema_version:1,request:{kind:'collector',window:'30m'},catalog:[h2meta],scanned:2,unscoped_gaps:0,truncated:true});
+history2Toggle();
+check(!$('history2-query').disabled&&$('history2-status').textContent.includes('nicht vollständig'),'range partial coverage and selection visible');
+history2Render({schema_version:1,request:{kind:'collector',window:'30m',master_id:h2meta.master_id,series_id:h2meta.id},selected:h2meta,scanned:2,unscoped_gaps:0,bucket_seconds:60,buckets:[{segment:1,valid:2,missing:0,categories:{'80':1,'20':1}}],points:[]});
+history2Toggle();
+check(!$('history2-export').disabled&&$('history2-buckets').children.length===1,'discrete range result rendered and export ready');
+history2Reset();check($('history2-export').disabled,'stale range export cleared on selection change');
+$('history2-kind').value='legacy';
 `,context);
 assert.equal(elements.get('targets').children.length,3);
 const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
 assert.doesNotMatch(html, /id="confirm"/);
 assert.ok(html.indexOf('id="managed-names"')>html.indexOf('id="managed-inventory"')&&html.indexOf('id="alias-rows"')<html.indexOf('id="managed-device-editor"'));
 assert.equal((html.match(/id="alias-rows"/g)||[]).length,1);
+assert.equal((html.match(/id="history2-panel"/g)||[]).length,1);
 (async()=>{
  await vm.runInContext(`(async()=>{
   const check=(v,m)=>{if(!v)throw Error(m)};
