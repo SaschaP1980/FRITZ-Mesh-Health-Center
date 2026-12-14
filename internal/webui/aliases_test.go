@@ -164,3 +164,70 @@ func TestAliasNativeProtection(t *testing.T) {
 		t.Fatal("native alias round trip failed")
 	}
 }
+
+func TestAliasAPIConfirmedEditAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	h := history.Open(filepath.Join(dir, "history"))
+	defer h.Close()
+	p := &testProtector{protect: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil },
+		open: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil }}
+	s := &Server{host: "127.0.0.1:12345", token: "test-token", profile: profileStoreAt(dir, 1, p)}
+	s.SetHistory(h)
+	profile, err := adoptLegacy(app.Config{Confirmed: true, Targets: []app.Target{{Endpoint: "https://10.123.0.1:49443"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveManaged(s.managedStore(), profile); err != nil {
+		t.Fatal(err)
+	}
+	r := normalizedFixture()
+	r.Devices[0].Model = "FRITZ!Box 5690 Pro"
+	m := r.Devices[0].ID
+	s.recordTelemetry(profile.Revision, r)
+	s.observeAliasesLocked(profile.Revision, app.Result{Report: r, Identities: []discovery.DeviceIdentity{
+		{ID: m, Model: "FRITZ!Box 5690 Pro", Name: "Fixture Reported", NameSource: "device_friendly_name"},
+	}})
+	v := s.aliasViewLocked()
+	if len(v.Rows) != 1 || !v.Rows[0].CanEdit || v.Rows[0].Name != "Fixture Reported" {
+		t.Fatalf("no edit-ready device: %+v", v)
+	}
+	req := aliasEdit{Confirmed: true, MasterID: m, DeviceID: m, Revision: v.Revision, SnapshotRunID: v.SnapshotRunID, Alias: "Fixture Local"}
+	post := func(req aliasEdit, token, origin string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(req)
+		r := httptest.NewRequest("POST", "http://127.0.0.1:12345/api/aliases/edit", bytes.NewReader(raw))
+		r.RemoteAddr = "127.0.0.1:12346"
+		r.Header.Set("X-FMHC-Token", token)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	origin := "http://127.0.0.1:12345"
+	if post(req, "", origin).Code != 403 || post(req, s.token, "http://127.0.0.1:9999").Code != 403 {
+		t.Fatal("local authorization boundary bypass")
+	}
+	req.Confirmed = false
+	if post(req, s.token, origin).Code != 409 {
+		t.Fatal("confirmation gate bypass")
+	}
+	req.Confirmed = true
+	w := post(req, s.token, origin)
+	var got aliasView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Rows) != 1 || got.Rows[0].Name != "Fixture Local" {
+		t.Fatalf("save failed: %d %s", w.Code, w.Body.String())
+	}
+	if post(req, s.token, origin).Code != 409 {
+		t.Fatal("stale edit accepted")
+	}
+	storedProfile, err := loadManaged(s.managedStore())
+	if err != nil || storedProfile.Revision != profile.Revision || h.Status().Records != 1 {
+		t.Fatal("profile or history altered by alias save")
+	}
+	restarted := &Server{profile: profileStoreAt(dir, 1, p)}
+	restarted.SetHistory(h)
+	reloaded := restarted.aliasViewLocked()
+	if len(reloaded.Rows) != 1 || reloaded.Rows[0].Name != "Fixture Local" || reloaded.Rows[0].CanEdit || reloaded.Rows[0].Evidence != "historical" {
+		t.Fatalf("restart did not restore historical alias: %+v", reloaded)
+	}
+}
