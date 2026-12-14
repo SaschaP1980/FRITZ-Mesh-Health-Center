@@ -7,6 +7,7 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -18,6 +19,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
 	defer cancel()
 	out = r
+	var extended *discovery.ExtendedReport
 	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
 	d := model.Device{ID: id, Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
 	attempt := model.TargetAttempt{Index: 1, DeviceID: id, IdentityEvidence: "unverified", TR064Status: model.NotTested, ProbeStatus: model.NotTested}
@@ -37,6 +39,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Report.MeshSchemaCompatibility = ""
 			out.Candidates = nil
 			out.Identities = nil
+			extended = nil
 			out.Local.Mesh = nil
 			attempt.CandidateID = ""
 			attempt.IdentityEvidence = "unverified"
@@ -52,6 +55,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Local.Inventory = []LocalInventory{inv}
 		out.Report.EndedAt = time.Now().UTC()
 		out.Report = report.Sanitize(out.Report)
+		if extended != nil {
+			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, "disabled", 0)
+		}
 		progress(Progress{1, 1, "mesh_telemetry_complete"})
 	}()
 	fail := func(field string, st model.Status, code string) {
@@ -141,6 +147,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if ctx.Err() != nil {
 		return
 	}
+	readStarted := time.Now()
 	raw, err := c.ReadMesh(ctx, service)
 	d.AuthPreflight = lastAuthentication(c, err)
 	if err != nil {
@@ -207,6 +214,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if mesh.Compatibility != "unverified_subset" {
 		out.Report.CompletionStatus = "complete"
 		out.Identities = mesh.Identities
+		extended = discovery.NewExtendedReport()
+		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
+		extended.Finalize()
 	}
 	return
 }

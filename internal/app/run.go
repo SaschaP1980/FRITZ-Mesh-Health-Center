@@ -19,6 +19,7 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/probe"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -85,6 +86,7 @@ type Result struct {
 	Local      LocalEvidence              `json:"-"`
 	Extended   *discovery.ExtendedReport  `json:"extended,omitempty"`
 	Identities []discovery.DeviceIdentity `json:"-"`
+	Collector  *telemetry.CollectorCycle   `json:"collector,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
