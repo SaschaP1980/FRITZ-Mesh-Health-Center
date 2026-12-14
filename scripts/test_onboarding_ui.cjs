@@ -80,6 +80,7 @@ assert.doesNotMatch(html, /id="confirm"/);
 assert.ok(html.indexOf('id="managed-names"')>html.indexOf('id="managed-inventory"')&&html.indexOf('id="alias-rows"')<html.indexOf('id="managed-device-editor"'));
 assert.equal((html.match(/id="alias-rows"/g)||[]).length,1);
 assert.equal((html.match(/id="history2-panel"/g)||[]).length,1);
+assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint must not contradict History V2");
 (async()=>{
  await vm.runInContext(`(async()=>{
   const check=(v,m)=>{if(!v)throw Error(m)};

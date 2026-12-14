@@ -32,7 +32,13 @@ func main() {
 	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
 	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
 	flag.Parse()
-	if *backup != "" || *restore != "" || *restoreTo != "" {
+	maintenance := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "history-backup" || f.Name == "history-restore" || f.Name == "history-restore-to" {
+			maintenance = true
+		}
+	})
+	if maintenance {
 		if *versionFlag || *selfTest || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
 			os.Exit(1)

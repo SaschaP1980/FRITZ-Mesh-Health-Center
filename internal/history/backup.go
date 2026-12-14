@@ -247,8 +247,8 @@ func writeNewFile(path string, raw []byte) error {
 }
 
 // Only the already validated scan supplies paths; untrusted manifest paths
-// are never used as copy instructions. A failed operation leaves an incomplete
-// new directory, without a successful completion marker, for manual inspection.
+// are never used as copy instructions. A failed operation may leave a new
+// directory for manual inspection; only a successful return qualifies it.
 func copyBackup(source, dest, marker string, expected BackupResult) error {
 	if err := os.Mkdir(dest, 0700); err != nil {
 		return backupError("history_backup_destination_exists_or_unavailable")
