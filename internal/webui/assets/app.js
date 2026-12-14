@@ -228,25 +228,26 @@ function renderLinksAndRadios(ds,master=''){
  $('links').replaceChildren(table(['Gerät','Gegenstelle','Medium / Link','TX Mbit/s','RX Mbit/s','RCPI dBm','RSNI dB','Funkband / Evidenz'],[...links.values()].map(l=>[labels.get(l.device)||l.device,labels.get(l.peer)||l.peer,l.medium+' · '+l.id,rate(l.fields.current_link_rate_tx),rate(l.fields.current_link_rate_rx),l.fields.rcpi,l.fields.rsni,[l.ctx?.band,l.conflict?'Widersprüchliche Linkdaten':''].filter(Boolean).join(' · ')||'—'])));
  $('radios').replaceChildren(table(['Gerät','Gemeldete Radio-ID','Zugeordnete logische Schnittstellen'],[...radios.values()].map(g=>[labels.get(g.device)||g.device,g.id,[...g.members].join(', ')])),table(['Gerät','Logische Schnittstelle','Modus','Radio-Zuordnung','Band / Kontext','Kanal','Auslastung %','Breite'],[...interfaces.values()].map(i=>[labels.get(i.device)||i.device,i.ctx.id,i.ctx.mode,(i.ctx.radio_ids||[]).join(', ')||'unbekannt',i.ctx.band+' / '+i.ctx.channel_context,i.fields.current_channel,i.fields.channel_utilization,i.fields.channel_width])));
 }
-function renderExtended(report){
+function renderExtended(report,scope=''){
  const root=$('extended-result');root.replaceChildren();root.classList.toggle('hidden',!report);if(!report)return;
  const fields=report.fields||[],devices=report.devices||[];
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',unsupported:'Nicht unterstützt',conflicting:'Widersprüchlich',inaccessible:'Nicht zugänglich',error:'Fehler'};
  root.append(node('h3','Erweiterter Feldkatalog'),node('p','Mesh-Schema: '+(report.mesh_schema||'—')+' · '+report.mesh_state+' · '+fields.length+' Felder · '+(report.peer_queries||0)+' gezielte Peer-Abfragen'+(report.truncated?' · Fenster begrenzt':''),'muted'),node('p','Radio- und Peer-Kanalbreite sind verschiedene Messgrößen. Unterstützte Streams sind keine aktiven Streams. Peer-Speed/Signal-Rohwerte sind noch nicht skalen-/richtungsqualifiziert; Kandidaten-Präsenz ist kein Messwert. AP-Service-Eigenschaften sind keine Peer-Aushandlung. Aliase bleiben im ausdrücklich bestätigten lokalen Export. Keine Health-Bewertung.','hint'));
  root.append(table(['Status','Anzahl'],Object.entries(states).map(([k,v])=>[v,fields.filter(f=>f.state===k).length])));
- for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',d.model+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
+ for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',dashLabel(devices,d.id,scope)+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
 }
-function render(result){
+function render(result,targetDiagnostics=[]){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];
- const master=ds.filter(d=>d.role==='master');const aliasScope=master.length===1&&r.run_id===aliasData?.snapshot_run_id?master[0].id:'';
+ const master=ds.filter(d=>d.role==='master');const aliasScope=master.length===1&&master[0].id===aliasData?.master_id?master[0].id:'';
  const deviceLabel=id=>dashLabel(ds,id,aliasScope);
  $('results').classList.remove('hidden');$('exports').classList.remove('hidden');
- $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id;
+ const targetLabels=typeof meshRunTargetLabels==='function'?meshRunTargetLabels(r.run_id,targetDiagnostics):[];
+ $('result-context').textContent=(r.run_id===priorReportID?'Vorheriger Bericht (kein neuer Lauf bestätigt) · ':'Lauf · ')+r.run_id+(targetLabels.length?' · Konfigurierte Ziele (kein zusätzlicher Identitätsnachweis): '+targetLabels.join(', '):'');
  $('export-context').textContent=$('result-context').textContent;
  if(r.run_id===lastRun&&lastReportAliasKey===aliasLabelKey)return;lastRun=r.run_id;lastKind=r.run_kind;lastReportAliasKey=aliasLabelKey;
  for(const id of ['telemetry-json','telemetry-export-hint'])$(id).classList.toggle('hidden',lastKind!=='mesh_telemetry');
  $('extended-json').classList.toggle('hidden',lastKind!=='extended_discovery');
- renderExtended(lastKind==='extended_discovery'?result.extended:null);
+ renderExtended(lastKind==='extended_discovery'?result.extended:null,aliasScope);
  $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
@@ -274,7 +275,7 @@ function render(result){
  $('candidates').replaceChildren();
  const masterIDs=new Set(ds.filter(d=>d.role==='master').map(d=>d.id));
  const candidates=(result.candidates||[]).filter(c=>!masterIDs.has(c.id));
- if(typeof managedActive==='function'&&managedActive()){managedCandidateRender(candidates)}else{
+ if(typeof managedActive==='function'&&managedActive()){managedCandidateRender(candidates,aliasScope)}else{
  if(candidates.length){
   const all=node('button','Alle erkannten Mesh-Geräte übernehmen','secondary');
   all.onclick=()=>{if(!running&&!busy){const count=candidates.filter(c=>addCandidate(c)).length;err(count?count+' zusätzliche Ziele übernommen. Zertifikate individuell prüfen.':'Keine weiteren eindeutigen Ziele hinzuzufügen.');toggle(false)}};
@@ -289,7 +290,7 @@ function render(result){
  $('vantage-result').textContent=mc.source_target?'Messstandort: Ziel '+mc.source_target+' · '+mc.medium+' (Nutzerangabe, kein verifizierter Paketpfad).':'Messstandort nicht angegeben.';
  toggle(running);
  const fmt=v=>typeof v==='number'?v.toFixed(2):'—';
- $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
+ $('measurements').replaceChildren(table(['Gerät','Status','Versuche','Gesendet','Antworten','Timeouts','Fehler','Ø RTT (ms)','Verlust (%)','Ø Δ RTT (ms)'],ms.map(m=>[ds.some(d=>d.id===m.device_id)?deviceLabel(m.device_id)+' · '+m.device_id:m.device_id,m.status,m.attempted,m.sent,m.received,m.timeouts,m.errors,fmt(m.mean_rtt_ms),fmt(m.loss_percent),fmt(m.mean_adjacent_variation_ms)])));
  $('limits').replaceChildren(...(r.limitations||[]).map(l=>node('li',l)));
  if(typeof managedResult==='function')managedResult(result);
 }
@@ -372,12 +373,12 @@ async function editAlias(v,r,name){
  if(at===epoch&&!stopped)await poll();
 }
 function dashLabel(ds,id,scope=''){
- const a=scope&&scope===aliasData?.master_id?(aliasData.rows||[]).find(x=>x.id===id&&x.name):null;
+ const a=scope&&scope===aliasData?.master_id?(aliasData.rows||[]).find(x=>x.id===id):null;
  const d=ds.find(x=>x.id===id);
- if(!d)return (a&&!a.present?a.name+' · '+a.model:'Gerät')+' · '+dashShort(id);
+ if(!d)return (a&&!a.present&&a.name?a.name+' · '+a.model:'Gerät')+' · '+dashShort(id)+(a?.conflict?' · Namenskonflikt':'');
  const model=d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät';
  const suffix=dashShort(id);
- return (a&&a.model===d.model?a.name+' · ':'')+model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix);
+ return (a&&a.model===d.model&&a.name?a.name+' · ':'')+model+' · '+(ds.filter(x=>dashShort(x.id)===suffix).length>1?id:suffix)+(a&&a.model===d.model&&a.conflict?' · Namenskonflikt':'');
 }
 function dashTable(headers,rows){
  const t=table(headers,rows);t.className='scroll dash-table';return t;
@@ -552,7 +553,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
-   render(s.result);
+   render(s.result,s.target_diagnostics||[]);
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'nur Master abgefragt'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}

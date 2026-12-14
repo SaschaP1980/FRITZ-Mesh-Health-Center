@@ -311,3 +311,41 @@ func TestAliasHistoricalNamesAndConflictEvidence(t *testing.T) {
 		t.Fatalf("ambiguous current identity regained edit authority after restart: %+v", v)
 	}
 }
+
+func TestAliasVerifiedInventoryBinding(t *testing.T) {
+	dir := t.TempDir()
+	h := history.Open(filepath.Join(dir, "history"))
+	defer h.Close()
+	p := &testProtector{protect: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil },
+		open: func(b []byte) ([]byte, error) { return bytes.Clone(b), nil }}
+	s := &Server{profile: profileStoreAt(dir, 1, p)}
+	s.SetHistory(h)
+	profile, err := adoptLegacy(legacyFixture())
+	if err != nil || saveManaged(s.managedStore(), profile) != nil {
+		t.Fatal("profile fixture failed")
+	}
+	r := observationFixture(profile)
+	r.TargetAttempts[1].IdentityEvidence = "snapshot_address_only"
+	if _, state := s.persistObservation(profile.Revision, r); state != "not_verified" || len(s.aliasCache.Bindings) != 0 {
+		t.Fatal("unverified binding accepted")
+	}
+	r = observationFixture(profile)
+	if _, state := s.persistObservation(profile.Revision, r); state != "saved" || len(s.aliasCache.Bindings) != len(profile.Devices) {
+		t.Fatal("qualified direct inventory binding not saved")
+	}
+	for i, d := range profile.Devices {
+		if s.aliasCache.Bindings[d.ID] != r.TargetAttempts[i].DeviceID {
+			t.Fatal("binding does not correspond to verified target")
+		}
+	}
+	restarted := &Server{profile: profileStoreAt(dir, 1, p)}
+	restarted.SetHistory(h)
+	if !reflect.DeepEqual(restarted.aliasCache, s.aliasCache) {
+		t.Fatal("verified binding not persisted")
+	}
+	// The separate cache must not become alias edit authority without
+	// independently qualified mesh identity evidence.
+	if len(restarted.aliasCache.Devices) != 0 {
+		t.Fatal("inventory discovery promoted unqualified MAC evidence")
+	}
+}

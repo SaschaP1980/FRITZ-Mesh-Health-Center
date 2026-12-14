@@ -1,7 +1,7 @@
 'use strict';
 // UI only holds the redacted view; passwords are accepted once on explicit
 // edits and never hydrated from storage or used to build run requests.
-let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[],meshDiagnostics=new Map();
+let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[],meshCandidateScope='',meshDiagnostics=new Map();
 const trustLabel=d=>({manual:'Unabhängig bestätigt',legacy_manual:'Bisheriger bestätigter Pin',automatic:'Automatisch angenommen (Identität nicht unabhängig bestätigt)',pending_manual:'Unabhängige Bestätigung erforderlich',none:'Kein Pin · reguläre PKI-Prüfung'}[d.trust_origin]||(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung'));
 const targetDiagnosticText=d=>d.error_class?(diagnosticText[d.error_class]||d.error_class):d.auth_outcome?(diagnosticText[d.auth_outcome]||d.auth_outcome):'TR-064: '+(d.transport||'nicht geprüft')+' · Authentifizierung nicht nachgewiesen';
 const managedActive=()=>meshView.state==='ready';
@@ -24,7 +24,12 @@ function meshNamedRow(d){
  if(!r||d.last_observation?.model&&d.last_observation.model!==r.model)return null;
  return r;
 }
-function meshLabel(d,i){const r=meshNamedRow(d);return r?(r.name||r.model+' · '+dashShort(r.id)):(d.name||d.last_observation?.model||(i===0?'Mesh Master':'Gerät '+(i+1)))}
+function meshLabel(d,i){const r=meshNamedRow(d);return r?((r.name||r.model+' · '+dashShort(r.id))+(r.conflict?' · Namenskonflikt':'')):(d.name||d.last_observation?.model||(i===0?'Mesh Master':'Gerät '+(i+1)))}
+function meshRunTargetLabels(run,diagnostics){
+ if(!managedActive())return [];
+ const ids=new Set(diagnostics.filter(x=>x.run_id===run).map(x=>x.device_id));
+ return meshView.devices.flatMap((d,i)=>ids.has(d.id)?[meshLabel(d,i)]:[]);
+}
 function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoint:d.endpoint,fingerprint:d.fingerprint,mode:d.mode,trust:false}))}
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
 function meshNav(tab){
@@ -101,7 +106,7 @@ function meshRender(){
   meshRenderDevice(d,i)
  }
  meshRenderSettings();
- if(meshResult)managedCandidateRender(meshCandidates);
+ if(meshResult)managedCandidateRender(meshCandidates,meshCandidateScope);
  toggle(running)
 }
 function meshRenderDevice(d,i){
@@ -199,8 +204,8 @@ async function meshRun(kind,d,feedback){
  await startRun({confirmed:true,targets:[],mesh_only:kind==='telemetry',auth_only:kind==='auth',latency_only:kind==='latency',throughput_only:kind==='throughput'},[],feedback||{setRunFeedback:meshMsg},req);
  if(currentRun&&currentRun===expectedRun)meshNav('diagnostics')
 }
-function managedCandidateRender(candidates){
- meshCandidates=candidates;
+function managedCandidateRender(candidates,scope=''){
+ meshCandidates=candidates;meshCandidateScope=scope;
  const existing=new Set(meshView.devices.map(d=>endpointKey(d.endpoint))),seen=new Set();
  const fresh=candidates.filter(c=>{const key=endpointKey('https://'+c.address+':49443');if(existing.has(key)||seen.has(key))return false;seen.add(key);return true});
  const list=$('candidates');list.replaceChildren();
@@ -211,7 +216,7 @@ function managedCandidateRender(candidates){
   await meshSave(meshEditBody(edits))
  };
  if(fresh.length)list.append(meshButton('Alle neuen Geräte dauerhaft übernehmen',()=>add(fresh),false));
- for(const c of fresh){const line=node('div',undefined,'candidate');line.append(node('span',c.model+' · '+c.address),meshButton('Übernehmen',()=>add([c])));list.append(line)}
+ for(const c of fresh){const line=node('div',undefined,'candidate');line.append(node('span',dashLabel(candidates,c.id,scope)+' · '+c.address),meshButton('Übernehmen',()=>add([c])));list.append(line)}
  if(!fresh.length)list.append(node('p','Keine neuen eindeutigen Geräte zum Übernehmen.','muted'))
 }
 async function meshInspect(file){
