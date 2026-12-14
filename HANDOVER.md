@@ -1,7 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
 Stand: 2026-12-14
-Projektphase: Phase 0 (PoC) durch Eigentümer abgeschlossen; erste Monitoring-Version in Entwicklung, M01–M06 und PAL integriert; M07 autorisiert, M08 geplant (Steuerungs-Epic #2).
+Projektphase: Phase 0 (PoC) durch Eigentümer abgeschlossen; erste Monitoring-Version in Entwicklung, M01–M06 und PAL integriert; M07 in Praxisabnahme, M07a und M08 geplant (Steuerungs-Epic #2).
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main, privat.
 
 ## Bestätigter Ausgangspunkt
@@ -23,7 +23,8 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 ## Aktive Arbeit / Resume-Index
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md).
-- Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. M01–M06 und PAL integriert und qualifiziert. Aktives autorisiertes Implementierungs-Issue [FMHC-10 – M07](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/10), work/FMHC-10; dortiger Rolling Comment bestimmt den Checkpoint. M08 nicht autorisiert.
+- Kanonisches Planungs-Epic: [#2 – erste lauffähige Monitoring-Version](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2), offen. M01–M06 und PAL integriert und qualifiziert. Aktives autorisiertes Implementierungs-Issue [FMHC-10 – M07](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/10), work/FMHC-10; [Rolling Comment](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/10#issuecomment-7682287043) bestimmt den Checkpoint. M07a und M08 nicht autorisiert.
+- Wesentliche Folgeplanung: [FMHC-12 – M07a Health Engine 2.0](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/12) (Backlog, keine Implementierungsfreigabe). Nach M07 und vor M08 vorgeschlagen: zeitbasierte Mehrfenster, geschützte Langzeitreferenz, absolute/relative Qualität, Beobachtungslebenszyklus und Handlungsempfehlungen, Retention/Aggregation, längere Dashboard-Verläufe und inkrementelle Verarbeitung. M08 qualifiziert die erweiterte Engine; Ressourcenplanung mit [FMHC-11](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11) abstimmen. Aktuelle M07-Abnahme unverändert.
 - M06 [FMHC-9](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/9): M06 Work 024727670bfc812c956f9c0562b07a84e60a0b9e; Work-CI 49151039371 4/4 PASS; native 10/10 PASS; 20/20 exported snapshots verified (prior owner acceptance). Merge d591a5873ff440f8151c1816d839db4272cb51b5, exact [Merge-CI 49162816607](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49162816607) 4/4 success, 2026-12-13T20:56:52Z–20:59:50Z (178 s); all four jobs verified. Two-parent merge, 105 blobs, only HANDOVER/ROADMAP differ from qualified work. No new runtime modifications or release; M08 calibration and real OpenWrt remain open. [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/9#issuecomment-7678209029).
 - M03 [FMHC-5](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/5), PAL [FMHC-6](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/6) und M04 [FMHC-7](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/7) gemergt, Merge-CI und native Abnahmen PASS, geschlossen. Historische Work-Refs und Ledger bleiben erhalten; native OpenWrt-Hardwarequalifikation und sicherer Credential-Backend weiterhin offen.
 - M05 [FMHC-8](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8): Work-SHA `e1f6444ae3ef0f01fc6297c88f17886978cacd8b`, [Work-CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49138594378) 4/4 PASS; Eigentümer-Praxisabnahme 10/10 + 13/13 PASS; Merge `c8098a316248f95734f52241c6efd0df823bf4e4`, [Merge-CI 49148307654](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49148307654) 4/4 PASS. Abschluss ausdrücklich autorisiert; tatsächlicher Issue-Status und Detailnachweise siehe [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/8#issuecomment-7676463546). Kein Release/Tag/Branch-Löschen im M05-Abschluss.
@@ -37,7 +38,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-Erste Monitoring-Version: primär Master-Telemetrie, ergänzende sparsame Geräte-/ICMP-Abfragen, lokale Zeitreihen/Ereignisse und nachvollziehbare Health-Bewertung im Beobachtungsmodus. M01–M08 im Epic. M05 konfigurierbares Zertifikatsvertrauen (manuell als Default, automatische Annahme als ausdrücklicher Opt-in) abgenommen. M06 Health Engine abgenommen und integriert; M07 lokales Dashboard ausdrücklich autorisiert, Work-Path gemäß FMHC-10. Keine automatische Maßnahme. Keine regelmäßige aktive Durchsatzmessung, keine Recovery-Ausführung.
+Erste Monitoring-Version: primär Master-Telemetrie, ergänzende sparsame Geräte-/ICMP-Abfragen, lokale Zeitreihen/Ereignisse und nachvollziehbare Health-Bewertung im Beobachtungsmodus. M01–M08 einschließlich geplantem Zwischenschritt M07a im Epic. M05 konfigurierbares Zertifikatsvertrauen (manuell als Default, automatische Annahme als ausdrücklicher Opt-in) abgenommen. M06 Health Engine abgenommen und integriert; M07 lokales Dashboard ausdrücklich autorisiert, Work-Path gemäß FMHC-10. Keine automatische Maßnahme. Keine regelmäßige aktive Durchsatzmessung, keine Recovery-Ausführung.
 
 ## Offene Punkte und Grenzen
 

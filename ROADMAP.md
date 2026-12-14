@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen bleiben Planung. Das [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) ist die kanonische Detailplanung der ersten Monitoring-Version (M01–M08). Übergänge anhand Evidenz und ausdrücklicher Freigabe.
+Stand 2026-12-14. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen bleiben Planung. Das [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) ist die kanonische Detailplanung der ersten Monitoring-Version (M01–M08 einschließlich geplantem M07a). Übergänge anhand Evidenz und ausdrücklicher Freigabe.
 
 | Phase | Inhalt | Abnahmekriterium | Status |
 |---|---|---|---|
@@ -15,7 +15,11 @@ Stand 2026-12-13. Phase 0 als PoC durch Eigentümer abgeschlossen; Folgephasen b
 
 ## Nächster Arbeitsschritt
 
-M01–M06 und PAL integriert und qualifiziert. [FMHC-10 M07 – Lokales Mesh-Dashboard](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/10) ausdrücklich autorisiert; Work-Path work/FMHC-10. M08 nicht autorisiert; [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) bleibt offen.
+M01–M06 und PAL integriert und qualifiziert. [FMHC-10 M07 – Lokales Mesh-Dashboard](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/10) technisch qualifiziert, native Praxisabnahme offen; Work-Path work/FMHC-10. Danach ist [FMHC-12 – M07a: Health Engine 2.0](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/12) als P0-Planung vorgesehen, vor M08. M07a und M08 nicht autorisiert; [Steuerungs-Epic #2](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/2) bleibt offen.
+
+## Geplanter Zwischenschritt M07a – Health Engine 2.0
+
+[FMHC-12](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/12) dokumentiert die M06/M07-Praxisbefunde und den Entwurf: 20-Zyklen-Health-/Export-/Dashboard-Fenster von persistenter Retention trennen; Kurz-/Mittel-/Langzeitfenster, geschützte Langzeitreferenzen, absolute/relative Qualität und Null-MAD, verbindungsspezifische Vergleichsgrenzen, persistenter Beobachtungslebenszyklus, Schweregrade und Handlungsempfehlungen ohne Recovery-Ausführung; konfigurierbare Retention, Min/Max/Median-Aggregation, wählbare Zeiträume und inkrementelle Verarbeitung. Die Zeiträume/Grenzwerte sind Vorschläge, keine produktiven Defaults. M08 übernimmt danach reale Erkennungs-, Fehlalarm-, Dauerbetriebs- und Ressourcenqualifikation; Host-/Storage-Fragen mit [FMHC-11](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11) abstimmen. M07-Abnahmescope bleibt unverändert. Kein Code, Build oder Geräteoperation freigegeben.
 
 ## Offene Entscheidungen
 
