@@ -43,16 +43,17 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	State       string     `json:"state"`
-	Error       string     `json:"error,omitempty"`
-	LastWrite   string     `json:"last_write,omitempty"`
-	Records     int        `json:"records"`
-	Bytes       int64      `json:"bytes"`
-	Oldest      *time.Time `json:"oldest_stored_at,omitempty"`
-	Newest      *time.Time `json:"newest_stored_at,omitempty"`
-	Pruned      int        `json:"pruned_this_process"`
-	Limits      Limits     `json:"limits"`
-	ExportLimit int        `json:"export_limit"`
+	State       string         `json:"state"`
+	Error       string         `json:"error,omitempty"`
+	LastWrite   string         `json:"last_write,omitempty"`
+	Records     int            `json:"records"`
+	Bytes       int64          `json:"bytes"`
+	Oldest      *time.Time     `json:"oldest_stored_at,omitempty"`
+	Newest      *time.Time     `json:"newest_stored_at,omitempty"`
+	Pruned      int            `json:"pruned_this_process"`
+	Limits      Limits         `json:"limits"`
+	ExportLimit int            `json:"export_limit"`
+	Archive     *ArchiveStatus `json:"archive,omitempty"`
 }
 
 type Record struct {
@@ -88,6 +89,7 @@ type Store struct {
 	lastWrite string
 	pruned    int
 	total     int64
+	archive   *rollupStore
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
@@ -100,16 +102,27 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 
 // OpenExtended owns an independent directory and does not migrate V1.
 func OpenExtended(dir string) *Store {
-	return openVersion(dir, DefaultLimits(), time.Now, ExtendedSchemaVersion)
+	limits, err := loadRawPolicy(filepath.Join(filepath.Dir(dir), "history-v2-policy.json"))
+	if err != nil {
+		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_policy_invalid", limits: DefaultLimits(), now: time.Now}
+	}
+	return openWithArchive(dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
 }
 
 func openVersion(dir string, limits Limits, now func() time.Time, schema int) *Store {
+	return openWithArchive(dir, limits, now, schema, "")
+}
+
+func openWithArchive(dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
 	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema}
 	fail := func(code string) *Store {
 		s.state, s.code = "blocked", code
 		if s.lock != nil {
 			s.lock.Close()
 			s.lock = nil
+		}
+		if s.archive != nil {
+			s.archive.close()
 		}
 		return s
 	}
@@ -133,9 +146,13 @@ func openVersion(dir string, limits Limits, now func() time.Time, schema int) *S
 	}
 	// A crash can leave at most one extra completed record and one pending
 	// file. Do not iterate an unbounded directory or erase unknown files.
-	list, err := f.ReadDir(limits.Records + 5)
+	readLimits := limits
+	if archiveDir != "" {
+		readLimits = DefaultLimits() // allow a validated reduction of policy
+	}
+	list, err := f.ReadDir(readLimits.Records + 5)
 	f.Close()
-	if err != nil && err != io.EOF || len(list) > limits.Records+3 {
+	if err != nil && err != io.EOF || len(list) > readLimits.Records+3 {
 		return fail("history_directory_limit")
 	}
 	var pendingExists bool
@@ -157,7 +174,7 @@ func openVersion(dir string, limits Limits, now func() time.Time, schema int) *S
 			return fail("history_unrecognized_file")
 		}
 		s.total += info.Size()
-		if s.total > limits.Bytes+maxCompressed || info.Size() > maxCompressed {
+		if s.total > readLimits.Bytes+maxCompressed || info.Size() > maxCompressed {
 			return fail("history_size_limit")
 		}
 		rec, digest, err := readRecordVersion(filepath.Join(dir, name), id, schema)
@@ -173,6 +190,9 @@ func openVersion(dir string, limits Limits, now func() time.Time, schema int) *S
 		if err := os.Remove(filepath.Join(dir, pending)); err != nil {
 			return fail("history_pending_cleanup_failed")
 		}
+	}
+	if archiveDir != "" {
+		s.archive = openRollup(archiveDir)
 	}
 	s.state = "ready"
 	if err := s.prune(now().UTC()); err != nil {
@@ -198,6 +218,10 @@ func (s *Store) statusLocked() Status {
 		a, b := s.entries[0].at, s.entries[len(s.entries)-1].at
 		v.Oldest, v.Newest = &a, &b
 	}
+	if s.archive != nil {
+		status := s.archive.status()
+		v.Archive = &status
+	}
 	return v
 }
 
@@ -213,6 +237,9 @@ func (s *Store) Close() {
 	if s.lock != nil {
 		s.lock.Close()
 		s.lock = nil
+	}
+	if s.archive != nil {
+		s.archive.close()
 	}
 	s.state = "closed"
 }
@@ -370,6 +397,16 @@ func (s *Store) appendRecord(record Record) error {
 		s.code, s.lastWrite = "", "duplicate"
 		return nil
 	}
+	if s.archive != nil {
+		found, err := s.archive.has(id, digest)
+		if err != nil {
+			return fail("history_archive_integrity_failed", true)
+		}
+		if found {
+			s.code, s.lastWrite = "", "duplicate"
+			return nil
+		}
+	}
 	now := s.now().UTC()
 	record.StoredAt = now
 	compressed, err := encodeRecord(record)
@@ -427,6 +464,11 @@ func (s *Store) prune(now time.Time) error {
 		_, err := s.verify(e)
 		if err != nil {
 			return errors.New("history_retention_integrity_failed")
+		}
+		if s.archive != nil {
+			if err := s.archiveHour(e); err != nil {
+				return err // never prune a raw record without durable rollup
+			}
 		}
 		if err := os.Remove(filepath.Join(s.dir, e.id+suffix)); err != nil {
 			return errors.New("history_retention_failed")
