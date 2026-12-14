@@ -14,7 +14,7 @@ const clientFixture = `{
       {"uid":"l","type":"WLAN","state":"CONNECTED","node_1_uid":"m","node_2_uid":"c","node_interface_1_uid":"a","node_interface_2_uid":"b","cur_data_rate_tx":585000,"cur_data_rate_rx":234000,"max_data_rate_tx":866000,"max_data_rate_rx":866000,"tx_rcpi":-73,"rx_rsni":255}
     ]}
   ]},
-  {"uid":"c","mesh_role":"client","device_mac_address":"02:00:00:00:00:02","device_friendly_name":"Fixture TV","ip_addresses":[{"value":"10.123.0.2"}],"node_interfaces":[
+  {"uid":"c","mesh_role":"unknown","is_meshed":false,"device_mac_address":"02:00:00:00:00:02","device_friendly_name":"Fixture TV","ip_addresses":[{"value":"10.123.0.2"}],"node_interfaces":[
     {"uid":"b","type":"WLAN","mac_address":"02:00:00:00:00:12","opmode":"STATION","current_channel":36,"current_channel_info":{"primary_freq":5180000},"11k_friendly":true,"11v_friendly":"PRIVATE_INVALID_VALUE","phymodes":["ac"],"supported_streams_tx":[["80 MHz",2]]}
   ]}
 ]}`
@@ -59,10 +59,15 @@ func TestClientSnapshotDirectionAndPrivacy(t *testing.T) {
 	check("peer_channel_width", "", "", "not_tested")
 	check("11v_friendly", "", "client_interface", "unknown")
 	check("supported_streams_tx", "2", "client_tx", "reported")
-	q := ClientSelection{ID: r.ID, MasterID: s.MasterID, APID: r.APID, Band: r.Band}
+	q := ClientSelection{ID: r.ID, MasterID: s.MasterID, APID: r.APID, Band: r.Band, AssociationID: r.AssociationID}
 	if s.Selected(q) != r {
 		t.Fatal("exact scope not selected")
 	}
+	q.AssociationID = s.MasterID
+	if s.Selected(q) != nil {
+		t.Fatal("changed BSSID/STA scope accepted")
+	}
+	q.AssociationID = r.AssociationID
 	q.Band = "2.4 GHz"
 	if s.Selected(q) != nil {
 		t.Fatal("changed band accepted")
@@ -88,8 +93,7 @@ func TestClientSnapshotBandAndAmbiguity(t *testing.T) {
 	if len(s.Rows) != 1 || s.Rows[0].Band != "unknown" || s.Rows[0].QueryReady {
 		t.Fatal("conflicting channel context accepted")
 	}
-	duplicate := strings.Replace(clientFixture, "\"uid\":\"b\",\"type\":\"WLAN\"", "\"uid\":\"b\",\"type\":\"WLAN\"", 1)
-	duplicate = strings.Replace(duplicate, "\"mac_address\":\"02:00:00:00:00:12\"", "\"mac_address\":\"02:00:00:00:00:11\"", 1)
+	duplicate := strings.Replace(clientFixture, "\"mac_address\":\"02:00:00:00:00:12\"", "\"mac_address\":\"02:00:00:00:00:11\"", 1)
 	s = parseClientFixture(t, duplicate)
 	if s.Rows[0].QueryReady {
 		t.Fatal("shared interface MAC accepted")
@@ -98,5 +102,24 @@ func TestClientSnapshotBandAndAmbiguity(t *testing.T) {
 	s = parseClientFixture(t, disconnected)
 	if s.Rows[0].State == "observed" || s.Rows[0].QueryReady || len(s.Rows[0].Fields) != 0 {
 		t.Fatal("disconnected association treated as observed")
+	}
+}
+
+func TestClientRoleAndOptionalFields(t *testing.T) {
+	optional := strings.Replace(clientFixture, `"mesh_role":"unknown","is_meshed":false,`, "", 1)
+	if s := parseClientFixture(t, optional); len(s.Rows) != 1 || !s.Rows[0].QueryReady {
+		t.Fatal("documented optional role lost the observed client")
+	}
+	meshed := strings.Replace(clientFixture, `"is_meshed":false`, `"is_meshed":true`, 1)
+	if s := parseClientFixture(t, meshed); len(s.Rows) != 0 {
+		t.Fatal("unknown meshed infrastructure included as client")
+	}
+	guest := strings.Replace(clientFixture, `"value":"10.123.0.2"`, `"value":"10.123.0.2","attributes":["GUEST"]`, 1)
+	if s := parseClientFixture(t, guest); len(s.Rows) != 1 || s.Rows[0].QueryReady {
+		t.Fatal("guest association was authorized for supplemental read")
+	}
+	mlo := strings.Replace(clientFixture, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1)
+	if s := parseClientFixture(t, mlo); len(s.Rows) != 1 || s.Rows[0].QueryReady {
+		t.Fatal("unqualified MLO association allowed supplemental read")
 	}
 }

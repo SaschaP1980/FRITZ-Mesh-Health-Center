@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
 func TestClientSnapshotDedicatedRun(t *testing.T) {
@@ -38,5 +40,54 @@ func TestClientSnapshotDedicatedRun(t *testing.T) {
 	cfg.CollectClients = false
 	if r := e.Run(context.Background(), cfg, nil); r.Clients != nil || r.Collector == nil {
 		t.Fatal("normal collection now includes clients or lost collector")
+	}
+}
+
+func TestSelectedClientAssociationGate(t *testing.T) {
+	raw := strings.Replace(collectorFixture, `"mesh_role":"slave"`, `"mesh_role":"unknown","is_meshed":false`, 1)
+	raw = strings.Replace(raw, `"uid":"ap","type":"WLAN"`, `"uid":"ap","type":"WLAN","opmode":"AP"`, 1)
+	raw = strings.Replace(raw, `"uid":"sta","type":"WLAN"`, `"uid":"sta","type":"WLAN","opmode":"STATION"`, 1)
+	key := make([]byte, 32)
+	mesh, err := discovery.ParseMesh([]byte(raw), key, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := discovery.ParseClients([]byte(raw), key, mesh, mesh.Devices[0].ID, time.Now())
+	if err != nil || len(snap.Rows) != 1 || !snap.Rows[0].QueryReady {
+		t.Fatal("fixture not qualified")
+	}
+	r := snap.Rows[0]
+	q := discovery.ClientSelection{ID: r.ID, MasterID: snap.MasterID, APID: r.APID, Band: r.Band, AssociationID: r.AssociationID}
+	for _, tc := range []struct {
+		name      string
+		channel   string
+		duplicate bool
+		err       error
+		changed   bool
+		calls     int
+		state     string
+	}{
+		{"verified", "36", false, nil, false, 1, "verified_read"},
+		{"wrong channel", "40", false, nil, false, 0, "no_eligible_service"},
+		{"ambiguous service", "36", true, nil, false, 0, "ambiguous_service_match"},
+		{"terminal auth", "36", false, tr064.ErrAuthRejected, false, 1, "blocked"},
+		{"roamed", "36", false, nil, true, 0, "selection_changed_or_unqualified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(raw)}, duplicate: tc.duplicate, channel: tc.channel, peerErr: tc.err}
+			e := NewEngine(key, "0.1.0", "unknown")
+			e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+			cfg := telemetryConfig()
+			cfg.CollectClients = true
+			selection := q
+			if tc.changed {
+				selection.AssociationID = q.MasterID
+			}
+			cfg.ClientSelection = &selection
+			result := e.Run(context.Background(), cfg, nil)
+			if result.Clients == nil || result.Clients.SelectedState != tc.state || m.peerCalls != tc.calls || result.Clients.Operations > collectorMaxOps || result.Collector != nil {
+				t.Fatalf("selected client scope failed: calls=%d state=%v", m.peerCalls, result.Clients)
+			}
+		})
 	}
 }

@@ -23,18 +23,19 @@ type ClientSnapshot struct {
 }
 
 type ClientRow struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name,omitempty"`
-	APID        string        `json:"ap_id,omitempty"`
-	APModel     string        `json:"ap_model,omitempty"`
-	InterfaceID string        `json:"interface_id,omitempty"`
-	LinkID      string        `json:"link_id,omitempty"`
-	Medium      string        `json:"medium"`
-	Band        string        `json:"band"`
-	State       string        `json:"state"`
-	Fields      []ClientField `json:"fields"`
-	QueryReady  bool          `json:"query_ready"`
-	Query       ClientQuery   `json:"-"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name,omitempty"`
+	APID          string        `json:"ap_id,omitempty"`
+	APModel       string        `json:"ap_model,omitempty"`
+	InterfaceID   string        `json:"interface_id,omitempty"`
+	AssociationID string        `json:"association_id,omitempty"`
+	LinkID        string        `json:"link_id,omitempty"`
+	Medium        string        `json:"medium"`
+	Band          string        `json:"band"`
+	State         string        `json:"state"`
+	Fields        []ClientField `json:"fields"`
+	QueryReady    bool          `json:"query_ready"`
+	Query         ClientQuery   `json:"-"`
 }
 
 type ClientQuery struct {
@@ -46,10 +47,11 @@ type ClientQuery struct {
 // Selection is the previous observed client scope, not an address or a
 // credential. Re-identify against a fresh master snapshot before any read.
 type ClientSelection struct {
-	ID       string `json:"id"`
-	MasterID string `json:"master_id"`
-	APID     string `json:"ap_id"`
-	Band     string `json:"band"`
+	ID            string `json:"id"`
+	MasterID      string `json:"master_id"`
+	APID          string `json:"ap_id"`
+	Band          string `json:"band"`
+	AssociationID string `json:"association_id"`
 }
 
 type ClientField struct {
@@ -75,7 +77,7 @@ func (s ClientSelection) Valid() bool {
 		}
 		return true
 	}
-	return id(s.ID) && id(s.MasterID) && id(s.APID) && oneOf(s.Band, "2.4 GHz|5 GHz|6 GHz")
+	return id(s.ID) && id(s.MasterID) && id(s.APID) && id(s.AssociationID) && oneOf(s.Band, "2.4 GHz|5 GHz|6 GHz")
 }
 
 func (r *ClientRow) field(field, value, unit, direction, state, source, limit string, at time.Time) {
@@ -90,9 +92,10 @@ type clientInterface struct {
 }
 
 type clientEdge struct {
-	link meshLink
-	raw  rawObject
-	bad  bool
+	link      meshLink
+	raw       rawObject
+	bad       bool
+	conflicts map[string]bool
 }
 
 // ParseClients uses the original authenticated master payload. The caller
@@ -167,17 +170,18 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 					// are invalidated, not selected by input order.
 					for _, f := range clientLinkFields {
 						x, y := old.raw[f], obj[f]
-						if string(x) == "null" {
+						if old.conflicts[f] || missing(y) {
 							continue
 						}
-						if len(x) == 0 {
+						if missing(x) {
 							old.raw[f] = y
-						} else if len(y) != 0 && string(y) != string(x) {
-							old.raw[f] = json.RawMessage("null")
+						} else if string(y) != string(x) {
+							old.raw[f] = nil
+							old.conflicts[f] = true
 						}
 					}
 				} else {
-					edges[l.UID] = &clientEdge{link: l, raw: obj}
+					edges[l.UID] = &clientEdge{link: l, raw: obj, conflicts: map[string]bool{}}
 				}
 			}
 		}
@@ -195,7 +199,10 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 		return ""
 	}
 	for uid, n := range typed {
-		if n.Role != "client" {
+		// v8.7 defines only unknown/master/slave and makes mesh_role
+		// optional. "client" is an unverified extension; never treat an
+		// explicitly meshed unknown-role node as a qualified end device.
+		if (n.Role != "" && n.Role != "unknown" && n.Role != "client") || (n.Meshed != nil && *n.Meshed) {
 			continue
 		}
 		mac := aliasMAC(n.MAC)
@@ -209,6 +216,14 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 			name = reportedName(n.DeviceName)
 		}
 		var rows []ClientRow
+		guestOrUnknown := false
+		for _, address := range n.Addresses {
+			for _, attr := range address.Attributes {
+				if attr == "GUEST" || attr == "UNKNOWN_NETWORK" {
+					guestOrUnknown = true
+				}
+			}
+		}
 		associationCount := 0
 		for _, e := range edges {
 			l := e.link
@@ -249,7 +264,11 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 					if validWidth(a.info.ChannelInfo.Width) {
 						r.field("radio_width", a.info.ChannelInfo.Width, "", "ap_interface", "reported", "mesh_json", "not_peer_width", at)
 					}
-					if unique && a.mac != "" && c.mac != "" && a.mac != c.mac && interfaceMACs[a.mac] == 1 && interfaceMACs[c.mac] == 1 && oneOf(ac.Mode, "AP|AP_UNSPECIFIED|AP_OWE") {
+					if unique && !guestOrUnknown && a.mac != "" && c.mac != "" && a.mac != c.mac && interfaceMACs[a.mac] == 1 && interfaceMACs[c.mac] == 1 &&
+						oneOf(ac.Mode, "AP|AP_UNSPECIFIED|AP_OWE") && (cc.Mode == "STATION" || cc.Mode == "unknown") &&
+						rawText(a.raw["mld_mac_address"]) == "" && rawText(c.raw["mld_mac_address"]) == "" &&
+						missing(a.raw["link_id"]) && missing(c.raw["link_id"]) {
+						r.AssociationID = Pseudonym(key, "client_association", master+"|"+apid+"|"+id+"|"+a.mac+"|"+c.mac)
 						r.QueryReady = true
 						r.Query = ClientQuery{MAC: c.mac, BSSID: a.mac, Channel: channel}
 					}
@@ -292,6 +311,12 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				if v, ok := modes(c.raw["phymodes"]); ok {
 					r.field("interface_phy_modes", v, "", "client_interface", "reported", "mesh_json", "not_negotiated_standard", at)
 				}
+				if v, ok := enum(c.raw["security"], "NONE|WEP_OPEN|WEP_SHARED|WPAPSK|WPA2PSK|WPA_WPA2_MIXED|WPAENT|WPA2ENT|WPA3PSK|WPA2_WPA3_MIXED|OWE"); ok {
+					r.field("interface_security", v, "", "client_interface", "reported", "mesh_json", "interface_property_not_peer_negotiation", at)
+				}
+				if cc.ChannelContext == "valid" && validWidth(c.info.ChannelInfo.Width) {
+					r.field("client_interface_width", c.info.ChannelInfo.Width, "", "client_interface", "reported", "mesh_json", "interface_width_not_tr064_peer_width", at)
+				}
 			}
 			for _, f := range clientLinkFields {
 				if l.Type != "WLAN" && strings.Contains(f, "rcpi") || l.Type != "WLAN" && strings.Contains(f, "rsni") {
@@ -315,6 +340,9 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 					state = "reported"
 				} else {
 					value = ""
+					if e.conflicts[f] {
+						state = "conflicting"
+					}
 				}
 				limit := "manufacturer_value_not_goodput"
 				if unit == "dBm" || unit == "dB" {
@@ -332,7 +360,7 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 		}
 		for i := range rows {
 			if len(rows) != 1 || associationCount != 1 || !unique {
-				rows[i].QueryReady, rows[i].Query = false, ClientQuery{}
+				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
 		}
@@ -358,7 +386,7 @@ func (s *ClientSnapshot) Selected(q ClientSelection) *ClientRow {
 	for i := range s.Rows {
 		r := &s.Rows[i]
 		if r.ID == q.ID {
-			if out != nil || !r.QueryReady || r.APID != q.APID || r.Band != q.Band {
+			if out != nil || !r.QueryReady || r.APID != q.APID || r.Band != q.Band || r.AssociationID != q.AssociationID {
 				return nil
 			}
 			out = r
