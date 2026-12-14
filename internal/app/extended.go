@@ -43,7 +43,7 @@ func extendedDirect(ext *discovery.ExtendedReport, d model.Device, address strin
 	}
 }
 
-func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transport, s tr064.Service, model, bssid string) error {
+func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transport, s tr064.Service, model, bssid, channel string) error {
 	if ext == nil || !tr064.SpecificAssociatedAllowed(s) || (c.TrustMode() != "https_pki" && c.TrustMode() != "https_pinned") {
 		return nil
 	}
@@ -51,7 +51,7 @@ func extendedPeers(ctx context.Context, ext *discovery.ExtendedReport, c Transpo
 	if !ok {
 		return nil
 	}
-	for _, p := range ext.PeerTargets(c.Address().String(), model, bssid) {
+	for _, p := range ext.PeerTargets(c.Address().String(), model, bssid, channel) {
 		if ctx.Err() != nil {
 			return nil
 		}

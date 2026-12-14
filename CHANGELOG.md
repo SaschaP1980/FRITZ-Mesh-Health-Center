@@ -8,6 +8,9 @@
 
 ## [Unreleased] – 2026-12-14
 
+### Changed
+- FMHC-13 / Extended Discovery iteration 2: directional peer binding with exact BSSID and verified service channel, explicit same-node non-link MLD alias handling, granular rejection reasons and manufacturer RTT timestamp age (clock alignment and path unknown). No new SOAP action, target, scheduler, history or recovery. Actual 5-GHz capability remains subject to device practice.
+
 ### Added
 - FMHC-10 / M07: lokale Health-Übersicht mit aufklappbaren Linkdetails, abgeleitete Topologie mit getrennten Funkverbindungen, Mbit/s-Anzeige, selektierbarer Verlauf mit expliziten Datenlücken und Vergleichsgrenzen, Ereignisse und getrennte lokale Einrichtung. Begrenzte read-only Historienprojektion; M06-Bewertungslogik, Monitoring, Trust-Gates und Dateischemas unverändert.
 

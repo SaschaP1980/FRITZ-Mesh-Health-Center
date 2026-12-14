@@ -472,7 +472,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 				return actions[i].Name == "GetInfo" && actions[j].Name != "GetInfo"
 			})
 		}
-		bssid := ""
+		bssid, channel := "", ""
 		for _, a := range actions {
 			local.Actions = append(local.Actions, a.Name)
 			if authOnly && a.Name != "GetInfo" {
@@ -551,7 +551,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 						q.Limits = ""
 						e.extract(&d, name, a.Name, instance, values)
 						if ext != nil && name == "WLANConfiguration" && a.Name == "GetInfo" {
-							bssid = values["NewBSSID"]
+							bssid, channel = values["NewBSSID"], values["NewChannel"]
 						}
 					}
 				}
@@ -559,7 +559,7 @@ func (e *Engine) inspect(ctx context.Context, t Target, master bool, candidates 
 			d.Capabilities = append(d.Capabilities, q)
 		}
 		if ext != nil && !protectedBlocked && !soapBlocked && bssid != "" {
-			if peerErr := extendedPeers(ctx, ext, c, s, d.Model, bssid); peerErr != nil {
+			if peerErr := extendedPeers(ctx, ext, c, s, d.Model, bssid, channel); peerErr != nil {
 				protectedBlocked = true
 				soapBlocked = errors.Is(peerErr, tr064.ErrHTTPUnavailable)
 				partial = true

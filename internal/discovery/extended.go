@@ -60,16 +60,18 @@ type ExtendedReport struct {
 	candidates    []Candidate
 	peers         []ExtendedPeer
 	queried       map[string]bool
+	peerReasons   map[string]string
 }
 
 type ExtendedPeer struct {
 	DeviceID, PeerID, LinkID, InterfaceID, Band, MAC, BSSID string
+	Channel                                                 string
 }
 
 type rawObject map[string]json.RawMessage
 
 func NewExtendedReport() *ExtendedReport {
-	return &ExtendedReport{SchemaVersion: 1, MeshState: "not_tested", Fields: []ExtendedField{}, Devices: []ExtendedDevice{}, index: map[string]int{}, queried: map[string]bool{}}
+	return &ExtendedReport{SchemaVersion: 1, MeshState: "not_tested", Fields: []ExtendedField{}, Devices: []ExtendedDevice{}, index: map[string]int{}, queried: map[string]bool{}, peerReasons: map[string]string{}}
 }
 
 func rawText(b json.RawMessage) string {
@@ -265,9 +267,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		r.AddDevice(d.ID, d.Model, d.Firmware)
 	}
 	nodes := map[string]string{}
-	type iface struct{ id, mac, band string }
+	type iface struct{ id, mac, band, node, key, mode, channel string }
 	interfaces := map[string]iface{}
-	interfaceCount, macCount := map[string]int{}, map[string]int{}
+	interfaceCount := map[string]int{}
+	macOwners := map[string][]iface{}
 	for _, n := range root.Nodes {
 		uid := rawText(n["uid"])
 		id := Pseudonym(key, "mesh_uid", uid)
@@ -303,6 +306,12 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			latency = lat["rt_latency"]
 		}
 		r.addRaw(base, "latency_rtt", "us", "", "last_reported_only_path_unknown", latency, intDecoder(0, 1<<63-1))
+		age := base
+		age.Field, age.Unit, age.State, age.Limit = "latency_reported_age", "ms", "unknown", "clock_alignment_unverified"
+		if stamp, err := strconv.ParseInt(string(lat["timestamp"]), 10, 64); err == nil && stamp > 0 && stamp <= at.UnixMilli() {
+			age.State, age.Value = "reported", strconv.FormatInt(at.UnixMilli()-stamp, 10)
+		}
+		r.Add(age)
 		for _, field := range []string{"peer_traffic_bytes", "peer_traffic_packets", "retransmissions", "transmission_errors", "active_spatial_streams", "qos_wmm", "stbc", "ldpc", "mu_mimo", "pmf", "cpu_load", "memory_load", "temperature", "dfs_events", "bundled_link_rate"} {
 			f := base
 			f.Source, f.Field, f.State, f.Limit = "candidate_catalog", field, "not_tested", "source_or_semantics_not_verified"
@@ -316,8 +325,9 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			ik := uid + "|" + iuid
 			interfaceCount[ik]++
 			imac := extendedMAC(rawText(i["mac_address"]))
+			// Count even malformed records, so failed parsing cannot hide an ambiguous MAC.
 			if imac != "" {
-				macCount[imac]++
+				macOwners[imac] = append(macOwners[imac], iface{node: uid, key: ik})
 			}
 			var parsed meshInterface
 			encoded, err := json.Marshal(i)
@@ -326,7 +336,11 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			}
 			iid := Pseudonym(key, "interface", ik)
 			ctx := radioContext(key, uid, iid, parsed)
-			interfaces[ik] = iface{id: iid, mac: imac, band: ctx.Band}
+			channelNumber := ""
+			if ctx.ChannelContext == "valid" {
+				channelNumber, _ = integer(i["current_channel"], 1, 233)
+			}
+			interfaces[ik] = iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
 			f := ExtendedField{DeviceID: id, Scope: "interface", ScopeID: iid, Band: ctx.Band, Source: "mesh_json", ObservedAt: at, DurationMS: duration.Milliseconds()}
 			channel := rawMap(i["current_channel_info"])
 			var width, ch, freq json.RawMessage
@@ -353,6 +367,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 	type edge struct{ a, b, ia, ib, state, medium string }
 	edges := map[string]edge{}
 	conflicts := map[string]bool{}
+	linked := map[string]bool{}
 	for _, n := range root.Nodes {
 		uid := rawText(n["uid"])
 		if nodes[uid] == "" {
@@ -365,6 +380,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				if luid == "" || nodes[e.a] == "" || nodes[e.b] == "" || e.a == e.b || !oneOf(e.medium, "WLAN|LAN|PLC") || !oneOf(e.state, "CONNECTED|DISCONNECTED") || (uid != e.a && uid != e.b) {
 					continue
 				}
+				linked[e.a+"|"+e.ia], linked[e.b+"|"+e.ib] = true, true
 				if old, ok := edges[luid]; ok && old != e {
 					conflicts[luid] = true
 					continue
@@ -395,6 +411,23 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			}
 		}
 	}
+	// A local BSSID may also be exposed as an MLD aggregate on the same node.
+	// Never use a shared remote MAC, a second concrete interface, an aggregate
+	// linked as an endpoint, a duplicate UID or a MAC owned by another node.
+	localMACUnique := func(a iface) bool {
+		for _, owner := range macOwners[a.mac] {
+			if owner.key == a.key {
+				continue
+			}
+			other := interfaces[owner.key]
+			if owner.node != a.node || interfaceCount[owner.key] != 1 || linked[owner.key] ||
+				other.id == "" || other.band != "unknown" ||
+				!oneOf(other.mode, "AP_MLD|AP_UNSPECIFIED_MLD|AP_GUEST_MLD|AP_HOTSPOT_MLD|STATION_MLD|REPEATER_MLD") {
+				return false
+			}
+		}
+		return len(macOwners[a.mac]) > 0
+	}
 	for k, e := range edges {
 		lid := Pseudonym(key, "link", k)
 		if conflicts[k] {
@@ -405,15 +438,48 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			}
 			continue
 		}
-		a, b := interfaces[e.a+"|"+e.ia], interfaces[e.b+"|"+e.ib]
-		if e.state != "CONNECTED" || e.medium != "WLAN" || a.mac == "" || b.mac == "" || a.mac == b.mac || a.band == "" || a.band == "unknown" || a.band != b.band || interfaceCount[e.a+"|"+e.ia] != 1 || interfaceCount[e.b+"|"+e.ib] != 1 || macCount[a.mac] != 1 || macCount[b.mac] != 1 {
-			if e.medium == "WLAN" && e.state == "CONNECTED" {
-				r.PeerResult(ExtendedPeer{DeviceID: nodes[e.a], PeerID: nodes[e.b], LinkID: lid, Band: a.band}, "not_tested", "interface_identity_or_band_unknown", "", at, 0)
-				r.PeerResult(ExtendedPeer{DeviceID: nodes[e.b], PeerID: nodes[e.a], LinkID: lid, Band: b.band}, "not_tested", "interface_identity_or_band_unknown", "", at, 0)
-			}
+		if e.state != "CONNECTED" || e.medium != "WLAN" {
 			continue
 		}
-		r.peers = append(r.peers, ExtendedPeer{DeviceID: nodes[e.a], PeerID: nodes[e.b], LinkID: lid, InterfaceID: a.id, Band: a.band, BSSID: a.mac, MAC: b.mac}, ExtendedPeer{DeviceID: nodes[e.b], PeerID: nodes[e.a], LinkID: lid, InterfaceID: b.id, Band: b.band, BSSID: b.mac, MAC: a.mac})
+		a, b := interfaces[e.a+"|"+e.ia], interfaces[e.b+"|"+e.ib]
+		for direction, pair := range [][2]iface{{a, b}, {b, a}} {
+			local, remote := pair[0], pair[1]
+			deviceID, peerID := nodes[e.a], nodes[e.b]
+			if direction == 1 {
+				deviceID, peerID = peerID, deviceID
+			}
+			p := ExtendedPeer{DeviceID: deviceID, PeerID: peerID, LinkID: lid, InterfaceID: local.id, Band: local.band, BSSID: local.mac, MAC: remote.mac, Channel: local.channel}
+			reason := ""
+			switch {
+			case local.id == "":
+				reason = "local_endpoint_interface_missing"
+			case remote.id == "":
+				reason = "peer_endpoint_interface_missing"
+			case interfaceCount[local.key] != 1 || interfaceCount[remote.key] != 1:
+				reason = "duplicate_endpoint_uid"
+			case local.mac == "":
+				reason = "local_mac_missing_or_invalid"
+			case remote.mac == "":
+				reason = "peer_mac_missing_or_invalid"
+			case local.mac == remote.mac:
+				reason = "endpoint_mac_collision"
+			case local.band == "" || local.band == "unknown" || local.channel == "":
+				reason = "local_channel_context_unknown"
+			case remote.band == "" || remote.band == "unknown" || remote.channel == "":
+				reason = "peer_channel_context_unknown"
+			case local.band != remote.band || local.channel != remote.channel:
+				reason = "endpoint_channel_context_disagrees"
+			case !localMACUnique(local):
+				reason = "local_mac_ambiguous"
+			case len(macOwners[remote.mac]) != 1:
+				reason = "peer_mac_ambiguous"
+			}
+			if reason != "" {
+				r.PeerResult(p, "not_tested", reason, "", at, 0)
+				continue
+			}
+			r.peers = append(r.peers, p)
+		}
 	}
 	sort.Slice(r.peers, func(i, j int) bool {
 		a, b := r.peers[i], r.peers[j]
@@ -421,23 +487,36 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 	})
 }
 
-func (r *ExtendedReport) PeerTargets(address, model, bssid string) []ExtendedPeer {
+func (r *ExtendedReport) PeerTargets(address, model, bssid, channel string) []ExtendedPeer {
 	id, mac := r.BoundDevice(address, model), extendedMAC(bssid)
 	if id == "" || mac == "" {
 		return nil
 	}
 	var out []ExtendedPeer
 	for _, p := range r.peers {
-		if p.DeviceID == id && p.BSSID == mac {
-			out = append(out, p)
+		if p.DeviceID != id || p.BSSID != mac {
+			continue
 		}
+		if channel != p.Channel {
+			r.peerReasons[peerKey(p)] = "service_channel_missing_or_mismatch"
+			continue
+		}
+		out = append(out, p)
 	}
 	return out
 }
 
+func peerKey(p ExtendedPeer) string {
+	return p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID
+}
+
 func (r *ExtendedReport) BeginPeer(p ExtendedPeer) bool {
-	k := p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID
-	if r.queried[k] || r.PeerQueries >= 64 {
+	k := peerKey(p)
+	if r.queried[k] {
+		return false
+	}
+	if r.PeerQueries >= 64 {
+		r.peerReasons[k] = "peer_query_budget_exhausted"
 		return false
 	}
 	r.queried[k] = true
@@ -459,9 +538,13 @@ func (r *ExtendedReport) PeerResult(p ExtendedPeer, state, reason, width string,
 
 func (r *ExtendedReport) Finalize() {
 	for _, p := range r.peers {
-		k := p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID
+		k := peerKey(p)
 		if !r.queried[k] {
-			r.PeerResult(p, "not_tested", "no_verified_service_match_or_budget", "", r.ObservedAt, 0)
+			reason := r.peerReasons[k]
+			if reason == "" {
+				reason = "no_verified_eligible_service_match"
+			}
+			r.PeerResult(p, "not_tested", reason, "", r.ObservedAt, 0)
 		}
 	}
 	sort.SliceStable(r.Fields, func(i, j int) bool {
