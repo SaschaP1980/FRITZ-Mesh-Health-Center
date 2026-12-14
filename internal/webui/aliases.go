@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"time"
 	"strings"
+	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
@@ -216,7 +216,7 @@ func (s *Server) aliasViewLocked() aliasView {
 	o, cache := s.aliasObservation, s.aliasCache
 	current := o.RunID == v.SnapshotRunID && o.MasterID == v.MasterID
 	masterVerified := current && o.Devices[v.MasterID].ID != ""
-	cached := cache.MasterID == v.MasterID && cache.Devices[v.MasterID].ID != ""
+	cached := cache.MasterID == v.MasterID && cache.Devices[v.MasterID].ID != "" && (!current || cache.ProfileRevision == o.ProfileRevision)
 	cacheMasterValid := cached && !cache.Devices[v.MasterID].Invalid
 	if cached && cache.Devices[v.MasterID].Invalid {
 		masterVerified = false
