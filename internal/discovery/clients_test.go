@@ -123,3 +123,21 @@ func TestClientRoleAndOptionalFields(t *testing.T) {
 		t.Fatal("unqualified MLO association allowed supplemental read")
 	}
 }
+
+func TestClientMissingAssociationAndLANApplicability(t *testing.T) {
+	disconnected := strings.Replace(clientFixture, `"state":"CONNECTED"`, `"state":"DISCONNECTED"`, 1)
+	s := parseClientFixture(t, disconnected)
+	if len(s.Rows) != 1 || s.Rows[0].State != "association_missing" || s.Rows[0].QueryReady {
+		t.Fatal("CP5.1: absent connected link must not be classified as ambiguous")
+	}
+	lan := strings.ReplaceAll(clientFixture, `"type":"WLAN"`, `"type":"LAN"`)
+	s = parseClientFixture(t, lan)
+	if len(s.Rows) != 1 || s.Rows[0].Medium != "LAN" || s.Rows[0].State != "observed" || s.Rows[0].QueryReady {
+		t.Fatal("CP5.1: LAN association lost")
+	}
+	for _, f := range s.Rows[0].Fields {
+		if f.Field == "peer_channel_width" || f.Field == "negotiated_standard" || f.Field == "active_streams_tx" || f.Field == "wmm" {
+			t.Fatal("CP5.1: WLAN-only placeholders on LAN")
+		}
+	}
+}
