@@ -204,7 +204,7 @@ assert.doesNotMatch(fs.readFileSync('internal/webui/assets/index.html','utf8'), 
   let currentMonitor=stoppedMonitor,monitorPosts=0;
   fetch=async(path,options)=>{
    if(path==='/api/monitor/start'){
-    const cfg=JSON.parse(options.body);check(cfg.confirmed&&cfg.revision===rev&&cfg.interval_seconds===60&&!cfg.probe&&!('targets' in cfg),'monitor explicit scope and interval');monitorPosts++;
+    const cfg=JSON.parse(options.body);check(cfg.confirmed&&cfg.revision===rev&&cfg.interval_seconds===60&&!cfg.probe&&!cfg.peer_reads&&!('targets' in cfg),'monitor explicit scope and interval');monitorPosts++;
     currentMonitor={active:true,phase:'waiting',session_id:monitorID,cycles:1,available:1,unavailable:0,interval_seconds:60};return reply(currentMonitor);
    }
    if(path==='/api/monitor/stop'){

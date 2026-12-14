@@ -1,0 +1,161 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
+)
+
+const collectorFixture = `{"schema_version":"8.7","nodes":[{"uid":"m","mesh_role":"master","device_model":"FRITZ!Box 5690 Pro","device_mac_address":"02:00:00:00:00:01","device_friendly_name":"private-fixture-alias","ip_addresses":[{"value":"10.123.0.1/24"}],"metrics":{"wan_counters":{"bytes":{"rx":9007199254740993,"tx":0}},"latency_measurement":{"status_code":"SUCCESS","rt_latency":1234}},"node_interfaces":[{"uid":"ap","type":"WLAN","mac_address":"02:00:00:00:01:01","current_channel":36,"current_channel_info":{"primary_freq":5180000,"channel_width":"80 MHz"},"radio_id":[1],"supported_streams_tx":[["40 MHz",0],["80 MHz",2]],"anpi":255,"node_links":[{"uid":"l","type":"WLAN","state":"CONNECTED","node_1_uid":"m","node_2_uid":"s","node_interface_1_uid":"ap","node_interface_2_uid":"sta","max_data_rate_tx":866000,"cur_data_rate_rx":1000,"rx_rcpi":255}]}]},{"uid":"s","mesh_role":"slave","device_model":"FRITZ!Repeater 6000","device_mac_address":"02:00:00:00:00:02","ip_addresses":[{"value":"10.123.0.2/24"}],"node_interfaces":[{"uid":"sta","type":"WLAN","mac_address":"02:00:00:00:01:02","current_channel":36,"current_channel_info":{"primary_freq":5180000,"channel_width":"40 MHz"}}]}]}`
+
+type collectorMock struct {
+	telemetryMock
+	duplicate bool
+	channel   string
+	peerErr   error
+	peerCalls int
+}
+
+func (m *collectorMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
+	d, raw, err := m.telemetryMock.Describe(ctx)
+	d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:1", ControlURL: "/upnp/control/wlanconfig1"})
+	if m.duplicate {
+		d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:2", ControlURL: "/upnp/control/wlanconfig2"})
+	}
+	return d, raw, err
+}
+
+func (m *collectorMock) DescribeService(ctx context.Context, s tr064.Service) ([]tr064.Action, []byte, error) {
+	if strings.Contains(s.Type, ":WLANConfiguration:") {
+		m.calls = append(m.calls, "wlan-description")
+		a, err := tr064.ParseActions([]byte(`<scpd><actionList><action><name>GetInfo</name></action><action><name>GetSpecificAssociatedDeviceInfo</name><argumentList><argument><name>NewAssociatedDeviceMACAddress</name><direction>in</direction></argument></argumentList></action></actionList></scpd>`))
+		return a, nil, err
+	}
+	return m.telemetryMock.DescribeService(ctx, s)
+}
+
+func (m *collectorMock) Read(_ context.Context, _ tr064.Service, action string) (map[string]string, []byte, error) {
+	m.calls = append(m.calls, action)
+	return map[string]string{"NewBSSID": "02:00:00:01:01", "NewChannel": m.channel}, nil, nil
+}
+
+func (m *collectorMock) ReadSpecificAssociated(_ context.Context, _ tr064.Service, mac string) (map[string]string, error) {
+	m.peerCalls++
+	if mac != "02:00:00:01:02" {
+		return nil, tr064.ErrDenied
+	}
+	if m.peerErr != nil {
+		return nil, m.peerErr
+	}
+	return map[string]string{"NewAssociatedDeviceAuthState": "1", "NewX_AVM-DE_ChannelWidth": "80", "NewX_AVM-DE_Speed": "123", "NewX_AVM-DE_SignalStrength": "255"}, nil
+}
+
+func TestCollectorPassiveP0NoAdditionalRequests(t *testing.T) {
+	m := &telemetryMock{services: 1, raw: []byte(collectorFixture)}
+	r := telemetryEngine(t, m).Run(context.Background(), telemetryConfig(), nil)
+	if strings.Join(m.calls, ",") != "describe,service:urn:dslforum-org:service:Hosts:1,X_AVM-DE_GetMeshListPath" {
+		t.Fatalf("passive collector performed extra requests: %v", m.calls)
+	}
+	if r.Collector == nil || r.Collector.State != "available" || r.Collector.RunID != r.Report.RunID || r.Collector.PeerState != "disabled" || r.Collector.PeerQueries != 0 {
+		t.Fatalf("collector unavailable: %+v", r.Collector)
+	}
+	want := map[string]string{"radio_channel_width": "80 MHz", "max_data_rate_tx": "866000", "supported_streams_at_80_MHz": "2"}
+	master := r.Collector.MasterID
+	zeroUnknown := false
+	for _, row := range r.Collector.Rows {
+		if row.DeviceID == master && want[row.Metric] != "" && row.Value == want[row.Metric] {
+			delete(want, row.Metric)
+		}
+		if row.Metric == "supported_streams_at_40_MHz" && row.State == "unknown" && row.Value == "" {
+			zeroUnknown = true
+		}
+		if row.Metric == "peer_channel_width" && row.Value != "" {
+			t.Fatal("passive peer width invented")
+		}
+	}
+	if len(want) != 0 || !zeroUnknown {
+		t.Fatalf("qualified fields missing or zero promoted: %v", want)
+	}
+	raw, err := json.Marshal(r.Collector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"private-fixture-alias", "10.123.0.", "02:00:00:", "secret-123", "peer_speed_raw", "peer_signal_strength_raw", "wan_bytes"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal("private or unqualified field in collector")
+		}
+	}
+}
+
+func TestCollectorPeerScopeAndFailureIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		channel   string
+		duplicate bool
+		err       error
+		calls     int
+		state     string
+	}{
+		{"verified", "36", false, nil, 1, "complete"},
+		{"wrong channel", "40", false, nil, 0, "no_eligible_read"},
+		{"ambiguous service", "36", true, nil, 0, "no_eligible_read"},
+		{"terminal auth", "36", false, tr064.ErrAuthRejected, 1, "blocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(collectorFixture)}, duplicate: tc.duplicate, channel: tc.channel, peerErr: tc.err}
+			e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+			e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+			cfg := telemetryConfig()
+			cfg.CollectPeers = true
+			r := e.Run(context.Background(), cfg, nil)
+			if r.Report.CompletionStatus != "complete" || r.Collector == nil || r.Collector.PeerState != tc.state || m.peerCalls != tc.calls ||
+				r.Collector.PeerQueries != tc.calls || r.Collector.Operations > collectorMaxOps {
+				t.Fatalf("wrong scope or primary failure: %+v calls=%d", r.Collector, m.peerCalls)
+			}
+			verified := 0
+			for _, row := range r.Collector.Rows {
+				if row.Metric == "peer_channel_width" && row.State == "verified_read" {
+					verified++
+					if row.Value != "80" || row.Direction != "query_side" || row.DeviceID != r.Collector.MasterID {
+						t.Fatal("peer width or query side incorrectly projected")
+					}
+				}
+			}
+			if (tc.name == "verified" && verified != 1) || (tc.name != "verified" && verified != 0) {
+				t.Fatal("missing or invented peer width")
+			}
+		})
+	}
+}
+
+func TestCollectorBudgetAndInternalScope(t *testing.T) {
+	b := &collectorBudget{state: "complete"}
+	for i := 0; i < collectorMaxOps; i++ {
+		if !b.take(context.Background()) {
+			t.Fatal("premature budget exhaustion")
+		}
+	}
+	if b.take(context.Background()) || b.state != "budget_exhausted" {
+		t.Fatal("operation budget bypass")
+	}
+	b = &collectorBudget{state: "complete"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if b.take(ctx) {
+		t.Fatal("cancelled optional operation permitted")
+	}
+	cfg := telemetryConfig()
+	cfg.CollectPeers = true
+	cfg.MeshOnly = false
+	if ValidateConfig(cfg) == nil {
+		t.Fatal("peer collector allowed outside mesh telemetry")
+	}
+	cfg = telemetryConfig()
+	cfg.PeerTargets = []Target{{Endpoint: "https://10.123.0.2:49443"}}
+	if ValidateConfig(cfg) == nil {
+		t.Fatal("peer targets without opt-in")
+	}
+}

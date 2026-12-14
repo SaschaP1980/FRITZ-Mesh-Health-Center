@@ -9,7 +9,7 @@ function monitorToggle(){
  const canStart=!!monitorState&&!monitorActive()&&!running&&!busyUI&&historyReady&&typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
  $('monitor-start').disabled=!canStart;
  $('monitor-stop').disabled=busyUI||!monitorActive()||monitorState.phase==='stopping';
- $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;
+ $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;
 }
 function renderMonitor(m){
  monitorState=m||null;
@@ -20,6 +20,7 @@ function renderMonitor(m){
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
+ $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen nach Authentifizierungs-/Vertrauensfehler für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.':m?.peer_reads_enabled?'Zusätzliche Peer-Breitenabfragen aktiviert (begrenztes Budget).':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
  monitorToggle();
 }
 let credentialProvider=null;
@@ -136,6 +137,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  $('extended-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='extended_discovery';
  $('history-export').disabled=locked||!historyReady;
+ $('collector-json').disabled=locked||!lastCollectorRun||lastCollectorRun!==currentRun;
  for(const n of $('targets').querySelectorAll('input,button'))n.disabled=manualLocked;
  for(const id of ['probe','vantage-target','vantage-medium','share-credentials'])$(id).disabled=manualLocked;
  for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=manualLocked||credentialUnavailable();
@@ -235,6 +237,26 @@ function renderExtended(report){
  root.append(table(['Status','Anzahl'],Object.entries(states).map(([k,v])=>[v,fields.filter(f=>f.state===k).length])));
  for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',d.model+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
 }
+let lastCollectorRun='',collectorRenderKey='';
+function renderCollector(v,r){
+ const current=v&&r&&v.run_id===r.run_id&&r.run_kind==='mesh_telemetry';
+ const key=current?JSON.stringify([v.run_id,v.state,v.peer_state,aliasLabelKey]):'none';
+ lastCollectorRun=current?v.run_id:'';
+ if(key===collectorRenderKey)return;collectorRenderKey=key;
+ const root=$('collector-rows');root.replaceChildren();
+ if(!current){$('collector-status').textContent='Noch keine erweiterten Messdaten im aktuellen Abruf.';return}
+ const states={available:'Verfügbar',partial:'Teilweise verfügbar',unavailable:'Nicht verfügbar',reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',inaccessible:'Nicht zugänglich',error:'Fehler',unsupported:'Nicht unterstützt'};
+ const peerStates={disabled:'Deaktiviert',complete:'Abfragepass abgeschlossen (keine Vollständigkeitsgarantie)',partial:'Teilweise',blocked:'Ausgesetzt',budget_exhausted:'Budget erreicht',identity_unverified:'Identität unklar',no_eligible_read:'Keine geeignete Abfrage'};
+ const rows=v.rows||[],scope=v.master_id||'',label=id=>dashLabel(r.devices||[],id,scope);
+ $('collector-status').textContent=(states[v.state]||v.state)+' · '+rows.filter(x=>x.state==='reported'||x.state==='verified_read').length+' / '+rows.length+' Werte · Peer: '+(peerStates[v.peer_state]||v.peer_state)+' · '+v.peer_queries+' Peer-Abfragen · '+v.operations+' logische Operationen'+(v.truncated?' · Fenster begrenzt':'')+(v.reason?' · '+v.reason:'');
+ const metric=x=>x.metric==='peer_channel_width'?'Peer-Kanalbreite':x.metric==='radio_channel_width'?'Radio-Kanalbreite':x.metric==='max_data_rate_tx'?'Max. PHY TX (Node 1 → 2)':x.metric==='max_data_rate_rx'?'Max. PHY RX (Node 2 → 1)':x.metric.startsWith('supported_streams_at_')?'Unterstützte Streams bei '+x.metric.slice(21).replaceAll('_',' '):x.metric;
+ const value=x=>x.value?(x.unit==='kbit/s'?String(Number(x.value)/1000)+' Mbit/s':x.unit==='width_text'?x.value:x.value+' '+x.unit):'—';
+ for(const [title,subset] of [['Peer-Breiten (Abfrageseite → Gegenstelle)',rows.filter(x=>x.scope==='peer')],['Radio-Breiten, PHY-Maximum und Stream-Fähigkeiten',rows.filter(x=>x.scope!=='peer')]]){
+  const d=node('details'),head=node('summary',title+' · '+subset.length),body=node('div',undefined,'body');
+  body.append(table(['Gerät / Gegenstelle','Band / Scope','Messgröße / Richtung','Status','Wert','Quelle / Grenze','Abruf (UTC)'],subset.map(x=>[label(x.device_id)+(x.peer_id?' → '+label(x.peer_id):''),x.band+' · '+x.scope+' · '+x.scope_id,metric(x)+(x.direction?' · '+x.direction:''),states[x.state]||x.state,value(x),x.source+' · '+x.reason,x.observed_at])));d.append(head,body);root.append(d)
+ }
+}
+$('collector-json').onclick=()=>download('/api/export/collector','fmhc-collector.json');
 function render(result){
  const r=result.report,ds=r.devices||[],ms=r.measurements||[];
  const master=ds.filter(d=>d.role==='master');const aliasScope=master.length===1&&r.run_id===aliasData?.snapshot_run_id?master[0].id:'';
@@ -252,7 +274,7 @@ function render(result){
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
  $('result-title').textContent=r.run_kind==='extended_discovery'?'Extended Capability Discovery':r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
- $('auth-description').textContent=r.run_kind==='mesh_telemetry'?'Nur der Master wurde abgefragt. Authentifizierung bezieht sich auf den Mesh-List-SOAP-Aufruf, nicht auf Repeater. Abrufzeit ist nicht Geräte-Messzeit.':'Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.';
+ $('auth-description').textContent=r.run_kind==='mesh_telemetry'?'Der Basissnapshot stammt vom Master; optionale Peer-Abfragen sind getrennte Evidenz. Authentifizierung des Basisberichts bezieht sich auf den Mesh-List-SOAP-Aufruf, nicht auf Repeater. Abrufzeit ist nicht Geräte-Messzeit.':'Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.';
  if(r.run_kind==='mesh_telemetry')$('summary').append(stat('Abrufdauer (s)',((new Date(r.ended_at)-new Date(r.started_at))/1000).toFixed(2)));
  const t=r.throughput;
  $('throughput-result').replaceChildren();
@@ -539,13 +561,13 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
-   render(s.result);
-   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'nur Master abgefragt'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
+   render(s.result);renderCollector(s.result.collector,s.result.report);
+   if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'Master-Snapshot'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
-  }else hideReport();
+  }else{hideReport();renderCollector(null,null)}
   toggle(s.running)
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -616,10 +638,10 @@ $('monitor-start').onclick=async()=>{
  if($('monitor-start').disabled)return;
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
- const probe=$('monitor-probe').checked;
- if(!confirm('Lesendes Monitoring für die gespeicherte Einrichtung starten? Erster Abruf sofort, danach '+minutes+' Minuten Pause.'+(probe?' Zusätzlich rotierende ICMP-Prüfung.':'')))return;
+ const probe=$('monitor-probe').checked,peerReads=$('monitor-peer-reads').checked===true;
+ if(!confirm('Lesendes Monitoring für die gespeicherte Einrichtung starten? Erster Abruf sofort, danach '+minutes+' Minuten Pause.'+(probe?' Zusätzlich rotierende ICMP-Prüfung.':'')+(peerReads?' Zusätzlich lesende Peer-Breitenabfragen an gespeicherten HTTPS-Mesh-Geräten; maximal 8 Sekunden, 48 logische Operationen und 16 Peer-Abfragen pro Zyklus.':'')))return;
  const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='Start wird geprüft …';
- try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent='Monitoring gestartet.'}
+ try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent='Monitoring gestartet.'}
  catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}
  finally{if(at===epoch){monitorPending=false;toggle(running)}}
  if(!stopped&&at===epoch)await poll();

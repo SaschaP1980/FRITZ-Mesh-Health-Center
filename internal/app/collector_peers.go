@@ -151,8 +151,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 	services := desc.AllServices()
 	counts := map[string]int{}
 	for _, s := range services {
-		if tr064.ReadAllowed(s.Type, "GetInfo") && s.Type != "urn:dslforum-org:service:DeviceInfo:1" &&
-			s.Type != "urn:dslforum-org:service:LANEthernetInterfaceConfig:1" && s.Type != "urn:dslforum-org:service:X_AVM-DE_Speedtest:1" {
+		if s.Type == "urn:dslforum-org:service:WLANConfiguration:1" || s.Type == "urn:dslforum-org:service:WLANConfiguration:2" || s.Type == "urn:dslforum-org:service:WLANConfiguration:3" {
 			counts[s.ControlURL]++
 		}
 	}

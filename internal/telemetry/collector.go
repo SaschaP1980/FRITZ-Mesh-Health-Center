@@ -17,6 +17,7 @@ type CollectorCycle struct {
 	SchemaVersion int                    `json:"schema_version"`
 	RunID         string                 `json:"run_id"`
 	MasterID      string                 `json:"master_id,omitempty"`
+	SourceCommit  string                 `json:"source_commit"`
 	State         string                 `json:"state"`
 	Reason        string                 `json:"reason,omitempty"`
 	AcquiredAt    *time.Time             `json:"acquired_at,omitempty"`
@@ -61,7 +62,7 @@ func collectorInteger(s string, min, max int64) bool {
 // extended evidence. Only reviewed field/source/scope tuples enter this
 // projection. A reported MAC-based ID is required for every endpoint.
 func ProjectCollector(s Snapshot, ext *discovery.ExtendedReport, identities []discovery.DeviceIdentity, peerState string, operations int) *CollectorCycle {
-	out := &CollectorCycle{SchemaVersion: 1, RunID: s.RunID, State: "unavailable", Reason: "snapshot_unavailable",
+	out := &CollectorCycle{SchemaVersion: 1, RunID: s.RunID, SourceCommit: s.SourceCommit, State: "unavailable", Reason: "snapshot_unavailable",
 		PeerState: peerState, Operations: operations, Rows: []CollectorObservation{}}
 	if s.Status != "available" || s.AcquiredAt == nil || ext == nil || !ext.ObservedAt.Equal(*s.AcquiredAt) ||
 		(ext.MeshState != "documented_subset" && ext.MeshState != "observed_subset") {
@@ -153,6 +154,9 @@ func ProjectCollector(s Snapshot, ext *discovery.ExtendedReport, identities []di
 		} else if slices.Contains([]string{"unknown", "not_tested", "conflicting", "unsupported", "inaccessible", "error"}, f.State) {
 			r.State = f.State
 		}
+		if r.State != "reported" && r.State != "verified_read" {
+			r.Reason = collectorUnavailableReason(f, peerState)
+		}
 		// Different manufacturer viewpoints are not interchangeable. No
 		// inferred reverse direction and no alias in the key.
 		r.ID = stableID("collector_p0", s.MasterID, r.DeviceID, r.PeerID, r.Scope, r.ScopeID, r.Band, r.Metric, r.Direction, r.Unit)
@@ -180,4 +184,29 @@ func ProjectCollector(s Snapshot, ext *discovery.ExtendedReport, identities []di
 		out.State, out.Reason = "partial", "collector_limit"
 	}
 	return out
+}
+
+func collectorUnavailableReason(f discovery.ExtendedField, peerState string) string {
+	switch f.Limit {
+	case "duplicate_evidence_disagrees", "link_identity_conflict", "zero_missing_or_invalid", "zero_count_semantics_unverified",
+		"invalid_or_unknown_value", "local_endpoint_interface_missing", "peer_endpoint_interface_missing", "duplicate_endpoint_uid",
+		"local_mac_missing_or_invalid", "peer_mac_missing_or_invalid", "endpoint_mac_collision", "local_channel_context_unknown",
+		"peer_channel_context_unknown", "endpoint_channel_context_disagrees", "local_mac_ambiguous", "peer_mac_ambiguous",
+		"service_channel_missing_or_mismatch", "ambiguous_service_match", "peer_query_budget_exhausted", "association_not_authenticated",
+		"authentication_required_or_rejected", "http_unauthorized", "auth_credentials_missing", "auth_challenge_unsupported",
+		"auth_challenge_invalid", "auth_digest_rejected", "auth_retry_suppressed", "http_forbidden", "http_service_unavailable",
+		"soap_not_authorized", "transport_timeout", "budget_exceeded", "tls_pin_mismatch":
+		return f.Limit
+	}
+	if f.Scope == "peer" && f.State == "not_tested" {
+		switch peerState {
+		case "disabled":
+			return "peer_reads_disabled"
+		case "budget_exhausted":
+			return "peer_query_budget_exhausted"
+		case "blocked":
+			return "peer_reads_blocked"
+		}
+	}
+	return "source_value_unavailable"
 }
