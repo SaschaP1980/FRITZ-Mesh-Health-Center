@@ -141,6 +141,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  for(const id of ['save-profile','load-profile','delete-profile','keep-credentials'])$(id).disabled=manualLocked||credentialUnavailable();
  for(const n of $('candidates').querySelectorAll('button'))n.disabled=manualLocked;
  if(typeof managedToggle==='function')managedToggle(manualLocked);
+ aliasControlsLocked(manualLocked);
  monitorToggle();
 }
 const startErrors={
@@ -322,39 +323,51 @@ function dashValue(m,v){return dashFmt(dashScale(m,v))}
 function dashExactValue(m,v){if(!dashNumber(v))return 'Nicht verfügbar';const converted=m.unit==='kbit/s'||m.unit==='kHz';return converted?dashValue(m,v)+' '+dashUnit(m)+' ('+String(v)+' '+m.unit+')':String(v)+' '+dashUnit(m)}
 function dashMetric(m){return ({link_rate:'Linkrate',rcpi:'Empfangssignal (RCPI)',rsni:'Signal/Rausch-Abstand (RSNI)',channel_utilization:'Kanalauslastung',current_channel:'Kanal',primary_freq:'Primärfrequenz'})[m.metric]||'Messwert'}
 let aliasData=null,aliasRenderKey='',aliasLabelKey='',lastReportAliasKey='',aliasPending=false;
+const aliasErrors=new Map();
 const aliasSourceText={local:'Lokaler Alias',device_name:'FRITZ!OS-Gerätename',device_friendly_name:'FRITZ!OS-Anzeigename',fallback:'Technische Kennung'};
 const aliasEvidenceText={reported_mac:'Eindeutig gemeldete MAC-Basis',historical:'Historische Zuordnung – nicht aktuell bestätigt',unverified:'Identität nicht eindeutig',identity_conflict:'Identitätskonflikt',name_collision:'Namenskollision – bitte lokal benennen',not_present:'Nicht im letzten Snapshot – keine automatische Übertragung'};
-function renderAliases(v){
+function aliasCardKey(v,r){return v.master_id+'|'+r.id}
+function aliasControlsLocked(locked){
+ for(const el of $('alias-rows').querySelectorAll('input,button'))el.disabled=locked||el.aliasDisabled===true;
+}
+function renderAliases(v,force=false){
  aliasData=v||null;
- aliasLabelKey=JSON.stringify([v?.master_id,(v?.rows||[]).map(r=>[r.id,r.model,r.name,r.source])]);
+ const previous=aliasLabelKey;
+ aliasLabelKey=JSON.stringify([v?.master_id,v?.profile_revision,v?.bindings,(v?.rows||[]).map(r=>[r.id,r.model,r.name,r.source,r.qualified,r.conflict])]);
  const key=JSON.stringify(v||null);
- if(key===aliasRenderKey)return;
+ if(key===aliasRenderKey&&!force)return;
  aliasRenderKey=key;
  const root=$('alias-rows');root.replaceChildren();
- $('alias-status').textContent=v?.state==='blocked'?'Alias-Speicher blockiert – keine Überschreibung.':v?.state!=='ready'?'Geschützter Alias-Speicher nicht verfügbar.':!v.master_id?'Zuerst eine erfolgreiche Mesh-Telemetrie abrufen.':'Lokale Zuordnungen · '+v.master_id;
+ $('alias-status').textContent=v?.state==='blocked'?'Geschützter Namensspeicher blockiert – keine Überschreibung.':v?.state!=='ready'?'Geschützter Namensspeicher nicht verfügbar.':!v.master_id?'Zuerst eine erfolgreiche Mesh-Telemetrie abrufen.':'Lokale Zuordnungen · '+v.master_id;
  for(const r of v?.rows||[]){
-  const card=node('article',undefined,'dash-device');
-  card.append(node('strong',(r.name||r.model)+' · '+(aliasSourceText[r.source]||r.source)),node('p',r.model+' · '+r.id,'dash-id'),node('p',(aliasEvidenceText[r.evidence]||r.evidence)+(r.address?' · IP (Hinweis): '+r.address:''),'muted'));
-  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source),'muted'));
+  const card=node('article',undefined,'dash-device'),errorKey=aliasCardKey(v,r),feedback=node('p',aliasErrors.get(errorKey)||'','alias-error');
+  feedback.setAttribute('role','alert');
+  card.append(node('strong',(r.name||r.model)+' · '+(aliasSourceText[r.source]||r.source)),node('p',r.model+' · '+r.id,'dash-id'),node('p',(aliasEvidenceText[r.evidence]||r.evidence)+(r.historical?' · historisch':'')+(r.address?' · IP (Hinweis): '+r.address:''),'muted'));
+  if(r.reported_name)card.append(node('p','Gemeldet: '+r.reported_name+' · '+(aliasSourceText[r.reported_source]||r.reported_source)+(r.historical?' (historisch)':''),'muted'));
+  if(r.conflict)card.append(node('p','Namenskonflikt mit einem anderen Gerät. Zuordnung anhand der technischen ID prüfen.','alias-error'));
   if(r.alias&&r.alias!==r.name)card.append(node('p','Reservierter lokaler Alias: '+r.alias,'muted'));
   if(r.can_edit){
-   const f=field('Lokaler Alias','text','z. B. AP Büro',r.alias||r.reported_name||'');f.input.maxLength=100;f.input.disabled=!r.present;
+   const f=field('Lokaler Alias','text','z. B. AP Büro',r.alias||r.reported_name||'');f.input.maxLength=100;f.input.aliasDisabled=!r.present&&!r.qualified;
    const actions=node('div',undefined,'actions'),save=node('button','Alias speichern','secondary'),clear=node('button','Alias entfernen','secondary');
-   save.type=clear.type='button';save.disabled=!r.present;clear.disabled=!r.alias;
+   save.type=clear.type='button';save.aliasDisabled=f.input.aliasDisabled;clear.aliasDisabled=!r.alias;
+   const saved=node('p',r.alias?'Gespeichert: '+r.alias:'Kein lokaler Alias gespeichert.','muted');
+   f.input.addEventListener('input',()=>{saved.textContent=(f.input.value.trim()===(r.alias||r.reported_name||'')?(r.alias?'Gespeichert: '+r.alias:'Kein lokaler Alias gespeichert.'):'Ungespeicherter Entwurf · '+(r.alias?'Gespeichert: '+r.alias:'kein lokaler Alias'))});
    save.onclick=()=>editAlias(v,r,f.input.value.trim());clear.onclick=()=>editAlias(v,r,'');
-   actions.append(save,clear);card.append(f.label,actions);
+   actions.append(save,clear);card.append(f.label,saved,actions);
   }
-  root.append(card);
+  card.append(feedback);root.append(card);
  }
+ aliasControlsLocked(running||busy||startPending||monitorPending||monitorActive()||stopped||!token);
+ if(previous!==aliasLabelKey&&typeof meshRender==='function'&&typeof managedActive==='function'&&managedActive())meshRender();
 }
 async function editAlias(v,r,name){
- if(aliasPending||busy||running||startPending||monitorPending||stopped||!token||!r.can_edit||!aliasData||v.revision!==aliasData.revision||v.snapshot_run_id!==aliasData.snapshot_run_id)return;
+ if(aliasPending||busy||running||startPending||monitorPending||monitorActive()||stopped||!token||!r.can_edit||!aliasData||v.revision!==aliasData.revision||v.snapshot_run_id!==aliasData.snapshot_run_id)return;
  if(!confirm((name?'Diesen lokalen Alias für genau diese Geräte-ID speichern? '+name:'Lokalen Alias dieser Geräte-ID entfernen?')+'\n'+r.model+' · '+r.id+(r.address?'\nIP-Hinweis: '+r.address:'')))return;
- aliasPending=true;const at=++epoch;setBusy(true);
+ aliasPending=true;const at=++epoch,errorKey=aliasCardKey(v,r);setBusy(true);
  try{
   const result=await(await request('/api/aliases/edit','POST',{confirmed:true,revision:v.revision,snapshot_run_id:v.snapshot_run_id,master_id:v.master_id,device_id:r.id,alias:name})).json();
-  if(at===epoch&&!stopped){renderAliases(result);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
- }catch(e){if(at===epoch)$('alias-feedback').textContent='Zuordnung nicht bestätigt. Identität, Namenskollision und aktuellen Snapshot prüfen. '+e.message}
+  if(at===epoch&&!stopped){aliasErrors.delete(errorKey);renderAliases(result,true);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
+ }catch(e){if(at===epoch&&!stopped){aliasErrors.set(errorKey,'Nicht gespeichert. '+e.message+' Der bisherige Name bleibt erhalten.');$('alias-feedback').textContent='Zuordnung nicht gespeichert.';renderAliases(aliasData,true)}}
  finally{aliasPending=false;setBusy(false)}
  if(at===epoch&&!stopped)await poll();
 }

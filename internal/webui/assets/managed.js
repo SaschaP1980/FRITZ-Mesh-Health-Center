@@ -18,7 +18,13 @@ function meshSelect(label,options,value){
  for(const [v,t] of options){const o=node('option',t);o.value=v;input.append(o)}
  input.value=value;l.append(input);return {l,input}
 }
-function meshLabel(d,i){return d.name||d.last_observation?.model|| (i===0?'Mesh Master':'Gerät '+(i+1))}
+function meshNamedRow(d){
+ if(!aliasData||aliasData.profile_revision!==meshView.revision)return null;
+ const id=aliasData.bindings?.[d.id],r=(aliasData.rows||[]).find(x=>x.id===id&&x.qualified);
+ if(!r||d.last_observation?.model&&d.last_observation.model!==r.model)return null;
+ return r;
+}
+function meshLabel(d,i){const r=meshNamedRow(d);return r?(r.name||r.model+' · '+dashShort(r.id)):(d.name||d.last_observation?.model||(i===0?'Mesh Master':'Gerät '+(i+1)))}
 function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoint:d.endpoint,fingerprint:d.fingerprint,mode:d.mode,trust:false}))}
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
 function meshNav(tab){
@@ -101,7 +107,7 @@ function meshRender(){
 function meshRenderDevice(d,i){
  const detail=node('details'),head=node('summary',meshLabel(d,i)+' · '+d.endpoint),body=node('div',undefined,'managed-editor');
  detail.id='managed-edit-'+d.id;
- const name=meshField('Bezeichnung',d.name),ep=meshField('TR-064-Endpunkt',d.endpoint),pin=meshField('SHA-256-Fingerprint',d.fingerprint);
+ const named=meshNamedRow(d),name=meshField('Vorläufige Bezeichnung (noch nicht zugeordnet)',d.name),ep=meshField('TR-064-Endpunkt',d.endpoint),pin=meshField('SHA-256-Fingerprint',d.fingerprint);
  const mode=meshSelect('Zugangsdaten',[['shared','Standard'],['override','Individuell'],['none','Ohne Zugangsdaten']],d.mode);
  const user=meshField('Individueller Benutzername (nur bei Änderung)'),pass=meshField('Individuelles Kennwort (nur bei Änderung)','','password');
  const cert=meshField('Einzelnes Zertifikat importieren','','file');cert.input.accept='.cer,.crt,.der,.pem';
@@ -125,13 +131,13 @@ function meshRenderDevice(d,i){
   if(changed&&!confirm('Endpunkt ändern? Bisheriger Pin, individuelle Zugangsdaten und Zugangsdatenzuordnung werden verworfen. Danach neu zuordnen.'))return;
   const reconfirm=!changed&&!!fp&&(d.trust_origin==='pending_manual'||d.trust_origin==='automatic');
   if(!changed&&(fp!==d.fingerprint||reconfirm)&&!confirm(fp?'Bestätige diesen Fingerprint nur, wenn er unabhängig für genau dieses Gerät geprüft wurde: '+endpoint+' · '+fp:'Pin entfernen? Künftig wird ausschließlich die reguläre PKI-Prüfung verwendet.'))return;
-  const edits=meshEdits(),e=edits[i];e.name=name.input.value.trim();e.endpoint=endpoint;e.fingerprint=changed?'':fp;e.mode=changed?'none':mode.input.value;e.trust=!changed&&!!fp&&(fp!==d.fingerprint||reconfirm);
+  const edits=meshEdits(),e=edits[i];e.name=named?d.name:name.input.value.trim();e.endpoint=endpoint;e.fingerprint=changed?'':fp;e.mode=changed?'none':mode.input.value;e.trust=!changed&&!!fp&&(fp!==d.fingerprint||reconfirm);
   if(!changed&&e.mode==='override'&&(user.input.value||pass.input.value))e.override={username:user.input.value,password:pass.input.value};
   if(await meshSave(meshEditBody(edits))){user.input.value='';pass.input.value=''}
  },false);
  const actions=node('div',undefined,'actions');actions.append(apply);
  if(i>0)actions.append(meshButton('Gerät entfernen',async()=>{if(!meshBusy()&&confirm('Dieses Gerät nur aus der lokalen Einrichtung entfernen?'))await meshSave(meshEditBody(meshEdits().filter(x=>x.id!==d.id)))}));
- body.append(name.l,ep.l,mode.l,user.l,pass.l,pin.l,cert.l,trust,observe,observed,actions);detail.append(head,body);$('managed-device-editor').append(detail)
+ body.append(named?node('p','Gerätename: '+meshLabel(d,i)+' · Namensverwaltung oben','managed-note wide'):name.l,ep.l,mode.l,user.l,pass.l,pin.l,cert.l,trust,observe,observed,actions);detail.append(head,body);$('managed-device-editor').append(detail)
 }
 async function meshSetTrust(policy){
  if(meshBusy()||!managedActive()||policy===(meshView.trust_policy||'manual'))return;
@@ -172,7 +178,7 @@ async function meshForget(){
 }
 function meshAddForm(){
  if(meshBusy()||!managedActive())return;
- const ep=meshField('HTTPS-Endpunkt','https://'),name=meshField('Bezeichnung'),box=node('div',undefined,'target'),actions=node('div',undefined,'actions');
+ const ep=meshField('HTTPS-Endpunkt','https://'),name=meshField('Vorläufige Bezeichnung'),box=node('div',undefined,'target'),actions=node('div',undefined,'actions');
  actions.append(meshButton('Gerät hinzufügen und speichern',async()=>{
   const edits=meshEdits();edits.push({id:'',name:name.input.value.trim(),endpoint:ep.input.value.trim(),fingerprint:'',mode:'none',trust:false});
   await meshSave(meshEditBody(edits))
