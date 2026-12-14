@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
+let history2Policy=null;
 let monitorState=null,monitorPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
@@ -688,11 +689,15 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  $('history2-series').disabled=busyRange||!available||!history2Catalog.length;
  $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
  $('history2-export').disabled=busyRange||!history2Result;
+ const policyLocked=busyRange||!history2Ready||!history2ArchiveReady;
+ $('history2-policy-load').disabled=policyLocked;
+ for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes','history2-policy-save'])$(id).disabled=policyLocked||!history2Policy;
 }
 function renderHistory2Storage(v){
  history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
  const a=v?.archive;
- $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+' Abschnitte · '+a.runs+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
+ $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
+ if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';
  $('history2-storage').textContent=v?'V2: '+v.state+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
@@ -746,6 +751,27 @@ $('history2-archive-build').onclick=async()=>{
  catch(e){$('history2-archive-feedback').textContent='Archivierung nicht vollständig: '+e.message}
  finally{history2Pending=false;setBusy(false);if(!stopped)await poll()}
 };
+function history2PolicyRender(v){
+ history2Policy=v;
+ const text=x=>x.days+' Tage / '+x.records+' Läufe / '+(x.bytes/1048576).toFixed(2)+' MiB';
+ $('history2-policy-days').value=String(v.next.days);$('history2-policy-records').value=String(v.next.records);$('history2-policy-bytes').value=String(v.next.bytes);
+ $('history2-policy-status').textContent='Aktiv: '+text(v.active)+' · Beim nächsten Start: '+text(v.next)+(v.restart_required?' · Neustart erforderlich.':' · Keine ausstehende Änderung.');
+}
+async function history2PolicyAction(save){
+ if((save?$('history2-policy-save'):$('history2-policy-load')).disabled)return;
+ let body;
+ if(save){
+  const limits={days:Number($('history2-policy-days').value),records:Number($('history2-policy-records').value),bytes:Number($('history2-policy-bytes').value)};
+  if(!Object.values(limits).every(Number.isSafeInteger)||limits.days<1||limits.days>30||limits.records<1||limits.records>10000||limits.bytes<262144||limits.bytes>134217728){$('history2-policy-status').textContent='Ungültige Aufbewahrungsgrenzen. Bitte korrigieren.';return}
+  if(!confirm('Diese V2-Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
+  body={confirmed:true,revision:history2Policy.revision,limits};
+ }
+ history2Pending=true;setBusy(true);
+ try{const v=await(await request('/api/history/policy',save?'POST':'GET',body)).json();history2PolicyRender(v)}
+ catch(e){history2Policy=null;$('history2-policy-status').textContent='Aufbewahrung nicht verfügbar oder geändert. Neu laden und prüfen: '+e.message}
+ finally{history2Pending=false;setBusy(false)}
+}
+$('history2-policy-load').onclick=()=>history2PolicyAction(false);$('history2-policy-save').onclick=()=>history2PolicyAction(true);
 $('history2-kind').onchange=history2Reset;$('history2-window').onchange=history2Reset;
 $('history2-series').onchange=()=>{history2Result=null;$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Auswertung für diese Messreihe laden.';history2Toggle()};
 $('history2-catalog').onclick=()=>history2Load(false);$('history2-query').onclick=()=>history2Load(true);

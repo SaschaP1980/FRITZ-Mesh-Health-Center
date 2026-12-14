@@ -92,3 +92,34 @@ func (s *Server) historyArchiveRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, result)
 }
+
+func (s *Server) historyPolicyRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool           `json:"confirmed"`
+		Revision  string         `json:"revision"`
+		Limits    history.Limits `json:"limits"`
+	}
+	if r.Method == "POST" && (decode(w, r, &req) != nil || !req.Confirmed || len(req.Revision) > 64) {
+		http.Error(w, "history_policy_confirmation_required", 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	store := s.historyExtended
+	if store == nil || s.state.Running || s.monitor.status.Active || s.stopping || s.observing {
+		http.Error(w, "history_policy_unavailable_or_busy", 409)
+		return
+	}
+	var result history.PolicyView
+	var err error
+	if r.Method == "POST" {
+		result, err = store.StagePolicy(req.Revision, req.Limits)
+	} else {
+		result, err = store.Policy()
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 409)
+		return
+	}
+	writeJSON(w, result)
+}

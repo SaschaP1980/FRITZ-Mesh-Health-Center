@@ -30,11 +30,14 @@ const (
 var archiveCommit = regexp.MustCompile("^(unknown|[0-9a-f]{40})$")
 
 type ArchiveStatus struct {
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
-	Files int    `json:"files"`
-	Runs  int    `json:"runs"`
-	Bytes int64  `json:"bytes"`
+	State    string `json:"state"`
+	Error    string `json:"error,omitempty"`
+	Files    int    `json:"files"`
+	Runs     int    `json:"runs"`
+	Bytes    int64  `json:"bytes"`
+	MaxFiles int    `json:"max_files"`
+	MaxRuns  int    `json:"max_runs"`
+	MaxBytes int64  `json:"max_bytes"`
 }
 
 type rollupRun struct {
@@ -85,7 +88,8 @@ type rollupStore struct {
 }
 
 func (a *rollupStore) status() ArchiveStatus {
-	return ArchiveStatus{State: a.state, Error: a.code, Files: len(a.files), Runs: len(a.runs), Bytes: a.total}
+	return ArchiveStatus{State: a.state, Error: a.code, Files: len(a.files), Runs: len(a.runs), Bytes: a.total,
+		MaxFiles: archiveMaxFiles, MaxRuns: archiveMaxRuns, MaxBytes: archiveMaxBytes}
 }
 
 func (a *rollupStore) close() {
