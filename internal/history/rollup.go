@@ -30,11 +30,11 @@ const (
 var archiveCommit = regexp.MustCompile("^(unknown|[0-9a-f]{40})$")
 
 type ArchiveStatus struct {
-	State  string `json:"state"`
-	Error  string `json:"error,omitempty"`
-	Files  int    `json:"files"`
-	Runs   int    `json:"runs"`
-	Bytes  int64  `json:"bytes"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	Files int    `json:"files"`
+	Runs  int    `json:"runs"`
+	Bytes int64  `json:"bytes"`
 }
 
 type rollupRun struct {

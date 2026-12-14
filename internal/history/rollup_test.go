@@ -129,6 +129,7 @@ func TestRollupSeparatesContextAndUnknown(t *testing.T) {
 	c := history2Fixture(3, &v, &b.Snapshot)
 	c.Snapshot.Devices[0].Firmware = "changed"
 	d := history2Fixture(4, &v, &c.Snapshot)
+	d.Snapshot.Devices[0].Firmware = "changed"
 	for _, b := range []telemetry.Batch{a, b, c, d} {
 		if err := s.AppendExtended(b, nil, nil); err != nil {
 			t.Fatal(err)
