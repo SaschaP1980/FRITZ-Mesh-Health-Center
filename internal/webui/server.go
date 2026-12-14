@@ -307,6 +307,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		download(w, "fmhc-telemetry.json", "application/json", b)
+	case "GET /api/export/collector":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil || res.Collector == nil || res.Report.RunKind != "mesh_telemetry" || res.Collector.RunID != res.Report.RunID {
+			http.Error(w, "Keine aktuelle Collector-Telemetrie vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(res.Collector)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-collector.json", "application/json", b)
 	case "GET /api/export/extended":
 		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil || res.Extended == nil || res.Report.RunKind != "extended_discovery" {
@@ -430,6 +442,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		defer cancel()
 		r := s.run(ctx, cfg, func(p app.Progress) { s.mu.Lock(); s.state.Progress = p; s.mu.Unlock() })
 		r.Report.RunID = id
+		if r.Collector != nil {
+			r.Collector.RunID = id
+		}
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
 		if cfg.MeshOnly {

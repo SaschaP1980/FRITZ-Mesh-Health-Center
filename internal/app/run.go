@@ -58,6 +58,8 @@ type Config struct {
 	Probe               bool                     `json:"probe"`
 	MeshOnly            bool                     `json:"mesh_only,omitempty"`
 	ExtendedOnly        bool                     `json:"-"`
+	CollectPeers        bool                     `json:"-"`
+	PeerTargets         []Target                 `json:"-"`
 	AuthOnly            bool                     `json:"auth_only,omitempty"`
 	LatencyOnly         bool                     `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
@@ -86,7 +88,7 @@ type Result struct {
 	Local      LocalEvidence              `json:"-"`
 	Extended   *discovery.ExtendedReport  `json:"extended,omitempty"`
 	Identities []discovery.DeviceIdentity `json:"-"`
-	Collector  *telemetry.CollectorCycle   `json:"collector,omitempty"`
+	Collector  *telemetry.CollectorCycle  `json:"collector,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -122,6 +124,19 @@ func NewEngine(key []byte, version, commit string) *Engine {
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if cfg.CollectPeers || len(cfg.PeerTargets) != 0 {
+		if !cfg.MeshOnly || !cfg.CollectPeers || len(cfg.PeerTargets) > 15 {
+			return errors.New("collector_scope_invalid")
+		}
+		seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
+		for _, t := range cfg.PeerTargets {
+			key := strings.ToLower(t.Endpoint)
+			if seen[key] || t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+				return errors.New("collector_scope_invalid")
+			}
+			seen[key] = true
+		}
 	}
 	if cfg.ExtendedOnly {
 		if cfg.MeshOnly || cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || cfg.Probe || cfg.Vantage.SourceTarget != 0 {
@@ -201,6 +216,11 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			cfg.Targets[i].Username = ""
 			cfg.Targets[i].Fingerprint = ""
 		}
+		for i := range cfg.PeerTargets {
+			cfg.PeerTargets[i].Password = ""
+			cfg.PeerTargets[i].Username = ""
+			cfg.PeerTargets[i].Fingerprint = ""
+		}
 	}()
 	runID := make([]byte, 16)
 	if _, err := rand.Read(runID); err == nil {
@@ -218,7 +238,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

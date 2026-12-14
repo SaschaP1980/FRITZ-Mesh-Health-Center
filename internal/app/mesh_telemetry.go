@@ -13,13 +13,15 @@ import (
 
 const meshTelemetryBudget = 30 * time.Second
 
-// One explicitly requested master snapshot. No full discovery, probing,
-// secondary target calls, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress)) (out Result) {
+// One explicitly requested master snapshot. The independent, explicitly
+// enabled peer collector may add bounded read-only requests; no full discovery,
+// probing, scheduler, profile mutation or throughput experiment.
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target) (out Result) {
 	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
 	defer cancel()
 	out = r
 	var extended *discovery.ExtendedReport
+	peerState, peerOps := "disabled", 0
 	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
 	d := model.Device{ID: id, Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
 	attempt := model.TargetAttempt{Index: 1, DeviceID: id, IdentityEvidence: "unverified", TR064Status: model.NotTested, ProbeStatus: model.NotTested}
@@ -56,7 +58,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Report.EndedAt = time.Now().UTC()
 		out.Report = report.Sanitize(out.Report)
 		if extended != nil {
-			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, "disabled", 0)
+			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, peerState, peerOps)
 		}
 		progress(Progress{1, 1, "mesh_telemetry_complete"})
 	}()
@@ -216,6 +218,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Identities = mesh.Identities
 		extended = discovery.NewExtendedReport()
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
+		if collectPeers {
+			peerState, peerOps = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
+		}
 		extended.Finalize()
 	}
 	return

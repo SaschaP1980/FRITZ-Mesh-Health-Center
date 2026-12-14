@@ -569,3 +569,19 @@ func (r *ExtendedReport) Finalize() {
 		return fmt.Sprint(a.DeviceID, a.Scope, a.ScopeID, a.Source, a.Field, a.Direction) < fmt.Sprint(b.DeviceID, b.Scope, b.ScopeID, b.Source, b.Field, b.Direction)
 	})
 }
+
+// HasCollectorPeer uses only the already verified per-snapshot candidate
+// gates. The caller additionally requires MAC-based identity of both devices.
+func (r *ExtendedReport) HasCollectorPeer(id string, stable map[string]bool) bool {
+	for _, p := range r.peers {
+		if p.DeviceID == id && stable[p.DeviceID] && stable[p.PeerID] {
+			return true
+		}
+	}
+	return false
+}
+
+// SkipCollectorPeer annotates an unqueried candidate without inventing a read.
+func (r *ExtendedReport) SkipCollectorPeer(p ExtendedPeer, reason string) {
+	r.peerReasons[peerKey(p)] = reason
+}
