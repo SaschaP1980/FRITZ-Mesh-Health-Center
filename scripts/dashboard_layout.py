@@ -27,7 +27,9 @@ const size=()=>get('mesh2-graph').querySelector('svg').getBoundingClientRect().w
 const a=size();get('mesh2-zoom-out').click();get('mesh2-zoom-out').click();const b=size();for(let i=0;i<6;i++)get('mesh2-zoom-in').click();const c=size();
 get('mesh2-zoom-reset').click();const r=size();
 const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
-const pass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===2&&getComputedStyle(paths[0]).strokeDasharray!==getComputedStyle(paths[1]).strokeDasharray&&labels.some(t=>t.includes('2,4 GHz'))&&labels.some(t=>t.includes('5 GHz'));
+const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
+const pass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
 document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
 document.body.setAttribute('data-widths',[a,b,c,r].join(','));
 """
