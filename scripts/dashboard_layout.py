@@ -33,7 +33,7 @@ document.body.setAttribute('data-widths',[a,b,c,r].join(','));
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
-            ids = ("mesh2-summary", "mesh2-caption", "mesh2-issues", "mesh2-detail", "mesh2-zoom-label", "manual-target-rows", "mesh2-export-feedback")
+            ids = ("mesh2-summary", "mesh2-caption", "mesh2-link-list", "mesh2-issues", "mesh2-detail", "mesh2-zoom-label", "manual-target-rows", "mesh2-export-feedback")
             buttons = ("mesh2-zoom-in", "mesh2-zoom-out", "mesh2-zoom-reset", "mesh2-export")
             markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)

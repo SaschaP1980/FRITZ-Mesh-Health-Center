@@ -323,6 +323,17 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(evidence.coverage.private_names==='omitted'&&!serialized.includes('PRIVATE_')&&!serialized.includes('192.168.10.2'),'export excludes aliases, tokens and endpoints');
   dashboard2.setTargets({state:'ready',revision:'fixture2',entries:[{master_id:deviceA,link_id:linkID,band:'2.4 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:40}]},identity);
   check(dashboard2.evidence().link_evaluations[0].state==='unknown','different band must not reuse target');
+  const reverse={...manualFixture.series[0],id:'reverse',from_device_id:deviceB,to_device_id:deviceA};
+  const greenFixture={...manualFixture,series:[...manualFixture.series,reverse],frames:manualFixture.frames.map(f=>({...f,values:{...f.values,[seriesID]:500000,reverse:450000}}))};
+  renderDashboardTopology(greenFixture,activeHealth);
+  dashboard2.setTargets({state:'ready',revision:'fixture3',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
+  const peer={id:'width',metric:'peer_channel_width',scope:'peer',scope_id:linkID,device_id:deviceA,peer_id:deviceB,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80',observed_at:greenFixture.acquired_at};
+  dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer]},{run_kind:'mesh_telemetry',run_id:dashID});
+  check(dashboard2.evidence().link_evaluations[0].state==='ok','both PHY directions and exact peer width satisfied on first valid cycle');
+  check(dashboard2.evidence().device_evaluations.every(x=>x.state==='ok'),'master and repeater aggregate complete direct evidence');
+  check($('mesh2-link-list').querySelectorAll('button').length===1,'compact link overview stays navigable');
+  dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'partial',rows:[peer,{...peer,id:'width2',device_id:deviceB,peer_id:deviceA,value:'40'}]},{run_kind:'mesh_telemetry',run_id:dashID});
+  check(dashboard2.evidence().link_evaluations[0].state==='unknown','conflicting peer widths do not create a false warning or green');
   renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');

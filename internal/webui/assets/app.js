@@ -444,6 +444,7 @@ const dashboard2=createDashboard2({
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
+ expertRange:()=>history2Result,
  canEditManual:()=>!running&&!busy&&!startPending&&!monitorPending&&!monitorActive()&&!stopped&&!!token&&!manualPending,
  saveManual:async q=>{
   if(manualPending||busy||running||monitorActive()||stopped||!token)throw Error('Anwendung beschäftigt.');
