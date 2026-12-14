@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP5.1 – Endgeräte-Abfragekorrekturen
+
+- Vorprüfung und genaue Blockierungsgründe aus geschütztem Inventar/Identitätsevidenz statt Dashboard-Abhängigkeit, begrenzte Neubindung eines vorhandenen gepinnten IP-Endpunkts nur für den aktuellen Abruf. Kein Trust-Enrollment oder persistierte Bindungsänderung. Pseudonymisierter Anfrage-/Auswahl-Scope im Export; fehlende vs. mehrdeutige Assoziation und LAN-Anwendbarkeit getrennt. Native AP-Read-Abnahme offen.
+
 ## FMHC-17 CP5 – Endgeräte-Erkennung und Telemetrie
 
 - Separater manueller temporärer Master-Snapshot für Endgeräte, AP/Band-Zuordnung und gerichtete PHY-/Signal-Evidenz. Ausgewählte Assoziation über bereits gebundenen vertrauenswürdigen AP lesend prüfen, mit Zeit-/Operationsbudget und genau einem Peer-Aufruf. Ungeklärte Felder bleiben unbekannt; keine Pings, dauerhafte Client-Historisierung, Health-/Sollprofil- oder Recovery-Aktion. Native Feld-/Freshness-Qualifikation offen.

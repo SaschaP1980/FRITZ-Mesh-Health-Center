@@ -592,6 +592,13 @@ function clientAP(r){
 }
 function clientLabel(r){return (r.name||'Endgerät')+' · '+r.id.slice(-6)}
 function clientSelected(){return clientSnapshot?.rows?.find((r,i)=>String(i)===$('client-select').value)||null}
+function clientReadReady(r){return !!r?.query_ready&&['eligible_master','eligible_bound','eligible_fresh_pinned'].includes(r.readiness)}
+function clientSelectionProjection(r,master){
+ return r?{id:r.id,master_id:master,ap_id:r.ap_id||'',band:r.band,association_id:r.association_id||'',link_id:r.link_id||''}:null
+}
+function clientExportProjection(snap,row){
+ return {...snap,rows:snap.rows.map(({name,...r})=>r),view_selection:clientSelectionProjection(row,snap.master_id),coverage:'temporary_requested_snapshot_not_history'}
+}
 function clientClear(){
  clientSnapshot=null;clientChoice=null;clientRevision='';$('client-select').replaceChildren();$('client-detail').replaceChildren();$('client-status').textContent='Noch kein Endgeräteabruf.';
 }
@@ -600,12 +607,36 @@ function clientToggle(){
  if(clientSnapshot&&(!ready||meshView.revision!==clientRevision||monitorActive()||stopped))clientClear();
  const locked=running||busy||startPending||monitorPending||monitorActive()||clientPending||stopped||!token||!ready;
  $('client-refresh').disabled=locked;$('client-clear').disabled=clientPending||!clientSnapshot;$('client-export').disabled=locked||!clientSnapshot;
- $('client-select').disabled=locked||!clientSnapshot?.rows?.length;$('client-read').disabled=locked||!clientSelected()?.query_ready;
+ $('client-select').disabled=locked||!clientSnapshot?.rows?.length;$('client-read').disabled=locked||!clientReadReady(clientSelected());
 }
 const clientFieldLabels={cur_data_rate_tx:'Aktuelle PHY-Rate',cur_data_rate_rx:'Aktuelle PHY-Rate',max_data_rate_tx:'Maximale PHY-Rate',max_data_rate_rx:'Maximale PHY-Rate',tx_rcpi:'Empfangssignal',rx_rcpi:'Empfangssignal',tx_rsni:'Signal-Rausch-Abstand',rx_rsni:'Signal-Rausch-Abstand',channel:'Funkkanal',radio_width:'Radio-Kanalbreite (AP)',peer_channel_width:'Peer-Kanalbreite',peer_speed_raw:'TR-064 Speed (Rohwert)',peer_signal_strength_raw:'TR-064 SignalStrength (Rohwert)',supported_streams_tx:'Unterstützte Sendedatenströme',supported_streams_rx:'Unterstützte Empfangsdatenströme',interface_phy_modes:'WLAN-Modi der Schnittstelle',interface_security:'Verschlüsselung der Schnittstelle',client_interface_width:'Kanalbreite der Endgeräte-Schnittstelle',negotiated_standard:'Ausgehandelter WLAN-Standard',active_streams_tx:'Aktive Sendedatenströme',active_streams_rx:'Aktive Empfangsdatenströme','11k_friendly':'802.11k – Schnittstelleneigenschaft','11v_friendly':'802.11v – Schnittstelleneigenschaft',rrm_compliant:'RRM – Schnittstelleneigenschaft',stbc:'STBC',ldpc:'LDPC',pmf:'PMF',mu_mimo:'MU-MIMO',wds:'WDS',dualband:'Dualbandfähigkeit',wmm:'WMM',peer_encryption:'Peer-Verschlüsselung',peer_traffic_bytes:'Verkehrsbytes',peer_traffic_packets:'Verkehrspakete',retransmissions:'Wiederholungen',transmission_errors:'Übertragungsfehler'};
 const clientDirections={ap_to_client:'AP → Endgerät',client_to_ap:'Endgerät → AP',ap_interface:'AP-Schnittstelle',client_interface:'Endgerät-Schnittstelle',client_tx:'Endgerät TX',client_rx:'Endgerät RX'};
-const clientStates={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',conflicting:'Widersprüchlich',not_tested:'Nicht geprüft',observed:'Beobachtet',association_ambiguous:'Mehrdeutige Zuordnung',association_unqualified:'Zuordnung nicht belegt',interface_unqualified:'Schnittstelle nicht eindeutig'};
+const clientStates={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',conflicting:'Widersprüchlich',not_tested:'Nicht geprüft',observed:'Beobachtet',association_ambiguous:'Mehrdeutige Zuordnung',association_missing:'Keine verbundene Link-Instanz belegt',association_unqualified:'Zuordnung nicht belegt',interface_unqualified:'Schnittstelle nicht eindeutig'};
 const clientReadStates={not_requested:'Keine ergänzende TR-064-Abfrage',verified_read:'Ausgewählte Assoziation lesend geprüft',selection_changed_or_unqualified:'Auswahl hat sich geändert oder ist nicht eindeutig',ap_not_configured_or_bound:'AP nicht eindeutig mit gespeicherter Einrichtung verbunden',ap_identity_changed:'AP-Identität nicht bestätigt',ap_read_failed:'AP-Abruf fehlgeschlagen',no_eligible_service:'Keine eindeutig passende WLAN-Schnittstelle',ambiguous_service_match:'Mehrere passende WLAN-Schnittstellen',service_inspection_incomplete:'Dienstprüfung unvollständig',association_read_failed:'Assoziationsabfrage fehlgeschlagen',association_not_authenticated:'Assoziationsstatus nicht bestätigt',budget_exhausted:'Abfragebudget erreicht',blocked:'Authentifizierungs-/Vertrauensgrenze erreicht'};
+const clientRouteLabels={
+ eligible_master:'Vorprüfung bestanden · Mesh Master',
+ eligible_bound:'Vorprüfung bestanden · gespeicherte AP-Bindung',
+ eligible_fresh_pinned:'Vorprüfung bestanden · eindeutiger gespeicherter IP-Endpunkt mit Zertifikat-Pin',
+ not_applicable:'Nicht anwendbar (LAN/PLC)',
+ association_not_qualified:'WLAN-Assoziation nicht eindeutig qualifiziert',
+ ap_identity_store_blocked:'Geschützte Identitätsevidenz nicht lesbar oder blockiert',
+ ap_binding_master_mismatch:'Gespeicherte Bindung gehört zu anderem Mesh Master',
+ ap_binding_conflict:'Widersprüchliche gespeicherte AP-Identität',
+ ap_address_unqualified:'Aktuelle AP-Adresse/Identität nicht eindeutig belegt',
+ ap_address_changed:'Gespeicherte AP-Adresse stimmt nicht mit aktuellem Mesh überein',
+ ap_target_ambiguous:'Mehrere gespeicherte AP-Endpunkte passen',
+ ap_binding_missing:'Kein eindeutig passender gespeicherter AP-Endpunkt; Mesh-Einrichtung / vollständige Geräteerkennung prüfen',
+ ap_https_required:'Gespeicherter AP-Endpunkt verwendet kein HTTPS',
+ ap_trust_pending:'Manuelle Zertifikatsfreigabe des APs ausstehend',
+ ap_pin_missing:'Gespeicherter Zertifikat-Pin fehlt (automatische Vertrauenspolicy)',
+ ap_credentials_missing:'Konfigurierte AP-Zugangsdaten fehlen',
+ ap_unbound_requires_pin:'Keine gespeicherte AP-Bindung und kein bestehender Zertifikat-Pin'
+};
+function clientRouteText(state){return clientRouteLabels[state]||'Vorprüfung nicht verfügbar'}
+function clientMetricLabel(f,r){
+ if(r.medium!=='WLAN'&&/^(cur|max)_data_rate_/.test(f.field))return f.field.startsWith('cur')?'Aktuelle Linkrate':'Maximale Linkrate';
+ return clientFieldLabels[f.field]||f.field
+}
 function clientValue(f){
  if(!['reported','verified_read'].includes(f.state)||f.value==null||f.value==='')return '—';
  return f.unit==='kbit/s'?(Number(f.value)/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s':String(f.value)+(f.unit?' '+f.unit:'')
@@ -613,13 +644,15 @@ function clientValue(f){
 function clientDetail(){
  const root=$('client-detail');root.replaceChildren();const r=clientSelected();
  if(!r)return;
- root.append(node('h3',clientLabel(r)),node('p',clientAP(r)+' · '+r.medium+' · '+(r.band==='unknown'?'Band unklar':r.band.replace('.',','))+' · '+(clientStates[r.state]||r.state),'muted'));
+ root.append(node('h3',clientLabel(r)),node('p',clientAP(r)+' · '+r.medium+(r.medium==='WLAN'?' · '+(r.band==='unknown'?'Band unklar':r.band.replace('.',',')):'')+' · '+(clientStates[r.state]||r.state),'muted'));
+ root.append(node('p','TR-064: '+clientRouteText(r.readiness)+(clientReadReady(r)?' · tatsächlicher Abruf noch nicht garantiert.':''),'muted'));
  const primary=['cur_data_rate_tx','cur_data_rate_rx','max_data_rate_tx','max_data_rate_rx','tx_rcpi','rx_rcpi','tx_rsni','rx_rsni','channel','radio_width','peer_channel_width'];
  const fs=Array.isArray(r.fields)?r.fields:[],facts=fs.filter(f=>primary.includes(f.field));
- root.append(table(['Kennzahl','Richtung / Scope','Wert','Evidenz'],facts.map(f=>[clientFieldLabels[f.field]||f.field,clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state])));
- root.append(node('p','PHY-Bruttoraten sind kein Nutzdatendurchsatz. Empfangswerte gelten am jeweiligen Richtungsempfänger. Fehlende Werte sind keine Nullwerte.','muted'));
+ if(!fs.length){root.append(node('p','Keine qualifizierte Verbindungstelemetrie vorhanden. Kein Offline-Nachweis.','muted'));return}
+ root.append(table(['Kennzahl','Richtung / Scope','Wert','Evidenz'],facts.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state])));
+ root.append(node('p',(r.medium==='WLAN'?'PHY-Bruttoraten sind kein Nutzdatendurchsatz. Empfangswerte gelten am jeweiligen Richtungsempfänger.':'Linkraten sind kein Nutzdatendurchsatz. WLAN-Werte sind nicht anwendbar.')+' Fehlende Werte sind keine Nullwerte.','muted'));
  const extra=node('details'),body=node('div',undefined,'body');extra.append(node('summary','Technische Eigenschaften und vollständige Quellen-Evidenz'));
- body.append(table(['Feld','Richtung / Scope','Wert','Status','Quelle','Abruf (UTC)','Grenze'],fs.map(f=>[clientFieldLabels[f.field]||f.field,clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state,f.source,f.acquired_at,f.limit])));extra.append(body);root.append(extra);
+ body.append(table(['Feld','Richtung / Scope','Wert','Status','Quelle','Abruf (UTC)','Grenze'],fs.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state,f.source,f.acquired_at,f.limit])));extra.append(body);root.append(extra);
 }
 function clientRender(v,rev,choice=null){
  if(v?.schema_version!==1||v.state!=='ready'||!Array.isArray(v.rows)||v.rows.length>512||!v.master_id||!v.acquired_at)throw Error('Keine gültige Endgeräteprojektion.');
@@ -629,17 +662,17 @@ function clientRender(v,rev,choice=null){
  const order=v.rows.map((r,i)=>({r,i})).sort((a,b)=>clientAP(a.r).localeCompare(clientAP(b.r),'de')||({'2.4 GHz':0,'5 GHz':1,'6 GHz':2}[a.r.band]??3)-({'2.4 GHz':0,'5 GHz':1,'6 GHz':2}[b.r.band]??3)||clientLabel(a.r).localeCompare(clientLabel(b.r),'de')||a.i-b.i);
  let selected='';
  for(const {r,i} of order){
-  const o=node('option',clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band.replace('.',','))+' · '+clientLabel(r));o.value=String(i);s.append(o);
+  const o=node('option',clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band.replace('.',','))+' · '+clientLabel(r)+(clientReadReady(r)?' · TR-064 bereit (Vorprüfung)':''));o.value=String(i);s.append(o);
   if(choice&&r.id===choice.id&&r.ap_id===choice.ap_id&&r.band===choice.band&&r.association_id===choice.association_id&&v.rows.filter(x=>x.id===r.id).length===1)selected=String(i)
  }
  s.value=selected;
- $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||'Zusatzabfrage nicht eindeutig')+' · '+v.operations+' Zusatzoperationen. Kein Live- oder Offline-Nachweis.';
+ $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Kein Live- oder Offline-Nachweis.';
  clientDetail();clientToggle();
 }
 async function clientLoad(selected){
  if(clientPending||running||busy||startPending||monitorPending||monitorActive()||stopped||!token||typeof managedActive!=='function'||!managedActive())return;
  const r=clientSelected();
- if(selected&&!r?.query_ready)return;
+ if(selected&&!clientReadReady(r))return;
  const choice=selected?{id:r.id,master_id:clientSnapshot.master_id,ap_id:r.ap_id,band:r.band,association_id:r.association_id}:null;
  if(!confirm(selected?'Für dieses Endgerät die vorhandene WLAN-Schnittstelle des APs lesend abfragen? Kein Ping.':'Endgeräte vom gespeicherten Mesh Master lesend abrufen? Kein Ping, keine automatische Überwachung.'))return;
  const rev=meshView.revision,at=++epoch;
@@ -659,7 +692,7 @@ $('client-export').onclick=()=>{
  if(!clientSnapshot||$('client-export').disabled)return;
  // Explicitly omit local display names. Server projection has no raw
  // addresses, MACs, endpoints, credentials or opaque manufacturer objects.
- const v={...clientSnapshot,rows:clientSnapshot.rows.map(({name,...r})=>r),coverage:'temporary_requested_snapshot_not_history'};
+ const v=clientExportProjection(clientSnapshot,clientSelected());
  const blob=new Blob([JSON.stringify(v,null,2)],{type:'application/json'});
  if(blob.size>8*1024*1024){$('client-status').textContent='Exportgrenze erreicht; keine unvollständige Datei erzeugt.';return}
  const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='fmhc-client-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);

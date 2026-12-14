@@ -62,7 +62,7 @@ type Config struct {
 	PeerTargets         []Target                   `json:"-"`
 	CollectClients      bool                       `json:"-"`
 	ClientSelection     *discovery.ClientSelection `json:"-"`
-	ClientTargets       []Target                   `json:"-"`
+	ClientPlan          *ClientAPPlan              `json:"-"`
 	AuthOnly            bool                       `json:"auth_only,omitempty"`
 	LatencyOnly         bool                       `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
@@ -129,14 +129,33 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
-	if cfg.CollectClients || cfg.ClientSelection != nil || len(cfg.ClientTargets) != 0 {
-		if !cfg.MeshOnly || !cfg.CollectClients || cfg.CollectPeers || len(cfg.PeerTargets) != 0 || len(cfg.ClientTargets) > 1 ||
-			(cfg.ClientSelection == nil && len(cfg.ClientTargets) != 0) || (cfg.ClientSelection != nil && !cfg.ClientSelection.Valid()) {
+	if cfg.CollectClients || cfg.ClientSelection != nil || cfg.ClientPlan != nil {
+		if !cfg.MeshOnly || !cfg.CollectClients || cfg.CollectPeers || len(cfg.PeerTargets) != 0 || (cfg.ClientSelection != nil && !cfg.ClientSelection.Valid()) {
 			return errors.New("client_scope_invalid")
 		}
-		for _, t := range cfg.ClientTargets {
-			if t.Endpoint == cfg.Targets[0].Endpoint || t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+		if cfg.ClientPlan != nil {
+			if len(cfg.ClientPlan.Targets) > 15 {
 				return errors.New("client_scope_invalid")
+			}
+			seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
+			for _, t := range cfg.ClientPlan.Targets {
+				key := strings.ToLower(t.Endpoint)
+				if key == "" || seen[key] || len(key) > 256 || t.Preparation != nil {
+					return errors.New("client_scope_invalid")
+				}
+				seen[key] = true
+				switch t.Gate {
+				case "eligible":
+					if !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+						return errors.New("client_scope_invalid")
+					}
+				case "ap_https_required", "ap_trust_pending", "ap_pin_missing", "ap_credentials_missing":
+					if t.Username != "" || t.Password != "" || t.Fingerprint != "" {
+						return errors.New("client_scope_invalid")
+					}
+				default:
+					return errors.New("client_scope_invalid")
+				}
 			}
 		}
 	}
@@ -231,10 +250,12 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			cfg.Targets[i].Username = ""
 			cfg.Targets[i].Fingerprint = ""
 		}
-		for i := range cfg.ClientTargets {
-			cfg.ClientTargets[i].Username = ""
-			cfg.ClientTargets[i].Password = ""
-			cfg.ClientTargets[i].Fingerprint = ""
+		if cfg.ClientPlan != nil {
+			for i := range cfg.ClientPlan.Targets {
+				cfg.ClientPlan.Targets[i].Username = ""
+				cfg.ClientPlan.Targets[i].Password = ""
+				cfg.ClientPlan.Targets[i].Fingerprint = ""
+			}
 		}
 		for i := range cfg.PeerTargets {
 			cfg.PeerTargets[i].Password = ""
@@ -258,7 +279,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientTargets)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

@@ -43,24 +43,7 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg.CollectClients, cfg.ClientSelection = true, req.Selection
-	// Only an existing binding may supply a supplemental AP target. The
-	// engine rechecks address/model/identity on the new master snapshot.
-	if req.Selection != nil && req.Selection.APID != req.Selection.MasterID {
-		v := s.aliasViewLocked()
-		if v.MasterID == req.Selection.MasterID && v.ProfileRevision == p.Revision {
-			for i, d := range p.Devices {
-				if i == 0 || v.Bindings[d.ID] != req.Selection.APID || !strings.HasPrefix(d.Endpoint, "https://") ||
-					d.origin() == "pending_manual" || (p.policy() == "automatic" && d.Fingerprint == "") {
-					continue
-				}
-				c := p.credentials(d)
-				if d.Mode != "none" && !c.configured() {
-					continue
-				}
-				cfg.ClientTargets = append(cfg.ClientTargets, app.Target{Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Username: c.Username, Password: c.Password})
-			}
-		}
-	}
+	cfg.ClientPlan = s.clientPlanLocked(p)
 	if app.ValidateConfig(cfg) != nil {
 		s.mu.Unlock()
 		http.Error(w, "client_scope_invalid", 400)
@@ -90,4 +73,61 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, result.Clients)
+}
+
+// Plan from the protected inventory and identity evidence, not the dashboard
+// presentation (which depends on history and may not contain bindings).
+// No write, enrollment, discovery of new endpoints, or network access here.
+func (s *Server) clientPlanLocked(p managedProfile) *app.ClientAPPlan {
+	plan := &app.ClientAPPlan{State: "no_cache", Models: map[string]string{}, Conflicts: map[string]bool{}}
+	cache := s.aliasCache
+	if s.aliasState == "blocked" {
+		plan.State = "identity_store_blocked"
+		return plan
+	}
+	if s.aliasState != "ready" {
+		var err error
+		cache, err = loadAliasCache(s.aliasCacheStore())
+		if err != nil {
+			plan.State = "identity_store_blocked"
+			return plan
+		}
+	}
+	if cache.Version != 0 && !validAliasCache(cache) {
+		plan.State = "identity_store_blocked"
+		return plan
+	}
+	current := cache.Version == 1 && cache.ProfileRevision == p.Revision
+	if current {
+		plan.State, plan.MasterID = "current_cache", cache.MasterID
+		for id, d := range cache.Devices {
+			plan.Models[id], plan.Conflicts[id] = d.Model, d.Invalid
+		}
+	} else if cache.Version != 0 {
+		plan.State = "stale_cache"
+	}
+	for i, d := range p.Devices {
+		if i == 0 {
+			continue
+		}
+		t := app.ClientAPTarget{Target: app.Target{Endpoint: d.Endpoint}, Gate: "eligible"}
+		if current {
+			t.BoundID = cache.Bindings[d.ID]
+		}
+		c := p.credentials(d)
+		switch {
+		case !strings.HasPrefix(d.Endpoint, "https://"):
+			t.Gate = "ap_https_required"
+		case d.origin() == "pending_manual":
+			t.Gate = "ap_trust_pending"
+		case p.policy() == "automatic" && d.Fingerprint == "":
+			t.Gate = "ap_pin_missing"
+		case d.Mode != "none" && !c.configured():
+			t.Gate = "ap_credentials_missing"
+		default:
+			t.Username, t.Password, t.Fingerprint = c.Username, c.Password, d.Fingerprint
+		}
+		plan.Targets = append(plan.Targets, t)
+	}
+	return plan
 }

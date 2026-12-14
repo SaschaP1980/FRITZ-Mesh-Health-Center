@@ -77,3 +77,41 @@ func TestClientReadHTTPGatesAndIsolation(t *testing.T) {
 		t.Fatal("incorrect transient projection")
 	}
 }
+
+func TestClientPlanIndependentOfDashboardAndTrustGates(t *testing.T) {
+	m, a := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24)
+	rev, masterTarget, apTarget := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
+	p := managedProfile{Version: 2, Revision: rev, Common: credentialPair{Username: "fixture", Password: "fixture-secret"},
+		Devices: []managedDevice{{ID: masterTarget, Endpoint: "https://10.123.0.1:49443"}, {ID: apTarget, Endpoint: "https://10.123.0.2:49443", Mode: "shared", Fingerprint: strings.Repeat("a", 64)}}}
+	s := &Server{aliasState: "ready", aliasCache: aliasCache{Version: 1, MasterID: m, ProfileRevision: rev, RunID: strings.Repeat("4", 32), ObservedAt: time.Now().UTC(),
+		Devices: map[string]cachedIdentity{}, Bindings: map[string]string{masterTarget: m, apTarget: a}}}
+	// The dashboard is intentionally absent: CP5 used aliasViewLocked,
+	// which dropped these existing bindings in that situation.
+	if s.aliasViewLocked().Bindings != nil {
+		t.Fatal("fixture unexpectedly has dashboard bindings")
+	}
+	plan := s.clientPlanLocked(p)
+	if plan.State != "current_cache" || plan.MasterID != m || len(plan.Targets) != 1 || plan.Targets[0].BoundID != a || plan.Targets[0].Gate != "eligible" {
+		t.Fatal("protected binding lost without dashboard")
+	}
+	p.Revision = strings.Repeat("5", 32)
+	plan = s.clientPlanLocked(p)
+	if plan.State != "stale_cache" || plan.MasterID != "" || plan.Targets[0].BoundID != "" {
+		t.Fatal("stale binding used")
+	}
+	p.Devices[1].TrustOrigin = "pending_manual"
+	plan = s.clientPlanLocked(p)
+	if plan.Targets[0].Gate != "ap_trust_pending" || plan.Targets[0].Password != "" || plan.Targets[0].Fingerprint != "" {
+		t.Fatal("pending trust route exposed credentials")
+	}
+	p.Devices[1].TrustOrigin = ""
+	p.Common = credentialPair{}
+	plan = s.clientPlanLocked(p)
+	if plan.Targets[0].Gate != "ap_credentials_missing" {
+		t.Fatal("missing credential reason lost")
+	}
+	s.aliasState = "blocked"
+	if plan := s.clientPlanLocked(p); plan.State != "identity_store_blocked" || len(plan.Targets) != 0 {
+		t.Fatal("corrupt identity store bypassed")
+	}
+}

@@ -12,10 +12,17 @@ import (
 
 // One selected client, at most one previously approved infrastructure target.
 // No network traffic is sent to the client address itself.
-func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, targets []Target) {
+func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, plan *ClientAPPlan) {
+	snap.SelectedScope = &selection
 	row := snap.Selected(selection)
 	if row == nil {
 		snap.SelectedState = "selection_changed_or_unqualified"
+		return
+	}
+	target, route := resolveClientAP(snap, row, mesh, plan)
+	snap.SelectedRoute = route
+	if !clientRouteEligible(route) {
+		snap.SelectedState = route
 		return
 	}
 	deadline := time.Now().Add(collectorExtraBudget)
@@ -27,7 +34,7 @@ func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.C
 	b := &collectorBudget{state: "complete"}
 	defer func() {
 		snap.Operations = b.ops
-		if ctx.Err() != nil && b.state != "blocked" {
+		if (ctx.Err() != nil || b.state == "budget_exhausted") && b.state != "blocked" {
 			snap.SelectedState = "budget_exhausted"
 		}
 		if b.state == "blocked" {
@@ -37,15 +44,15 @@ func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.C
 	snap.SelectedState = "no_eligible_service"
 	c, d := master, desc
 	if selection.APID != snap.MasterID {
-		if len(targets) != 1 {
-			snap.SelectedState = "ap_not_configured_or_bound"
+		if target == nil {
+			snap.SelectedState = "ap_binding_missing"
 			return
 		}
 		if !b.take(ctx) {
 			return
 		}
 		var err error
-		c, err = e.connect(ctx, targets[0])
+		c, err = e.connect(ctx, *target)
 		if err != nil {
 			b.record(err)
 			snap.SelectedState = "ap_read_failed"

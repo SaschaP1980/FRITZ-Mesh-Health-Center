@@ -12,14 +12,17 @@ import (
 // ClientSnapshot is a transient, explicitly requested local view. It is not
 // part of Mesh, report.Report, either history store, or infrastructure health.
 type ClientSnapshot struct {
-	SchemaVersion int         `json:"schema_version"`
-	State         string      `json:"state"`
-	MasterID      string      `json:"master_id"`
-	Schema        string      `json:"mesh_schema"`
-	AcquiredAt    time.Time   `json:"acquired_at"`
-	Rows          []ClientRow `json:"rows"`
-	SelectedState string      `json:"selected_state"`
-	Operations    int         `json:"operations"`
+	SchemaVersion int              `json:"schema_version"`
+	State         string           `json:"state"`
+	MasterID      string           `json:"master_id"`
+	Schema        string           `json:"mesh_schema"`
+	AcquiredAt    time.Time        `json:"acquired_at"`
+	Rows          []ClientRow      `json:"rows"`
+	SelectedState string           `json:"selected_state"`
+	Operations    int              `json:"operations"`
+	SelectedScope *ClientSelection `json:"selected_scope,omitempty"`
+	SelectedRoute string           `json:"selected_route,omitempty"`
+	BindingState  string           `json:"binding_state,omitempty"`
 }
 
 type ClientRow struct {
@@ -35,6 +38,7 @@ type ClientRow struct {
 	State         string        `json:"state"`
 	Fields        []ClientField `json:"fields"`
 	QueryReady    bool          `json:"query_ready"`
+	Readiness     string        `json:"readiness,omitempty"`
 	Query         ClientQuery   `json:"-"`
 }
 
@@ -350,16 +354,25 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				}
 				r.field(f, value, unit, direction, state, "mesh_json", limit, at)
 			}
-			for _, f := range []string{"peer_channel_width", "peer_speed_raw", "peer_signal_strength_raw", "negotiated_standard", "active_streams_tx", "active_streams_rx", "wds", "stbc", "ldpc", "pmf", "mu_mimo", "dualband", "wmm", "peer_encryption", "peer_traffic_bytes", "peer_traffic_packets", "retransmissions", "transmission_errors"} {
+			if l.Type == "WLAN" {
+				for _, f := range []string{"peer_channel_width", "peer_speed_raw", "peer_signal_strength_raw", "negotiated_standard", "active_streams_tx", "active_streams_rx", "wds", "stbc", "ldpc", "pmf", "mu_mimo", "dualband", "wmm", "peer_encryption", "retransmissions"} {
+					r.field(f, "", "", "", "not_tested", "capability_pending", "source_or_semantics_not_qualified", at)
+				}
+			}
+			for _, f := range []string{"peer_traffic_bytes", "peer_traffic_packets", "transmission_errors"} {
 				r.field(f, "", "", "", "not_tested", "capability_pending", "source_or_semantics_not_qualified", at)
 			}
 			rows = append(rows, r)
 		}
 		if len(rows) == 0 {
-			rows = append(rows, ClientRow{ID: id, Name: name, Medium: "unknown", Band: "unknown", State: "association_unqualified", Fields: []ClientField{}})
+			state := "association_unqualified"
+			if associationCount == 0 {
+				state = "association_missing"
+			}
+			rows = append(rows, ClientRow{ID: id, Name: name, Medium: "unknown", Band: "unknown", State: state, Fields: []ClientField{}})
 		}
 		for i := range rows {
-			if len(rows) != 1 || associationCount != 1 || !unique {
+			if len(rows) != 1 || associationCount > 1 || !unique {
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
