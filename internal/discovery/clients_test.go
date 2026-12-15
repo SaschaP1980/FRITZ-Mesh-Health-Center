@@ -141,3 +141,11 @@ func TestClientMissingAssociationAndLANApplicability(t *testing.T) {
 		}
 	}
 }
+
+func TestCP52AssociationReasonEvidence(t *testing.T) {
+	s := parseClientFixture(t, strings.Replace(clientFixture, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1))
+	b, err := json.Marshal(s.Rows[0])
+	if err != nil || s.Rows[0].QueryReady || !strings.Contains(string(b), "mlo_scope_unqualified") {
+		t.Fatal("CP5.2: blocked association lacks concrete safe reason")
+	}
+}

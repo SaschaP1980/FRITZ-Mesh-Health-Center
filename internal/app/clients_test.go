@@ -88,6 +88,24 @@ func TestSelectedClientAssociationGate(t *testing.T) {
 			if result.Clients == nil || result.Clients.SelectedState != tc.state || m.peerCalls != tc.calls || result.Clients.Operations > collectorMaxOps || result.Collector != nil {
 				t.Fatalf("selected client scope failed: calls=%d state=%v", m.peerCalls, result.Clients)
 			}
+			b, err := json.Marshal(result.Clients)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "terminal auth" && (!strings.Contains(string(b), "auth_digest_rejected") || !strings.Contains(string(b), "association_read")) {
+				t.Fatal("CP5.2: terminal error loses safe stage and cause")
+			}
+			if tc.name == "verified" {
+				verified := 0
+				for _, f := range result.Clients.Rows[0].Fields {
+					if f.State == "verified_read" {
+						verified++
+					}
+				}
+				if verified != 3 || result.Clients.Operations != 3 {
+					t.Fatal("CP5.2: successful master read parity lost")
+				}
+			}
 		})
 	}
 }
