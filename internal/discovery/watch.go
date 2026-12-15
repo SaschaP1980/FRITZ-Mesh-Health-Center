@@ -54,12 +54,13 @@ type WatchSnapshot struct {
 }
 
 type WatchObservation struct {
-	ClientID string        `json:"client_id"`
-	State    string        `json:"state"`
-	APID     string        `json:"ap_id,omitempty"`
-	Medium   string        `json:"medium,omitempty"`
-	Band     string        `json:"band,omitempty"`
-	Fields   []ClientField `json:"fields,omitempty"`
+	ClientID      string        `json:"client_id"`
+	State         string        `json:"state"`
+	APID          string        `json:"ap_id,omitempty"`
+	Medium        string        `json:"medium,omitempty"`
+	Band          string        `json:"band,omitempty"`
+	AssociationID string        `json:"-"`
+	Fields        []ClientField `json:"fields,omitempty"`
 }
 
 // ParseWatchedClients uses only the existing authenticated master acquisition.
@@ -92,6 +93,7 @@ func ParseWatchedClients(data, key []byte, mesh Mesh, master string, at time.Tim
 				continue
 			}
 			row.State, row.APID, row.Medium, row.Band = "observed", r.APID, r.Medium, r.Band
+			row.AssociationID = r.AssociationID
 			for _, f := range r.Fields {
 				if f.State != "reported" || f.Source != "mesh_json" || f.Value == "" {
 					continue

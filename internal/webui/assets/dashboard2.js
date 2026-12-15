@@ -54,6 +54,7 @@ function createDashboard2(ui){
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',unsupported:'Nicht unterstützt',inaccessible:'Nicht zugänglich',error:'Fehler'};
  let p=null,h=null,c=null,aliasKey='',scope='',selection=null,group='',metric='',zoom=1,window='24h',range=null,rangeMessage='',generation=0,renderKey='',focusTargets=new Map();
  let manual=null,identity=null,context=null,exportReady=false,editorKey='';
+ let reconnectPending=false,reconnectMessage=null;
  let watched=null,showClients=true,batchDepth=0,drawPending=false,autoZoom=true,graphSize=null;
  function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth&&drawPending){drawPending=false;draw()}}}
  function isCurrent(){
@@ -442,8 +443,28 @@ function createDashboard2(ui){
   n.setAttribute('title','Erste belegte Abweichung: '+dateText(d.since)+' · Letzter belegter Abruf: '+dateText(d.through));
   return n;
  }
+ function reconnectControl(root,e){
+  const v=e.row.reconnect||{},head=element('div',undefined,'mesh2-client-heading');
+  const reasons={monitor_inactive:'Monitoring starten.',busy:'Warten auf das Ende des aktuellen Vorgangs.',wlan_required:'Nur aktuell beobachtete WLAN-Endgeräte.',snapshot_stale:'Neuen Monitoringzyklus abwarten.',association_unqualified:'WLAN-Zuordnung nicht eindeutig.',audit_unavailable:'Geschütztes Aktionsprotokoll nicht verfügbar.',previous_outcome_uncertain:'Vorheriger Versuch ungeklärt – keine weitere Aktion zulässig.',cooldown:'Fünf Minuten Sicherheitsabstand nach dem letzten Versuch.'};
+  const stages={queued:'Angefordert',preflight:'Sicherheitsprüfung',verifying:'Prüfung der Wiederverbindung',reserved:'Versuch reserviert, Ergebnis ungeklärt',verified:'Trennung und Wiederverbindung nachgewiesen',uncertain:'Ergebnis ungeklärt – weitere Versuche gesperrt',preflight_blocked:'Vorprüfung abgebrochen, keine bestätigte Ausführung',cancelled:'Vor Ausführung abgebrochen'};
+  const eligible=()=>!reconnectPending&&watched?.active&&isCurrent()&&e.observation?.medium==='WLAN'&&e.row.run_id===p.snapshot_run_id&&v.allowed===true&&typeof ui.requestReconnect==='function';
+  const action=button('Reconnect',async()=>{
+   if(!eligible()||selection?.type!=='client'||selection.id!==e.id)return;
+   const scope={confirmed:true,risk_acknowledged:true,revision:watched.revision,run_id:e.row.run_id,identity:{master_id:e.profile.master_id,client_id:e.profile.client_id}};
+   if(!confirm(['WLAN-Reconnect: '+clientName(e),'Aktueller AP: '+dname(e.observation.ap_id),'Aktuelles Band: '+clientBand(e),'Soll-Band: '+(arr(e.profile.bands).join(' / ')||'Keine Vorgabe'),'Genau einen Trennversuch auslösen? Die Verbindung kann ausfallen; ein erneuter Verbindungsaufbau, anderes Band oder anderer AP ist nicht garantiert. Geräteeinstellungen könnten betroffen sein; kein automatischer Rollback. Nur bei gesichertem unabhängigem LAN-Zugang und akzeptiertem Restrisiko fortfahren.'].join('\n\n')))return;
+   reconnectPending=true;reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage wird gesendet …'};draw(true);
+   try{await ui.requestReconnect(scope);reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage angenommen – noch kein Reconnect-Nachweis.'}}
+   catch{reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage nicht bestätigt. Status abwarten, nicht blind wiederholen.'}}
+   finally{reconnectPending=false;draw(true)}
+  },'client-reconnect');
+  action.disabled=!eligible();head.append(element('h3',clientName(e)),action);root.append(head);
+  if(action.disabled)root.append(element('p',reasons[v.reason]||'Reconnect nur bei aktueller, qualifizierter WLAN-Beobachtung verfügbar.','mesh2-note'));
+  if(v.stage)root.append(element('p','Reconnect: '+(stages[v.stage]||v.stage),'mesh2-note'));
+  if(v.result){const r=v.result;root.append(element('p','Ergebnis: '+r.state+' · Versuch: '+(r.attempted?'ja':'nein')+' · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt')+' · Einstellungen: '+(r.settings_unchanged?'stichprobenartig unverändert':'nicht bestätigt')+(r.after_band?' · Band danach: '+r.after_band:'')+(v.band_match?' · Band-Soll: '+v.band_match:'')+(v.ap_match?' · AP-Soll: '+v.ap_match:''),'mesh2-note'))}
+  if(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id&&!v.stage)root.append(element('p',reconnectMessage.text,'mesh2-note'));
+ }
  function clientDetail(root,e){
-  root.append(button('Mesh',backMesh,'back-mesh'),element('h3',clientName(e)),pill(clientTag(e)));
+  root.append(button('Mesh',backMesh,'back-mesh'));reconnectControl(root,e);root.append(pill(clientTag(e)));
   const o=e.observation,profile=e.profile;
   const aggregate=clientTag(e)[0]==='alert'?'requirement_deviation':clientTag(e)[0]==='watch'?'preference_deviation':'unknown';
   if(['requirement_deviation','preference_deviation'].includes(aggregate)){

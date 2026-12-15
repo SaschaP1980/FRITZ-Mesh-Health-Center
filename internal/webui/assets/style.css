@@ -69,3 +69,5 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 .mesh2-svg{min-width:0;margin-inline:auto}#mesh2-refresh-status:empty{display:none}
 
 .mesh2-band-coverage,.mesh2-band-finding{display:block;font-size:11px;overflow-wrap:anywhere;line-height:1.35}.mesh2-band-finding{padding:3px 5px;border-radius:4px;background:var(--mesh-bg);color:var(--mesh-color)}.mesh2-check-reason{display:block;max-width:230px;font-size:11px;color:var(--muted);margin-top:3px}
+
+.mesh2-client-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.mesh2-client-heading h3{margin:0}.mesh2-client-heading button{flex:none}

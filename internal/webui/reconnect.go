@@ -1,0 +1,298 @@
+package webui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
+)
+
+const reconnectCooldown = 5 * time.Minute
+const reconnectAuditLimit = 128
+
+type reconnectJob struct {
+	ID        string
+	Session   string
+	Revision  string
+	Run       string
+	Profile   watchProfile
+	Selection discovery.ClientSelection
+	Managed   string
+}
+
+type reconnectEntry struct {
+	ID       string                  `json:"id"`
+	Identity discovery.WatchIdentity `json:"identity"`
+	Target   string                  `json:"target"`
+	At       time.Time               `json:"at"`
+	State    string                  `json:"state"`
+	Result   app.ReconnectResult     `json:"result"`
+}
+
+type reconnectBook struct {
+	Version int              `json:"version"`
+	Entries []reconnectEntry `json:"entries"`
+}
+
+type reconnectView struct {
+	Identity discovery.WatchIdentity `json:"-"`
+	Allowed  bool                    `json:"allowed"`
+	Reason   string                  `json:"reason,omitempty"`
+	Stage    string                  `json:"stage,omitempty"`
+	Result   *app.ReconnectResult    `json:"result,omitempty"`
+	Band     string                  `json:"band_match,omitempty"`
+	AP       string                  `json:"ap_match,omitempty"`
+	At       time.Time               `json:"at,omitempty"`
+}
+
+func (s *Server) reconnectStore() *profileStore {
+	if s.profile == nil || !s.profile.available() {
+		return nil
+	}
+	return &profileStore{path: filepath.Join(filepath.Dir(s.profile.path), "client-reconnect-v1"+s.profile.protector.Info().Extension), protector: s.profile.protector}
+}
+
+func loadReconnect(store *profileStore) (reconnectBook, error) {
+	if store == nil {
+		return reconnectBook{}, errors.New("unavailable")
+	}
+	info, err := os.Lstat(store.path)
+	if os.IsNotExist(err) {
+		return reconnectBook{Version: 1, Entries: []reconnectEntry{}}, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return reconnectBook{}, errors.New("invalid")
+	}
+	raw, err := store.readProtected()
+	if err != nil {
+		return reconnectBook{}, err
+	}
+	defer clear(raw)
+	var b reconnectBook
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&b) != nil || d.Decode(new(any)) != io.EOF || b.Version != 1 || len(b.Entries) > reconnectAuditLimit {
+		return reconnectBook{}, errors.New("invalid")
+	}
+	ids := map[string]bool{}
+	for _, e := range b.Entries {
+		if !managedIDValid(e.ID) || ids[e.ID] || !managedIDValid(e.Target) || !e.Identity.Valid() || e.At.IsZero() ||
+			(e.State != "reserved" && e.State != "verified" && e.State != "uncertain") {
+			return reconnectBook{}, errors.New("invalid")
+		}
+		ids[e.ID] = true
+	}
+	return b, nil
+}
+
+func (s *Server) initReconnectLocked() {
+	b, err := loadReconnect(s.reconnectStore())
+	s.reconnectBook, s.reconnectBlocked = b, err != nil
+}
+
+func (s *Server) saveReconnectLocked(b reconnectBook) bool {
+	raw, err := json.Marshal(b)
+	store := s.reconnectStore()
+	if err != nil || store == nil || store.writeProtected(raw) != nil {
+		s.reconnectBlocked = true
+		return false
+	}
+	readback, err := loadReconnect(store)
+	if err != nil || !reflect.DeepEqual(b, readback) {
+		s.reconnectBlocked = true
+		return false
+	}
+	s.reconnectBook = readback
+	return true
+}
+
+func (s *Server) reconnectAuditReasonLocked(now time.Time) string {
+	if s.reconnectBlocked || s.reconnectBook.Version != 1 || !s.historyReadyLocked() {
+		return "audit_unavailable"
+	}
+	for _, e := range s.reconnectBook.Entries {
+		if e.State != "verified" {
+			return "previous_outcome_uncertain"
+		}
+		if now.Sub(e.At) < reconnectCooldown {
+			return "cooldown"
+		}
+	}
+	return ""
+}
+
+func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
+	v := reconnectView{}
+	for i := len(s.reconnectBook.Entries) - 1; i >= 0; i-- {
+		e := s.reconnectBook.Entries[i]
+		if e.Identity == row.Profile.WatchIdentity && e.Target == row.Profile.TargetID {
+			r := e.Result
+			v.Stage, v.Result, v.At = e.State, &r, e.At
+			break
+		}
+	}
+	if s.reconnectLast.Identity == row.Profile.WatchIdentity {
+		v = s.reconnectLast
+	}
+	now := time.Now().UTC()
+	o := row.Observation
+	m := s.monitor.status
+	switch {
+	case s.stopping || !m.Active:
+		v.Reason = "monitor_inactive"
+	case s.reconnectPending != nil || s.reconnectActive != nil || m.Phase != "waiting" || s.state.Running:
+		v.Reason = "busy"
+	case o == nil || row.AcquiredAt == nil || o.State != "observed" || o.Medium != "WLAN":
+		v.Reason = "wlan_required"
+	case row.RunID == "" || row.RunID != m.LastRunID || now.Before(*row.AcquiredAt) || now.Sub(*row.AcquiredAt) > time.Duration(m.IntervalSeconds+75)*time.Second:
+		v.Reason = "snapshot_stale"
+	default:
+		sel := discovery.ClientSelection{ID: row.Profile.ClientID, MasterID: row.Profile.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}
+		if !sel.Valid() {
+			v.Reason = "association_unqualified"
+		} else {
+			v.Reason = s.reconnectAuditReasonLocked(now)
+		}
+	}
+	v.Allowed = v.Reason == ""
+	return v
+}
+
+func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool                    `json:"confirmed"`
+		Risk      bool                    `json:"risk_acknowledged"`
+		Revision  string                  `json:"revision"`
+		RunID     string                  `json:"run_id"`
+		Identity  discovery.WatchIdentity `json:"identity"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed || !req.Risk || !managedIDValid(req.Revision) || !managedIDValid(req.RunID) || !req.Identity.Valid() {
+		http.Error(w, "reconnect_invalid", 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watchState != "ready" || s.watchBook.Revision != req.Revision || s.monitor.wake == nil {
+		http.Error(w, "reconnect_stale", 409)
+		return
+	}
+	for _, row := range s.watchViewLocked().Rows {
+		if row.Profile.WatchIdentity != req.Identity || row.RunID != req.RunID || !row.Reconnect.Allowed {
+			continue
+		}
+		p, err := loadManaged(s.managedStore())
+		if err != nil || len(p.Devices) == 0 || p.Revision != s.monitor.status.ProfileRevision || p.Devices[0].ID != row.Profile.TargetID {
+			break
+		}
+		id, err := newManagedID()
+		if err != nil {
+			break
+		}
+		o := row.Observation
+		s.reconnectPending = &reconnectJob{ID: id, Session: s.monitor.status.SessionID, Revision: req.Revision, Run: req.RunID, Profile: row.Profile,
+			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision}
+		s.reconnectLast = reconnectView{Identity: req.Identity, Stage: "queued", At: time.Now().UTC()}
+		s.monitor.status.Phase, s.monitor.status.NextAt = "reconnect_queued", nil
+		select {
+		case s.monitor.wake <- struct{}{}:
+		default:
+		}
+		writeJSON(w, map[string]bool{"accepted": true})
+		return
+	}
+	http.Error(w, "reconnect_not_eligible", 409)
+}
+
+func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
+	s.mu.Lock()
+	defer func() {
+		s.reconnectActive = nil
+		s.mu.Unlock()
+	}()
+	p, err := loadManaged(s.managedStore())
+	if err != nil || len(p.Devices) == 0 || p.Revision != job.Managed || p.Devices[0].ID != job.Profile.TargetID || p.Devices[0].origin() == "pending_manual" || (p.policy() == "automatic" && p.Devices[0].Fingerprint == "") || ctx.Err() != nil {
+		s.reconnectLast.Stage = "preflight_blocked"
+		return
+	}
+	cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: p.Revision, Kind: "telemetry"})
+	if err != nil {
+		s.reconnectLast.Stage = "preflight_blocked"
+		return
+	}
+	reserved := false
+	cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan = true, &job.Selection, s.clientPlanLocked(p)
+	cfg.ClientReconnect = &app.ReconnectPlan{
+		Stage: func(stage string) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.reconnectActive == job {
+				s.reconnectLast.Stage = stage
+			}
+		},
+		Reserve: func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if reserved || ctx.Err() != nil || s.stopping || s.reconnectActive != job || s.monitor.status.SessionID != job.Session ||
+				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || s.watchLatestRunID != job.Run ||
+				s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
+				return false
+			}
+			current, err := loadManaged(s.managedStore())
+			if err != nil || current.Revision != job.Managed || len(current.Devices) == 0 || current.Devices[0].ID != job.Profile.TargetID {
+				return false
+			}
+			entries := append([]reconnectEntry{}, s.reconnectBook.Entries...)
+			if len(entries) >= reconnectAuditLimit {
+				entries = entries[1:]
+			}
+			entries = append(entries, reconnectEntry{ID: job.ID, Identity: job.Profile.WatchIdentity, Target: job.Profile.TargetID, At: time.Now().UTC(), State: "reserved"})
+			reserved = s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries})
+			return reserved
+		},
+	}
+	if app.ValidateConfig(cfg) != nil {
+		s.reconnectLast.Stage = "preflight_blocked"
+		return
+	}
+	s.reconnectLast.Stage = "preflight"
+	s.mu.Unlock()
+	runCtx, cancel := context.WithTimeout(ctx, 200*time.Second)
+	result := s.run(runCtx, cfg, func(app.Progress) {})
+	cancel()
+	s.mu.Lock()
+	v := &s.reconnectLast
+	v.Stage, v.Result = "preflight_blocked", result.Reconnect
+	if !reserved {
+		return
+	}
+	// A persisted reservation is never silently discarded, including on stop.
+	entries := append([]reconnectEntry{}, s.reconnectBook.Entries...)
+	last := &entries[len(entries)-1]
+	last.State = "uncertain"
+	if result.Reconnect != nil {
+		last.Result = *result.Reconnect
+		r := result.Reconnect
+		if r.State == "reconnect_loss_return_observed" && r.Attempted && r.HTTPStatus == 200 && r.Loss && r.Return && r.SettingsUnchanged && !r.OtherMissing && !r.Incomplete && r.AfterAP != "" && r.AfterBand != "" {
+			last.State = "verified"
+			match := false
+			for _, b := range job.Profile.Bands {
+				match = match || b == r.AfterBand
+			}
+			v.Band = watchComparison(len(job.Profile.Bands) > 0, true, match, job.Profile.BandPolicy)
+			v.AP = watchComparison(job.Profile.PreferredAP != "", true, job.Profile.PreferredAP == r.AfterAP, job.Profile.APPolicy)
+		}
+	}
+	v.Stage, v.At = last.State, last.At
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries}) {
+		v.Stage = "uncertain"
+	}
+}

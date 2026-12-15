@@ -52,6 +52,7 @@ type monitorSession struct {
 	status monitorStatus
 	cancel context.CancelFunc
 	done   chan struct{}
+	wake   chan struct{}
 }
 
 type monitorStart struct {
@@ -148,6 +149,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads},
 		cancel: cancel,
 		done:   done,
+		wake:   make(chan struct{}, 1),
 	}
 	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 	// A new explicitly started session does not compare across the stopped gap.
@@ -165,6 +167,10 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.Active, v.NextAt = false, nil
 		if v.Phase != "blocked" {
 			v.Phase = "stopped"
+		}
+		if s.reconnectPending != nil {
+			s.reconnectLast.Stage = "cancelled"
+			s.reconnectPending = nil
 		}
 		s.monitor.cancel = nil
 		// No observation is inferred across stopped or blocked sessions.
@@ -194,6 +200,17 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			block("configuration_changed")
 			s.mu.Unlock()
 			return
+		}
+		if job := s.reconnectPending; job != nil {
+			s.reconnectPending, s.reconnectActive = nil, job
+			v.Phase, v.NextAt = "reconnecting", nil
+			select {
+			case <-s.monitor.wake:
+			default:
+			}
+			s.mu.Unlock()
+			s.runReconnect(ctx, job)
+			continue
 		}
 		cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"})
 		if err != nil {
@@ -322,6 +339,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-s.monitor.wake:
+			timer.Stop()
 		case <-timer.C:
 		}
 	}

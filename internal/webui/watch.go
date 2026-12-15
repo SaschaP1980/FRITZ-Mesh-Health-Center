@@ -69,6 +69,7 @@ type watchRow struct {
 	BandMatch   string                      `json:"band_match"`
 	APMatch     string                      `json:"ap_match"`
 	Durations   map[string]watchDuration    `json:"durations,omitempty"`
+	Reconnect   reconnectView               `json:"reconnect"`
 }
 
 func validWatchProfile(p watchProfile) bool {
@@ -270,6 +271,7 @@ func (s *Server) watchViewLocked() watchView {
 		row.BandMatch = watchComparison(len(p.Bands) > 0, known && band != "" && band != "unknown", match, p.BandPolicy)
 		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
 		row.Durations = s.watchDurationsLocked(row)
+		row.Reconnect = s.reconnectRowLocked(row)
 		v.Rows = append(v.Rows, row)
 	}
 	return v

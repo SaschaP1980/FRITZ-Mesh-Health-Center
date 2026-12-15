@@ -17,10 +17,17 @@ const meshTelemetryBudget = 30 * time.Second
 // One explicitly requested master snapshot. The independent, explicitly
 // enabled peer collector may add bounded read-only requests; no full discovery,
 // probing, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity) (out Result) {
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, plans ...*ReconnectPlan) (out Result) {
+	var reconnect *ReconnectPlan
+	if len(plans) == 1 {
+		reconnect = plans[0]
+	}
 	budget := meshTelemetryBudget
 	if clientTest {
 		budget = adaptive.Budget
+	}
+	if reconnect != nil {
+		budget = 3 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
@@ -260,7 +267,12 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 				}
 				if selection != nil {
 					selectedStarted := time.Now()
+					if reconnect != nil {
+					v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, c, desc, service, clientPlan, reconnect)
+					out.Reconnect = &v
+				} else {
 					e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)
+				}
 					duration := time.Since(selectedStarted).Microseconds()
 					out.Clients.Timing.SelectedReadDurationUS = &duration
 				}

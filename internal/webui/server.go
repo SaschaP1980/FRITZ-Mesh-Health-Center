@@ -89,6 +89,12 @@ type Server struct {
 	watchHistoryState string
 	monitorPreference monitorPreference
 
+	reconnectBook    reconnectBook
+	reconnectBlocked bool
+	reconnectPending *reconnectJob
+	reconnectActive  *reconnectJob
+	reconnectLast    reconnectView
+
 	manualBook   manualBook
 	manualState  string
 	buildVersion string
@@ -125,6 +131,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.initManualLocked()
 	s.initWatchLocked()
 	s.initWatchHistoryLocked()
+	s.initReconnectLocked()
 	s.initMonitorPreferenceLocked()
 }
 
@@ -203,6 +210,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.historyPolicyRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/clients/reconnect":
+		s.reconnectRequest(w, r)
 	case "POST /api/clients/watch":
 		s.watchRequest(w, r)
 	case "POST /api/clients/snapshot":

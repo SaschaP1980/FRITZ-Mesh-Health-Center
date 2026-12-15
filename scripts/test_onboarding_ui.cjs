@@ -573,6 +573,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
   check($('mesh2-detail').querySelectorAll('span').some(n=>n['data-state']==='ok'),'UX-02 individual status pills');
+  const rcButton=()=>$('mesh2-detail').querySelectorAll('button').find(n=>n.textContent==='Reconnect');
+  check(rcButton().disabled,'FMHC21 unavailable reconnect disabled');
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:{allowed:true}}]));
+  check(!rcButton().disabled,'FMHC21 qualified reconnect button enabled');
+  dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
+  check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
   check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='alert','CP7.1 observed roam moves edge and marks deviation');
   const deviation=wr(ci,a,k,dashID,'requirement_deviation'),through=deviation.acquired_at,since=new Date(Date.parse(through)-273*60000).toISOString();

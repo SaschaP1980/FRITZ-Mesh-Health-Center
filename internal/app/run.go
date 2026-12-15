@@ -65,6 +65,7 @@ type Config struct {
 	ClientSelection     *discovery.ClientSelection `json:"-"`
 	ClientPlan          *ClientAPPlan              `json:"-"`
 	ClientTest          bool                       `json:"-"`
+	ClientReconnect     *ReconnectPlan             `json:"-"`
 	AuthOnly            bool                       `json:"auth_only,omitempty"`
 	LatencyOnly         bool                       `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
@@ -102,7 +103,8 @@ type Result struct {
 	WatchedClients  *discovery.WatchSnapshot `json:"-"`
 	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
 
-	PeerServiceAudit *PeerReadAudit `json:"peer_service_audit,omitempty"`
+	PeerServiceAudit *PeerReadAudit   `json:"peer_service_audit,omitempty"`
+	Reconnect        *ReconnectResult `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -142,6 +144,9 @@ func ValidateConfig(cfg Config) error {
 	}
 	if len(cfg.ClientWatch) != 0 && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || !discovery.ValidWatchScope(cfg.ClientWatch)) {
 		return errors.New("client_watch_scope_invalid")
+	}
+	if cfg.ClientReconnect != nil && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientTest || cfg.ClientReconnect.Reserve == nil || len(cfg.ClientWatch) != 0) {
+		return errors.New("client_scope_invalid")
 	}
 	if cfg.ClientTest && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientPlan != nil) {
 		return errors.New("client_scope_invalid")
@@ -302,7 +307,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch, cfg.ClientReconnect)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

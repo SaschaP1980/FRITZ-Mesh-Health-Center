@@ -19,8 +19,9 @@ import (
 // approved device. It is not a generic HTTP writer and cannot mutate WLAN
 // settings. No credentials, SID, URI or raw response are exported by errors.
 type WebSession struct {
-	client *Client
-	sid    string
+	client        *Client
+	sid           string
+	reconnectUsed bool
 }
 
 const webSessionPath = "/login_sid.lua"
