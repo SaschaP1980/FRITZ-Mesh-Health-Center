@@ -37,6 +37,17 @@ check($('ad01-start').disabled&&$('ad01-cancel').disabled&&$('ad01-export').disa
 check(ad01Ready({query_ready:true,test_ready:true,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:false,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:true,medium:'LAN'}),'AD01 address and WLAN gate');
 const adStats=ad01Stats([{before:{metrics:{ap_to_client_kbit_s:0}},after:{metrics:{ap_to_client_kbit_s:1000}}},{before:{metrics:{}},after:{metrics:{ap_to_client_kbit_s:5000}}}],'ap_to_client_kbit_s');
 check(adStats.count===1&&adStats.before===0&&adStats.delta===1000,'AD01 paired values preserve qualified zero, exclude missing values');
+
+const adSeries=(before,after,pre,post,state='complete')=>{
+ const start=Date.parse('2026-01-01T00:00:00Z'),sample=(v,n)=>({acquired_at:new Date(start+n*2000).toISOString(),metrics:v===null?{}:{ap_to_client_kbit_s:v,client_to_ap_kbit_s:v===72200?65000:v}});
+ return {run_id:'fixture',scope:{id:'fixture',band:'2.4 GHz'},state,started_at:new Date(start).toISOString(),completed_pairs:before.length,mesh_reads:pre.length+post.length+before.length*2,echo_calls:before.length,pre:pre.map((v,i)=>sample(v,i+1)),pairs:before.map((v,i)=>({sequence:i+1,before:sample(v,i*2+3),after:sample(after[i],i*2+4),echo:{outcome:'echo_reply',rtt_ms:5}})),post:post.map((v,i)=>sample(v,before.length*2+3+i))};
+};
+const adRise=adSeries([1000,72200,1000,...Array(7).fill(72200)],[1000,1000,...Array(8).fill(72200)],[1000,1000],[72200,72200]);
+const adText=n=>[n.textContent,...n.children.map(adText)].join(' ');
+ad01Render(adRise);
+check(ad01Stats(adRise.pairs,'ap_to_client_kbit_s').delta===0&&ad01Stats(adRise.pairs,'client_to_ap_kbit_s').delta===0,'CP6 fixture: paired median zero');
+check(adText($('ad01-result')).includes('PHY-Anstieg beobachtet')&&!adText($('ad01-result')).includes('kein Anstieg beobachtet'),'CP6 sustained PHY increase must not be hidden by zero paired median');
+
 check(clientValue({state:'unknown',unit:'kbit/s'})==='—','missing client telemetry is not zero');
 check(clientValue({state:'reported',unit:'kbit/s',value:'585000'})==='585 Mbit/s','client PHY unit conversion');
 check(!clientReadReady({query_ready:true,readiness:'ap_binding_missing'}),'CP5.1 structural readiness alone cannot enable read');
