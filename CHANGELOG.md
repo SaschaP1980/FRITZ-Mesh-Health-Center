@@ -1,5 +1,11 @@
 # Changelog
 
+## FMHC-17 CP7 – Selektive passive Endgeräteüberwachung und Snapshot-Hotfix
+
+- Manuelle Endgeräteliste, Auswahl und AD01-Ergebnis bleiben beim Monitoring-Start/-Stopp erhalten, solange Profilrevision und Sicherheitskontext unverändert sind. Keine Lockerung der wechselseitigen Startsperren; historische Momentaufnahme bleibt gekennzeichnet.
+- Explizites Opt-in pro eindeutig zugeordnetem WLAN-/LAN-Endgerät, geschützt gespeicherte lokale Profile (maximal 64), Nutzungszweck und optionale Band-/AP-Regeln. Default OFF, Deaktivierung entfernt das lokale Profil. Keine automatische Vollinventur.
+- Separate passive Client-Projektion aus vorhandenem authentifiziertem Master-Abruf, ausschließlich ausgewählte Identitäten; Sollvergleich von Health getrennt, Datenlücken und Mehrdeutigkeit unbekannt. Keine zusätzlichen Endgeräte-Pings oder AP-Abfragen, keine Client-Historisierung, Recovery oder Infrastruktur-Health-Änderung. Native CP7-Abnahme offen.
+
 ## FMHC-17 CP6 – Korrektur der PHY-Verlaufsbewertung
 
 - Ergänzt die gepaarte Medianstatistik um den passiven Vor-/Nachlaufvergleich, erste beobachtete Überschreitung und abschließende Folge erhöhter Abrufwerte je Richtung. Regression: ein dauerhafter Anstieg kann trotz gepaarter Median-Differenz 0 auftreten. Fehlende/unvollständige Evidenz bleibt nicht eindeutig bewertbar. Keine zusätzliche Geräteabfrage, kein geändertes Rohformat oder Health-/Recovery-Eingriff. Native UI-Nachabnahme offen.
