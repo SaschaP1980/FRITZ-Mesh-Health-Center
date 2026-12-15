@@ -33,11 +33,15 @@ const basePass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
 ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
-ui.setWatch({state:'ready',active:true,rows:[{profile:{master_id:master,client_id:cid,name:'Fixture TV',purpose:'streaming'},run_id:'r',band_match:'match',ap_match:'not_configured',observation:{client_id:cid,state:'observed',ap_id:ap,medium:'WLAN',band:'5 GHz',fields:[]}}]});
+const wrow=(id,parent)=>({profile:{master_id:master,client_id:id,name:'Fixture TV '+id.slice(-2),purpose:'streaming'},run_id:'r',band_match:'match',ap_match:'not_configured',observation:{client_id:id,state:'observed',ap_id:parent,medium:'WLAN',band:'5 GHz',fields:[{field:'cur_data_rate_tx',unit:'kbit/s',direction:'ap_to_client',source:'mesh_json',state:'reported',value:'1201000'},{field:'cur_data_rate_rx',unit:'kbit/s',direction:'client_to_ap',source:'mesh_json',state:'reported',value:'650000'}]}});
+ui.setWatch({state:'ready',active:true,rows:[wrow(cid,ap),wrow('dev-'+'2'.repeat(24),ap),wrow('dev-'+'3'.repeat(24),ap),wrow('dev-'+'4'.repeat(24),master)]});
 const client=document.querySelector('.mesh2-client'),connection=document.querySelector('.mesh2-client-connection');
 const cards=[...document.querySelectorAll('.mesh2-node-card,.mesh2-client-card')].map(e=>e.getBoundingClientRect());
 const overlap=cards.some((x,i)=>cards.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
-const overlayPass=!!client&&!!connection&&!overlap&&connection.getAttribute('data-ap-id')===ap;
+const labels2=[...document.querySelectorAll('.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
+const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const overlayPass=!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
 get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
 const pass=basePass&&overlayPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
 document.body.setAttribute('data-layout',pass?'PASS':'FAIL');

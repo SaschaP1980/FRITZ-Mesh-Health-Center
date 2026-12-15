@@ -217,7 +217,7 @@ function createDashboard2(ui){
  function clientValue(f){return (Number(f.value)/(f.unit==='kbit/s'?1000:1)).toLocaleString('de-DE',{maximumFractionDigits:3})+' '+(f.unit==='kbit/s'?'Mbit/s':f.unit)}
  function clientRate(e,dir){
   const fs=clientFields(e).filter(f=>f.field.startsWith('cur_data_rate_')&&f.unit==='kbit/s'&&f.direction===dir);
-  return fs.length===1?clientValue(fs[0]):'—';
+  return fs.length===1?clientValue(fs[0]).replace(' Mbit/s',''):'—';
  }
  function clientName(e){return e.profile.name||'Endgerät · '+e.id.slice(-6)}
  // Tree layout uses only already qualified parent paths; client nodes are leaves
@@ -246,18 +246,24 @@ function createDashboard2(ui){
   unknown.forEach((e,i)=>{const y=unknownY+Math.floor(i/cols)*110;pos.set('client|'+e.id,{x:18+(i%cols+.5)*248,y});maxY=Math.max(maxY,y)});
   return {w,height:maxY+77,pos,unknownY:unknown.length?unknownY:null};
  }
+ // In the expanded tree, labels occupy the incoming child's own column.
+ // This avoids overlapping rate labels when siblings share the same AP.
+ function leafRoute(parent,child){
+  const y=child.y-96;
+  return {path:'M '+parent.x+' '+(parent.y+43)+' L '+child.x+' '+y+' L '+child.x+' '+(child.y-43),x:child.x,y:child.y-70};
+ }
  function drawClients(graph,entries,pos,unknownY){
   if(unknownY!=null)graph.append(svgText(18,unknownY-53,'Überwachte Endgeräte ohne belegte Zuordnung','mesh2-client-unbound'));
   for(const e of entries){
    const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=clientTag(e);
    if(a&&b){
-    const s=borderPoint(a,b),t=borderPoint(b,a),x=(s.x+t.x)/2,y=(s.y+t.y)/2;
+    const {path,x,y}=leafRoute(a,b);
     const g=svg('g',{class:'mesh2-client-connection','data-state':tag[0],'data-client-id':e.id,'data-ap-id':e.ap});
-    g.append(svg('path',{d:'M '+s.x+' '+s.y+' L '+t.x+' '+t.y,class:'mesh2-client-edge'}));
+    g.append(svg('path',{d:path,class:'mesh2-client-edge'}));
     const down=clientRate(e,'ap_to_client'),up=clientRate(e,'client_to_ap'),rates=down!=='—'||up!=='—';
-    const bw=rates?206:90,bh=rates?43:28;
+    const bw=rates?220:90,bh=rates?43:28;
     g.append(svg('rect',{x:x-bw/2,y:y-bh/2,width:bw,height:bh,rx:9,class:'mesh2-client-label'}),svgText(x,y+(rates?-5:4),clientBand(e),'mesh2-client-edge-text',{'text-anchor':'middle'}));
-    if(rates)g.append(svgText(x,y+12,'↓ '+down+' / ↑ '+up,'mesh2-client-edge-text',{'text-anchor':'middle'}));
+    if(rates)g.append(svgText(x,y+12,'↓ '+down+' / ↑ '+up+' Mbit/s','mesh2-client-edge-text',{'text-anchor':'middle'}));
     graph.append(g);
    }
   }
@@ -283,11 +289,14 @@ function createDashboard2(ui){
   const entries=showClients?clientEntries():[];
   const {w,height,pos,unknownY}=entries.length?clientLayout(ds,entries):layout(ds);
   const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive Mesh-Topologie'});
+  const depth=entries.length?rootedDepth():null;
   for(const q of logicalPairs(ls)){
    const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=healthUnknown;
    if(!a||!b)continue;
-   const s=borderPoint(a,b),e=borderPoint(b,a),tx=(s.x+e.x)/2,ty=(s.y+e.y)/2;
-   const path='M '+s.x+' '+s.y+' L '+e.x+' '+e.y;
+   const s=borderPoint(a,b),e=borderPoint(b,a);
+   const child=depth?.has(q.peers[1])&&ds.find(d=>d.id===q.peers[1])?.parent_id===q.peers[0];
+   const route=child?leafRoute(a,b):{path:'M '+s.x+' '+s.y+' L '+e.x+' '+e.y,x:(s.x+e.x)/2,y:(s.y+e.y)/2};
+   const {path,x:tx,y:ty}=route;
    const bands=pairBandLabels(q).join(' / '),rates=pairRates(q),value=rates[0]&&(rates[0].sum_mbps!=null||rates[0].single_mbps!=null)?'→ '+rateSummary(q,rates[0]):'';
    const g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>choose('pair',q.key));
    g.setAttribute('data-band',q.links.length===1?bandOf(q.links[0])||'unknown':'multiple');
