@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/adaptive"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/probe"
@@ -63,6 +64,7 @@ type Config struct {
 	CollectClients      bool                       `json:"-"`
 	ClientSelection     *discovery.ClientSelection `json:"-"`
 	ClientPlan          *ClientAPPlan              `json:"-"`
+	ClientTest          bool                       `json:"-"`
 	AuthOnly            bool                       `json:"auth_only,omitempty"`
 	LatencyOnly         bool                       `json:"latency_only,omitempty"`
 	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
@@ -93,6 +95,7 @@ type Result struct {
 	Identities []discovery.DeviceIdentity `json:"-"`
 	Collector  *telemetry.CollectorCycle  `json:"collector,omitempty"`
 	Clients    *discovery.ClientSnapshot  `json:"-"`
+	AD01       *adaptive.Result           `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -116,18 +119,22 @@ type Engine struct {
 	SourceCommit   string
 	Factory        Factory
 	Echo           probe.Echo
+	AD01Echo       probe.AD01Echo
 	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 
 func NewEngine(key []byte, version, commit string) *Engine {
 	return &Engine{Key: key, Version: version, SourceCommit: commit, Factory: func(ctx context.Context, t Target) (Transport, error) {
 		return tr064.New(ctx, t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint)
-	}, Echo: probe.NativeProvider().Echo, ThroughputSend: sendBoundedTCP}
+	}, Echo: probe.NativeProvider().Echo, AD01Echo: probe.NativeAD01Echo, ThroughputSend: sendBoundedTCP}
 }
 
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if cfg.ClientTest && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientPlan != nil) {
+		return errors.New("client_scope_invalid")
 	}
 	if cfg.CollectClients || cfg.ClientSelection != nil || cfg.ClientPlan != nil {
 		if !cfg.MeshOnly || !cfg.CollectClients || cfg.CollectPeers || len(cfg.PeerTargets) != 0 || (cfg.ClientSelection != nil && !cfg.ClientSelection.Valid()) {
@@ -282,7 +289,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

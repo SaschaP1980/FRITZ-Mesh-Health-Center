@@ -157,3 +157,32 @@ func TestCP53MLOSeparateRoleEvidence(t *testing.T) {
 		t.Fatal("CP5.3: distinguish AP and client MLO link-ID evidence without weakening gate")
 	}
 }
+
+func TestAD01LocalAddressBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"unique", clientFixture, true},
+		{"duplicate owner", strings.Replace(clientFixture, `"mesh_role":"master",`, `"mesh_role":"master","ip_addresses":[{"value":"10.123.0.2/24"}],`, 1), false},
+		{"multiple", strings.Replace(clientFixture, `{"value":"10.123.0.2"}`, `{"value":"10.123.0.2"},{"value":"10.123.0.3"}`, 1), false},
+		{"public", strings.Replace(clientFixture, "10.123.0.2", "192.0.2.2", 1), false},
+		{"broadcast-like", strings.Replace(clientFixture, "10.123.0.2", "10.123.0.255", 1), false},
+		{"guest", strings.Replace(clientFixture, `{"value":"10.123.0.2"}`, `{"value":"10.123.0.2","attributes":["GUEST"]}`, 1), false},
+		{"management", strings.Replace(clientFixture, `{"value":"10.123.0.2"}`, `{"value":"10.123.0.2","attributes":["MANAGEMENT"]}`, 1), false},
+		{"mlo", strings.Replace(clientFixture, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := parseClientFixture(t, tc.raw)
+			r := s.Rows[0]
+			if r.TestReady != tc.want || r.DiagnosticAddress.IsValid() != tc.want {
+				t.Fatal("incorrect active test address binding")
+			}
+			b, err := json.Marshal(s)
+			if err != nil || strings.Contains(string(b), "10.123.") || strings.Contains(string(b), "192.0.2.") {
+				t.Fatal("active address escaped local projection")
+			}
+		})
+	}
+}

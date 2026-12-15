@@ -29,7 +29,7 @@ func TestAD01SequenceAndPrivacy(t *testing.T) {
 	order := ""
 	reads, echoes, waits := 0, 0, 0
 	progress := []int{}
-	r := run(context.Background(), true, q, ip, func(ctx context.Context) (Observation, error) {
+	r := run(context.Background(), true, q, func(ctx context.Context) (Observation, error) {
 		reads++
 		order += "R"
 		if d, ok := ctx.Deadline(); !ok || time.Until(d) > ReadBudget {
@@ -77,15 +77,14 @@ func TestAD01SequenceAndPrivacy(t *testing.T) {
 func TestAD01FailClosedAndPartial(t *testing.T) {
 	for _, name := range []string{"not_confirmed", "public_ip", "changed_before", "changed_after", "read_error", "cancelled", "technical"} {
 		t.Run(name, func(t *testing.T) {
-			q, ip, obs := fixture()
+			q, _, obs := fixture()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			reads, echoes := 0, 0
-			target := ip
 			if name == "public_ip" {
-				target = netip.MustParseAddr("192.0.2.1")
+				obs.Address = netip.MustParseAddr("192.0.2.1")
 			}
-			r := run(ctx, name != "not_confirmed", q, target, func(context.Context) (Observation, error) {
+			r := run(ctx, name != "not_confirmed", q, func(context.Context) (Observation, error) {
 				reads++
 				v := obs
 				if name == "changed_before" && reads == 3 || name == "changed_after" && reads == 4 {

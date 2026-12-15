@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/adaptive"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
@@ -16,8 +17,12 @@ const meshTelemetryBudget = 30 * time.Second
 // One explicitly requested master snapshot. The independent, explicitly
 // enabled peer collector may add bounded read-only requests; no full discovery,
 // probing, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan) (out Result) {
-	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool) (out Result) {
+	budget := meshTelemetryBudget
+	if clientTest {
+		budget = adaptive.Budget
+	}
+	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	out = r
 	var clientStarted time.Time
@@ -155,6 +160,13 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		return
 	}
 	if ctx.Err() != nil {
+		return
+	}
+	if clientTest {
+		out.AD01 = e.runAD01(ctx, c, service, d.Model, *selection, progress)
+		if out.AD01.State == "complete" {
+			out.Report.CompletionStatus = "complete"
+		}
 		return
 	}
 	readStarted := time.Now()

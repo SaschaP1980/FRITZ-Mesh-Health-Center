@@ -3,6 +3,7 @@ package discovery
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,6 +56,8 @@ type ClientRow struct {
 	QueryReady        bool          `json:"query_ready"`
 	Readiness         string        `json:"readiness,omitempty"`
 	Query             ClientQuery   `json:"-"`
+	DiagnosticAddress netip.Addr    `json:"-"`
+	TestReady         bool          `json:"test_ready,omitempty"`
 	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
 }
 
@@ -229,6 +232,18 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				} else {
 					edges[l.UID] = &clientEdge{link: l, raw: obj, conflicts: map[string]bool{}}
 				}
+			}
+		}
+	}
+	// Count private addresses across all nodes, including unqualified and
+	// guest nodes. No arbitrary choice when another node claims the address.
+	owners := map[string]int{}
+	for _, n := range typed {
+		seen := map[string]bool{}
+		for _, a := range n.Addresses {
+			if ip := privateIP(a.Value); ip != "" && !seen[ip] {
+				owners[ip]++
+				seen[ip] = true
 			}
 		}
 	}
@@ -486,6 +501,10 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
+			if rows[i].QueryReady && rows[i].Medium == "WLAN" {
+				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
+				rows[i].TestReady = rows[i].DiagnosticAddress.IsValid()
+			}
 		}
 		s.Rows = append(s.Rows, rows...)
 		if len(s.Rows) > 512 {
@@ -548,4 +567,37 @@ func (r *ClientRow) ObserveAssociation(values map[string]string, at time.Time) b
 		}
 	}
 	return true
+}
+
+// diagnosticClientAddress is a local-only address binding, never an exported
+ // target or a substitute for re-identification on every active sample.
+func diagnosticClientAddress(n meshNode, owners map[string]int) netip.Addr {
+	addresses := map[string]bool{}
+	for _, a := range n.Addresses {
+		for _, attr := range a.Attributes {
+			if attr == "GUEST" || attr == "UNKNOWN_NETWORK" || attr == "MANAGEMENT" {
+				return netip.Addr{}
+			}
+		}
+		if ip := privateIP(a.Value); ip != "" {
+			addresses[ip] = true
+		}
+	}
+	if len(addresses) != 1 {
+		return netip.Addr{}
+	}
+	for ip := range addresses {
+		a, err := netip.ParseAddr(ip)
+		if err != nil || owners[ip] != 1 || !a.Is4() || !a.IsPrivate() {
+			return netip.Addr{}
+		}
+		// Avoid uncertain network/broadcast-like addresses when the actual
+		// host prefix is not qualified. This is intentionally conservative.
+		b := a.As4()
+		if b[3] == 0 || b[3] == 255 {
+			return netip.Addr{}
+		}
+		return a
+	}
+	return netip.Addr{}
 }

@@ -75,10 +75,11 @@ type Result struct {
 	Freshness string                    `json:"manufacturer_measurement_freshness"`
 }
 
-// Run requires an explicit confirmation and a previously resolved, approved
-// target. The caller must own the global idle/revision gate throughout Run.
-func Run(ctx context.Context, confirmed bool, scope discovery.ClientSelection, address netip.Addr, read Read, echo probe.AD01Echo, progress func(int)) Result {
-	return run(ctx, confirmed, scope, address, read, echo, progress, wait)
+// Run requires explicit confirmation. The first authenticated observation
+// binds the only permitted local address; every later observation must agree.
+// The caller must own the global idle/revision gate throughout Run.
+func Run(ctx context.Context, confirmed bool, scope discovery.ClientSelection, read Read, echo probe.AD01Echo, progress func(int)) Result {
+	return run(ctx, confirmed, scope, read, echo, progress, wait)
 }
 
 func wait(ctx context.Context, d time.Duration) bool {
@@ -95,14 +96,14 @@ func wait(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func run(parent context.Context, confirmed bool, scope discovery.ClientSelection, address netip.Addr, read Read, echo probe.AD01Echo, progress func(int), pause func(context.Context, time.Duration) bool) (out Result) {
+func run(parent context.Context, confirmed bool, scope discovery.ClientSelection, read Read, echo probe.AD01Echo, progress func(int), pause func(context.Context, time.Duration) bool) (out Result) {
 	started := time.Now()
 	out = Result{State: "blocked", StartedAt: started.UTC(), Freshness: "unknown", Pre: []Sample{}, Pairs: []Pair{}, Post: []Sample{}}
 	defer func() {
 		out.EndedAt = time.Now().UTC()
 		out.ElapsedUS = time.Since(started).Microseconds()
 	}()
-	if !confirmed || !scope.Valid() || !address.Is4() || !address.IsPrivate() || read == nil || echo == nil {
+	if !confirmed || !scope.Valid() || read == nil || echo == nil {
 		out.Reason = "scope_not_approved"
 		return
 	}
@@ -124,6 +125,7 @@ func run(parent context.Context, confirmed bool, scope discovery.ClientSelection
 			out.Reason = "time_budget"
 		}
 	}
+	var address netip.Addr
 	sample := func() *Sample {
 		if ctx.Err() != nil || out.Reads >= MaxReads {
 			stop("read_budget")
@@ -140,10 +142,13 @@ func run(parent context.Context, confirmed bool, scope discovery.ClientSelection
 			stop("mesh_read_failed")
 			return nil
 		}
-		if v.Scope != scope || v.Address != address || !v.Row.QueryReady || v.Row.Medium != "WLAN" ||
+		if v.Scope != scope || !v.Address.Is4() || !v.Address.IsPrivate() || (address.IsValid() && v.Address != address) || !v.Row.QueryReady || v.Row.Medium != "WLAN" ||
 			v.Row.ID != scope.ID || v.Row.APID != scope.APID || v.Row.Band != scope.Band || v.Row.AssociationID != scope.AssociationID {
 			stop("association_or_address_changed")
 			return nil
+		}
+		if !address.IsValid() {
+			address = v.Address
 		}
 		return &Sample{StartedAt: start.UTC(), AcquiredAt: finished.UTC(), ElapsedUS: finished.Sub(start).Microseconds(), Metrics: project(v.Row.Fields)}
 	}
