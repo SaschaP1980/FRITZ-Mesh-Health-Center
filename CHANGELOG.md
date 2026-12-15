@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP5.2 – gezielte Endgeräte-Diagnose
+
+- Konkrete sichere Stufen-/Fehlercodes für die ausgewählte TR-064-Abfrage und Einzelprüfungen der Assoziation. Unveränderte Lesepfade, Vertrauensgrenzen und Zusatzbudgets. Repeater-Uplink-Nullwerte ausdrücklich als ungeklärte Rohwerte statt qualifizierter Kapazität. Reale Ursache/semantische Qualifikation weiterhin offen; Master-Parität und Repeater-Fehlerpfade durch Regressionen abgesichert.
+
 ## FMHC-17 CP5.1 – Endgeräte-Abfragekorrekturen
 
 - Vorprüfung und genaue Blockierungsgründe aus geschütztem Inventar/Identitätsevidenz statt Dashboard-Abhängigkeit, begrenzte Neubindung eines vorhandenen gepinnten IP-Endpunkts nur für den aktuellen Abruf. Kein Trust-Enrollment oder persistierte Bindungsänderung. Pseudonymisierter Anfrage-/Auswahl-Scope im Export; fehlende vs. mehrdeutige Assoziation und LAN-Anwendbarkeit getrennt. Native AP-Read-Abnahme offen.

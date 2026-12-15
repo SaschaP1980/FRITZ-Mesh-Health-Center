@@ -34,6 +34,9 @@ check(clientValue({state:'reported',unit:'kbit/s',value:'585000'})==='585 Mbit/s
 check(!clientReadReady({query_ready:true,readiness:'ap_binding_missing'}),'CP5.1 structural readiness alone cannot enable read');
 check(clientReadReady({query_ready:true,readiness:'eligible_fresh_pinned'})&&!clientReadReady({query_ready:false,readiness:'eligible_bound'}),'CP5.1 exact preflight plus association gate');
 check(clientMetricLabel({field:'cur_data_rate_tx'},{medium:'LAN'})==='Aktuelle Linkrate','CP5.1 LAN label is not WLAN PHY');
+check(clientValue({state:'reported_unqualified',unit:'kbit/s',value:'0'})==='0 Mbit/s (Rohwert)','CP5.2 preserve raw zero without capacity qualification');
+check(clientStepMessage('tls_pin_mismatch')==='Zertifikat-Fingerabdruck stimmt nicht überein','CP5.2 concrete safe failure label');
+check(clientReasonLabels.mlo_scope_unqualified.includes('MLO'),'CP5.2 association guard explanation');
 const clientFixtureRow={id:'fixture-client',ap_id:'fixture-ap',name:'PRIVATE_CLIENT_NAME',band:'5 GHz',association_id:'fixture-assoc',link_id:'fixture-link'};
 const clientFixtureExport=clientExportProjection({master_id:'fixture-master',rows:[clientFixtureRow],selected_scope:{id:'fixture-previous'}},clientFixtureRow);
 check(clientFixtureExport.selected_scope.id==='fixture-previous'&&clientFixtureExport.view_selection.id==='fixture-client'&&!JSON.stringify(clientFixtureExport).includes('PRIVATE_CLIENT_NAME'),'CP5.1 last requested and current selection distinct and private names omitted');

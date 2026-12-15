@@ -23,23 +23,50 @@ type ClientSnapshot struct {
 	SelectedScope *ClientSelection `json:"selected_scope,omitempty"`
 	SelectedRoute string           `json:"selected_route,omitempty"`
 	BindingState  string           `json:"binding_state,omitempty"`
+	ReadSteps     []ClientReadStep `json:"read_steps,omitempty"`
 }
 
 type ClientRow struct {
-	ID            string        `json:"id"`
-	Name          string        `json:"name,omitempty"`
-	APID          string        `json:"ap_id,omitempty"`
-	APModel       string        `json:"ap_model,omitempty"`
-	InterfaceID   string        `json:"interface_id,omitempty"`
-	AssociationID string        `json:"association_id,omitempty"`
-	LinkID        string        `json:"link_id,omitempty"`
-	Medium        string        `json:"medium"`
-	Band          string        `json:"band"`
-	State         string        `json:"state"`
-	Fields        []ClientField `json:"fields"`
-	QueryReady    bool          `json:"query_ready"`
-	Readiness     string        `json:"readiness,omitempty"`
-	Query         ClientQuery   `json:"-"`
+	ID                string        `json:"id"`
+	Name              string        `json:"name,omitempty"`
+	APID              string        `json:"ap_id,omitempty"`
+	APModel           string        `json:"ap_model,omitempty"`
+	InterfaceID       string        `json:"interface_id,omitempty"`
+	AssociationID     string        `json:"association_id,omitempty"`
+	LinkID            string        `json:"link_id,omitempty"`
+	Medium            string        `json:"medium"`
+	Band              string        `json:"band"`
+	State             string        `json:"state"`
+	Fields            []ClientField `json:"fields"`
+	QueryReady        bool          `json:"query_ready"`
+	Readiness         string        `json:"readiness,omitempty"`
+	Query             ClientQuery   `json:"-"`
+	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
+}
+
+// Fixed vocabularies only: never copy MACs, raw errors or manufacturer objects.
+type ClientCheck struct {
+	Check  string `json:"check"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type ClientReadStep struct {
+	Stage      string `json:"stage"`
+	State      string `json:"state"`
+	Code       string `json:"code,omitempty"`
+	Operations int    `json:"operations"`
+}
+
+func (r *ClientRow) check(name string, ok bool, reason string) bool {
+	state := "pass"
+	if ok {
+		reason = ""
+	} else {
+		state = "blocked"
+	}
+	r.AssociationChecks = append(r.AssociationChecks, ClientCheck{Check: name, State: state, Reason: reason})
+	return ok
 }
 
 type ClientQuery struct {
@@ -252,6 +279,9 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 			aps, clients := ifaces[[2]string{ap, ai}], ifaces[[2]string{uid, ci}]
 			if len(aps) != 1 || ai == "" || len(clients) != 1 || ci == "" || aps[0].info.Type != l.Type || clients[0].info.Type != l.Type {
 				r.State = "interface_unqualified"
+				if l.Type == "WLAN" {
+					r.check("link_interfaces", false, "link_interfaces_unqualified")
+				}
 				rows = append(rows, r)
 				continue
 			}
@@ -262,16 +292,37 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				if ac.ChannelContext == "valid" && (cc.ChannelContext != "valid" || cc.Band == ac.Band && *c.info.Channel == *a.info.Channel) {
 					r.Band = ac.Band
 				}
+				r.check("link_interfaces", true, "")
+				qualified := true
+				// Evaluate every original predicate independently, including
+				// failures hidden by the previous short-circuit expression.
+				checks := []struct {
+					name   string
+					ok     bool
+					reason string
+				}{
+					{"channel_context", r.Band != "unknown", "channel_context_unqualified"},
+					{"client_node_identity", unique, "client_node_mac_missing_or_duplicate"},
+					{"network_context", !guestOrUnknown, "guest_or_unknown_network"},
+					{"ap_interface_identity", a.mac != "" && interfaceMACs[a.mac] == 1, "ap_interface_mac_missing_or_duplicate"},
+					{"client_interface_identity", c.mac != "" && interfaceMACs[c.mac] == 1, "client_interface_mac_missing_or_duplicate"},
+					{"distinct_interface_identity", a.mac != c.mac, "same_interface_mac"},
+					{"ap_mode", oneOf(ac.Mode, "AP|AP_UNSPECIFIED|AP_OWE"), "ap_mode_unqualified"},
+					{"client_mode", cc.Mode == "STATION" || cc.Mode == "unknown", "client_mode_unqualified"},
+					{"mlo_scope", rawText(a.raw["mld_mac_address"]) == "" && rawText(c.raw["mld_mac_address"]) == "" && missing(a.raw["link_id"]) && missing(c.raw["link_id"]), "mlo_scope_unqualified"},
+				}
+				for _, c := range checks {
+					if !r.check(c.name, c.ok, c.reason) {
+						qualified = false
+					}
+				}
 				if r.Band != "unknown" {
 					channel := strconv.FormatFloat(*a.info.Channel, 'f', 0, 64)
 					r.field("channel", channel, "channel", "ap_interface", "reported", "mesh_json", "ap_interface_not_peer", at)
 					if validWidth(a.info.ChannelInfo.Width) {
 						r.field("radio_width", a.info.ChannelInfo.Width, "", "ap_interface", "reported", "mesh_json", "not_peer_width", at)
 					}
-					if unique && !guestOrUnknown && a.mac != "" && c.mac != "" && a.mac != c.mac && interfaceMACs[a.mac] == 1 && interfaceMACs[c.mac] == 1 &&
-						oneOf(ac.Mode, "AP|AP_UNSPECIFIED|AP_OWE") && (cc.Mode == "STATION" || cc.Mode == "unknown") &&
-						rawText(a.raw["mld_mac_address"]) == "" && rawText(c.raw["mld_mac_address"]) == "" &&
-						missing(a.raw["link_id"]) && missing(c.raw["link_id"]) {
+					if qualified {
 						r.AssociationID = Pseudonym(key, "client_association", master+"|"+apid+"|"+id+"|"+a.mac+"|"+c.mac)
 						r.QueryReady = true
 						r.Query = ClientQuery{MAC: c.mac, BSSID: a.mac, Channel: channel}
@@ -352,6 +403,12 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				if unit == "dBm" || unit == "dB" {
 					limit = "receiver_at_direction_destination"
 				}
+				// Native repeater snapshots consistently report zero uplink
+				// current PHY with unknown RSNI. Preserve the raw zero, but
+				// do not present it as qualified capacity or a failure.
+				if l.Type == "WLAN" && apid != master && direction == "client_to_ap" && strings.HasPrefix(f, "cur_data_rate_") && state == "reported" && value == "0" {
+					state, limit = "reported_unqualified", "repeater_uplink_zero_semantics_unqualified"
+				}
 				r.field(f, value, unit, direction, state, "mesh_json", limit, at)
 			}
 			if l.Type == "WLAN" {
@@ -369,9 +426,14 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 			if associationCount == 0 {
 				state = "association_missing"
 			}
-			rows = append(rows, ClientRow{ID: id, Name: name, Medium: "unknown", Band: "unknown", State: state, Fields: []ClientField{}})
+			r := ClientRow{ID: id, Name: name, Medium: "unknown", Band: "unknown", State: state, Fields: []ClientField{}}
+			r.check("connected_link", false, state)
+			rows = append(rows, r)
 		}
 		for i := range rows {
+			if rows[i].Medium == "WLAN" {
+				rows[i].check("single_association", len(rows) == 1 && associationCount == 1, "multiple_or_unqualified_associations")
+			}
 			if len(rows) != 1 || associationCount > 1 || !unique {
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"

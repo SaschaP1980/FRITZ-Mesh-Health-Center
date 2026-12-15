@@ -78,6 +78,7 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 	raw = strings.Replace(raw, `"nodes":[`, `"nodes":[{"uid":"master","mesh_role":"master","device_model":"FRITZ!Box 5690 Pro","device_mac_address":"02:00:00:00:00:03","ip_addresses":[{"value":"10.123.0.1/24"}]},`, 1)
 	raw = strings.Replace(raw, `"uid":"ap","type":"WLAN"`, `"uid":"ap","type":"WLAN","opmode":"AP"`, 1)
 	raw = strings.Replace(raw, `"uid":"sta","type":"WLAN"`, `"uid":"sta","type":"WLAN","opmode":"STATION"`, 1)
+	raw = strings.Replace(raw, `"cur_data_rate_rx":1000`, `"cur_data_rate_rx":0`, 1)
 	key := make([]byte, 32)
 	mesh, err := discovery.ParseMesh([]byte(raw), key, time.Now())
 	if err != nil {
@@ -89,22 +90,35 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 		t.Fatal("repeater fixture not qualified")
 	}
 	row := snap.Rows[0]
+	zeroUnqualified := false
+	for _, f := range row.Fields {
+		if f.Field == "cur_data_rate_rx" && f.Direction == "client_to_ap" && f.Value == "0" && f.State == "reported_unqualified" && f.Limit == "repeater_uplink_zero_semantics_unqualified" {
+			zeroUnqualified = true
+		}
+	}
+	if !zeroUnqualified {
+		t.Fatal("CP5.2: unqualified repeater zero not distinguished from capacity")
+	}
 	q := discovery.ClientSelection{ID: row.ID, MasterID: snap.MasterID, APID: row.APID, Band: row.Band, AssociationID: row.AssociationID}
 	for _, tc := range []struct {
-		name      string
-		selection bool
-		gate      string
-		want      string
-		connects  int
-		peers     int
+		name        string
+		selection   bool
+		gate        string
+		want        string
+		connects    int
+		peers       int
+		describeErr error
 	}{
-		{"list only", false, "eligible", "not_requested", 1, 0},
-		{"selected repeater", true, "eligible", "verified_read", 2, 1},
-		{"blocked trust", true, "ap_trust_pending", "ap_trust_pending", 1, 0},
+		{"list only", false, "eligible", "not_requested", 1, 0, nil},
+		{"selected repeater", true, "eligible", "verified_read", 2, 1, nil},
+		{"blocked trust", true, "ap_trust_pending", "ap_trust_pending", 1, 0, nil},
+		{"description pin mismatch", true, "eligible", "blocked", 2, 0, tr064.ErrPinMismatch},
+		{"description forbidden", true, "eligible", "blocked", 2, 0, tr064.ErrHTTPForbidden},
+		{"description timeout", true, "eligible", "ap_read_failed", 2, 0, tr064.ErrTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			master := &telemetryMock{services: 1, raw: []byte(raw)}
-			ap := &cp51RepeaterMock{collectorMock: collectorMock{channel: "36"}}
+			ap := &cp51RepeaterMock{collectorMock: collectorMock{telemetryMock: telemetryMock{describeErr: tc.describeErr}, channel: "36"}}
 			e := NewEngine(key, "0.1.0", "unknown")
 			var endpoints []string
 			e.Factory = func(_ context.Context, target Target) (Transport, error) {
@@ -132,6 +146,15 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 			r := e.Run(context.Background(), cfg, nil)
 			if r.Clients == nil || r.Clients.SelectedState != tc.want || len(endpoints) != tc.connects || ap.peerCalls != tc.peers || r.Collector != nil {
 				t.Fatalf("client read scope not respected: state=%v connections=%d peer=%d", r.Clients, len(endpoints), ap.peerCalls)
+			}
+			if tc.describeErr != nil {
+				steps := r.Clients.ReadSteps
+				if r.Clients.Operations != 2 || len(steps) == 0 || steps[len(steps)-1].Stage != "ap_describe" || steps[len(steps)-1].Code != tr064.Code(tc.describeErr) {
+					t.Fatal("CP5.2: repeater failure stage/cause not preserved")
+				}
+			}
+			if !tc.selection && len(r.Clients.ReadSteps) != 0 {
+				t.Fatal("CP5.2: passive preview fabricated read steps")
 			}
 			if tc.selection && (r.Clients.SelectedScope == nil || *r.Clients.SelectedScope != q) {
 				t.Fatal("requested selection missing")
