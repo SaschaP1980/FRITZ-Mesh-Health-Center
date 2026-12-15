@@ -71,7 +71,8 @@ func TestReconnectStationDiagnostic(t *testing.T) {
 	for _, tc := range []struct {
 		key, value, check, actual string
 	}{
-		{"mld_mac_addr", "00:00:00:00:00:00", "mld_mac_addr", "zero_mac"},
+		{"mld_mac_addr", "00-00-00-00-00-00", "mld_mac_addr", "nonempty_unqualified"},
+		{"mld_mac_addr", "02:11:22:33:44:66", "mld_mac_addr", "valid_mac_present"},
 		{"is_remote", "1", "is_remote", "1"},
 		{"state", "0", "state", "0"},
 		{"is_ap", "1", "is_ap", "1"},

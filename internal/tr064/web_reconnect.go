@@ -332,14 +332,15 @@ func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnec
 			}
 			return nil, stationError("station_uid", "matching_valid_uid", actual)
 		}
-		if mld != "" || (r["mld_mac_addr"] != nil && r["mld_mac_addr"] != "") {
+		// #20 native evidence and CP3 diagnostics: the literal zero MAC is
+		// a missing optional MLD identity, not proof of an MLO association.
+		// All other nonempty representations still fail closed.
+		if mld != "" || (r["mld_mac_addr"] != nil && r["mld_mac_addr"] != "" && r["mld_mac_addr"] != "00:00:00:00:00:00") {
 			actual := "nonempty_unqualified"
 			if mld != "" {
 				actual = "valid_mac_present"
-			} else if reconnectString(r["mld_mac_addr"]) == "00:00:00:00:00:00" {
-				actual = "zero_mac"
 			}
-			return nil, stationError("mld_mac_addr", "absent_or_empty", actual)
+			return nil, stationError("mld_mac_addr", "absent_empty_or_zero_mac", actual)
 		}
 		if !reconnectFlag(r["is_ap"], "0") {
 			return nil, stationError("is_ap", "0", stationFlagClass(r["is_ap"]))

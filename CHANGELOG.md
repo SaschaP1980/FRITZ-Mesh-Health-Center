@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP4 – Null-MAC-Platzhalter bei Reconnect
+
+- Korrigiert den nativ nachgewiesenen Stationsqualifikationsfehler: ausschließlich der exakte optionale MLD-Null-MAC-String `00:00:00:00:00:00` wird wie ein fehlender MLD-Wert behandelt. Echte MLD-Adressen, andere ungültige Darstellungen, aktives MLO und alle übrigen Identitäts-/Trust-/Dispatch-Gates bleiben unverändert. RED/GREEN-Regression für lokale und entfernte Stationen; native Reconnect-Abnahme ausstehend.
+
 ## FMHC-21 CP3 – Reconnect UX und Diagnostik
 
 - Eigener Bestätigungsdialog mit expliziter Risikoakzeptanz, serverbasierte Status-/Ergebnisanzeige und anonymisierter Diagnoseexport. Detailübersicht mit qualifizierter lokaler IPv4, verbesserter Dauerformatierung. Während Reconnect bleiben die zuletzt belegten Sollfarben anderer Geräte erhalten; keine zusätzliche Messung oder neue Recovery-Berechtigung. Stationsprüfung mit redigierten konkreten Ablehnungsgründen, Vorprüfungsdiagnosen getrennt von Dispatch-Reservierungen geschützt gespeichert.
