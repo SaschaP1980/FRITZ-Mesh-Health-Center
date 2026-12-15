@@ -595,7 +595,7 @@ function clientUpdateNames(v){
  for(const a of v.rows||[]){
   if(!clientSnapshot.rows.some(r=>r.ap_id===a.id&&r.ap_model===a.model))continue;
   if(a.qualified&&a.present&&!a.conflict&&a.name)names[a.id]=a.name;
-  else if(a.conflict)delete names[a.id];
+  else if(a.conflict||a.qualified&&a.present)delete names[a.id];
  }
  clientRender({...clientSnapshot,ap_names:names},clientRevision,choice);
 }
@@ -691,6 +691,11 @@ function clientDetail(){
 function clientRender(v,rev,choice=null){
  if(v?.schema_version!==1||v.state!=='ready'||!Array.isArray(v.rows)||v.rows.length>512||!v.master_id||!v.acquired_at)throw Error('Keine gültige Endgeräteprojektion.');
  clientSnapshot=v;clientRevision=rev;clientChoice=choice;
+ clientRenderOptions(v,choice);
+ $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Kein Live- oder Offline-Nachweis.';
+ clientDetail();clientToggle();
+}
+function clientRenderOptions(v,choice){
  const s=$('client-select');s.replaceChildren();
  const empty=node('option','Endgerät auswählen');empty.value='';s.append(empty);
  const rank=r=>!r.ap_id?2:r.ap_id===v.master_id?0:1;
@@ -704,8 +709,6 @@ function clientRender(v,rev,choice=null){
   if(choice&&r.id===choice.id&&r.ap_id===choice.ap_id&&r.band===choice.band&&r.association_id===choice.association_id&&v.rows.filter(x=>x.id===r.id).length===1)selected=String(i)
  }
  s.value=selected;
- $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Kein Live- oder Offline-Nachweis.';
- clientDetail();clientToggle();
 }
 async function clientLoad(selected){
  if(clientPending||running||busy||startPending||monitorPending||monitorActive()||stopped||!token||typeof managedActive!=='function'||!managedActive())return;
