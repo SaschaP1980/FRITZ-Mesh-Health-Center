@@ -282,8 +282,20 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   console.log('FMHC_CP53_READY_RENDER_TRACE='+JSON.stringify(cp53Trace));
   clientRender(cp53Snapshot,'stale-revision');
   check(clientSnapshot===null&&$('client-select').children.length===0,'CP5.3 revision guard clears stale snapshot');
-  clientRender(cp53Snapshot,cp53Rev);monitorState={active:true};clientToggle();
-  check(clientSnapshot===null&&$('client-read').disabled,'CP5.3 monitoring guard clears snapshot and blocks read');
+  Object.assign(cp53Snapshot.rows[1],{query_ready:true,readiness:'eligible_fresh_pinned',test_ready:true,association_id:'fixture-assoc'});
+  clientRender(cp53Snapshot,cp53Rev,{id:'r',ap_id:cp53AP,band:'5 GHz',association_id:'fixture-assoc'});
+  ad01Render(adRise);
+  const retainedResult=ad01Result,retainedStatus=$('client-status').textContent;
+  for(const phase of ['starting','collecting','waiting','stopping']){
+    monitorState={active:true,phase};clientToggle();
+    check(clientSnapshot===cp53Snapshot&&clientSelected()===cp53Snapshot.rows[1],'HOTFIX: monitoring must retain manual snapshot and selection');
+    check(ad01Result===retainedResult&&$('client-status').textContent===retainedStatus,'HOTFIX: historical evidence must survive monitoring');
+    check($('client-refresh').disabled&&$('client-read').disabled&&$('ad01-start').disabled,'HOTFIX: active diagnostic requests remain locked');
+  }
+  monitorState={active:false,phase:'stopped'};clientToggle();
+  check(clientSnapshot===cp53Snapshot&&clientSelected()===cp53Snapshot.rows[1]&&ad01Result===retainedResult,'HOTFIX: stopping monitor retains snapshot without scan');
+  clientRender(cp53Snapshot,'stale-revision');
+  check(clientSnapshot===null&&$('client-select').children.length===0,'HOTFIX: revision invalidation still clears evidence');
   renderCredentialProvider(cp53Previous.credentialProvider);renderMonitor(cp53Previous.monitorState);stopped=cp53Previous.stopped;
   clientClear();
   check($('managed-credential-editor').querySelectorAll('input').every(n=>n.type!=='password'||n.value===''),'saved password never hydrated');
