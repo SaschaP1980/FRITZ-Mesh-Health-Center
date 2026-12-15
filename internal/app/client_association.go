@@ -14,9 +14,10 @@ import (
 // No network traffic is sent to the client address itself.
 func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, plan *ClientAPPlan) {
 	snap.SelectedScope = &selection
+	started := time.Now()
 	step := func(stage, state, code string, ops int) {
 		if len(snap.ReadSteps) < 128 {
-			snap.ReadSteps = append(snap.ReadSteps, discovery.ClientReadStep{Stage: stage, State: state, Code: code, Operations: ops})
+			snap.ReadSteps = append(snap.ReadSteps, discovery.ClientReadStep{Stage: stage, State: state, Code: code, Operations: ops, ElapsedUS: time.Since(started).Microseconds()})
 		}
 	}
 	row := snap.Selected(selection)

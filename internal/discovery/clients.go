@@ -24,6 +24,20 @@ type ClientSnapshot struct {
 	SelectedRoute string           `json:"selected_route,omitempty"`
 	BindingState  string           `json:"binding_state,omitempty"`
 	ReadSteps     []ClientReadStep `json:"read_steps,omitempty"`
+	Timing        *ClientTiming    `json:"client_timing,omitempty"`
+}
+
+// ClientTiming describes local acquisition latency, not manufacturer measurement age.
+// All elapsed values use the local monotonic clock and microseconds.
+// SelectedReadDurationUS is absent for list-only reads.
+type ClientTiming struct {
+	EngineStartedAt          time.Time `json:"engine_started_at"`
+	MasterReadStartedAt      time.Time `json:"master_read_started_at"`
+	MasterReadDurationUS     int64     `json:"master_read_duration_us"`
+	MasterAcquiredElapsedUS  int64     `json:"master_acquired_elapsed_us"`
+	ProjectionReadyElapsedUS int64     `json:"projection_ready_elapsed_us"`
+	SelectedReadDurationUS   *int64    `json:"selected_read_duration_us,omitempty"`
+	EngineElapsedUS          int64     `json:"engine_elapsed_us"`
 }
 
 type ClientRow struct {
@@ -56,6 +70,7 @@ type ClientReadStep struct {
 	State      string `json:"state"`
 	Code       string `json:"code,omitempty"`
 	Operations int    `json:"operations"`
+	ElapsedUS  int64  `json:"elapsed_us"`
 }
 
 func (r *ClientRow) check(name string, ok bool, reason string) bool {

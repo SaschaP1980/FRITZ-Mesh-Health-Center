@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP6 – Vorbereitung der AD01-Zeitqualifikation
+
+- Additive lokale monotone Zeitdiagnostik für bestehende manuelle Endgeräte-Snapshots und ausgewählte TR-064-Abfragen. Keine zusätzlichen Geräteoperationen oder Änderung bestehender Sicherheitsgrenzen; tatsächliche Schnittstellenlatenz und Messfrische vor Umsetzung der aktiven zehn Messpaare noch zu qualifizieren.
+
 ## FMHC-17 CP5.3 – Sichtbare Gerätetests und konsistente Endgerätediagnostik
 
 - Geräteaktionen direkt im Mesh-Management; AP-/Band-Gruppierung und frische lokale Namensprojektion. Gemeinsamer, explizit policy-gebundener Trust-Lifecycle mit ausgewählter AP-Vorbereitung; keine neue Vertrauenspolitik. Feinere MLO/MAC-Rollenevidenz ohne Lockerung der ursprünglichen Assoziationsgates; native Qualifikation offen.

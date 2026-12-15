@@ -22,6 +22,7 @@ type telemetryMock struct {
 	meshErr         error
 	cancel          context.CancelFunc
 	describeErr     error
+	meshDelay       time.Duration
 }
 
 func (m *telemetryMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
@@ -50,6 +51,9 @@ func (m *telemetryMock) DescribeService(_ context.Context, s tr064.Service) ([]t
 }
 
 func (m *telemetryMock) ReadMesh(ctx context.Context, s tr064.Service) ([]byte, error) {
+	if m.meshDelay > 0 {
+		time.Sleep(m.meshDelay)
+	}
 	if m.cancel != nil {
 		m.cancel()
 	}

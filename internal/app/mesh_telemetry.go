@@ -20,6 +20,10 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
 	defer cancel()
 	out = r
+	var clientStarted time.Time
+	if collectClients {
+		clientStarted = time.Now()
+	}
 	var extended *discovery.ExtendedReport
 	peerState, peerOps := "disabled", 0
 	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
@@ -60,6 +64,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Report = report.Sanitize(out.Report)
 		if extended != nil {
 			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, peerState, peerOps)
+		}
+		if out.Clients != nil && out.Clients.Timing != nil {
+			out.Clients.Timing.EngineElapsedUS = time.Since(clientStarted).Microseconds()
 		}
 		progress(Progress{1, 1, "mesh_telemetry_complete"})
 	}()
@@ -157,7 +164,8 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		fail("mesh_topology", errorStatus(err), errClass(err))
 		return
 	}
-	acquired := time.Now().UTC()
+	readFinished := time.Now()
+	acquired := readFinished.UTC()
 	mesh, err := discovery.ParseMesh(raw, e.Key, acquired)
 	if err != nil {
 		fail("mesh_topology", model.Error, "mesh_schema_invalid")
@@ -221,8 +229,18 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Clients, _ = discovery.ParseClients(raw, e.Key, mesh, d.ID, acquired)
 			if out.Clients != nil {
 				prepareClientReadiness(out.Clients, mesh, clientPlan)
+				out.Clients.Timing = &discovery.ClientTiming{
+					EngineStartedAt:          clientStarted.UTC(),
+					MasterReadStartedAt:      readStarted.UTC(),
+					MasterReadDurationUS:     readFinished.Sub(readStarted).Microseconds(),
+					MasterAcquiredElapsedUS:  readFinished.Sub(clientStarted).Microseconds(),
+					ProjectionReadyElapsedUS: time.Since(clientStarted).Microseconds(),
+				}
 				if selection != nil {
+					selectedStarted := time.Now()
 					e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)
+					duration := time.Since(selectedStarted).Microseconds()
+					out.Clients.Timing.SelectedReadDurationUS = &duration
 				}
 			}
 			// Dedicated read: do not produce collector/history evidence.

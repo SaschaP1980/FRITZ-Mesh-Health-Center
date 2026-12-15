@@ -12,7 +12,7 @@ import (
 )
 
 func TestClientSnapshotDedicatedRun(t *testing.T) {
-	m := &telemetryMock{services: 1, raw: []byte(`{"schema_version":"8.7","nodes":[{"uid":"master","device_model":"FRITZ!Box 5690 Pro","device_mac_address":"02:00:00:00:00:01","mesh_role":"master","ip_addresses":[{"value":"10.123.0.1/24"}]},{"uid":"second","device_model":"FRITZ!Repeater 6000","device_mac_address":"02:00:00:00:00:02","mesh_role":"slave","ip_addresses":[{"value":"10.123.0.2/24"}]}]}`)}
+	m := &telemetryMock{services: 1, meshDelay: 3 * time.Millisecond, raw: []byte(`{"schema_version":"8.7","nodes":[{"uid":"master","device_model":"FRITZ!Box 5690 Pro","device_mac_address":"02:00:00:00:00:01","mesh_role":"master","ip_addresses":[{"value":"10.123.0.1/24"}]},{"uid":"second","device_model":"FRITZ!Repeater 6000","device_mac_address":"02:00:00:00:00:02","mesh_role":"slave","ip_addresses":[{"value":"10.123.0.2/24"}]}]}`)}
 	e := telemetryEngine(t, m)
 	cfg := telemetryConfig()
 	cfg.CollectClients = true
@@ -20,11 +20,15 @@ func TestClientSnapshotDedicatedRun(t *testing.T) {
 	if r.Report.CompletionStatus != "complete" || r.Clients == nil || r.Collector != nil || r.Extended != nil || len(r.Report.Measurements) != 0 {
 		t.Fatal("client run not isolated from normal collection")
 	}
+	assertClientTiming(t, r.Clients, false)
+	if r.Clients.Timing.MasterReadDurationUS < m.meshDelay.Microseconds() {
+		t.Fatal("CP6 preflight: measured read delay was lost")
+	}
 	if strings.Join(m.calls, ",") != "describe,service:urn:dslforum-org:service:Hosts:1,X_AVM-DE_GetMeshListPath" {
 		t.Fatal("unexpected additional client requests")
 	}
 	b, err := json.Marshal(r)
-	if err != nil || strings.Contains(string(b), "selected_state") {
+	if err != nil || strings.Contains(string(b), "selected_state") || strings.Contains(string(b), "master_read_duration_us") {
 		t.Fatal("client snapshot escaped ordinary result")
 	}
 	cfg.CollectClients, cfg.CollectPeers = true, true
@@ -88,6 +92,7 @@ func TestSelectedClientAssociationGate(t *testing.T) {
 			if result.Clients == nil || result.Clients.SelectedState != tc.state || m.peerCalls != tc.calls || result.Clients.Operations > collectorMaxOps || result.Collector != nil {
 				t.Fatalf("selected client scope failed: calls=%d state=%v", m.peerCalls, result.Clients)
 			}
+			assertClientTiming(t, result.Clients, true)
 			b, err := json.Marshal(result.Clients)
 			if err != nil {
 				t.Fatal(err)
@@ -107,5 +112,44 @@ func TestSelectedClientAssociationGate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func assertClientTiming(t *testing.T, snap *discovery.ClientSnapshot, selected bool) {
+	t.Helper()
+	v := snap.Timing
+	if v == nil || v.EngineStartedAt.IsZero() || v.MasterReadStartedAt.IsZero() ||
+		v.MasterReadDurationUS < 0 || v.MasterAcquiredElapsedUS < v.MasterReadDurationUS ||
+		v.ProjectionReadyElapsedUS < v.MasterAcquiredElapsedUS || v.EngineElapsedUS < v.ProjectionReadyElapsedUS {
+		t.Fatalf("CP6 preflight: missing or inconsistent acquisition timing: %+v", v)
+	}
+	if !selected {
+		if v.SelectedReadDurationUS != nil || len(snap.ReadSteps) != 0 {
+			t.Fatal("CP6 preflight: invented selected read for discovery-only request")
+		}
+		return
+	}
+	if v.SelectedReadDurationUS == nil || *v.SelectedReadDurationUS < 0 ||
+		*v.SelectedReadDurationUS > v.EngineElapsedUS-v.ProjectionReadyElapsedUS+1 || len(snap.ReadSteps) == 0 {
+		t.Fatalf("CP6 preflight: selected timing missing or inconsistent: %+v", v)
+	}
+	var previous int64
+	for _, step := range snap.ReadSteps {
+		if step.ElapsedUS < previous || step.ElapsedUS > *v.SelectedReadDurationUS {
+			t.Fatalf("CP6 preflight: nonmonotone stage timing: %+v", step)
+		}
+		previous = step.ElapsedUS
+	}
+}
+
+func TestCP6TimingCancelledSnapshotNotExposed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &telemetryMock{services: 1, cancel: cancel}
+	cfg := telemetryConfig()
+	cfg.CollectClients = true
+	r := telemetryEngine(t, m).Run(ctx, cfg, nil)
+	if r.Report.CompletionStatus != "cancelled" || r.Clients != nil {
+		t.Fatal("CP6 preflight: cancelled client acquisition exposed timing or snapshot")
 	}
 }
