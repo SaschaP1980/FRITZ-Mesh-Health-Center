@@ -25,7 +25,7 @@ type WebSession struct {
 
 const webSessionPath = "/login_sid.lua"
 const webWLANList = "/api/v0/generic/wlan/wlanlist"
-const webLANList = "/api/v0/generic/landevice/landevice"
+const webLANList = "/api/v0/generic/landevice"
 
 var (
 	errWebLoginBlocked = errors.New("web_login_blocked")

@@ -49,7 +49,7 @@ func TestWebSessionSharesPinnedTransport(t *testing.T) {
 				t.Error("wrong v2 login")
 			}
 			w.Write([]byte("<SessionInfo><SID>" + sid + "</SID></SessionInfo>"))
-		case (r.URL.Path == webWLANList || r.URL.Path == webLANList) && r.Method == http.MethodGet:
+		case (r.URL.Path == "/api/v0/generic/wlan/wlanlist" || r.URL.Path == "/api/v0/generic/landevice") && r.Method == http.MethodGet:
 			lists++
 			if r.Header.Get("Authorization") != "AVM-SID "+sid {
 				t.Error("missing session")
