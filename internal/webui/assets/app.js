@@ -578,7 +578,14 @@ function clearDashboard(){
 // original freshness budget. This is display continuity, never fresh telemetry.
 function retainDashboardDuringCycle(s){
  const m=s?.monitor,d=displayedCycle,p=dashboardData;
- if(!m?.active||!['collecting','probing','starting'].includes(m.phase)||!d||!p||!m.session_id||m.session_id!==d.session||m.last_run_id!==p.snapshot_run_id||p.snapshot_run_id!==d.run||p.master_id!==d.master||m.reason||m.last_error_class)return false;
+ if(!s?.running||!m?.active||!['collecting','probing'].includes(m.phase)||!d||!p||!m.session_id||m.session_id!==d.session||!validRunID(m.last_run_id)||s.run_id!==m.last_run_id||m.last_run_id===d.run||p.snapshot_run_id!==d.run||p.master_id!==d.master||m.reason||m.last_error_class)return false;
+ // LastRunID points to the in-flight run; LastFinishedAt remains the last
+ // completed cycle. During probing the new observation has been counted,
+ // but its result has not yet been published by the server.
+ if(!d.lastFinished||m.last_finished_at!==d.lastFinished||!(Date.parse(m.last_started_at)>Date.parse(d.lastFinished)))return false;
+ const added=m.phase==='probing'?1:0;
+ if(m.cycles!==d.cycles+added||m.available!==d.available+added||m.unavailable!==d.unavailable)return false;
+ if(s.history?.state!=='ready'||['not_saved','committed_with_error'].includes(s.history.last_write))return false;
  if(s.aliases?.master_id&&s.aliases.master_id!==d.master)return false;
  if(d.profile&&m.profile_revision!==d.profile)return false;
  const age=(Date.now()-Date.parse(p.acquired_at))/1000;
@@ -594,8 +601,8 @@ async function syncDashboard(h,at,s=null){
  }
  const publish=(p,health)=>{
   dashboardData=p;displayedCycle=null;
-  if(s?.monitor?.active&&s.monitor.session_id&&p?.snapshot_run_id&&p.snapshot_run_id===health?.run_id&&p.run_id===health.run_id&&s.monitor.last_run_id===health.run_id&&health.mode==='active_session'&&health.freshness==='recent_acquisition'){
-   displayedCycle={session:s.monitor.session_id,profile:s.monitor.profile_revision,run:p.snapshot_run_id,master:p.master_id,maxAge:health.max_age_seconds}
+  if(s?.monitor?.active&&s.monitor.phase==='waiting'&&s.running===false&&s.monitor.session_id&&s.monitor.last_finished_at&&p?.master_id&&p.snapshot_run_id===health?.run_id&&p.run_id===health.run_id&&s.monitor.last_run_id===health.run_id&&health.mode==='active_session'&&health.freshness==='recent_acquisition'){
+   displayedCycle={session:s.monitor.session_id,profile:s.monitor.profile_revision,run:p.snapshot_run_id,master:p.master_id,maxAge:health.max_age_seconds,lastFinished:s.monitor.last_finished_at,cycles:s.monitor.cycles,available:s.monitor.available,unavailable:s.monitor.unavailable}
   }
   $('mesh2-refresh-status').textContent=p?'':'Keine bestätigten aktuellen Dashboard-Daten.';
   if(s)dashboard2.batch(()=>{
