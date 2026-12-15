@@ -35,6 +35,9 @@ func TestWatchOptInScopeAndPrivacy(t *testing.T) {
 	if s == nil || len(s.Rows) != 1 || s.Rows[0].ClientID != id.ClientID || s.Rows[0].State != "observed" || s.Rows[0].Band != "5 GHz" {
 		t.Fatal("selected client missing")
 	}
+	if s.Rows[0].IPv4 != "10.123.0.2" {
+		t.Fatal("qualified local IPv4 missing")
+	}
 	b, _ := json.Marshal(s)
 	for _, private := range []string{"Fixture TV", "UNSELECTED_IOT", "02:00:", "10.123.", "diagnostic_address", "association_id", "PRIVATE_INVALID_VALUE"} {
 		if strings.Contains(string(b), private) {
@@ -48,11 +51,11 @@ func TestWatchOptInScopeAndPrivacy(t *testing.T) {
 	changed = strings.ReplaceAll(changed, "5180000", "2412000")
 	changed = strings.ReplaceAll(changed, "80 MHz", "20 MHz")
 	changed = strings.ReplaceAll(changed, "10.123.0.2", "10.123.0.22")
-	if s := read(changed, []WatchIdentity{id}); s.Rows[0].State != "observed" || s.Rows[0].Band != "2.4 GHz" || s.Rows[0].ClientID != id.ClientID {
+	if s := read(changed, []WatchIdentity{id}); s.Rows[0].State != "observed" || s.Rows[0].Band != "2.4 GHz" || s.Rows[0].ClientID != id.ClientID || s.Rows[0].IPv4 != "10.123.0.22" {
 		t.Fatal("same identity not correlated after band/IP change")
 	}
 	duplicate := strings.Replace(raw, "02:00:00:00:00:03", "02:00:00:00:00:02", 1)
-	if s := read(duplicate, []WatchIdentity{id}); s.Rows[0].State != "unknown" || len(s.Rows[0].Fields) != 0 || s.Rows[0].APID != "" {
+	if s := read(duplicate, []WatchIdentity{id}); s.Rows[0].State != "unknown" || len(s.Rows[0].Fields) != 0 || s.Rows[0].APID != "" || s.Rows[0].IPv4 != "" {
 		t.Fatal("ambiguous identity produced an observation")
 	}
 	disconnected := strings.Replace(clientFixture, "CONNECTED", "DISCONNECTED", 1)

@@ -604,7 +604,7 @@ async function syncDashboard(h,at,s=null){
  }
  if(retainDashboardDuringCycle(s)){
   $('mesh2-refresh-status').textContent='Messung läuft … Anzeige: letzter abgeschlossener Abruf '+dashDate(dashboardData.acquired_at)+'.';
-  dashboard2.batch(()=>{if(s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended})});
+  dashboard2.batch(()=>{if(watchData?.rows?.some(r=>r.reconnect?.active===true)&&s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended})});
   return false
  }
  const publish=(p,health)=>{
