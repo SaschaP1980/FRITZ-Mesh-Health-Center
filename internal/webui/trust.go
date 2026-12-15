@@ -157,13 +157,26 @@ func canonicalPin(pin string) string {
 // Network observation has no credentials, then persistence is guarded by
 // the current protected profile, target and explicit policy. No retry.
 func (s *Server) prepareManagedPin(ctx context.Context, revision *string, id, endpoint string) (string, error) {
+	return s.prepareManagedPinScoped(ctx, revision, id, endpoint, nil)
+}
+
+// The client snapshot owns a distinct idle-boundary session, identified by
+// its exact completion channel. Other observing requests cannot use it.
+func (s *Server) trustRunActive(clientDone chan struct{}) bool {
+	if clientDone == nil {
+		return s.state.Running
+	}
+	return s.observing && s.done == clientDone && !s.state.Running && !s.monitor.status.Active
+}
+
+func (s *Server) prepareManagedPinScoped(ctx context.Context, revision *string, id, endpoint string, clientDone chan struct{}) (string, error) {
 	s.mu.Lock()
 	p, err := loadManaged(s.managedStore())
 	selected := false
 	for _, d := range p.Devices {
 		selected = selected || d.ID == id && d.Endpoint == endpoint
 	}
-	allowed := err == nil && selected && strings.HasPrefix(endpoint, "https://") && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && s.state.Running
+	allowed := err == nil && selected && strings.HasPrefix(endpoint, "https://") && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && s.trustRunActive(clientDone)
 	observer := s.observeCertificate
 	if observer == nil {
 		observer = tr064.ObserveCertificate
@@ -189,7 +202,7 @@ func (s *Server) prepareManagedPin(ctx context.Context, revision *string, id, en
 		return "", ctx.Err()
 	}
 	p, err = loadManaged(s.managedStore())
-	if err != nil || p.Revision != *revision || p.policy() != "automatic" || s.stopping || !s.state.Running {
+	if err != nil || p.Revision != *revision || p.policy() != "automatic" || s.stopping || !s.trustRunActive(clientDone) {
 		return "", tr064.ErrPinMismatch
 	}
 	for i := range p.Devices {

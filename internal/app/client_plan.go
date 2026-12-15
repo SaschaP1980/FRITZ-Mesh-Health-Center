@@ -24,6 +24,7 @@ type ClientAPTarget struct {
 	Target
 	BoundID string
 	Gate    string
+	Prepare *TargetPreparation
 }
 
 func clientLiteralAddress(endpoint string) netip.Addr {
@@ -120,6 +121,11 @@ func resolveClientAP(snap *discovery.ClientSnapshot, row *discovery.ClientRow, m
 	}
 	if t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") {
 		return nil, "ap_https_required"
+	}
+	// Only a previously pinned, uniquely matched literal AP can prepare
+	// trust in this scoped read. A bound hostname uses its existing pin.
+	if t.Prepare != nil && t.Fingerprint != "" && addresses[clientLiteralAddress(t.Endpoint).String()] {
+		t.Target.Preparation = t.Prepare
 	}
 	if t.BoundID == row.APID {
 		return &t.Target, "eligible_bound"

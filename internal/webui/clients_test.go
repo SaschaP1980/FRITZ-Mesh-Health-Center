@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
 func TestClientReadHTTPGatesAndIsolation(t *testing.T) {
@@ -113,5 +115,77 @@ func TestClientPlanIndependentOfDashboardAndTrustGates(t *testing.T) {
 	s.aliasState = "blocked"
 	if plan := s.clientPlanLocked(p); plan.State != "identity_store_blocked" || len(plan.Targets) != 0 {
 		t.Fatal("corrupt identity store bypassed")
+	}
+}
+
+func TestCP53ScopedClientTrustLifecycle(t *testing.T) {
+	s, p, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result { return app.Result{} })
+	p.TrustPolicy = "automatic"
+	if err := saveManaged(s.managedStore(), p); err != nil {
+		t.Fatal(err)
+	}
+	rev := p.Revision
+	done := make(chan struct{})
+	calls := 0
+	s.observeCertificate = func(_ context.Context, endpoint string) (tr064.CertificateObservation, error) {
+		calls++
+		if endpoint != p.Devices[1].Endpoint {
+			t.Fatal("unselected endpoint contacted")
+		}
+		return testTrustObservation(strings.Repeat("c", 64)), nil
+	}
+	cfg := app.Config{Targets: []app.Target{{Endpoint: p.Devices[0].Endpoint}}, ClientSelection: &discovery.ClientSelection{}, ClientPlan: s.clientPlanLocked(p)}
+	s.attachClientTrust(&cfg, p, &rev, done)
+	if cfg.Targets[0].Preparation == nil || cfg.ClientPlan.Targets[0].Prepare == nil || calls != 0 {
+		t.Fatal("scoped preparation missing or prematurely invoked")
+	}
+	hook := cfg.ClientPlan.Targets[0].Prepare
+	if _, err := hook.Pin(context.Background()); !errors.Is(err, tr064.ErrPinMismatch) || calls != 0 {
+		t.Fatal("inactive session accepted")
+	}
+	s.observing, s.done = true, make(chan struct{})
+	if _, err := hook.Pin(context.Background()); !errors.Is(err, tr064.ErrPinMismatch) || calls != 0 {
+		t.Fatal("other session accepted")
+	}
+	s.done = done
+	if pin, err := hook.Pin(context.Background()); err != nil || pin != strings.Repeat("c", 64) || calls != 1 {
+		t.Fatal("selected scoped preparation failed")
+	}
+	s.observing, s.done = false, nil
+	saved, err := loadManaged(s.managedStore())
+	if err != nil || saved.Revision != rev || rev == p.Revision || saved.Devices[1].Fingerprint != strings.Repeat("c", 64) || saved.Devices[0].Fingerprint != p.Devices[0].Fingerprint || len(saved.TrustEvents) != len(p.TrustEvents)+1 {
+		t.Fatal("trust update not exactly scoped")
+	}
+	p.TrustPolicy = "manual"
+	cfg = app.Config{Targets: []app.Target{{Endpoint: p.Devices[0].Endpoint}}, ClientSelection: &discovery.ClientSelection{}, ClientPlan: s.clientPlanLocked(p)}
+	s.attachClientTrust(&cfg, p, &rev, done)
+	if cfg.Targets[0].Preparation != nil || cfg.ClientPlan.Targets[0].Prepare != nil {
+		t.Fatal("manual policy weakened")
+	}
+}
+
+func TestCP53FreshNamesIgnoreTrustRevisionNotIdentity(t *testing.T) {
+	m, a, other := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24), "dev-"+strings.Repeat("c", 24)
+	master := discovery.DeviceIdentity{ID: m, Model: "FRITZ!Box 5690 Pro", Name: "Master"}
+	ap := discovery.DeviceIdentity{ID: a, Model: "FRITZ!Repeater 6000", Name: "Reported AP"}
+	s := &Server{aliasState: "ready", aliasBook: aliasBook{Version: 1, Revision: strings.Repeat("1", 32), Entries: []aliasRecord{{MasterID: m, DeviceID: a, Model: ap.Model, Alias: "Local AP"}}}}
+	snap := &discovery.ClientSnapshot{MasterID: m, Rows: []discovery.ClientRow{{APID: a, APModel: ap.Model}, {APID: m, APModel: master.Model}}}
+	if names := s.clientDisplayNamesLocked(snap, []discovery.DeviceIdentity{master, ap}); names[a] != "Local AP" || names[m] != "Master" {
+		t.Fatal("fresh alias unavailable without dashboard")
+	}
+	if names := s.clientDisplayNamesLocked(snap, []discovery.DeviceIdentity{master, ap, ap}); names[a] != "" {
+		t.Fatal("duplicate identity accepted")
+	}
+	collision := discovery.DeviceIdentity{ID: other, Model: ap.Model, Name: "Local AP"}
+	if names := s.clientDisplayNamesLocked(snap, []discovery.DeviceIdentity{master, ap, collision}); names[a] != "" {
+		t.Fatal("name collision ignored")
+	}
+	s.aliasBook.Entries[0].MasterID = other
+	if names := s.clientDisplayNamesLocked(snap, []discovery.DeviceIdentity{master, ap}); names[a] != "Reported AP" {
+		t.Fatal("foreign mesh alias leaked")
+	}
+	s.aliasState = "blocked"
+	if names := s.clientDisplayNamesLocked(snap, []discovery.DeviceIdentity{master, ap}); len(names) != 0 {
+		t.Fatal("blocked alias store bypassed")
 	}
 }

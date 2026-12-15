@@ -144,6 +144,9 @@ func ValidateConfig(cfg Config) error {
 					return errors.New("client_scope_invalid")
 				}
 				seen[key] = true
+				if t.Prepare != nil && (cfg.ClientSelection == nil || t.Gate != "eligible" || t.Prepare.Pin == nil || t.Fingerprint == "" || !clientLiteralAddress(t.Endpoint).IsValid()) {
+					return errors.New("client_scope_invalid")
+				}
 				switch t.Gate {
 				case "eligible":
 					if !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {

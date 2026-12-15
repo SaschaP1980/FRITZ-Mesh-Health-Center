@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP5.3 – Sichtbare Gerätetests und konsistente Endgerätediagnostik
+
+- Geräteaktionen direkt im Mesh-Management; AP-/Band-Gruppierung und frische lokale Namensprojektion. Gemeinsamer, explizit policy-gebundener Trust-Lifecycle mit ausgewählter AP-Vorbereitung; keine neue Vertrauenspolitik. Feinere MLO/MAC-Rollenevidenz ohne Lockerung der ursprünglichen Assoziationsgates; native Qualifikation offen.
+
 ## FMHC-17 CP5.2 – gezielte Endgeräte-Diagnose
 
 - Konkrete sichere Stufen-/Fehlercodes für die ausgewählte TR-064-Abfrage und Einzelprüfungen der Assoziation. Unveränderte Lesepfade, Vertrauensgrenzen und Zusatzbudgets. Repeater-Uplink-Nullwerte ausdrücklich als ungeklärte Rohwerte statt qualifizierter Kapazität. Reale Ursache/semantische Qualifikation weiterhin offen; Master-Parität und Repeater-Fehlerpfade durch Regressionen abgesichert.

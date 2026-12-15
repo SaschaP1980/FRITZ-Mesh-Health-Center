@@ -208,7 +208,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   fetch=async(path,options)=>{check(path==='/api/managed'&&options.method==='GET','automatic initialization only local redacted GET');gets++;return reply(view)};
   await initManaged();
   check(gets===1&&meshTab==='dashboard'&&managedActive()&&$('managed-cards').children.length===1,'managed startup loads inventory without discovery');
-  check(!$('managed-cards').querySelectorAll('input').length,'dashboard contains no credential fields');
+  check(!$('managed-cards').querySelectorAll('input').length,'visible inventory cards contain no credential fields');
+  const cp53Rev=meshView.revision,cp53Master='fixture-master',cp53AP='fixture-ap';
+  clientRender({schema_version:1,state:'ready',master_id:cp53Master,acquired_at:'2026-01-01T00:00:00Z',selected_state:'not_requested',operations:0,ap_names:{[cp53Master]:'Master Alias',[cp53AP]:'AP Alias'},rows:[{id:'unknown',medium:'unknown',band:'unknown',fields:[]},{id:'r',ap_id:cp53AP,medium:'WLAN',band:'5 GHz',name:'Client',fields:[]},{id:'m',ap_id:cp53Master,medium:'WLAN',band:'2.4 GHz',name:'Other',fields:[]}]},cp53Rev);
+  const cp53Groups=$('client-select').children.filter(n=>n.tagName==='optgroup');
+  check(cp53Groups.length===3&&cp53Groups[0].label.includes('Master Alias')&&cp53Groups[1].label.includes('AP Alias')&&cp53Groups[2].label==='AP nicht eindeutig','CP5.3 master/AP/band groups and unknown last');
+  clientClear();
   check($('managed-credential-editor').querySelectorAll('input').every(n=>n.type!=='password'||n.value===''),'saved password never hydrated');
   const matches=meshMatches([{fingerprint:fp},{fingerprint:'b'.repeat(64)}],[{id:'one',fingerprint:fp},{id:'two',fingerprint:'b'.repeat(64)},{id:'three',fingerprint:'b'.repeat(64)}]);
   check(matches.length===1&&matches[0].id==='one','ambiguous certificate mappings excluded');

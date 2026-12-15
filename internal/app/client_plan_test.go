@@ -108,25 +108,33 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 		connects    int
 		peers       int
 		describeErr error
+		prepare     bool
+		prepareErr  error
 	}{
-		{"list only", false, "eligible", "not_requested", 1, 0, nil},
-		{"selected repeater", true, "eligible", "verified_read", 2, 1, nil},
-		{"blocked trust", true, "ap_trust_pending", "ap_trust_pending", 1, 0, nil},
-		{"description pin mismatch", true, "eligible", "blocked", 2, 0, tr064.ErrPinMismatch},
-		{"description forbidden", true, "eligible", "blocked", 2, 0, tr064.ErrHTTPForbidden},
-		{"description timeout", true, "eligible", "ap_read_failed", 2, 0, tr064.ErrTimeout},
+		{"list only", false, "eligible", "not_requested", 1, 0, nil, false, nil},
+		{"selected repeater", true, "eligible", "verified_read", 2, 1, nil, false, nil},
+		{"blocked trust", true, "ap_trust_pending", "ap_trust_pending", 1, 0, nil, false, nil},
+		{"description pin mismatch", true, "eligible", "blocked", 2, 0, tr064.ErrPinMismatch, false, nil},
+		{"description forbidden", true, "eligible", "blocked", 2, 0, tr064.ErrHTTPForbidden, false, nil},
+		{"description timeout", true, "eligible", "ap_read_failed", 2, 0, tr064.ErrTimeout, false, nil},
+		{"selected automatic preparation", true, "eligible", "verified_read", 2, 1, nil, true, nil},
+		{"selected failed preparation", true, "eligible", "blocked", 1, 0, nil, true, tr064.ErrTrustStore},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			master := &telemetryMock{services: 1, raw: []byte(raw)}
 			ap := &cp51RepeaterMock{collectorMock: collectorMock{telemetryMock: telemetryMock{describeErr: tc.describeErr}, channel: "36"}}
 			e := NewEngine(key, "0.1.0", "unknown")
 			var endpoints []string
+			prepared := 0
 			e.Factory = func(_ context.Context, target Target) (Transport, error) {
 				endpoints = append(endpoints, target.Endpoint)
 				switch target.Endpoint {
 				case "https://10.123.0.1:49443":
 					return master, nil
 				case "https://10.123.0.2:49443":
+					if tc.prepare && (prepared != 1 || target.Fingerprint != strings.Repeat("d", 64) || target.Preparation != nil) {
+						t.Fatal("protected transport created before preparation")
+					}
 					return ap, nil
 				default:
 					t.Fatal("unexpected supplemental target")
@@ -139,6 +147,12 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 			if tc.gate == "eligible" {
 				tgt.Fingerprint = strings.Repeat("b", 64)
 			}
+			if tc.prepare {
+				tgt.Prepare = &TargetPreparation{Pin: func(context.Context) (string, error) {
+					prepared++
+					return strings.Repeat("d", 64), tc.prepareErr
+				}}
+			}
 			cfg.ClientPlan = &ClientAPPlan{State: "no_cache", Targets: []ClientAPTarget{tgt, {Target: Target{Endpoint: "https://10.123.0.99:49443", Fingerprint: strings.Repeat("c", 64)}, Gate: "eligible"}}}
 			if tc.selection {
 				cfg.ClientSelection = &q
@@ -146,6 +160,17 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 			r := e.Run(context.Background(), cfg, nil)
 			if r.Clients == nil || r.Clients.SelectedState != tc.want || len(endpoints) != tc.connects || ap.peerCalls != tc.peers || r.Collector != nil {
 				t.Fatalf("client read scope not respected: state=%v connections=%d peer=%d", r.Clients, len(endpoints), ap.peerCalls)
+			}
+			if tc.prepare {
+				if prepared != 1 {
+					t.Fatal("preparation not exactly once")
+				}
+				if tc.prepareErr != nil && (r.Clients.Operations != 1 || r.Clients.ReadSteps[len(r.Clients.ReadSteps)-1].Code != tr064.Code(tc.prepareErr)) {
+					t.Fatal("failed preparation crossed network gate")
+				}
+				if tc.prepareErr == nil && (r.Clients.Operations != 6 || !strings.Contains(r.Clients.ReadSteps[2].Stage, "ap_trust_prepare")) {
+					t.Fatal("preparation not accounted for in operations")
+				}
 			}
 			if tc.describeErr != nil {
 				steps := r.Clients.ReadSteps
@@ -167,5 +192,34 @@ func TestClientRepeaterReadWithoutDashboardBinding(t *testing.T) {
 				t.Fatal("private route leaked")
 			}
 		})
+	}
+}
+
+func TestCP53PreparationOnlyOnQualifiedSelectedLiteral(t *testing.T) {
+	m, id := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24)
+	row := discovery.ClientRow{APID: id, APModel: "FRITZ!Repeater 6000", Medium: "WLAN", QueryReady: true}
+	snap := &discovery.ClientSnapshot{MasterID: m, Rows: []discovery.ClientRow{row}}
+	mesh := discovery.Mesh{Identities: []discovery.DeviceIdentity{{ID: m}, {ID: id}}, Candidates: []discovery.Candidate{{ID: id, Model: row.APModel, Address: "10.123.0.2"}}}
+	calls := 0
+	p := &ClientAPPlan{Targets: []ClientAPTarget{{Target: Target{Endpoint: "https://10.123.0.2:49443", Fingerprint: strings.Repeat("a", 64)}, Gate: "eligible", Prepare: &TargetPreparation{Pin: func(context.Context) (string, error) {
+		calls++
+		return strings.Repeat("b", 64), nil
+	}}}}}
+	prepareClientReadiness(snap, mesh, p)
+	if calls != 0 || snap.Rows[0].Readiness != "eligible_fresh_pinned" {
+		t.Fatal("preflight performed network preparation")
+	}
+	target, state := resolveClientAP(snap, &row, mesh, p)
+	if calls != 0 || state != "eligible_fresh_pinned" || target == nil || target.Preparation == nil {
+		t.Fatal("qualified target hook missing")
+	}
+	p.Targets[0].Endpoint, p.Targets[0].BoundID = "https://fixture.local:49443", id
+	target, state = resolveClientAP(snap, &row, mesh, p)
+	if state != "eligible_bound" || target == nil || target.Preparation != nil {
+		t.Fatal("hostname preparation not permitted")
+	}
+	p.Targets[0].Endpoint, p.Targets[0].BoundID = "https://10.123.0.99:49443", ""
+	if target, _ := resolveClientAP(snap, &row, mesh, p); target != nil || calls != 0 {
+		t.Fatal("wrong endpoint accepted")
 	}
 }

@@ -63,6 +63,22 @@ func (e *Engine) readClientAssociation(parent context.Context, snap *discovery.C
 			step("route", "blocked", snap.SelectedState, b.ops)
 			return
 		}
+		if target.Preparation != nil {
+			if !b.take(ctx) {
+				return
+			}
+			pin, err := target.Preparation.Pin(ctx)
+			if err == nil && pin == "" {
+				err = tr064.ErrPinInvalid
+			}
+			if err != nil {
+				failure("ap_trust_prepare", err)
+				snap.SelectedState = "ap_read_failed"
+				return
+			}
+			target.Fingerprint, target.Preparation = pin, nil
+			step("ap_trust_prepare", "pass", "trust_policy_applied", b.ops)
+		}
 		if !b.take(ctx) {
 			return
 		}

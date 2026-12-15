@@ -311,6 +311,39 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 					{"client_mode", cc.Mode == "STATION" || cc.Mode == "unknown", "client_mode_unqualified"},
 					{"mlo_scope", rawText(a.raw["mld_mac_address"]) == "" && rawText(c.raw["mld_mac_address"]) == "" && missing(a.raw["link_id"]) && missing(c.raw["link_id"]), "mlo_scope_unqualified"},
 				}
+				// Separate presence and multiplicity from the combined guard.
+				// These are diagnostic flags, not new authorization paths.
+				for i := range checks {
+					switch checks[i].name {
+					case "ap_interface_identity":
+						if a.mac == "" {
+							checks[i].reason = "ap_interface_mac_absent"
+						} else if interfaceMACs[a.mac] != 1 {
+							checks[i].reason = "ap_interface_mac_duplicate"
+						}
+					case "client_interface_identity":
+						if c.mac == "" {
+							checks[i].reason = "client_interface_mac_absent"
+						} else if interfaceMACs[c.mac] != 1 {
+							checks[i].reason = "client_interface_mac_duplicate"
+						}
+					}
+				}
+				for _, flag := range []struct {
+					name    string
+					present bool
+				}{
+					{"ap_mld", rawText(a.raw["mld_mac_address"]) != ""},
+					{"client_mld", rawText(c.raw["mld_mac_address"]) != ""},
+					{"ap_link_id", !missing(a.raw["link_id"])},
+					{"client_link_id", !missing(c.raw["link_id"])},
+				} {
+					code := flag.name + "_absent"
+					if flag.present {
+						code = flag.name + "_present"
+					}
+					r.AssociationChecks = append(r.AssociationChecks, ClientCheck{Check: flag.name, State: "observed", Reason: code})
+				}
 				for _, c := range checks {
 					if !r.check(c.name, c.ok, c.reason) {
 						qualified = false

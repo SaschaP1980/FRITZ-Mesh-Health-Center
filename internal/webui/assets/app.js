@@ -397,7 +397,7 @@ async function editAlias(v,r,name){
  aliasPending=true;const at=++epoch,errorKey=aliasCardKey(v,r);setBusy(true);
  try{
   const result=await(await request('/api/aliases/edit','POST',{confirmed:true,revision:v.revision,snapshot_run_id:v.snapshot_run_id,master_id:v.master_id,device_id:r.id,alias:name})).json();
-  if(at===epoch&&!stopped){aliasErrors.delete(errorKey);renderAliases(result,true);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
+  if(at===epoch&&!stopped){aliasErrors.delete(errorKey);renderAliases(result,true);clientUpdateNames(result);$('alias-feedback').textContent='Lokale Zuordnung gespeichert. Mess-IDs unverändert.';renderDashboardHistory(dashboardData)}
  }catch(e){if(at===epoch&&!stopped){aliasErrors.set(errorKey,'Nicht gespeichert. '+e.message+' Der bisherige Name bleibt erhalten.');$('alias-feedback').textContent='Zuordnung nicht gespeichert.';renderAliases(aliasData,true)}}
  finally{aliasPending=false;setBusy(false)}
  if(at===epoch&&!stopped)await poll();
@@ -587,17 +587,27 @@ async function syncDashboard(h,at){
 
 
 function clientAP(r){
- const a=aliasData?.master_id===clientSnapshot?.master_id&&aliasData?.profile_revision===clientRevision?aliasData.rows?.find(x=>x.id===r.ap_id&&x.qualified&&x.present&&!x.conflict):null;
- return a?.name||((r.ap_model||'AP nicht eindeutig')+(r.ap_id?' · '+r.ap_id.slice(-6):''))
+ return clientSnapshot?.ap_names?.[r.ap_id]||((r.ap_model||'AP nicht eindeutig')+(r.ap_id?' · '+r.ap_id.slice(-6):''))
 }
-function clientLabel(r){return (r.name||'Endgerät')+' · '+r.id.slice(-6)}
+function clientUpdateNames(v){
+ if(!clientSnapshot||v?.master_id!==clientSnapshot.master_id||v.profile_revision!==clientRevision)return;
+ const choice=clientSelectionProjection(clientSelected(),clientSnapshot.master_id),names={...clientSnapshot.ap_names};
+ for(const a of v.rows||[]){
+  if(!clientSnapshot.rows.some(r=>r.ap_id===a.id&&r.ap_model===a.model))continue;
+  if(a.qualified&&a.present&&!a.conflict&&a.name)names[a.id]=a.name;
+  else if(a.conflict)delete names[a.id];
+ }
+ clientRender({...clientSnapshot,ap_names:names},clientRevision,choice);
+}
+function clientLabel(r){const name=r.name||'Endgerät';return !r.name||clientSnapshot?.rows?.filter(x=>x.name===r.name).length>1?name+' · '+r.id.slice(-6):name}
 function clientSelected(){return clientSnapshot?.rows?.find((r,i)=>String(i)===$('client-select').value)||null}
 function clientReadReady(r){return !!r?.query_ready&&['eligible_master','eligible_bound','eligible_fresh_pinned'].includes(r.readiness)}
 function clientSelectionProjection(r,master){
  return r?{id:r.id,master_id:master,ap_id:r.ap_id||'',band:r.band,association_id:r.association_id||'',link_id:r.link_id||''}:null
 }
 function clientExportProjection(snap,row){
- return {...snap,rows:snap.rows.map(({name,...r})=>r),view_selection:clientSelectionProjection(row,snap.master_id),coverage:'temporary_requested_snapshot_not_history'}
+ const {ap_names,profile_revision,...evidence}=snap;
+ return {...evidence,rows:snap.rows.map(({name,...r})=>r),view_selection:clientSelectionProjection(row,snap.master_id),coverage:'temporary_requested_snapshot_not_history'}
 }
 function clientClear(){
  clientSnapshot=null;clientChoice=null;clientRevision='';$('client-select').replaceChildren();$('client-detail').replaceChildren();$('client-status').textContent='Noch kein Endgeräteabruf.';
@@ -642,11 +652,11 @@ function clientValue(f){
  if(!['reported','verified_read'].includes(f.state)||f.value==null||f.value==='')return '—';
  return f.unit==='kbit/s'?(Number(f.value)/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s':String(f.value)+(f.unit?' '+f.unit:'')
 }
-const clientCheckLabels={link_interfaces:'Link-Schnittstellen',channel_context:'Band und Kanal',client_node_identity:'Geräteidentität',network_context:'Netzkontext',ap_interface_identity:'AP-Schnittstellenidentität',client_interface_identity:'Client-Schnittstellenidentität',distinct_interface_identity:'Getrennte Schnittstellenidentitäten',ap_mode:'AP-Betriebsmodus',client_mode:'Client-Betriebsmodus',mlo_scope:'MLO-Kontext',single_association:'Einzelne Verbindung',connected_link:'Verbundene Link-Instanz'};
-const clientReasonLabels={link_interfaces_unqualified:'Link-Schnittstellen nicht eindeutig',channel_context_unqualified:'Band/Kanal fehlt oder ist widersprüchlich',client_node_mac_missing_or_duplicate:'Geräte-MAC fehlt oder ist mehrfach vorhanden',guest_or_unknown_network:'Gastnetz oder unklarer Netzkontext',ap_interface_mac_missing_or_duplicate:'AP-Schnittstellen-MAC fehlt oder ist mehrfach vorhanden',client_interface_mac_missing_or_duplicate:'Client-Schnittstellen-MAC fehlt oder ist mehrfach vorhanden',same_interface_mac:'AP und Client melden dieselbe Schnittstellen-MAC',ap_mode_unqualified:'AP-Betriebsmodus nicht qualifiziert',client_mode_unqualified:'Client-Betriebsmodus nicht qualifiziert',mlo_scope_unqualified:'MLO-/Link-ID-Kontext nicht eindeutig unterstützt',multiple_or_unqualified_associations:'Mehrere oder nicht eindeutig zuordenbare Verbindungen',association_missing:'Keine verbundene Link-Instanz',association_unqualified:'Keine qualifizierte AP-Zuordnung'};
-const clientStageLabels={selection:'Aktuelle Auswahl',route:'AP-Zielplanung',ap_connect:'Transport initialisieren',ap_transport_scope:'Transport-/Adressprüfung vor Zugriff',ap_address_identity:'AP-Identität aus Mesh',ap_describe:'AP-Gerätebeschreibung (GET)',ap_description_identity:'Identität aus Gerätebeschreibung',ap_verified_trust:'Vertrauensprüfung',association_reader:'Lesefunktion',wlan_service_describe:'WLAN-Dienstbeschreibung',wlan_action_contract:'WLAN-Aktionsvertrag',wlan_get_info:'WLAN GetInfo / BSSID / Kanal',wlan_service_match:'Eindeutiger WLAN-Dienst',association_read:'Assoziationsabfrage',budget:'Zeit-/Operationsbudget'};
-const clientDiagnosticLabels={pass:'Bestanden',blocked:'Blockiert',failed:'Fehlgeschlagen',skipped:'Übersprungen'};
-const clientErrorLabels={tls_pin_mismatch:'Zertifikat-Fingerabdruck stimmt nicht überein',tls_pin_invalid:'Zertifikat-Pin ungültig',tls_untrusted_root:'Zertifikatskette nicht vertrauenswürdig',tls_hostname_mismatch:'Zertifikatsname stimmt nicht überein',tls_certificate_invalid:'Zertifikat ungültig',tls_handshake_error:'TLS-Handshake fehlgeschlagen',trust_store_failed:'Vertrauensspeicher nicht verfügbar',auth_credentials_missing:'Zugangsdaten fehlen',auth_digest_rejected:'Digest-Authentifizierung abgelehnt',auth_challenge_unsupported:'Authentifizierungsverfahren nicht unterstützt',auth_challenge_invalid:'Authentifizierungs-Challenge ungültig',auth_retry_suppressed:'Weitere Authentifizierung unterbunden',http_unauthorized:'HTTP 401 – Zugriff nicht autorisiert',http_forbidden:'HTTP 403 – Zugriff verboten',http_service_unavailable:'HTTP-Dienst nicht verfügbar',soap_not_authorized:'SOAP-Zugriff nicht autorisiert',http_redirect_denied:'HTTP-Weiterleitung gesperrt',transport_address_unqualified:'Zieladresse nicht qualifiziert',transport_trust_mode_unqualified:'Vertrauensmodus nicht qualifiziert',transport_initialized:'Transport initialisiert – noch kein Verbindungsnachweis',transport_timeout:'Transport-Zeitüberschreitung',tcp_connection_refused:'TCP-Verbindung abgelehnt',invalid_response:'Antwort ungültig oder Fehlerklasse nicht weiter bestimmt'};
+const clientCheckLabels={ap_mld:'AP MLD',client_mld:'Client MLD',ap_link_id:'AP Link-ID',client_link_id:'Client Link-ID',link_interfaces:'Link-Schnittstellen',channel_context:'Band und Kanal',client_node_identity:'Geräteidentität',network_context:'Netzkontext',ap_interface_identity:'AP-Schnittstellenidentität',client_interface_identity:'Client-Schnittstellenidentität',distinct_interface_identity:'Getrennte Schnittstellenidentitäten',ap_mode:'AP-Betriebsmodus',client_mode:'Client-Betriebsmodus',mlo_scope:'MLO-Kontext',single_association:'Einzelne Verbindung',connected_link:'Verbundene Link-Instanz'};
+const clientReasonLabels={ap_interface_mac_absent:'AP-Schnittstellen-MAC fehlt',ap_interface_mac_duplicate:'AP-Schnittstellen-MAC mehrfach vorhanden',client_interface_mac_absent:'Client-Schnittstellen-MAC fehlt',client_interface_mac_duplicate:'Client-Schnittstellen-MAC mehrfach vorhanden',ap_mld_present:'AP meldet MLD-Kontext',ap_mld_absent:'Kein AP-MLD-Kontext gemeldet',client_mld_present:'Client meldet MLD-Kontext',client_mld_absent:'Kein Client-MLD-Kontext gemeldet',ap_link_id_present:'AP meldet Link-ID',ap_link_id_absent:'Keine AP-Link-ID gemeldet',client_link_id_present:'Client meldet Link-ID',client_link_id_absent:'Keine Client-Link-ID gemeldet',link_interfaces_unqualified:'Link-Schnittstellen nicht eindeutig',channel_context_unqualified:'Band/Kanal fehlt oder ist widersprüchlich',client_node_mac_missing_or_duplicate:'Geräte-MAC fehlt oder ist mehrfach vorhanden',guest_or_unknown_network:'Gastnetz oder unklarer Netzkontext',ap_interface_mac_missing_or_duplicate:'AP-Schnittstellen-MAC fehlt oder ist mehrfach vorhanden',client_interface_mac_missing_or_duplicate:'Client-Schnittstellen-MAC fehlt oder ist mehrfach vorhanden',same_interface_mac:'AP und Client melden dieselbe Schnittstellen-MAC',ap_mode_unqualified:'AP-Betriebsmodus nicht qualifiziert',client_mode_unqualified:'Client-Betriebsmodus nicht qualifiziert',mlo_scope_unqualified:'MLO-/Link-ID-Kontext nicht eindeutig unterstützt',multiple_or_unqualified_associations:'Mehrere oder nicht eindeutig zuordenbare Verbindungen',association_missing:'Keine verbundene Link-Instanz',association_unqualified:'Keine qualifizierte AP-Zuordnung'};
+const clientStageLabels={selection:'Aktuelle Auswahl',route:'AP-Zielplanung',ap_trust_prepare:'Zertifikat nach bestehender Vertrauenspolitik vorbereiten',ap_connect:'Transport initialisieren',ap_transport_scope:'Transport-/Adressprüfung vor Zugriff',ap_address_identity:'AP-Identität aus Mesh',ap_describe:'AP-Gerätebeschreibung (GET)',ap_description_identity:'Identität aus Gerätebeschreibung',ap_verified_trust:'Vertrauensprüfung',association_reader:'Lesefunktion',wlan_service_describe:'WLAN-Dienstbeschreibung',wlan_action_contract:'WLAN-Aktionsvertrag',wlan_get_info:'WLAN GetInfo / BSSID / Kanal',wlan_service_match:'Eindeutiger WLAN-Dienst',association_read:'Assoziationsabfrage',budget:'Zeit-/Operationsbudget'};
+const clientDiagnosticLabels={observed:'Beobachtet',pass:'Bestanden',blocked:'Blockiert',failed:'Fehlgeschlagen',skipped:'Übersprungen'};
+const clientErrorLabels={trust_policy_applied:'Bestehende Automatikpolicy angewendet',tls_pin_mismatch:'Zertifikat-Fingerabdruck stimmt nicht überein',tls_pin_invalid:'Zertifikat-Pin ungültig',tls_untrusted_root:'Zertifikatskette nicht vertrauenswürdig',tls_hostname_mismatch:'Zertifikatsname stimmt nicht überein',tls_certificate_invalid:'Zertifikat ungültig',tls_handshake_error:'TLS-Handshake fehlgeschlagen',trust_store_failed:'Vertrauensspeicher nicht verfügbar',auth_credentials_missing:'Zugangsdaten fehlen',auth_digest_rejected:'Digest-Authentifizierung abgelehnt',auth_challenge_unsupported:'Authentifizierungsverfahren nicht unterstützt',auth_challenge_invalid:'Authentifizierungs-Challenge ungültig',auth_retry_suppressed:'Weitere Authentifizierung unterbunden',http_unauthorized:'HTTP 401 – Zugriff nicht autorisiert',http_forbidden:'HTTP 403 – Zugriff verboten',http_service_unavailable:'HTTP-Dienst nicht verfügbar',soap_not_authorized:'SOAP-Zugriff nicht autorisiert',http_redirect_denied:'HTTP-Weiterleitung gesperrt',transport_address_unqualified:'Zieladresse nicht qualifiziert',transport_trust_mode_unqualified:'Vertrauensmodus nicht qualifiziert',transport_initialized:'Transport initialisiert – noch kein Verbindungsnachweis',transport_timeout:'Transport-Zeitüberschreitung',tcp_connection_refused:'TCP-Verbindung abgelehnt',invalid_response:'Antwort ungültig oder Fehlerklasse nicht weiter bestimmt'};
 function clientStepMessage(code){return code?(clientErrorLabels[code]||clientRouteLabels[code]||clientReadStates[code]||code):'—'}
 function clientDetail(){
  const root=$('client-detail');root.replaceChildren();const r=clientSelected();
@@ -660,6 +670,7 @@ function clientDetail(){
   detail.append(body);root.append(detail);
  }
  if(!r)return;
+ const manage=node('button','Mesh-Management · Gerätetests und Zertifikate','secondary');manage.type='button';manage.onclick=()=>meshNav('inventory');root.append(manage);
  root.append(node('h3',clientLabel(r)),node('p',clientAP(r)+' · '+r.medium+(r.medium==='WLAN'?' · '+(r.band==='unknown'?'Band unklar':r.band.replace('.',',')):'')+' · '+(clientStates[r.state]||r.state),'muted'));
  root.append(node('p','TR-064: '+clientRouteText(r.readiness)+(clientReadReady(r)?' · tatsächlicher Abruf noch nicht garantiert.':''),'muted'));
  if(Array.isArray(r.association_checks)&&r.association_checks.length){
@@ -682,10 +693,14 @@ function clientRender(v,rev,choice=null){
  clientSnapshot=v;clientRevision=rev;clientChoice=choice;
  const s=$('client-select');s.replaceChildren();
  const empty=node('option','Endgerät auswählen');empty.value='';s.append(empty);
- const order=v.rows.map((r,i)=>({r,i})).sort((a,b)=>clientAP(a.r).localeCompare(clientAP(b.r),'de')||({'2.4 GHz':0,'5 GHz':1,'6 GHz':2}[a.r.band]??3)-({'2.4 GHz':0,'5 GHz':1,'6 GHz':2}[b.r.band]??3)||clientLabel(a.r).localeCompare(clientLabel(b.r),'de')||a.i-b.i);
- let selected='';
+ const rank=r=>!r.ap_id?2:r.ap_id===v.master_id?0:1;
+ const bandRank=r=>({'2.4 GHz':0,'5 GHz':1,'6 GHz':2}[r.band]??(r.medium==='LAN'?3:4));
+ const order=v.rows.map((r,i)=>({r,i})).sort((a,b)=>rank(a.r)-rank(b.r)||clientAP(a.r).localeCompare(clientAP(b.r),'de')||(a.r.ap_id||'').localeCompare(b.r.ap_id||'')||bandRank(a.r)-bandRank(b.r)||clientLabel(a.r).localeCompare(clientLabel(b.r),'de')||a.i-b.i);
+ let selected='',group=null,groupKey='';
  for(const {r,i} of order){
-  const o=node('option',clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band.replace('.',','))+' · '+clientLabel(r)+(clientReadReady(r)?' · TR-064 bereit (Vorprüfung)':''));o.value=String(i);s.append(o);
+  const key=(r.ap_id||'unknown')+'|'+r.band+'|'+r.medium;
+  if(!group||groupKey!==key){group=node('optgroup');group.label=clientAP(r)+(r.ap_id?' · '+(r.band==='unknown'?r.medium:r.band.replace('.',',')):'');s.append(group);groupKey=key}
+  const o=node('option',clientLabel(r)+(clientReadReady(r)?' · TR-064 bereit (Vorprüfung)':''));o.value=String(i);group.append(o);
   if(choice&&r.id===choice.id&&r.ap_id===choice.ap_id&&r.band===choice.band&&r.association_id===choice.association_id&&v.rows.filter(x=>x.id===r.id).length===1)selected=String(i)
  }
  s.value=selected;
@@ -703,8 +718,9 @@ async function clientLoad(selected){
  try{
   const v=await(await request('/api/clients/snapshot','POST',{confirmed:true,revision:rev,selection:choice})).json();
   if(stopped||at!==epoch||meshView.revision!==rev)return;
-  clientRender(v,rev,choice);
- }catch(e){if(!stopped&&at===epoch){clientClear();$('client-status').textContent='Endgeräteabruf nicht verfügbar: '+e.message}}
+  if(v.profile_revision&&v.profile_revision!==rev){await meshLoad();if(stopped||at!==epoch||meshView.revision!==v.profile_revision)throw Error('Profilrevision nicht bestätigt. Bitte erneut erkennen.');}
+  clientRender(v,v.profile_revision||rev,choice);
+ }catch(e){if(!stopped&&at===epoch){clientClear();if(e.httpStatus===409)try{await meshLoad()}catch{}$('client-status').textContent='Endgeräteabruf nicht verfügbar: '+e.message}}
  finally{clientPending=false;setBusy(false)}
 }
 $('client-refresh').onclick=()=>clientLoad(false);
