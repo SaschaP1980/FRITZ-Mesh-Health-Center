@@ -616,7 +616,8 @@ function clientClear(){
 }
 function clientToggle(){
  const ready=typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
- if(clientSnapshot&&(!ready||meshView.revision!==clientRevision||monitorActive()||stopped))clientClear();
+ // A manual snapshot is historical evidence, not live monitoring data.
+ if(clientSnapshot&&(!ready||meshView.revision!==clientRevision||stopped))clientClear();
  const locked=running||busy||startPending||monitorPending||monitorActive()||clientPending||stopped||!token||!ready;
  $('client-refresh').disabled=locked;$('client-clear').disabled=clientPending||!clientSnapshot;$('client-export').disabled=locked||!clientSnapshot;
  $('client-select').disabled=locked||!clientSnapshot?.rows?.length;$('client-read').disabled=locked||!clientReadReady(clientSelected());
@@ -696,7 +697,7 @@ function clientRender(v,rev,choice=null){
  if(v?.schema_version!==1||v.state!=='ready'||!Array.isArray(v.rows)||v.rows.length>512||!v.master_id||!v.acquired_at)throw Error('Keine gültige Endgeräteprojektion.');
  clientSnapshot=v;clientRevision=rev;clientChoice=choice;
  clientRenderOptions(v,choice);
- $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Kein Live- oder Offline-Nachweis.';
+ $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Manuelle Momentaufnahme – kein Live- oder Offline-Nachweis.';
  clientDetail();clientToggle();
 }
 function clientRenderOptions(v,choice){
