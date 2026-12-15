@@ -99,7 +99,8 @@ type Result struct {
 	Clients    *discovery.ClientSnapshot  `json:"-"`
 	AD01       *adaptive.Result           `json:"-"`
 
-	WatchedClients *discovery.WatchSnapshot `json:"-"`
+	WatchedClients  *discovery.WatchSnapshot `json:"-"`
+	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`

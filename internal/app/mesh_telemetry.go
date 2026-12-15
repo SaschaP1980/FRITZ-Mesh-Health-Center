@@ -70,6 +70,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Report = report.Sanitize(out.Report)
 		if extended != nil {
 			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, peerState, peerOps)
+			out.PeerDiagnostics = telemetry.PeerDiagnostics(out.Collector, extended)
 		}
 		if out.Clients != nil && out.Clients.Timing != nil {
 			out.Clients.Timing.EngineElapsedUS = time.Since(clientStarted).Microseconds()

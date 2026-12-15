@@ -126,3 +126,5 @@
 - UX-10 keeps the last completed, same-session, freshness-bounded observation during collection; next projection and supporting evidence published together, no transient clearing while fetching; failures and session changes remain fail-closed. UX-11 automatic map fit, 5-percentage-point manual zoom, reset to Auto; resize and topology changes recompute fit, manual zoom retained. No device I/O, history or Health policy changes. Qualification pending.
 
 - UX-12–14: band graphics show concrete configured deviations and per-side missing evidence, coverage counts and qualified reason explanations. Both expected peer query sides counted independently even if a row is absent. No Health verdict derived from manual targets.
+
+- DATA-01/02 diagnostic-only: distinguish same-node MLD alias candidate and no verified eligible service match in the live evidence export, bound to existing skipped collector rows. No remote MAC gate relaxation, new queries, stored reason vocabulary or history schema changes. Native proof of actual availability remains open.

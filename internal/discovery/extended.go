@@ -483,6 +483,12 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				reason = "local_mac_ambiguous"
 			case len(macOwners[remote.mac]) != 1:
 				reason = "peer_mac_ambiguous"
+				// Classify a same-node, unlinked MLD aggregate as a candidate
+				// explanation only. The remote MAC gate remains strict; no read
+				// or inferred width is permitted on this evidence alone.
+				if localMACUnique(remote) {
+					r.Add(ExtendedField{DeviceID: p.DeviceID, PeerID: p.PeerID, Scope: "peer", ScopeID: p.LinkID, Band: p.Band, Source: "mesh_json", Field: "peer_identity_diagnostic", State: "not_tested", Limit: "remote_mld_alias_candidate", ObservedAt: at})
+				}
 			}
 			if reason != "" {
 				r.PeerResult(p, "not_tested", reason, "", at, 0)

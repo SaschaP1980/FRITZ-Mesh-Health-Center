@@ -126,12 +126,18 @@ func TestCollectorPeerScopeAndFailureIsolation(t *testing.T) {
 			}
 			verified := 0
 			for _, row := range r.Collector.Rows {
+				if reason := r.PeerDiagnostics[row.ID]; reason != "" && (row.State != "not_tested" || row.Reason != "source_value_unavailable" || reason != "no_verified_eligible_service_match") {
+					t.Fatalf("transient diagnostic is not bound to a skipped peer: %+v / %s", row, reason)
+				}
 				if row.Metric == "peer_channel_width" && row.State == "verified_read" {
 					verified++
 					if row.Value != "80" || row.Direction != "query_side" || row.DeviceID != r.Collector.MasterID {
 						t.Fatal("peer width or query side incorrectly projected")
 					}
 				}
+			}
+			if tc.name == "verified" && len(r.PeerDiagnostics) != 1 {
+				t.Fatalf("missing precise reason for unqueried opposite side: %v", r.PeerDiagnostics)
 			}
 			if (tc.name == "verified" && verified != 1) || (tc.name != "verified" && verified != 0) {
 				t.Fatal("missing or invented peer width")

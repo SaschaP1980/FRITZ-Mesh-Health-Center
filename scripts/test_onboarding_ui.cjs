@@ -500,6 +500,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('mesh2-graph').querySelectorAll('g').find(n=>n.class==='mesh2-pair').onclick();
   check(adText($('mesh2-detail')).includes('3 von 4 Anforderungen erfüllt'),'UX-14 exact configured coverage');
   check($('mesh2-detail').querySelectorAll('span,small').some(n=>String(n.title).includes('Peer-MAC-Adresse nicht eindeutig')),'UX-13 specific missing evidence tooltip');
+  dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID},{width2:'remote_mld_alias_candidate',width:'no_verified_eligible_service_match'});
+  check(adText($('mesh2-detail')).includes('virtueller MLD-Schnittstelle'),'DATA-01 MLD candidate diagnosis without granting a read');
+  check(dashboard2.evidence().collector.rows.filter(x=>x.diagnostic_reason==='remote_mld_alias_candidate').length===1&&dashboard2.evidence().collector.rows.every(x=>x.state!=='verified_read'||!x.diagnostic_reason),'DATA-02 only skipped evidence gets transient reason');
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,peerReverse]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','manual references fulfilled without claiming health');
   check(dashboard2.evidence().device_evaluations.every(x=>x.state==='unknown'&&x.observation_state==='ok'),'master and repeater aggregate observations separately');

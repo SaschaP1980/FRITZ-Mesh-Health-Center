@@ -210,3 +210,52 @@ func collectorUnavailableReason(f discovery.ExtendedField, peerState string) str
 	}
 	return "source_value_unavailable"
 }
+
+
+// PeerDiagnostics is transient evidence keyed only by already-qualified
+// collector row IDs. Do not extend the persisted History V2 reason vocabulary:
+// older readers must continue to accept new records. Never turn a hypothesis
+// or a skipped read into a measured value.
+func PeerDiagnostics(c *CollectorCycle, ext *discovery.ExtendedReport) map[string]string {
+	if c == nil || ext == nil || c.AcquiredAt == nil || !ext.ObservedAt.Equal(*c.AcquiredAt) {
+		return nil
+	}
+	type key struct{ device, peer, link, band string }
+	type evidence struct{ mld, unmatched bool }
+	bySide := map[key]evidence{}
+	for _, f := range ext.Fields {
+		if f.Scope != "peer" || f.State != "not_tested" || f.Value != "" || !f.ObservedAt.Equal(*c.AcquiredAt) {
+			continue
+		}
+		k := key{f.DeviceID, f.PeerID, f.ScopeID, f.Band}
+		v := bySide[k]
+		if f.Field == "peer_identity_diagnostic" && f.Source == "mesh_json" && f.Limit == "remote_mld_alias_candidate" {
+			v.mld = true
+		}
+		if f.Field == "peer_channel_width" && f.Source == "tr064/GetSpecificAssociatedDeviceInfo" && f.Limit == "no_verified_eligible_service_match" {
+			v.unmatched = true
+		}
+		bySide[k] = v
+	}
+	var out map[string]string
+	for _, r := range c.Rows {
+		if r.Scope != "peer" || r.Metric != "peer_channel_width" || r.State != "not_tested" || r.Value != "" {
+			continue
+		}
+		v := bySide[key{r.DeviceID, r.PeerID, r.ScopeID, r.Band}]
+		reason := ""
+		switch {
+		case r.Reason == "peer_mac_ambiguous" && v.mld:
+			reason = "remote_mld_alias_candidate"
+		case r.Reason == "source_value_unavailable" && v.unmatched && slices.Contains([]string{"complete", "partial", "no_eligible_read"}, c.PeerState):
+			reason = "no_verified_eligible_service_match"
+		}
+		if reason != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[r.ID] = reason
+		}
+	}
+	return out
+}

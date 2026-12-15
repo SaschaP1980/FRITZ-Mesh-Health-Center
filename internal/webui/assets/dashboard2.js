@@ -150,6 +150,7 @@ function createDashboard2(ui){
  function peerReason(m){
   const messages={
    peer_mac_ambiguous:'Peer-MAC-Adresse nicht eindeutig; Abfrage nicht ausgeführt.',
+   remote_mld_alias_candidate:'Peer-MAC mehrfach vorhanden: gleiche Geräteidentität mit zusätzlicher virtueller MLD-Schnittstelle als mögliche Ursache. Abfrage weiterhin gesperrt.',
    local_mac_ambiguous:'Lokale WLAN-Schnittstelle nicht eindeutig.',
    source_value_unavailable:m.state==='not_tested'?'Peer-Abfrage nicht ausgeführt; genauer Zuordnungsgrund noch nicht verfügbar.':'Kein verwendbarer Quellwert.',
    no_verified_eligible_service_match:'Kein eindeutig passender, qualifizierter WLAN-Service.',
@@ -163,7 +164,7 @@ function createDashboard2(ui){
    endpoint_channel_context_disagrees:'Funkkanal-Kontexte der Endpunkte widersprechen sich.',
    transport_timeout:'Abfragezeit überschritten.'
   };
-  return messages[m.reason]||(m.state==='not_tested'?'Nicht geprüft; kein näher qualifizierter Grund.':'Keine verifizierte Peer-Kanalbreite.')
+  return messages[m.diagnostic_reason||m.reason]||(m.state==='not_tested'?'Nicht geprüft; kein näher qualifizierter Grund.':'Keine verifizierte Peer-Kanalbreite.')
  }
  function checkExplanation(ev,x){
   if(x.expected==null)return 'Keine manuelle Sollvorgabe für diese Kennzahl.';
@@ -766,8 +767,13 @@ function createDashboard2(ui){
   // Never draw cached data while the authoritative projection is absent.
   draw();
  }
- function collector(v,r){
-  if(v?.schema_version===1&&r?.run_kind==='mesh_telemetry'&&v.run_id===r.run_id){c=v;draw()}
+ function collector(v,r,diagnostics){
+  if(v?.schema_version===1&&r?.run_kind==='mesh_telemetry'&&v.run_id===r.run_id){
+   c={...v,rows:arr(v.rows).map(row=>{
+    const code=diagnostics&&Object.hasOwn(diagnostics,row.id)?diagnostics[row.id]:null;
+    const valid=row.scope==='peer'&&row.metric==='peer_channel_width'&&row.state==='not_tested'&&((code==='remote_mld_alias_candidate'&&row.reason==='peer_mac_ambiguous')||(code==='no_verified_eligible_service_match'&&row.reason==='source_value_unavailable'));
+    return valid?{...row,diagnostic_reason:code}:row
+   })};draw()}
   else if(c&&c.run_id!==p?.snapshot_run_id){c=null;draw()}
  }
 
@@ -817,7 +823,7 @@ function createDashboard2(ui){
   const pick=(o,fields)=>{const v={};for(const [k,fn] of Object.entries(fields)){if(o?.[k]!==undefined)v[k]=fn(o[k])}return v};
   const num=x=>finite(x)?x:null,bool=x=>x===true,list=(fn)=>x=>arr(x).map(fn),ids=list(id);
   const target=x=>pick(x,{master_id:id,link_id:id,band:code,peers:ids,min_rate_mbps:num,peer_width_mhz:num});
-  const metricFields={id,series_id:id,scope:code,scope_id:id,metric:code,unit:code,from_device_id:id,to_device_id:id,interface_ids:ids,device_ids:ids,master_id:id,device_id:id,peer_id:id,band:code,direction:code,source:code,state:code,reason:code,observed_at:time,baseline_samples:num,recent:list(num),median:num,mad:num,lower_bound:num,trend:code,value:x=>typeof x==='string'&&/^(?:\d+(?:\.\d+)?(?: MHz)?|80\+80 MHz)$/.test(x)?x:null};
+  const metricFields={id,series_id:id,scope:code,scope_id:id,metric:code,unit:code,from_device_id:id,to_device_id:id,interface_ids:ids,device_ids:ids,master_id:id,device_id:id,peer_id:id,band:code,direction:code,source:code,state:code,reason:code,diagnostic_reason:x=>['remote_mld_alias_candidate','no_verified_eligible_service_match'].includes(x)?x:null,observed_at:time,baseline_samples:num,recent:list(num),median:num,mad:num,lower_bound:num,trend:code,value:x=>typeof x==='string'&&/^(?:\d+(?:\.\d+)?(?: MHz)?|80\+80 MHz)$/.test(x)?x:null};
   const metricProjection=x=>pick(x,metricFields);
   const store=x=>x?pick(x,{state:code,last_write:code,error:code,records:num,bytes:num,oldest_stored_at:time,newest_stored_at:time,pruned_this_process:num,export_limit:num,limits:y=>pick(y,{days:num,records:num,bytes:num}),archive:y=>pick(y,{state:code,error:code,files:num,runs:num,bytes:num,max_files:num,max_runs:num,max_bytes:num})}):null;
   const monitor=x=>x?pick(x,{active:bool,session_id:id,phase:code,interval_seconds:num,probe_enabled:bool,peer_reads_enabled:bool,peer_reads_blocked:bool,cycles:num,available:num,unavailable:num,last_run_id:id,last_started_at:time,last_finished_at:time,next_at:time,last_duration_ms:num,reason:code,last_error_class:code,last_probe:y=>pick(y,{target_position:num,at:time,status:code,run_status:code,sent:num,received:num,timeouts:num,errors:num,mean_rtt_ms:num,loss_percent:num})}):null;
