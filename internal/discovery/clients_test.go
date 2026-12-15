@@ -149,3 +149,11 @@ func TestCP52AssociationReasonEvidence(t *testing.T) {
 		t.Fatal("CP5.2: blocked association lacks concrete safe reason")
 	}
 }
+
+func TestCP53MLOSeparateRoleEvidence(t *testing.T) {
+	s := parseClientFixture(t, strings.Replace(clientFixture, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1))
+	b, err := json.Marshal(s.Rows[0])
+	if err != nil || s.Rows[0].QueryReady || !strings.Contains(string(b), "client_link_id_present") || !strings.Contains(string(b), "ap_link_id_absent") {
+		t.Fatal("CP5.3: distinguish AP and client MLO link-ID evidence without weakening gate")
+	}
+}

@@ -3,6 +3,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
+const inventory=html.slice(html.indexOf('<section id="managed-inventory"'),html.indexOf('<section id="managed-settings"'));
+assert.equal((html.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
+assert.ok(inventory.includes('id="managed-cards"')&&inventory.indexOf('id="managed-cards"')<inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
 const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
@@ -38,7 +42,11 @@ check(clientValue({state:'reported_unqualified',unit:'kbit/s',value:'0'})==='0 M
 check(clientStepMessage('tls_pin_mismatch')==='Zertifikat-Fingerabdruck stimmt nicht überein','CP5.2 concrete safe failure label');
 check(clientReasonLabels.mlo_scope_unqualified.includes('MLO'),'CP5.2 association guard explanation');
 const clientFixtureRow={id:'fixture-client',ap_id:'fixture-ap',name:'PRIVATE_CLIENT_NAME',band:'5 GHz',association_id:'fixture-assoc',link_id:'fixture-link'};
-const clientFixtureExport=clientExportProjection({master_id:'fixture-master',rows:[clientFixtureRow],selected_scope:{id:'fixture-previous'}},clientFixtureRow);
+clientSnapshot={master_id:'fixture-master',ap_names:{'fixture-ap':'PRIVATE_AP_ALIAS'}};
+check(clientAP(clientFixtureRow)==='PRIVATE_AP_ALIAS','CP5.3: current identity alias independent of dashboard revision');
+clientSnapshot=null;
+const clientFixtureExport=clientExportProjection({master_id:'fixture-master',rows:[clientFixtureRow],selected_scope:{id:'fixture-previous'},ap_names:{'fixture-ap':'PRIVATE_AP_ALIAS'},profile_revision:'PRIVATE_REVISION'},clientFixtureRow);
+check(!JSON.stringify(clientFixtureExport).includes('PRIVATE_AP_ALIAS')&&!JSON.stringify(clientFixtureExport).includes('PRIVATE_REVISION'),'CP5.3 local names and revision omitted');
 check(clientFixtureExport.selected_scope.id==='fixture-previous'&&clientFixtureExport.view_selection.id==='fixture-client'&&!JSON.stringify(clientFixtureExport).includes('PRIVATE_CLIENT_NAME'),'CP5.1 last requested and current selection distinct and private names omitted');
 const master=targetRows()[0];
 const masterInputs=master.querySelectorAll('input');
