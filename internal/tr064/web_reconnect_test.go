@@ -2,6 +2,7 @@ package tr064
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 )
 
@@ -202,5 +203,18 @@ func TestReconnectStationMatchingCounts(t *testing.T) {
 	d, ok := err.(*StationQualificationError)
 	if !ok || d.Check != "state" || d.Actual != "0" || d.Counts == nil || d.Counts.Active != 0 || d.Counts.Inactive != 1 {
 		t.Fatal("inactive-only evidence not classified")
+	}
+}
+
+func TestReconnectPreflightSpecificReasons(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const uid = "wlan" + mac
+	ip := netip.MustParseAddr("10.123.0.22")
+	row := reconnectObject{"UID": "landevice1", "mac": mac, "ip": ip.String(), "wlan_UIDs": []any{uid, uid + "-01234567"}, "active": "1", "wlan_station_type": "default"}
+	if _, err := reconnectHost([]reconnectObject{row}, mac, uid, ip, true); err == nil || err.Error() != "host_wlan_uid_count" {
+		t.Errorf("host rejection lost: %v", err)
+	}
+	if _, err := reconnectRows([]byte(`{"wlanlist":[{"UID":"wlan02:11:22:33:44:55"},{"UID":"wlan02:11:22:33:44:55"}]}`), "wlanlist", false); err == nil || err.Error() != "list_duplicate_uid" {
+		t.Errorf("list rejection lost: %v", err)
 	}
 }
