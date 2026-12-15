@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP5 – aktive Remote-Station eindeutig auswählen
+
+- Remote-Master-Vorprüfung wertet alle identitätsbezogenen Stationseinträge unabhängig von ihrer Reihenfolge aus. Nur exakt qualifizierte state-0-Einträge werden von der aktiven Auswahl getrennt; genau eine aktive Remote-Station erforderlich. Direkte/lokale Ausführung und alle unabhängigen UID-/LAN-/Parent-/Association-/Trust-/Dispatch-Gates bleiben strikt. Anonymisierte Zähler im Fehlerdialog und Export; native Koexistenz und Wiederverbindung noch nicht nachgewiesen.
+
 ## FMHC-21 CP4 – Null-MAC-Platzhalter bei Reconnect
 
 - Korrigiert den nativ nachgewiesenen Stationsqualifikationsfehler: ausschließlich der exakte optionale MLD-Null-MAC-String `00:00:00:00:00:00` wird wie ein fehlender MLD-Wert behandelt. Echte MLD-Adressen, andere ungültige Darstellungen, aktives MLO und alle übrigen Identitäts-/Trust-/Dispatch-Gates bleiben unverändert. RED/GREEN-Regression für lokale und entfernte Stationen; native Reconnect-Abnahme ausstehend.

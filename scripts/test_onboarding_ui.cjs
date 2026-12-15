@@ -597,11 +597,13 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientsIn().find(n=>n['data-client-id']===ci)['data-state']==='unknown'&&clientsIn().find(n=>n['data-client-id']===cj)['data-state']===otherState,'CP3 reconnect only target neutral');
   check(JSON.stringify(dashboard2.evidence().logical_pairs)===infraBefore&&dashboard2.evidence().current===false&&dashboard2.evidence().reconnect_display_retained===true,'CP3 retained Soll not falsely current');
   check(adText($('mesh2-detail')).includes('192.168.10.22')&&!JSON.stringify(dashboard2.evidence()).includes('192.168.10.22'),'CP3 local IPv4, anonymous export');
-  const failure={...activeRC,active:false,stage:'preflight_blocked',result:{state:'reconnect_station_unqualified',attempted:false,diagnostic_scope:'master',station_diagnostic:{check:'mld_mac_addr',expected:'absent_or_empty',actual:'zero_mac',source:'wlan_list'}}};
+  const failure={...activeRC,active:false,stage:'preflight_blocked',result:{state:'reconnect_station_unqualified',attempted:false,diagnostic_scope:'master',station_diagnostic:{check:'mld_mac_addr',expected:'absent_or_empty',actual:'zero_mac',source:'wlan_list',counts:{matching:3,active:1,inactive:1,other_state:1,local:1,remote:1,unknown_scope:1,unqualified:1,private:'never-export'}}}};
   dashboard2.setContext({...rcContext,monitor:{active:true,phase:'waiting',last_run_id:dashID}});
   renderDashboardTopology(pf,activeHealth);
   dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:failure}]));
   check(adText($('mesh2-detail')).includes('Keine WLAN-Trennung ausgelöst')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.actual==='zero_mac','CP3 failure evidence visible and exportable');
+  const counts=dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.counts;
+  check(counts.matching===3&&counts.active===1&&counts.inactive===1&&counts.other_state===1&&!Object.hasOwn(counts,'private')&&adText($('mesh2-detail')).includes('Passende Stationseinträge'),'CP5 bounded station counts visible and exported');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));

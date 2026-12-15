@@ -260,15 +260,28 @@ func reconnectContainsMAC(v any, mac string) bool {
 
 // StationQualificationError contains only bounded, non-identifying classifications.
 type StationQualificationError struct {
-	Check    string `json:"check"`
-	Expected string `json:"expected"`
-	Actual   string `json:"actual"`
-	Source   string `json:"source,omitempty"`
+	Check    string              `json:"check"`
+	Expected string              `json:"expected"`
+	Actual   string              `json:"actual"`
+	Source   string              `json:"source,omitempty"`
+	Counts   *StationMatchCounts `json:"counts,omitempty"`
+}
+
+// StationMatchCounts contains no station identities or raw values.
+type StationMatchCounts struct {
+	Matching     int `json:"matching"`
+	Active       int `json:"active"`
+	Inactive     int `json:"inactive"`
+	OtherState   int `json:"other_state"`
+	Local        int `json:"local"`
+	Remote       int `json:"remote"`
+	UnknownScope int `json:"unknown_scope"`
+	Unqualified  int `json:"unqualified"`
 }
 
 func (e *StationQualificationError) Error() string { return "reconnect_station_unqualified" }
 
-func stationError(check, expected, actual string) error {
+func stationError(check, expected, actual string) *StationQualificationError {
 	return &StationQualificationError{Check: check, Expected: expected, Actual: actual}
 }
 
@@ -307,7 +320,120 @@ func stationStateClass(v any) string {
 	}
 }
 
+// Only an exact numeric/string zero is qualified as inactive evidence.
+func stationInactive(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == "0"
+	case json.Number:
+		return x == "0"
+	default:
+		return false
+	}
+}
+
+// A state-0 record can be excluded from remote Master active selection only
+// after its identity, role and remaining station predicates are validated.
+// Direct/local selection and the one-shot dispatch path stay strict.
 func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnectObject, error) {
+	if len(rows) > 512 {
+		return nil, ErrResponse
+	}
+	counts := &StationMatchCounts{}
+	seen := map[string]bool{}
+	var active reconnectObject
+	var failure *StationQualificationError
+	reject := func(err error) {
+		var d *StationQualificationError
+		if errors.As(err, &d) {
+			counts.Unqualified++
+			if failure == nil || d.Check+d.Expected+d.Actual < failure.Check+failure.Expected+failure.Actual {
+				failure = d
+			}
+		}
+	}
+	for _, r := range rows {
+		uid := reconnectString(r["UID"])
+		uidMAC := ""
+		if reconnectWLANUID.MatchString(uid) {
+			uidMAC = reconnectMAC(uid[4:21])
+		}
+		if reconnectMAC(r["mac"]) != mac && reconnectMAC(r["mld_mac_addr"]) != mac && uidMAC != mac {
+			continue
+		}
+		counts.Matching++
+		isActive, isInactive := reconnectText(r["state"]) == "5", stationInactive(r["state"])
+		switch {
+		case isActive:
+			counts.Active++
+		case isInactive:
+			counts.Inactive++
+		default:
+			counts.OtherState++
+		}
+		localRole, remoteRole := reconnectFlag(r["is_remote"], "0"), reconnectFlag(r["is_remote"], "1")
+		switch {
+		case localRole:
+			counts.Local++
+		case remoteRole:
+			counts.Remote++
+		default:
+			counts.UnknownScope++
+		}
+		if seen[uid] {
+			reject(stationError("unique_station", "one", "multiple"))
+			continue
+		}
+		seen[uid] = true
+		if remote && isInactive {
+			if !localRole && !remoteRole {
+				reject(stationError("is_remote", "known_scope", stationFlagClass(r["is_remote"])))
+				continue
+			}
+			if !reconnectWLANUID.MatchString(uid) || localRole && len(uid) != 21 || remoteRole && len(uid) != 30 {
+				reject(stationError("station_uid", "matching_valid_uid", "scope_conflict"))
+				continue
+			}
+			// Validate historical evidence, but never return it as a candidate.
+			_, err := reconnectStationStrict([]reconnectObject{r}, mac, remoteRole, true)
+			reject(err)
+			continue
+		}
+		row, err := reconnectStationStrict([]reconnectObject{r}, mac, remote, false)
+		reject(err)
+		if err == nil && isActive {
+			active = row
+		}
+	}
+	if !remote {
+		row, err := reconnectStationStrict(rows, mac, false, false)
+		var d *StationQualificationError
+		if errors.As(err, &d) {
+			d.Counts = counts
+		}
+		return row, err
+	}
+	if failure == nil {
+		switch {
+		case counts.Active > 1:
+			failure = stationError("unique_station", "one", "multiple")
+		case counts.Active == 0 && counts.Inactive > 0:
+			failure = stationError("state", "5", "0")
+		case counts.Active != 1 || active == nil:
+			failure = stationError("unique_station", "one", "none")
+		}
+	}
+	if failure != nil {
+		failure.Counts = counts
+		return nil, failure
+	}
+	return active, nil
+}
+
+// historical is used only to validate state-0 evidence in the remote
+// Master selector; its returned row is discarded. All execution calls use
+// reconnectStation with remote=false.
+func reconnectStationStrict(rows []reconnectObject, mac string, remote, historical bool) (reconnectObject, error) {
 	var found reconnectObject
 	for _, r := range rows {
 		m, mld := reconnectMAC(r["mac"]), reconnectMAC(r["mld_mac_addr"])
@@ -348,7 +474,7 @@ func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnec
 		if !reconnectFlag(r["is_repeater"], "0") {
 			return nil, stationError("is_repeater", "0", stationFlagClass(r["is_repeater"]))
 		}
-		if reconnectText(r["state"]) != "5" {
+		if reconnectText(r["state"]) != "5" && !(historical && stationInactive(r["state"])) {
 			return nil, stationError("state", "5", stationStateClass(r["state"]))
 		}
 		if r["mlo_mode"] != nil && !reconnectFlag(r["mlo_mode"], "0") && r["mlo_mode"] != "" {

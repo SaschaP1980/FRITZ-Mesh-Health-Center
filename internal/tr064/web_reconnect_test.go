@@ -183,3 +183,24 @@ func TestReconnectStationIdentityGuards(t *testing.T) {
 		t.Fatal("remote proof authorized dispatch")
 	}
 }
+
+func TestReconnectStationMatchingCounts(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	active := reconnectObject{"UID": "wlan" + mac + "-01234567", "mac": mac, "state": "5", "is_remote": "1", "is_ap": "0", "is_repeater": "0"}
+	inactive := reconnectObject{"UID": "wlan" + mac, "mac": mac, "state": "0", "is_remote": "0", "is_ap": "0", "is_repeater": "0"}
+	other := reconnectObject{"UID": "wlan" + mac + "-89abcdef", "mac": mac, "state": "2"}
+	unrelated := reconnectObject{"UID": "wlan02:11:22:33:44:66", "mac": "02:11:22:33:44:66", "state": "5"}
+	want := StationMatchCounts{Matching: 3, Active: 1, Inactive: 1, OtherState: 1, Local: 1, Remote: 1, UnknownScope: 1, Unqualified: 1}
+	for _, rows := range [][]reconnectObject{{inactive, unrelated, active, other}, {other, active, unrelated, inactive}} {
+		_, err := reconnectStation(rows, mac, true)
+		d, ok := err.(*StationQualificationError)
+		if !ok || d.Counts == nil || *d.Counts != want {
+			t.Fatalf("unexpected matching-set counts: %#v", err)
+		}
+	}
+	_, err := reconnectStation([]reconnectObject{inactive}, mac, true)
+	d, ok := err.(*StationQualificationError)
+	if !ok || d.Check != "state" || d.Actual != "0" || d.Counts == nil || d.Counts.Active != 0 || d.Counts.Inactive != 1 {
+		t.Fatal("inactive-only evidence not classified")
+	}
+}
