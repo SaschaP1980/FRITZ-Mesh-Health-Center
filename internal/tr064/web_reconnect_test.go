@@ -66,6 +66,71 @@ func TestReconnectStationZeroMLD(t *testing.T) {
 	}
 }
 
+func TestReconnectRemoteStationOrder(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const uid = "wlan" + mac + "-01234567"
+	active := func() reconnectObject {
+		return reconnectObject{"UID": uid, "mac": mac, "state": "5", "is_remote": "1", "is_ap": "0", "is_repeater": "0", "mld_mac_addr": "00:00:00:00:00:00", "mlo_mode": "0"}
+	}
+	inactive := func() reconnectObject {
+		r := active()
+		r["UID"], r["state"] = "wlan"+mac+"-89abcdef", "0"
+		return r
+	}
+	for _, localHistory := range []bool{false, true} {
+		for _, reverse := range []bool{false, true} {
+			r := inactive()
+			if localHistory {
+				r["UID"], r["is_remote"] = "wlan"+mac, "0"
+			}
+			rows := []reconnectObject{r, active()}
+			if reverse {
+				rows[0], rows[1] = rows[1], rows[0]
+			}
+			got, err := reconnectStation(rows, mac, true)
+			if err != nil || got["UID"] != uid || got["state"] != "5" {
+				t.Errorf("remote history local=%t reverse=%t: active station rejected: %v", localHistory, reverse, err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name, key string
+		value     any
+	}{
+		{"unknown_state", "state", "2"},
+		{"missing_state", "state", nil},
+		{"boolean_state", "state", false},
+		{"active_duplicate", "state", "5"},
+		{"wrong_mac", "mac", "02:11:22:33:44:66"},
+		{"wrong_uid", "UID", "wlan02:11:22:33:44:66-89abcdef"},
+		{"duplicate_uid", "UID", uid},
+		{"mld", "mld_mac_addr", mac},
+		{"mlo", "mlo_mode", "1"},
+		{"ap", "is_ap", "1"},
+		{"repeater", "is_repeater", "1"},
+		{"unknown_scope", "is_remote", nil},
+		{"scope_conflict", "is_remote", "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := inactive()
+			r[tc.key] = tc.value
+			for _, rows := range [][]reconnectObject{{r, active()}, {active(), r}} {
+				if _, err := reconnectStation(rows, mac, true); err == nil {
+					t.Fatal("unsafe historical or competing station accepted")
+				}
+			}
+		})
+	}
+	if _, err := reconnectStation([]reconnectObject{inactive()}, mac, true); err == nil {
+		t.Fatal("inactive-only station accepted")
+	}
+	local := active()
+	local["UID"], local["is_remote"] = "wlan"+mac, "0"
+	if _, err := reconnectStation([]reconnectObject{local, inactive()}, mac, false); err == nil {
+		t.Fatal("direct/local dispatch uniqueness weakened")
+	}
+}
+
 func TestReconnectStationDiagnostic(t *testing.T) {
 	const mac = "02:11:22:33:44:55"
 	for _, tc := range []struct {
