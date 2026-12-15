@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
@@ -16,16 +17,18 @@ type ReconnectPlan struct {
 }
 
 type ReconnectResult struct {
-	State             string `json:"state"`
-	Attempted         bool   `json:"attempted"`
-	HTTPStatus        int    `json:"http_status,omitempty"`
-	Loss              bool   `json:"loss"`
-	Return            bool   `json:"return"`
-	SettingsUnchanged bool   `json:"settings_unchanged"`
-	OtherMissing      bool   `json:"other_missing"`
-	Incomplete        bool   `json:"incomplete"`
-	AfterAP           string `json:"after_ap,omitempty"`
-	AfterBand         string `json:"after_band,omitempty"`
+	State             string                           `json:"state"`
+	Attempted         bool                             `json:"attempted"`
+	HTTPStatus        int                              `json:"http_status,omitempty"`
+	Loss              bool                             `json:"loss"`
+	Return            bool                             `json:"return"`
+	SettingsUnchanged bool                             `json:"settings_unchanged"`
+	OtherMissing      bool                             `json:"other_missing"`
+	Incomplete        bool                             `json:"incomplete"`
+	AfterAP           string                           `json:"after_ap,omitempty"`
+	AfterBand         string                           `json:"after_band,omitempty"`
+	Diagnostic        *tr064.StationQualificationError `json:"station_diagnostic,omitempty"`
+	DiagnosticScope   string                           `json:"diagnostic_scope,omitempty"`
 }
 
 const (
@@ -85,9 +88,16 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			out.Incomplete, out.State = true, "reconnect_unverified"
 		}
 	}()
+	stationDiagnostic := func(err error, scope string) {
+		var d *tr064.StationQualificationError
+		if errors.As(err, &d) {
+			out.Diagnostic, out.DiagnosticScope = d, scope
+		}
+	}
 	mp, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
 	if err != nil {
 		out.State = reconnectFailure(err)
+		stationDiagnostic(err, "master")
 		return
 	}
 	w, proof, local, localDesc := mw, mp, m, desc
@@ -140,6 +150,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		proof, err = w.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, false, false)
 		if err != nil {
 			out.State = reconnectFailure(err)
+			stationDiagnostic(err, "ap")
 			return
 		}
 	}
@@ -153,6 +164,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	fresh, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
 	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParent(local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
 		out.State = "reconnect_preflight_changed"
+		stationDiagnostic(err, "master_recheck")
 		return
 	}
 	stage("dispatch_preflight")
@@ -163,7 +175,10 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		stage("observing_return")
 		return true
 	})
-	out = ReconnectResult{State: observed.Reason, Attempted: observed.Attempted, HTTPStatus: observed.HTTPStatus, Loss: observed.Loss, Return: observed.Return, SettingsUnchanged: observed.SettingsUnchanged, OtherMissing: observed.OtherMissing, Incomplete: observed.Incomplete}
+	out = ReconnectResult{State: observed.Reason, Attempted: observed.Attempted, HTTPStatus: observed.HTTPStatus, Loss: observed.Loss, Return: observed.Return, SettingsUnchanged: observed.SettingsUnchanged, OtherMissing: observed.OtherMissing, Incomplete: observed.Incomplete, Diagnostic: observed.Diagnostic}
+	if observed.Diagnostic != nil {
+		out.DiagnosticScope = "local_recheck"
+	}
 	if !out.Attempted {
 		return
 	}
@@ -202,6 +217,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	mAfter, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
 	if err != nil || !mp.Matches(mAfter) || remote && !mAfter.VerifyParent(local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
 		out.SettingsUnchanged, out.State = false, "reconnect_unverified"
+		stationDiagnostic(err, "master_after")
 	}
 	return
 }

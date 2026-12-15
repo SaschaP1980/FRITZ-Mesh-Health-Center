@@ -70,6 +70,7 @@ type watchRow struct {
 	APMatch     string                      `json:"ap_match"`
 	Durations   map[string]watchDuration    `json:"durations,omitempty"`
 	Reconnect   reconnectView               `json:"reconnect"`
+	IPv4        string                      `json:"ipv4,omitempty"`
 }
 
 func validWatchProfile(p watchProfile) bool {
@@ -251,6 +252,7 @@ func (s *Server) watchViewLocked() watchView {
 			for i := range s.watchLatest.Rows {
 				if s.watchLatest.Rows[i].ClientID == p.ClientID {
 					row.Observation = &s.watchLatest.Rows[i]
+					row.IPv4 = row.Observation.IPv4
 					at := s.watchLatest.AcquiredAt
 					row.AcquiredAt = &at
 					row.RunID = s.watchLatestRunID

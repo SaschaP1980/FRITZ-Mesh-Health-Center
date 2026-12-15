@@ -179,6 +179,7 @@ async function request(path,method='GET',body,runID=''){
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
   if(path==='/api/aliases/edit'){const code=(await r.text()).trim();const messages={alias_name_collision:'Dieser Alias ist bereits einem anderen Gerät zugeordnet.',alias_name_invalid:'Der Name ist ungültig (maximal 100 UTF-8-Bytes, keine Steuerzeichen).',alias_identity_unverified:'Die Geräteidentität ist nicht eindeutig belegt.',alias_stale_or_unconfirmed:'Die Zuordnung ist veraltet. Erneut abrufen und bestätigen.',alias_profile_changed:'Das verwaltete Profil hat sich geändert. Neue Mesh-Telemetrie abrufen.',alias_save_failed:'Der geschützte Alias-Speicher konnte nicht geschrieben werden.'};if(Object.hasOwn(messages,code))message=messages[code]}
+  if(path==='/api/clients/reconnect'){const c=(await r.text()).trim(),labels={reconnect_invalid:'Bestätigung oder Ziel ungültig.',reconnect_stale:'Auswahl veraltet. Neuen Abruf abwarten.',reconnect_not_eligible:'Reconnect derzeit nicht zulässig. Sperrgrund prüfen.'};if(Object.hasOwn(labels,c))message=labels[c]}
   if(path==='/api/start'||path==='/api/throughput'||path==='/api/managed/start'){const code=(await r.text()).trim();if(Object.hasOwn(startErrors,code))message=startErrors[code]}
   const ex=Error(message);ex.httpStatus=r.status;throw ex
  }
@@ -595,9 +596,15 @@ function retainDashboardDuringCycle(s){
 async function syncDashboard(h,at,s=null){
  const pending=()=>stopped||at!==epoch||startPending||monitorPending;
  if(pending())return false;
+ const m=s?.monitor,d=displayedCycle,p=dashboardData;
+ if(m?.active&&['reconnect_queued','reconnecting'].includes(m.phase)&&d&&p&&m.session_id===d.session&&m.profile_revision===d.profile&&m.last_run_id===d.run&&p.snapshot_run_id===d.run&&p.master_id===d.master&&m.last_finished_at===d.lastFinished&&m.cycles===d.cycles&&m.available===d.available&&m.unavailable===d.unavailable&&s.history?.state==='ready'){
+  $('mesh2-refresh-status').textContent='Reconnect läuft – Messpause. Anzeige: letzter abgeschlossener Abruf '+dashDate(p.acquired_at)+'.';
+  dashboard2.batch(()=>{renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:m,history:s.history,history_extended:s.history_extended})});
+  return false
+ }
  if(retainDashboardDuringCycle(s)){
   $('mesh2-refresh-status').textContent='Messung läuft … Anzeige: letzter abgeschlossener Abruf '+dashDate(dashboardData.acquired_at)+'.';
-  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+  dashboard2.batch(()=>{if(s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended})});
   return false
  }
  const publish=(p,health)=>{

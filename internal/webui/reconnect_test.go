@@ -125,3 +125,23 @@ func TestReconnectHTTPReservationAndRestart(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func TestReconnectPreflightDiagnosticDoesNotReserve(t *testing.T) {
+	s, p, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result { return app.Result{} })
+	id := "dev-0123456789abcdef01234567"
+	master := "dev-1123456789abcdef01234567"
+	job := &reconnectJob{ID: strings.Repeat("a", 32), Profile: watchProfile{WatchIdentity: discovery.WatchIdentity{MasterID: master, ClientID: id}, TargetID: p.Devices[0].ID}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reconnectLast = reconnectView{Identity: job.Profile.WatchIdentity, Target: job.Profile.TargetID, OperationID: job.ID, At: time.Now().UTC(), Stage: "preflight_blocked", Result: &app.ReconnectResult{State: "reconnect_station_unqualified"}}
+	s.saveReconnectPreflightLocked(job)
+	s.initReconnectLocked()
+	if s.reconnectBlocked || len(s.reconnectBook.Diagnostics) != 1 || len(s.reconnectBook.Entries) != 0 || s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
+		t.Fatal("preflight diagnostic treated as dispatch")
+	}
+	s.reconnectLast = reconnectView{}
+	v := s.reconnectRowLocked(watchRow{Profile: job.Profile})
+	if v.OperationID != job.ID || v.Stage != "preflight_blocked" || v.Result == nil || v.Result.Attempted {
+		t.Fatal("preflight diagnostic lost on reload")
+	}
+}

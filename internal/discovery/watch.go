@@ -60,11 +60,12 @@ type WatchObservation struct {
 	Medium        string        `json:"medium,omitempty"`
 	Band          string        `json:"band,omitempty"`
 	AssociationID string        `json:"-"`
+	IPv4          string        `json:"-"`
 	Fields        []ClientField `json:"fields,omitempty"`
 }
 
 // ParseWatchedClients uses only the existing authenticated master acquisition.
-// It cannot call a device or retain private names, addresses or query scopes.
+// It cannot call a device. Qualified IPv4 is transient local UI evidence only.
 func ParseWatchedClients(data, key []byte, mesh Mesh, master string, at time.Time, scope []WatchIdentity) (*WatchSnapshot, error) {
 	if !ValidWatchScope(scope) {
 		return nil, errors.New("client_watch_scope_invalid")
@@ -94,6 +95,9 @@ func ParseWatchedClients(data, key []byte, mesh Mesh, master string, at time.Tim
 			}
 			row.State, row.APID, row.Medium, row.Band = "observed", r.APID, r.Medium, r.Band
 			row.AssociationID = r.AssociationID
+			if r.DiagnosticAddress.Is4() {
+				row.IPv4 = r.DiagnosticAddress.String()
+			}
 			for _, f := range r.Fields {
 				if f.State != "reported" || f.Source != "mesh_json" || f.Value == "" {
 					continue

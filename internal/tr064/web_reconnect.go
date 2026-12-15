@@ -42,6 +42,7 @@ type ReconnectObservation struct {
 	OtherMissing      bool
 	Incomplete        bool
 	Reason            string
+	Diagnostic        *StationQualificationError
 }
 
 var (
@@ -257,6 +258,55 @@ func reconnectContainsMAC(v any, mac string) bool {
 	return false
 }
 
+// StationQualificationError contains only bounded, non-identifying classifications.
+type StationQualificationError struct {
+	Check    string `json:"check"`
+	Expected string `json:"expected"`
+	Actual   string `json:"actual"`
+	Source   string `json:"source,omitempty"`
+}
+
+func (e *StationQualificationError) Error() string { return "reconnect_station_unqualified" }
+
+func stationError(check, expected, actual string) error {
+	return &StationQualificationError{Check: check, Expected: expected, Actual: actual}
+}
+
+func stationSource(err error, source string) error {
+	var d *StationQualificationError
+	if errors.As(err, &d) {
+		d.Source = source
+	}
+	return err
+}
+
+func stationFlagClass(v any) string {
+	switch {
+	case v == nil:
+		return "missing"
+	case reconnectFlag(v, "0"):
+		return "0"
+	case reconnectFlag(v, "1"):
+		return "1"
+	case reconnectText(v) == "":
+		return "empty_or_non_scalar"
+	default:
+		return "other"
+	}
+}
+
+func stationStateClass(v any) string {
+	if v == nil {
+		return "missing"
+	}
+	switch reconnectText(v) {
+	case "0", "1", "2", "3", "4", "5", "6":
+		return reconnectText(v)
+	default:
+		return "other"
+	}
+}
+
 func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnectObject, error) {
 	var found reconnectObject
 	for _, r := range rows {
@@ -269,16 +319,51 @@ func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnec
 		if m != mac && mld != mac && uidMAC != mac {
 			continue
 		}
-		if found != nil || m != mac || uidMAC != mac || mld != "" || (r["mld_mac_addr"] != nil && r["mld_mac_addr"] != "") ||
-			!reconnectFlag(r["is_ap"], "0") || !reconnectFlag(r["is_repeater"], "0") || reconnectText(r["state"]) != "5" ||
-			(r["mlo_mode"] != nil && !reconnectFlag(r["mlo_mode"], "0") && r["mlo_mode"] != "") ||
-			remote != reconnectFlag(r["is_remote"], "1") || !remote && !reconnectFlag(r["is_remote"], "0") {
-			return nil, ErrResponse
+		if found != nil {
+			return nil, stationError("unique_station", "one", "multiple")
+		}
+		if m != mac {
+			return nil, stationError("station_mac", "matching", "missing_or_mismatched")
+		}
+		if uidMAC != mac {
+			actual := "mismatched"
+			if uidMAC == "" {
+				actual = "missing_or_invalid_format"
+			}
+			return nil, stationError("station_uid", "matching_valid_uid", actual)
+		}
+		if mld != "" || (r["mld_mac_addr"] != nil && r["mld_mac_addr"] != "") {
+			actual := "nonempty_unqualified"
+			if mld != "" {
+				actual = "valid_mac_present"
+			} else if reconnectString(r["mld_mac_addr"]) == "00:00:00:00:00:00" {
+				actual = "zero_mac"
+			}
+			return nil, stationError("mld_mac_addr", "absent_or_empty", actual)
+		}
+		if !reconnectFlag(r["is_ap"], "0") {
+			return nil, stationError("is_ap", "0", stationFlagClass(r["is_ap"]))
+		}
+		if !reconnectFlag(r["is_repeater"], "0") {
+			return nil, stationError("is_repeater", "0", stationFlagClass(r["is_repeater"]))
+		}
+		if reconnectText(r["state"]) != "5" {
+			return nil, stationError("state", "5", stationStateClass(r["state"]))
+		}
+		if r["mlo_mode"] != nil && !reconnectFlag(r["mlo_mode"], "0") && r["mlo_mode"] != "" {
+			return nil, stationError("mlo_mode", "absent_empty_or_0", stationFlagClass(r["mlo_mode"]))
+		}
+		if remote != reconnectFlag(r["is_remote"], "1") || !remote && !reconnectFlag(r["is_remote"], "0") {
+			expected := "0"
+			if remote {
+				expected = "1"
+			}
+			return nil, stationError("is_remote", expected, stationFlagClass(r["is_remote"]))
 		}
 		found = r
 	}
 	if found == nil {
-		return nil, ErrResponse
+		return nil, stationError("unique_station", "one", "none")
 	}
 	return found, nil
 }
@@ -498,11 +583,11 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	}
 	station, err := reconnectStation(rows, mac, remote)
 	if err != nil {
-		return nil, errors.New("reconnect_station_unqualified")
+		return nil, stationSource(err, "wlan_list")
 	}
 	uid := reconnectString(station["UID"])
 	if !remote && len(uid) != 21 {
-		return nil, errors.New("reconnect_station_unqualified")
+		return nil, stationSource(stationError("local_uid", "local_without_suffix", "remote_suffix"), "wlan_list")
 	}
 	host, err := reconnectHost(hosts, mac, uid, ip, strict)
 	if err != nil {
@@ -518,8 +603,11 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, ErrResponse
 	}
 	item, err := reconnectStation(items, mac, remote)
-	if err != nil || reconnectString(item["UID"]) != uid {
-		return nil, ErrResponse
+	if err != nil {
+		return nil, stationSource(err, "wlan_item")
+	}
+	if reconnectString(item["UID"]) != uid {
+		return nil, stationSource(stationError("item_uid", "matching", "mismatched"), "wlan_item")
 	}
 	dev, digest, err := s.reconnectSettings(ctx, host, mac, strict)
 	if err != nil {
@@ -650,6 +738,7 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	fresh, err := s.QualifyReconnectClient(ctx, before.mac, before.ip, false, strict)
 	if err != nil || !before.Matches(fresh) {
+		errors.As(err, &out.Diagnostic)
 		return
 	}
 	raw, err := s.ReadWLANStations(ctx)
@@ -663,6 +752,7 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	row, err := reconnectStation(rows, before.mac, false)
 	if err != nil || row["UID"] != before.uid {
+		errors.As(stationSource(err, "wlan_list"), &out.Diagnostic)
 		return
 	}
 	others := map[string]bool{}
@@ -683,6 +773,7 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	item, err := reconnectStation(items, before.mac, false)
 	if err != nil || item["UID"] != before.uid || ctx.Err() != nil {
+		errors.As(stationSource(err, "wlan_item"), &out.Diagnostic)
 		return
 	}
 	if !reserve() {

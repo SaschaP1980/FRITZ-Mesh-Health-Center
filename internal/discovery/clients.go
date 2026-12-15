@@ -515,8 +515,10 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 				rows[i].State = "association_ambiguous"
 			}
 			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && rows[i].QueryReady || rows[i].Medium == "LAN" && rows[i].WatchEligible)
-			if selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
+			if rows[i].WatchEligible || selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
+			}
+			if selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].TestReady = rows[i].DiagnosticAddress.IsValid()
 			}
 		}
