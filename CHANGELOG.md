@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP6 – Korrektur der PHY-Verlaufsbewertung
+
+- Ergänzt die gepaarte Medianstatistik um den passiven Vor-/Nachlaufvergleich, erste beobachtete Überschreitung und abschließende Folge erhöhter Abrufwerte je Richtung. Regression: ein dauerhafter Anstieg kann trotz gepaarter Median-Differenz 0 auftreten. Fehlende/unvollständige Evidenz bleibt nicht eindeutig bewertbar. Keine zusätzliche Geräteabfrage, kein geändertes Rohformat oder Health-/Recovery-Eingriff. Native UI-Nachabnahme offen.
+
 ## FMHC-17 CP6 – aktiver AD01-Endgerätetest
 
 - Separater begrenzter Testkern, eindeutige private Zielbindung aus frischen Master-Snapshots, native Windows-Echo-Klassifikation, UI mit Fortschritt, Abbruch, getrennten PHY-Richtungen und anonymisiertem Export. Keine passive History-/Health- oder Recovery-Änderung. Native Abnahme offen.

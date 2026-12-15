@@ -762,6 +762,28 @@ function ad01Stats(pairs,key){
  const b=valid.map(p=>p.before.metrics[key]),a=valid.map(p=>p.after.metrics[key]),d=a.map((v,i)=>v-b[i]);
  return {count:valid.length,before:ad01Median(b),after:ad01Median(a),delta:ad01Median(d),min:b.length?Math.min(...b,...a):null,max:b.length?Math.max(...b,...a):null}
 }
+
+function ad01SeriesStats(r,key){
+ const pairs=Array.isArray(r.pairs)?r.pairs:[],pre=Array.isArray(r.pre)?r.pre:[],post=Array.isArray(r.post)?r.post:[],paired=ad01Stats(pairs,key);
+ const value=s=>s?.metrics?.[key],valid=v=>ad01Number(v)&&v>=0;
+ const preValues=pre.map(value).filter(valid),postValues=post.map(value).filter(valid);
+ const baseline=pre.length===2&&preValues.length===2?ad01Median(preValues):null;
+ const end=post.length===2&&postValues.length===2?ad01Median(postValues):null;
+ const series=[...pairs.flatMap(p=>[{phase:p.sequence+' vorher',sample:p.before},{phase:p.sequence+' nachher',sample:p.after}]),...post.map((sample,i)=>({phase:'Nachlauf '+(i+1),sample}))];
+ const above=x=>baseline!==null&&valid(value(x.sample))&&value(x.sample)>baseline;
+ const first=series.find(above),start=Date.parse(r.started_at),firstAt=Date.parse(first?.sample?.acquired_at);
+ const firstElapsed=first&&Number.isFinite(start)&&Number.isFinite(firstAt)&&firstAt>=start?(firstAt-start)/1000:null;
+ const tail=[];
+ for(let i=series.length-1;i>=0&&above(series[i]);i--)tail.unshift(series[i]);
+ const tailValues=tail.map(x=>value(x.sample)),tailStart=Date.parse(tail[0]?.sample?.acquired_at),tailEnd=Date.parse(tail.at(-1)?.sample?.acquired_at);
+ const tailSpan=tail.length&&Number.isFinite(tailStart)&&Number.isFinite(tailEnd)&&tailEnd>=tailStart?(tailEnd-tailStart)/1000:null;
+ const positive=pairs.filter(p=>valid(value(p.before))&&valid(value(p.after))&&value(p.after)>value(p.before)).length;
+ const negative=pairs.filter(p=>valid(value(p.before))&&valid(value(p.after))&&value(p.after)<value(p.before)).length;
+ const complete=r.state==='complete'&&r.completed_pairs===10&&pairs.length===10&&pairs.every((p,i)=>p.sequence===i+1&&valid(value(p.before))&&valid(value(p.after)))&&baseline!==null&&end!==null;
+ const verdict=complete?(first||positive>0?'PHY-Anstieg beobachtet':'kein Anstieg beobachtet'):'nicht eindeutig bewertbar';
+ return {paired,baseline,end,baselineCount:preValues.length,endCount:postValues.length,delta:baseline!==null&&end!==null?end-baseline:null,firstPhase:first?.phase??null,firstElapsed,tailCount:tail.length,tailMin:tailValues.length?Math.min(...tailValues):null,tailMax:tailValues.length?Math.max(...tailValues):null,tailSpan,positive,negative,verdict};
+}
+function ad01Seconds(v){return ad01Number(v)?v.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' s':'—'}
 function ad01PHY(v){return ad01Number(v)?(v/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s':'—'}
 function ad01Metric(v){return ad01Number(v)?String(v):'—'}
 function ad01Chart(pairs,key,label){
@@ -789,8 +811,22 @@ function ad01Render(r){
  root.append(node('p','Testlauf '+r.run_id+' · Endgerät '+(r.scope?.id||'').slice(-6)+' · '+(r.scope?.band||'')+' · '+r.completed_pairs+'/10 Paare · '+r.mesh_reads+' Mesh-Abrufe · '+r.echo_calls+' Echo-Aufrufe.'));
  root.append(table(['ICMP-Evidenz','Wert'],[['Gültige Antworten / qualifizierte Echo-Versuche',valid.length+'/'+eligible.length],['Antwortquote',eligible.length?(100*valid.length/eligible.length).toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'—'],['Timeouts',timeouts],['ICMP-Fehler',icmp],['Andere / technische Aufrufe',echoes.length-eligible.length],['Initiale erfolglose qualifizierte Versuche',initial<0?eligible.length:initial],['Zeit bis erste gültige Antwort',ad01Number(delay)&&delay>=0?delay+' ms':'—'],['RTT Median / Min / Max',rt.length?ad01Median(rt)+' / '+Math.min(...rt)+' / '+Math.max(...rt)+' ms':'—']]));
  for(const [key,label] of [['ap_to_client_kbit_s','AP → Endgerät'],['client_to_ap_kbit_s','Endgerät → AP']]){
-  const s=ad01Stats(pairs,key),verdict=r.state==='complete'&&s.count===10?(s.delta>0?'PHY-Anstieg beobachtet':'kein Anstieg beobachtet'):'nicht eindeutig bewertbar';
-  root.append(ad01Chart(pairs,key,label),node('p',verdict+' · '+s.count+'/10 vergleichbare Paare · Median vorher '+ad01PHY(s.before)+' / nachher '+ad01PHY(s.after)+' · Median gepaarter Differenz '+ad01PHY(s.delta)+' · Spanne '+ad01PHY(s.min)+' – '+ad01PHY(s.max)));
+  const a=ad01SeriesStats(r,key),s=a.paired;
+  root.append(ad01Chart(pairs,key,label),node('p',a.verdict+' · '+s.count+'/10 vergleichbare Paare'));
+  root.append(table(['PHY-Auswertung je Richtung','Wert'],[
+   ['Passiver Vorlauf · Median ('+a.baselineCount+'/2 Werte)',ad01PHY(a.baseline)],
+   ['Passiver Nachlauf · Median ('+a.endCount+'/2 Werte)',ad01PHY(a.end)],
+   ['Differenz Nachlauf − Vorlauf',ad01PHY(a.delta)],
+   ['Gepaarte Mediane vorher / nachher',ad01PHY(s.before)+' / '+ad01PHY(s.after)],
+   ['Median gepaarter Differenzen',ad01PHY(s.delta)],
+   ['Paare mit Anstieg / Rückgang / unverändert',a.positive+' / '+a.negative+' / '+(s.count-a.positive-a.negative)],
+   ['Spanne der vergleichbaren Paarwerte',ad01PHY(s.min)+' – '+ad01PHY(s.max)],
+   ['Erste beobachtete Stichprobe über Vorlauf-Median',a.firstPhase===null?'—':a.firstPhase+' · '+ad01Seconds(a.firstElapsed)+' ab Messbeginn'],
+   ['Letzte aufeinanderfolgende Stichproben über Vorlauf-Median',a.baseline===null?'—':String(a.tailCount)],
+   ['Spanne dieser letzten Stichproben',ad01PHY(a.tailMin)+' – '+ad01PHY(a.tailMax)],
+   ['Zeitspanne zwischen diesen Abrufen',ad01Seconds(a.tailSpan)]
+  ]));
+  root.append(node('p','Ein Anstieg wird bei vollständigen Richtungsdaten gemeldet, wenn ein Paar ansteigt oder ein Abruf nach dem Vorlauf dessen Median überschreitet. Einzelne Änderungen sind keine Aussage zur Ursache oder Stabilität zwischen den Abrufen.','muted'));
  }
  root.append(node('p','Nur zeitlich aufeinanderfolgende Abrufe; Hersteller-Messzeit und Frische unbekannt. Keine Kausalität, kein Durchsatz- oder Health-Nachweis.','muted'));
  const detail=node('details'),body=node('div',undefined,'body');detail.append(node('summary','Rohwerte pro Runde und passive Messungen'));

@@ -48,6 +48,31 @@ ad01Render(adRise);
 check(ad01Stats(adRise.pairs,'ap_to_client_kbit_s').delta===0&&ad01Stats(adRise.pairs,'client_to_ap_kbit_s').delta===0,'CP6 fixture: paired median zero');
 check(adText($('ad01-result')).includes('PHY-Anstieg beobachtet')&&!adText($('ad01-result')).includes('kein Anstieg beobachtet'),'CP6 sustained PHY increase must not be hidden by zero paired median');
 
+const down='ap_to_client_kbit_s',up='client_to_ap_kbit_s';
+adRise.pairs[0].after.metrics[up]=65000;
+const adDown=ad01SeriesStats(adRise,down),adUp=ad01SeriesStats(adRise,up);
+check(adDown.baseline===1000&&adDown.end===72200&&adDown.delta===71200&&adDown.paired.delta===0&&adDown.firstPhase==='2 vorher'&&adDown.firstElapsed===10&&adDown.tailCount===17&&adDown.tailMin===72200&&adDown.tailMax===72200&&adDown.tailSpan===32,'CP6 exact downlink series transition and tail');
+check(adUp.baseline===1000&&adUp.end===65000&&adUp.delta===64000&&adUp.paired.delta===0&&adUp.firstPhase==='1 nachher'&&adUp.firstElapsed===8&&adUp.tailCount===17,'CP6 exact uplink series transition');
+ad01Render(adRise);
+const adRendered=adText($('ad01-result'));
+check(adRendered.includes('Passiver Vorlauf')&&adRendered.includes('Passiver Nachlauf')&&adRendered.includes('Median gepaarter Differenzen')&&adRendered.includes('71,2 Mbit/s')&&adRendered.includes('64 Mbit/s')&&adRendered.includes('Erste beobachtete Stichprobe')&&adRendered.includes('Letzte aufeinanderfolgende Stichproben'),'CP6 detailed series summaries render');
+const flat=Array(10).fill(1000),zeros=Array(10).fill(0);
+const adFlat=ad01SeriesStats(adSeries(flat,flat,[1000,1000],[1000,1000]),down);
+check(adFlat.verdict==='kein Anstieg beobachtet'&&adFlat.delta===0&&adFlat.firstElapsed===null&&adFlat.tailCount===0&&adFlat.tailSpan===null,'CP6 flat series no rise');
+const adZero=ad01SeriesStats(adSeries(zeros,zeros,[0,0],[0,0]),down);
+check(adZero.verdict==='kein Anstieg beobachtet'&&adZero.baseline===0&&adZero.end===0&&adZero.paired.count===10,'CP6 qualified zero remains present');
+const adTransient=ad01SeriesStats(adSeries(flat,[72200,...flat.slice(1)],[1000,1000],[1000,1000]),down);
+check(adTransient.verdict==='PHY-Anstieg beobachtet'&&adTransient.delta===0&&adTransient.tailCount===0&&adTransient.positive===1,'CP6 transient rise separate from sustained elevation');
+const adMissing=adSeries(flat,flat,[1000,1000],[1000,null]);
+check(ad01SeriesStats(adMissing,down).verdict==='nicht eindeutig bewertbar'&&ad01SeriesStats(adMissing,down).end===null,'CP6 missing post value not zero or definitive');
+const adPartial=adSeries(flat.slice(0,3),flat.slice(0,3),[1000,1000],[],'partial');
+check(ad01SeriesStats(adPartial,down).verdict==='nicht eindeutig bewertbar'&&ad01SeriesStats(adPartial,down).paired.count===3,'CP6 partial series retains pairs without verdict');
+const adMissingDirection=adSeries(flat,flat,[1000,1000],[1000,1000]);delete adMissingDirection.pairs[4].after.metrics[up];
+check(ad01SeriesStats(adMissingDirection,down).verdict==='kein Anstieg beobachtet'&&ad01SeriesStats(adMissingDirection,up).verdict==='nicht eindeutig bewertbar','CP6 direction coverage independent');
+const adBadTime=adSeries(flat,Array(10).fill(72200),[1000,1000],[72200,72200]);adBadTime.pairs[0].after.acquired_at='unknown';
+check(ad01SeriesStats(adBadTime,down).firstElapsed===null,'CP6 unknown acquisition time never fabricated');
+
+
 check(clientValue({state:'unknown',unit:'kbit/s'})==='—','missing client telemetry is not zero');
 check(clientValue({state:'reported',unit:'kbit/s',value:'585000'})==='585 Mbit/s','client PHY unit conversion');
 check(!clientReadReady({query_ready:true,readiness:'ap_binding_missing'}),'CP5.1 structural readiness alone cannot enable read');
