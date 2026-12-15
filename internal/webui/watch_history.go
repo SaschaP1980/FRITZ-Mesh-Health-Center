@@ -339,7 +339,7 @@ func (s *Server) watchDurationsLocked(row watchRow) map[string]watchDuration {
 		for i, key := range []string{"band_match", "ap_match", "aggregate"} {
 			p := e.Periods[i]
 			if watchDeviation(p.State) {
-				out[key] = watchDuration{State: p.State, Since: p.First, Through: p.Last, Seconds: int64(p.Last.Sub(p.First)/time.Second), Samples: p.Samples, LowerBound: p.LowerBound}
+				out[key] = watchDuration{State: p.State, Since: p.First, Through: p.Last, Seconds: int64(p.Last.Sub(p.First) / time.Second), Samples: p.Samples, LowerBound: p.LowerBound}
 			}
 		}
 		return out

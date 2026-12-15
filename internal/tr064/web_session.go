@@ -212,7 +212,7 @@ func (s *WebSession) request(ctx context.Context, action string, form url.Values
 	case "challenge":
 		path = webSessionPath + "?version=2"
 	case "login":
-		method, path = http.MethodPost, webSessionPath + "?version=2"
+		method, path = http.MethodPost, webSessionPath+"?version=2"
 	case "logout":
 		method, path, authorized = http.MethodPost, webSessionPath, true
 	case "wlan":
