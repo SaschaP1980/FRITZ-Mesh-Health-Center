@@ -222,8 +222,22 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const cp53Previous={credentialProvider,monitorState,stopped};
   renderCredentialProvider({available:true,provider:'fixture'});renderMonitor(null);stopped=false;
   check(managedActive()&&meshView.revision===cp53Rev&&!credentialUnavailable()&&!monitorActive()&&!stopped,'CP5.3 ready render fixture preconditions');
-  clientRender(cp53Snapshot,cp53Rev);
-  check(clientSnapshot===cp53Snapshot&&$('client-select').children.length===4,'CP5.3 complete render preserves ready scoped snapshot: '+JSON.stringify({snapshot:!!clientSnapshot,groups:$('client-select').children.length,ready:managedActive(),rev:meshView.revision,clientRevision,stopped,monitor:monitorActive(),unavailable:credentialUnavailable()}));
+  // Trace the exact Node VM lifecycle without replacing any product guard.
+  // Synthetic values only; restore all wrappers before subsequent tests.
+  const cp53Trace=[],cp53Fns={clear:clientClear,toggle:clientToggle,detail:clientDetail,options:clientRenderOptions};
+  const cp53State=(stage)=>({stage,snapshot:clientSnapshot===cp53Snapshot,hasSnapshot:!!clientSnapshot,revision:clientRevision,profileRevision:meshView.revision,expected:cp53Rev,revisionMatches:meshView.revision===clientRevision,ready:managedActive(),stopped,monitor:monitorActive(),unavailable:credentialUnavailable(),groups:$('client-select').children.length});
+  const cp53TraceCall=(stage,fn,args)=>{cp53Trace.push(cp53State(stage+':before'));try{return fn(...args)}finally{cp53Trace.push(cp53State(stage+':after'))}};
+  clientClear=function(...args){cp53Trace.push({...cp53State('clear:caller'),stack:new Error().stack});return cp53TraceCall('clear',cp53Fns.clear,args)};
+  clientToggle=function(...args){return cp53TraceCall('toggle',cp53Fns.toggle,args)};
+  clientDetail=function(...args){return cp53TraceCall('detail',cp53Fns.detail,args)};
+  clientRenderOptions=function(...args){return cp53TraceCall('options',cp53Fns.options,args)};
+  try{
+   cp53Trace.push(cp53State('render:before'));
+   clientRender(cp53Snapshot,cp53Rev);
+   cp53Trace.push(cp53State('render:after'));
+   check(clientSnapshot===cp53Snapshot&&$('client-select').children.length===4,'CP5.3 complete render preserves ready scoped snapshot: '+JSON.stringify(cp53Trace));
+  }finally{clientClear=cp53Fns.clear;clientToggle=cp53Fns.toggle;clientDetail=cp53Fns.detail;clientRenderOptions=cp53Fns.options}
+  console.log('FMHC_CP53_READY_RENDER_TRACE='+JSON.stringify(cp53Trace));
   clientRender(cp53Snapshot,'stale-revision');
   check(clientSnapshot===null&&$('client-select').children.length===0,'CP5.3 revision guard clears stale snapshot');
   clientRender(cp53Snapshot,cp53Rev);monitorState={active:true};clientToggle();
