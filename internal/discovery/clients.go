@@ -59,6 +59,7 @@ type ClientRow struct {
 	DiagnosticAddress netip.Addr    `json:"-"`
 	TestReady         bool          `json:"test_ready,omitempty"`
 	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
+	WatchEligible     bool          `json:"watch_eligible,omitempty"`
 }
 
 // Fixed vocabularies only: never copy MACs, raw errors or manufacturer objects.
@@ -151,6 +152,12 @@ type clientEdge struct {
 // must first correlate the master as in runMeshTelemetry. No UID is treated
 // as an immutable client identity; only unique node MACs can be reselected.
 func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*ClientSnapshot, error) {
+	return parseClients(data, key, mesh, master, at, nil)
+}
+
+// A non-nil selection is a passive allowlist. Check it before projecting
+// names, associations, fields or diagnostic addresses for any client.
+func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, selected map[string]bool) (*ClientSnapshot, error) {
 	if len(data) > 4<<20 || len(key) < 32 || mesh.Compatibility == "unverified_subset" || master == "" {
 		return nil, errors.New("client_snapshot_unqualified")
 	}
@@ -272,6 +279,9 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 		if unique {
 			id = Pseudonym(key, "client_mac", mac)
 		}
+		if selected != nil && (!unique || !selected[id]) {
+			continue
+		}
 		name := reportedName(n.FriendlyName)
 		if name == "" {
 			name = reportedName(n.DeviceName)
@@ -316,6 +326,9 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				continue
 			}
 			a, c := aps[0], clients[0]
+			if l.Type == "LAN" {
+				r.WatchEligible = a.mac != "" && c.mac != "" && a.mac != c.mac && interfaceMACs[a.mac] == 1 && interfaceMACs[c.mac] == 1
+			}
 			r.InterfaceID = Pseudonym(key, "interface", ap+"|"+ai)
 			if l.Type == "WLAN" {
 				ac, cc := radioContext(key, ap, r.InterfaceID, a.info), radioContext(key, uid, "", c.info)
@@ -501,7 +514,8 @@ func ParseClients(data, key []byte, mesh Mesh, master string, at time.Time) (*Cl
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
-			if rows[i].QueryReady && rows[i].Medium == "WLAN" {
+			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && rows[i].QueryReady || rows[i].Medium == "LAN" && rows[i].WatchEligible)
+			if selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
 				rows[i].TestReady = rows[i].DiagnosticAddress.IsValid()
 			}

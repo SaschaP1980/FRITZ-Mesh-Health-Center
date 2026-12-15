@@ -70,6 +70,8 @@ type Config struct {
 	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
 	ThroughputConfirmed bool                       `json:"throughput_confirmed,omitempty"`
 	Vantage             model.MeasurementContext   `json:"measurement_context"`
+
+	ClientWatch []discovery.WatchIdentity `json:"-"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -96,6 +98,8 @@ type Result struct {
 	Collector  *telemetry.CollectorCycle  `json:"collector,omitempty"`
 	Clients    *discovery.ClientSnapshot  `json:"-"`
 	AD01       *adaptive.Result           `json:"-"`
+
+	WatchedClients *discovery.WatchSnapshot `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -132,6 +136,9 @@ func NewEngine(key []byte, version, commit string) *Engine {
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if len(cfg.ClientWatch) != 0 && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || !discovery.ValidWatchScope(cfg.ClientWatch)) {
+		return errors.New("client_watch_scope_invalid")
 	}
 	if cfg.ClientTest && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientPlan != nil) {
 		return errors.New("client_scope_invalid")
@@ -292,7 +299,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)
