@@ -55,6 +55,7 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
+	s.watchEnrollment = watchEnrollment{}
 	s.observing, s.cancel, s.done = true, cancel, done
 	s.mu.Unlock()
 	defer func() {
@@ -73,6 +74,9 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 	current, err := loadManaged(s.managedStore())
 	names := s.clientDisplayNamesLocked(result.Clients, result.Identities)
 	stopping := s.stopping || err != nil || current.Revision != revision
+	if !stopping {
+		s.observeWatchEnrollmentLocked(current, result.Clients)
+	}
 	s.mu.Unlock()
 	if stopping {
 		http.Error(w, "client_snapshot_unavailable", 409)

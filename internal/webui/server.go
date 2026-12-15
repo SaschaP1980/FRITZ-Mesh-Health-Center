@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
@@ -44,6 +45,8 @@ type state struct {
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 	Aliases         *aliasView         `json:"aliases,omitempty"`
 	ManualTargets   *manualView        `json:"manual_targets,omitempty"`
+
+	ClientWatch *watchView `json:"client_watch,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -74,6 +77,12 @@ type Server struct {
 	aliasState                string
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
+
+	watchBook       watchBook
+	watchState      string
+	watchEnrollment watchEnrollment
+	watchLatest     *discovery.WatchSnapshot
+	watchTargetID   string
 
 	manualBook   manualBook
 	manualState  string
@@ -109,6 +118,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
 	s.initManualLocked()
+	s.initWatchLocked()
 }
 
 // SetBuildIdentity is called before the server starts serving.
@@ -184,6 +194,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.historyPolicyRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/clients/watch":
+		s.watchRequest(w, r)
 	case "POST /api/clients/snapshot":
 		s.clientRequest(w, r)
 	case "POST /api/clients/test":
@@ -213,6 +225,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.Aliases = &aliases
 		manual := s.manualViewLocked()
 		v.ManualTargets = &manual
+		watch := s.watchViewLocked()
+		v.ClientWatch = &watch
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":
