@@ -623,10 +623,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const now=Date.now(),finished=new Date(now-30000).toISOString(),started=new Date(now-1000).toISOString();
   const live={...dash,master_id:deviceA,acquired_at:new Date(now-35000).toISOString()},liveH={schema_version:1,run_id:dashID,mode:'active_session',freshness:'recent_acquisition',max_age_seconds:135};
   const ms={active:true,session_id:'fixture-session',profile_revision:'fixture-revision',phase:'waiting',last_run_id:dashID,last_finished_at:finished,cycles:3,available:3,unavailable:0};
-  const history={state:'ready',last_write:'saved'};
+  const cycleHistory={state:'ready',last_write:'saved'};
   fetch=async()=>reply(live);
-  await syncDashboard(liveH,epoch,{monitor:ms,running:false,run_id:dashID,history});
-  const retained=$('mesh2-graph').children[0],inflight={running:true,run_id:newID,history,monitor:{...ms,phase:'collecting',last_run_id:newID,last_started_at:started}};
+  await syncDashboard(liveH,epoch,{monitor:ms,running:false,run_id:dashID,history:cycleHistory});
+  const retained=$('mesh2-graph').children[0],inflight={running:true,run_id:newID,history:cycleHistory,monitor:{...ms,phase:'collecting',last_run_id:newID,last_started_at:started}};
   check(retainDashboardDuringCycle(inflight),'UX-10 real server LastRunID switches before collection');
   await syncDashboard({...liveH,mode:'historical'},epoch,inflight);
   check($('mesh2-graph').children[0]===retained&&$('mesh2-refresh-status').textContent.includes('Messung läuft'),'UX-10 same-session in-flight cycle keeps complete graph');
