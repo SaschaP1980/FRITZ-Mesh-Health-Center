@@ -194,7 +194,6 @@ function meshAddForm(){
 async function meshRun(kind,d,feedback){
  if(meshBusy()||!managedActive())return;
  if(kind==='extended'&&(!meshView.devices.length||meshView.devices.some(x=>!isHTTPS(x.endpoint)))){meshMsg('Extended Discovery benötigt ausschließlich gespeicherte HTTPS-Ziele.');return}
- if(kind==='extended'&&!confirm('Erweiterte lesende Discovery für alle gespeicherten HTTPS-Geräte starten? Keine ICMP- oder Durchsatzlast, kein Neustart. Monitoring muss gestoppt sein.'))return;
  if(kind==='telemetry'&&(!meshView.devices.length||!isHTTPS(meshView.devices[0].endpoint))){meshMsg('Mesh-Telemetrie benötigt den gespeicherten HTTPS-Master.');return}
  if(d&&kind!=='latency'&&!isHTTPS(d.endpoint)){meshMsg('Für diese Aktion ist ein HTTPS-Ziel erforderlich.');return}
  if(kind==='throughput'&&!d.configured){meshMsg('Zugangsdaten für dieses Gerät fehlen.');return}

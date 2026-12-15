@@ -397,7 +397,6 @@ function renderAliases(v,force=false){
 }
 async function editAlias(v,r,name){
  if(aliasPending||busy||running||startPending||monitorPending||monitorActive()||stopped||!token||!r.can_edit||!aliasData||v.revision!==aliasData.revision||v.snapshot_run_id!==aliasData.snapshot_run_id)return;
- if(!confirm((name?'Diesen lokalen Alias für genau diese Geräte-ID speichern? '+name:'Lokalen Alias dieser Geräte-ID entfernen?')+'\n'+r.model+' · '+r.id+(r.address?'\nIP-Hinweis: '+r.address:'')))return;
  aliasPending=true;const at=++epoch,errorKey=aliasCardKey(v,r);setBusy(true);
  try{
   const result=await(await request('/api/aliases/edit','POST',{confirmed:true,revision:v.revision,snapshot_run_id:v.snapshot_run_id,master_id:v.master_id,device_id:r.id,alias:name})).json();
@@ -454,7 +453,6 @@ const dashboard2=createDashboard2({
  canEditManual:()=>!running&&!busy&&!startPending&&!monitorPending&&!monitorActive()&&!stopped&&!!token&&!manualPending,
  saveManual:async q=>{
   if(manualPending||busy||running||monitorActive()||stopped||!token)throw Error('Anwendung beschäftigt.');
-  if(!confirm('Diese Sollwerte für genau diese Verbindung und dieses Frequenzband lokal speichern?'))throw Error('Abgebrochen');
   manualPending=true;epoch++;setBusy(true);
   try{const v=await(await request('/api/manual-targets/edit','POST',q)).json();if(v.state!=='ready')throw Error('Speicherbestätigung fehlt');dashboard2.setTargets(v,aliasData)}
   finally{manualPending=false;setBusy(false)}
@@ -724,7 +722,6 @@ async function clientLoad(selected){
  const r=clientSelected();
  if(selected&&!clientReadReady(r))return;
  const choice=selected?{id:r.id,master_id:clientSnapshot.master_id,ap_id:r.ap_id,band:r.band,association_id:r.association_id}:null;
- if(!confirm(selected?'Für dieses Endgerät die vorhandene WLAN-Schnittstelle des APs lesend abfragen? Kein Ping.':'Endgeräte vom gespeicherten Mesh Master lesend abrufen? Kein Ping, keine automatische Überwachung.'))return;
  const rev=meshView.revision,at=++epoch;
  clientPending=true;setBusy(true);$('client-status').textContent='Lesender Abruf läuft …';$('client-detail').replaceChildren();
  try{
@@ -818,7 +815,6 @@ async function watchEdit(identity,enabled){
  const r=clientSelected(),saved=watchSavedChoice&&watchSelectedProfile();
  const editing=saved&&saved.master_id===identity.master_id&&saved.client_id===identity.client_id&&saved.target_id===meshView.devices?.[0]?.id;
  if(enabled&&!editing&&(!r?.watch_eligible||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id||clientRevision!==meshView.revision))return;
- if(!confirm(enabled?'Passives Überwachungsprofil für genau dieses Endgerät speichern und aktivieren? Keine zusätzlichen Geräteabfragen.':'Überwachung dieses Endgerätes deaktivieren und lokales Profil entfernen? Keine Historie wird gelöscht.'))return;
  const req={confirmed:true,revision:watchData.revision,profile_revision:enabled?(editing?meshView.revision:clientRevision):'',identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
  watchPending=true;const at=++epoch;setBusy(true);
  try{
@@ -1081,7 +1077,6 @@ $('monitor-start').onclick=async()=>{
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
  const probe=$('monitor-probe').checked,peerReads=$('monitor-peer-reads').checked===true;
- if(!confirm('Lesendes Monitoring für die gespeicherte Einrichtung starten? Erster Abruf sofort, danach '+minutes+' Minuten Pause.'+(probe?' Zusätzlich rotierende ICMP-Prüfung.':'')+(peerReads?' Zusätzlich lesende Peer-Breitenabfragen an gespeicherten HTTPS-Mesh-Geräten; maximal 8 Sekunden, 48 logische Operationen und 16 Peer-Abfragen pro Zyklus.':'')))return;
  const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='Start wird geprüft …';
  try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent='Monitoring gestartet.'}
  catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}

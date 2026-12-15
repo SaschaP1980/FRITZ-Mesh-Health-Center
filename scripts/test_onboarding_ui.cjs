@@ -397,8 +397,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
   renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
-  $('monitor-interval').value='1';confirm=()=>false;await $('monitor-start').onclick();check(monitorPosts===0,'declined monitoring performs no write');
-  confirm=()=>true;await $('monitor-start').onclick();
+  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-start').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
   check(monitorPosts===1&&$('monitor-start').disabled&&!$('monitor-stop').disabled&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
   await $('monitor-stop').onclick();
   check(monitorPosts===2&&!$('monitor-start').disabled&&$('monitor-stop').disabled&&!$('managed-telemetry').disabled,'stop releases controls');
