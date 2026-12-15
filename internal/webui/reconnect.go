@@ -20,13 +20,14 @@ const reconnectCooldown = 5 * time.Minute
 const reconnectAuditLimit = 128
 
 type reconnectJob struct {
-	ID        string
-	Session   string
-	Revision  string
-	Run       string
-	Profile   watchProfile
-	Selection discovery.ClientSelection
-	Managed   string
+	ID           string
+	Session      string
+	Revision     string
+	Run          string
+	Profile      watchProfile
+	Selection    discovery.ClientSelection
+	Managed      string
+	DiagnoseOnly bool
 }
 
 type reconnectEntry struct {
@@ -50,20 +51,21 @@ type reconnectBook struct {
 }
 
 type reconnectView struct {
-	Identity    discovery.WatchIdentity `json:"-"`
-	Target      string                  `json:"-"`
-	OperationID string                  `json:"operation_id,omitempty"`
-	Active      bool                    `json:"active"`
-	BeforeBand  string                  `json:"before_band,omitempty"`
-	BeforeAP    string                  `json:"before_ap,omitempty"`
-	LastCheck   string                  `json:"last_check,omitempty"`
-	Allowed     bool                    `json:"allowed"`
-	Reason      string                  `json:"reason,omitempty"`
-	Stage       string                  `json:"stage,omitempty"`
-	Result      *app.ReconnectResult    `json:"result,omitempty"`
-	Band        string                  `json:"band_match,omitempty"`
-	AP          string                  `json:"ap_match,omitempty"`
-	At          time.Time               `json:"at,omitempty"`
+	Identity     discovery.WatchIdentity `json:"-"`
+	Target       string                  `json:"-"`
+	OperationID  string                  `json:"operation_id,omitempty"`
+	Active       bool                    `json:"active"`
+	DiagnoseOnly bool                    `json:"diagnose_only,omitempty"`
+	BeforeBand   string                  `json:"before_band,omitempty"`
+	BeforeAP     string                  `json:"before_ap,omitempty"`
+	LastCheck    string                  `json:"last_check,omitempty"`
+	Allowed      bool                    `json:"allowed"`
+	Reason       string                  `json:"reason,omitempty"`
+	Stage        string                  `json:"stage,omitempty"`
+	Result       *app.ReconnectResult    `json:"result,omitempty"`
+	Band         string                  `json:"band_match,omitempty"`
+	AP           string                  `json:"ap_match,omitempty"`
+	At           time.Time               `json:"at,omitempty"`
 }
 
 func (s *Server) reconnectStore() *profileStore {
@@ -105,7 +107,7 @@ func loadReconnect(store *profileStore) (reconnectBook, error) {
 	}
 	for _, e := range b.Diagnostics {
 		if !managedIDValid(e.ID) || ids[e.ID] || !managedIDValid(e.Target) || !e.Identity.Valid() || e.At.IsZero() ||
-			e.State != "preflight_blocked" || e.Result.Attempted {
+			(e.State != "preflight_blocked" && e.State != "diagnostic_ready") || e.Result.Attempted || e.State == "diagnostic_ready" && !e.Result.DiagnoseOnly {
 			return reconnectBook{}, errors.New("invalid")
 		}
 		ids[e.ID] = true
@@ -119,7 +121,27 @@ func (s *Server) initReconnectLocked() {
 }
 
 func (s *Server) saveReconnectLocked(b reconnectBook) bool {
+	// Bound trace retention independently of durable dispatch reservations.
+	// Keep every reservation and its outcome; discard only older trace detail.
+	if b.Entries != nil {
+		b.Entries = append([]reconnectEntry{}, b.Entries...)
+	}
+	if len(b.Diagnostics) > 0 {
+		b.Diagnostics = append([]reconnectEntry{}, b.Diagnostics...)
+	}
 	raw, err := json.Marshal(b)
+	for _, entries := range [][]reconnectEntry{b.Diagnostics, b.Entries} {
+		for i := range entries {
+			if err != nil || len(raw) <= 112<<10 {
+				break
+			}
+			if entries[i].Result.Trace != nil {
+				entries[i].Result.Trace = nil
+				clear(raw)
+				raw, err = json.Marshal(b)
+			}
+		}
+	}
 	store := s.reconnectStore()
 	if err != nil || store == nil || store.writeProtected(raw) != nil {
 		s.reconnectBlocked = true
@@ -158,6 +180,7 @@ func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
 				if e.At.After(v.At) {
 					r := e.Result
 					v.Stage, v.Result, v.At, v.OperationID = e.State, &r, e.At, e.ID
+					v.DiagnoseOnly = r.DiagnoseOnly
 					v.BeforeBand, v.BeforeAP, v.Band, v.AP, v.LastCheck = e.BeforeBand, e.BeforeAP, e.Band, e.AP, e.LastCheck
 				}
 				break
@@ -198,13 +221,14 @@ func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
 
 func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Confirmed bool                    `json:"confirmed"`
-		Risk      bool                    `json:"risk_acknowledged"`
-		Revision  string                  `json:"revision"`
-		RunID     string                  `json:"run_id"`
-		Identity  discovery.WatchIdentity `json:"identity"`
+		Confirmed    bool                    `json:"confirmed"`
+		Risk         bool                    `json:"risk_acknowledged"`
+	DiagnoseOnly bool                    `json:"diagnose_only"`
+		Revision     string                  `json:"revision"`
+		RunID        string                  `json:"run_id"`
+		Identity     discovery.WatchIdentity `json:"identity"`
 	}
-	if decode(w, r, &req) != nil || !req.Confirmed || !req.Risk || !managedIDValid(req.Revision) || !managedIDValid(req.RunID) || !req.Identity.Valid() {
+	if decode(w, r, &req) != nil || !req.Confirmed || (!req.DiagnoseOnly && !req.Risk) || !managedIDValid(req.Revision) || !managedIDValid(req.RunID) || !req.Identity.Valid() {
 		http.Error(w, "reconnect_invalid", 400)
 		return
 	}
@@ -228,8 +252,8 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		o := row.Observation
 		s.reconnectPending = &reconnectJob{ID: id, Session: s.monitor.status.SessionID, Revision: req.Revision, Run: req.RunID, Profile: row.Profile,
-			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision}
-		s.reconnectLast = reconnectView{Identity: req.Identity, Target: row.Profile.TargetID, OperationID: id, Stage: "queued", At: time.Now().UTC(), BeforeBand: o.Band, BeforeAP: o.APID}
+			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision, DiagnoseOnly: req.DiagnoseOnly}
+		s.reconnectLast = reconnectView{Identity: req.Identity, Target: row.Profile.TargetID, OperationID: id, DiagnoseOnly: req.DiagnoseOnly, Stage: "queued", At: time.Now().UTC(), BeforeBand: o.Band, BeforeAP: o.APID}
 		s.monitor.status.Phase, s.monitor.status.NextAt = "reconnect_queued", nil
 		select {
 		case s.monitor.wake <- struct{}{}:
@@ -247,14 +271,18 @@ func (s *Server) saveReconnectPreflightLocked(job *reconnectJob) {
 	if v.Result == nil {
 		v.Result = &app.ReconnectResult{State: "reconnect_preflight_unavailable"}
 	}
+	v.Result.DiagnoseOnly = job.DiagnoseOnly
 	if v.Result.Attempted {
 		s.reconnectBlocked = true
 		v.Stage = "uncertain"
 		return
 	}
+	if job.DiagnoseOnly && v.Result.State == "reconnect_diagnostic_ready" {
+		v.Stage = "diagnostic_ready"
+	}
 	b := s.reconnectBook
 	b.Diagnostics = append(append([]reconnectEntry(nil), b.Diagnostics...), reconnectEntry{
-		ID: job.ID, Identity: job.Profile.WatchIdentity, Target: job.Profile.TargetID, At: v.At, State: "preflight_blocked",
+		ID: job.ID, Identity: job.Profile.WatchIdentity, Target: job.Profile.TargetID, At: v.At, State: v.Stage,
 		Result: *v.Result, BeforeBand: v.BeforeBand, BeforeAP: v.BeforeAP, LastCheck: v.LastCheck,
 	})
 	if len(b.Diagnostics) > 64 {
@@ -284,6 +312,7 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 	reserved := false
 	cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan = true, &job.Selection, s.clientPlanLocked(p)
 	cfg.ClientReconnect = &app.ReconnectPlan{
+		DiagnoseOnly: job.DiagnoseOnly,
 		Stage: func(stage string) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -294,7 +323,7 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 		Reserve: func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if reserved || ctx.Err() != nil || s.stopping || s.reconnectActive != job || s.monitor.status.SessionID != job.Session ||
+			if job.DiagnoseOnly || reserved || ctx.Err() != nil || s.stopping || s.reconnectActive != job || s.monitor.status.SessionID != job.Session ||
 				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || s.watchLatestRunID != job.Run ||
 				s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
 				return false

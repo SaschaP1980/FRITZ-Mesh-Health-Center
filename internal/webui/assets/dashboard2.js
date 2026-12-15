@@ -450,13 +450,24 @@ function createDashboard2(ui){
   return n;
  }
  const reconnectReasons={monitor_inactive:'Monitoring starten.',busy:'Warten auf das Ende des aktuellen Vorgangs.',wlan_required:'Nur aktuell beobachtete WLAN-Endgeräte.',snapshot_stale:'Neuen Monitoringzyklus abwarten.',association_unqualified:'WLAN-Zuordnung nicht eindeutig.',audit_unavailable:'Geschütztes Aktionsprotokoll nicht verfügbar.',previous_outcome_uncertain:'Vorheriger Versuch ungeklärt – keine weitere Aktion zulässig.',cooldown:'Fünf Minuten Sicherheitsabstand nach dem letzten Versuch.'};
- const reconnectStages={queued:'Angefordert',preflight:'Sicherheitsprüfung',master_preflight:'Mesh Master: HTTPS, Anmeldung und Stationsprüfung',ap_preflight:'Access Point: Identität, HTTPS und Stationsprüfung',association_preflight:'Authentifizierte WLAN-Zuordnung prüfen',dispatch_preflight:'Letzte Sicherheitsprüfung',observing_return:'Einzelversuch reserviert – WLAN-Rückkehr wird beobachtet',verifying_result:'Wiederverbindung und Sollvorgaben prüfen',verifying:'Wiederverbindung prüfen',reserved:'Versuch reserviert, Ergebnis ungeklärt',verified:'Trennung und Wiederverbindung nachgewiesen',uncertain:'Ergebnis ungeklärt – weitere Versuche gesperrt',preflight_blocked:'Vorprüfung abgebrochen',cancelled:'Vor Ausführung abgebrochen'};
+ const reconnectStages={queued:'Angefordert',preflight:'Sicherheitsprüfung',master_preflight:'Mesh Master: HTTPS, Anmeldung und Stationsprüfung',ap_preflight:'Access Point: Identität, HTTPS und Stationsprüfung',association_preflight:'Authentifizierte WLAN-Zuordnung prüfen',dispatch_preflight:'Letzte Sicherheitsprüfung',observing_return:'Einzelversuch reserviert – WLAN-Rückkehr wird beobachtet',verifying_result:'Wiederverbindung und Sollvorgaben prüfen',verifying:'Wiederverbindung prüfen',reserved:'Versuch reserviert, Ergebnis ungeklärt',verified:'Trennung und Wiederverbindung nachgewiesen',uncertain:'Ergebnis ungeklärt – weitere Versuche gesperrt',preflight_blocked:'Vorprüfung abgebrochen',diagnostic_ready:'Lesende Vorprüfung erfolgreich',cancelled:'Vor Ausführung abgebrochen'};
  const reconnectErrors={reconnect_station_unqualified:'WLAN-Station konnte nicht eindeutig qualifiziert werden.',reconnect_firmware_unqualified:'Gerät oder Firmware ist für diese Aktion noch nicht qualifiziert.',reconnect_parent_unqualified:'Zuständiger Access Point nicht eindeutig bestätigt.',reconnect_selection_changed:'Gerätezuordnung hat sich geändert.',reconnect_association_coverage_unqualified:'Authentifizierte WLAN-Zuordnung nicht vollständig nachweisbar.',reconnect_preflight_changed:'Sicherheitsprüfung hat sich vor der Ausführung geändert.',reconnect_preflight_unavailable:'Sicherheitsprüfung konnte nicht abgeschlossen werden.',reconnect_audit_blocked:'Geschützte Reservierung fehlgeschlagen.',reconnect_host_settings_blocked:'Geräteeinstellungen verhindern die sichere Ausführung.',reconnect_ui_identity_blocked:'Geräteidentität in der Web-Oberfläche nicht bestätigt.',reconnect_ui_settings_blocked:'Web-Geräteeinstellungen nicht qualifiziert.',reconnect_ui_rules_blocked:'Vorhandene oder unbekannte Regeln verhindern den Reconnect.',reconnect_mac_filter_blocked:'MAC-Filter nicht sicher ausgeschlossen.',tls_pin_mismatch:'HTTPS-Fingerprint stimmt nicht überein.',tls_pin_invalid:'HTTPS-Fingerprint ungültig.',tls_untrusted_root:'HTTPS-Zertifikat nicht vertrauenswürdig.',tls_hostname_mismatch:'HTTPS-Zertifikatsname stimmt nicht überein.',tls_certificate_invalid:'HTTPS-Zertifikat ungültig.',auth_credentials_missing:'Zugangsdaten fehlen.',authentication_required_or_rejected:'Anmeldung wurde abgelehnt.',auth_digest_rejected:'Anmeldung wurde abgelehnt.',http_unauthorized:'Anmeldung nicht autorisiert.',http_forbidden:'Zugriff nicht erlaubt.',web_login_blocked:'Anmeldung vorübergehend gesperrt.',web_challenge_invalid:'Anmeldeverfahren nicht qualifiziert.',transport_timeout:'Zeitlimit bei Gerätekommunikation erreicht.',reconnect_unverified:'Wirkung des Reconnects nicht abschließend nachgewiesen.'};
- const reconnectTerminal=s=>['verified','uncertain','preflight_blocked','cancelled','reserved'].includes(s);
+ const reconnectTerminal=s=>['verified','uncertain','preflight_blocked','diagnostic_ready','cancelled','reserved'].includes(s);
  function stationCounts(v){
   const keys=['matching','active','inactive','other_state','local','remote','unknown_scope','unqualified'];
   if(!v||!keys.every(k=>Number.isSafeInteger(v[k])&&v[k]>=0&&v[k]<=512)||v.active+v.inactive+v.other_state!==v.matching||v.local+v.remote+v.unknown_scope!==v.matching||v.unqualified>v.matching)return null;
   return Object.fromEntries(keys.map(k=>[k,v[k]]));
+ }
+ const preflightSteps=["selection","firmware","web_origin","web_session","challenge_parse","challenge_response","http_challenge","http_login","http_logout","logout","http_lan","lan_parse","http_wlan","wlan_parse","station_selection","host_correlation","http_item","item_parse","item_selection","item_uid_match","http_edit_device","page_edit_device","settings_identity","http_wSet","page_wSet","settings_mac_filter","setting_ipv4.dhcp.alwaysSameIp","setting_netAccess.kisi.isDeviceBlocked","setting_netAccess.portRules.ipv4.exposedHost","setting_netAccess.portRules.ipv6.exposedHost","setting_netAccess.portRules.ipv4.rules","setting_netAccess.portRules.ipv6.rules","setting_netAccess.portRules.ipv4.igd","settings_profile","settings","qualification","ap_route","ap_connect","ap_identity","ap_describe","parent_correlation","association_coverage","master_proof_match","local_proof_match","final_wlan_parse","final_item_parse","final_station_match","final_item_match","final_preflight","reservation","http_disconnect"];
+ const preflightReasons=["json_duplicate_key","list_error_envelope","list_envelope","list_shape","list_count","list_row_shape","list_uid_format","list_duplicate_uid","host_ambiguous","host_mac_mismatch","host_ipv4_mismatch","host_wlan_uid_format","host_wlan_uid_count","host_wlan_uid_mismatch","host_inactive","host_station_type","host_not_found","page_shape_or_error","page_pid_mismatch","setting_not_zero","rules_not_empty_or_unknown","profile_unqualified","item_count","reconnect_station_unqualified","reconnect_host_settings_blocked","reconnect_ui_identity_blocked","reconnect_ui_settings_blocked","reconnect_ui_rules_blocked","reconnect_mac_filter_blocked","web_login_blocked","web_challenge_invalid","web_logout_unverified","invalid_response","target_not_approved","transport_error","authentication_required_or_rejected","action_not_allowlisted","response_limit","tls_untrusted_root","tls_hostname_mismatch","tls_certificate_invalid","tls_handshake_error","tls_pin_invalid","tls_pin_mismatch","trust_store_failed","transport_timeout","tcp_connection_refused","dns_resolution_error","http_redirect_denied","http_client_error","http_server_error","http_unexpected_status","http_unauthorized","http_forbidden","http_unavailable","auth_credentials_missing","auth_digest_rejected","auth_unsupported","auth_challenge_invalid","auth_suppressed","soap_fault","soap_unauthorized","cancelled","budget_exceeded"];
+ function preflightTrace(v){
+  if(!v||!Array.isArray(v.steps)||v.steps.length>160)return null;
+  const steps=[];
+  for(const s of v.steps){
+   if(!['master','ap','master_recheck','local_recheck'].includes(s?.scope)||!preflightSteps.includes(s.step)||!['pass','fail'].includes(s.outcome))continue;
+   steps.push({scope:s.scope,step:s.step,outcome:s.outcome,reason:preflightReasons.includes(s.reason)?s.reason:null,http_status:Number.isInteger(s.http_status)&&s.http_status>=100&&s.http_status<=599?s.http_status:null,rows:Number.isInteger(s.rows)&&s.rows>=0&&s.rows<=512?s.rows:null,counts:stationCounts(s.counts)});
+  }
+  return {steps,truncated:v.truncated===true||steps.length!==v.steps.length};
  }
  function reconnectProjection(v){
   const c=x=>typeof x==='string'&&/^[a-zA-Z0-9_ -]{1,80}$/.test(x)?x:null;
@@ -467,7 +478,7 @@ function createDashboard2(ui){
   if(!v||!id(v.operation_id))return null;
   const r=v.result,d=r?.station_diagnostic;
   const counts=stationCounts(d?.counts);
-  return {operation_id:id(v.operation_id),at:time(v.at),active:v.active===true,stage:c(v.stage),last_check:c(v.last_check),before_band:band(v.before_band),before_ap:id(v.before_ap),band_match:c(v.band_match),ap_match:c(v.ap_match),result:r?{state:c(r.state),attempted:r.attempted===true,http_status:Number.isInteger(r.http_status)&&r.http_status>=100&&r.http_status<=599?r.http_status:null,loss:r.loss===true,return:r.return===true,settings_unchanged:r.settings_unchanged===true,other_missing:r.other_missing===true,incomplete:r.incomplete===true,after_band:band(r.after_band),after_ap:id(r.after_ap),diagnostic_scope:c(r.diagnostic_scope),station_diagnostic:d?{check:one(d.check,['unique_station','station_mac','station_uid','mld_mac_addr','is_ap','is_repeater','state','mlo_mode','is_remote','local_uid','item_uid']),expected:one(d.expected,['one','matching','matching_valid_uid','absent_or_empty','0','1','5','absent_empty_or_0','absent_empty_or_zero_mac','local_without_suffix','known_scope']),actual:one(d.actual,['none','multiple','missing_or_mismatched','mismatched','missing_or_invalid_format','nonempty_unqualified','valid_mac_present','zero_mac','missing','0','1','2','3','4','5','6','empty_or_non_scalar','other','remote_suffix','scope_conflict']),source:one(d.source,['wlan_list','wlan_item']),counts}:null}:null};
+  return {operation_id:id(v.operation_id),at:time(v.at),active:v.active===true,diagnose_only:v.diagnose_only===true,stage:c(v.stage),last_check:c(v.last_check),before_band:band(v.before_band),before_ap:id(v.before_ap),band_match:c(v.band_match),ap_match:c(v.ap_match),result:r?{state:c(r.state),diagnose_only:r.diagnose_only===true,preflight_trace:preflightTrace(r.preflight_trace),attempted:r.attempted===true,http_status:Number.isInteger(r.http_status)&&r.http_status>=100&&r.http_status<=599?r.http_status:null,loss:r.loss===true,return:r.return===true,settings_unchanged:r.settings_unchanged===true,other_missing:r.other_missing===true,incomplete:r.incomplete===true,after_band:band(r.after_band),after_ap:id(r.after_ap),diagnostic_scope:c(r.diagnostic_scope),station_diagnostic:d?{check:one(d.check,['unique_station','station_mac','station_uid','mld_mac_addr','is_ap','is_repeater','state','mlo_mode','is_remote','local_uid','item_uid']),expected:one(d.expected,['one','matching','matching_valid_uid','absent_or_empty','0','1','5','absent_empty_or_0','absent_empty_or_zero_mac','local_without_suffix','known_scope']),actual:one(d.actual,['none','multiple','missing_or_mismatched','mismatched','missing_or_invalid_format','nonempty_unqualified','valid_mac_present','zero_mac','missing','0','1','2','3','4','5','6','empty_or_non_scalar','other','remote_suffix','scope_conflict']),source:one(d.source,['wlan_list','wlan_item']),counts}:null}:null};
  }
  function exportReconnect(e,v){
   const safe=reconnectProjection(v);if(!safe)return;
@@ -476,12 +487,13 @@ function createDashboard2(ui){
  }
  function reconnectResultCard(e,v,withExport=true){
   const box=element('div',undefined,'mesh2-reconnect-result'),r=v.result,terminal=reconnectTerminal(v.stage)&&!v.active;
-  box.setAttribute('data-outcome',v.stage==='verified'?'ok':terminal?'error':'pending');
+  box.setAttribute('data-outcome',v.stage==='verified'||v.stage==='diagnostic_ready'?'ok':terminal?'error':'pending');
   box.append(element('strong',reconnectStages[v.stage]||'Reconnect in Bearbeitung'));
   if(v.at)box.append(element('p',dateText(v.at),'mesh2-note'));
   if(v.active){
-   box.append(element('p','Reguläre Erfassung vorübergehend pausiert.','mesh2-note'));
+   box.append(element('p',v.diagnose_only?'Lesende Diagnose – keine WLAN-Trennung. Reguläre Erfassung vorübergehend pausiert.':'Reguläre Erfassung vorübergehend pausiert.','mesh2-note'));
    const route=v.before_ap&&v.before_ap===e.profile.master_id?['queued','preflight','master_preflight','association_preflight','dispatch_preflight','observing_return','verifying_result']:['queued','preflight','master_preflight','ap_preflight','association_preflight','dispatch_preflight','observing_return','verifying_result'];
+   if(v.diagnose_only)route.splice(route.indexOf('observing_return'));
    const i=route.indexOf(v.stage),steps=element('ol',undefined,'mesh2-reconnect-steps');
    for(const [j,key] of route.entries()){const n=element('li',reconnectStages[key]||key);n.setAttribute('data-step',i===j?'active':i>j?'passed':'waiting');steps.append(n)}
    box.append(steps);
@@ -489,13 +501,22 @@ function createDashboard2(ui){
   if(v.before_band||r?.after_band)box.append(element('p','Frequenzband: '+(v.before_band||'Unbekannt')+' → '+(r?.after_band||'Unbekannt')));
   if(v.before_ap||r?.after_ap)box.append(element('p','Access Point: '+(v.before_ap?dname(v.before_ap):'Unbekannt')+' → '+(r?.after_ap?dname(r.after_ap):'Unbekannt'),'mesh2-note'));
   if(r){
-   if(v.stage!=='verified')box.append(element('p',reconnectErrors[r.state]||'Vorprüfung oder Wirkung nicht bestätigt.'));
-   box.append(element('p',r.attempted?'Trennversuch ausgelöst · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt'):v.stage==='preflight_blocked'||v.stage==='cancelled'?'Keine WLAN-Trennung ausgelöst.':'Ausführung nicht sicher bestätigt.'));
+   if(v.stage==='diagnostic_ready')box.append(element('p','Alle bis zum Trennversuch erforderlichen Geräteprüfungen bestanden. Keine Ausführungsreservierung und keine WLAN-Trennung. Bei einem späteren Reconnect werden alle Prüfungen erneut durchgeführt.'));
+   else if(v.stage!=='verified')box.append(element('p',reconnectErrors[r.state]||'Vorprüfung oder Wirkung nicht bestätigt.'));
+   box.append(element('p',r.attempted?'Trennversuch ausgelöst · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt'):v.stage==='preflight_blocked'||v.stage==='cancelled'||v.stage==='diagnostic_ready'?'Keine WLAN-Trennung ausgelöst.':'Ausführung nicht sicher bestätigt.'));
    if(r.attempted)box.append(element('p','Einstellungen: '+(r.settings_unchanged?'stichprobenartig unverändert':'nicht bestätigt')+' · Band-Soll: '+(v.band_match==='match'?'erfüllt':v.band_match==='requirement_deviation'||v.band_match==='preference_deviation'?'abweichend':v.band_match==='not_configured'?'keine Vorgabe':'nicht belegt')+' · AP-Soll: '+(v.ap_match==='match'?'erfüllt':v.ap_match==='requirement_deviation'||v.ap_match==='preference_deviation'?'abweichend':v.ap_match==='not_configured'?'keine Vorgabe':'nicht belegt'),'mesh2-note'));
    if(v.stage==='uncertain')box.append(element('p','Nicht wiederholen. Ungeklärte Wirkung und Sicherheitsprotokoll prüfen.'));
    else if(v.stage==='preflight_blocked')box.append(element('p',r.state?.startsWith('tls_')?'Zertifikatsvertrauen im Mesh Management prüfen.':'Diagnose exportieren und Ursache vor erneutem Versuch klären.','mesh2-note'));
    const detail=element('details'),body=element('div',undefined,'body');detail.append(element('summary','Technische Fehlerdetails'));
    facts(body,[['Fehlercode',r.state||'—'],['Letzte Prüfstufe',v.last_check||'—'],['Abfrageseite',r.diagnostic_scope||'—'],['Quelle',r.station_diagnostic?.source||'—'],['Prüfung',r.station_diagnostic?.check||'—'],['Erwartet',r.station_diagnostic?.expected||'—'],['Gemeldet',r.station_diagnostic?.actual||'—'],['HTTP-Status',r.http_status||'—']]);const counts=stationCounts(r.station_diagnostic?.counts);if(counts)facts(body,[['Passende Stationseinträge',counts.matching],['Aktiv',counts.active],['Inaktiv',counts.inactive],['Anderer Status',counts.other_state],['Lokal',counts.local],['Remote',counts.remote],['Unklare Zuordnung',counts.unknown_scope],['Nicht qualifiziert',counts.unqualified]].map(([k,v])=>[k,String(v)]));detail.append(body);box.append(detail);
+   const trace=preflightTrace(r.preflight_trace);
+   if(trace?.steps.length){
+    const tr=element('details'),tb=element('div',undefined,'body');tr.append(element('summary','Vollständige Prüfspur ('+trace.steps.length+' Schritte)'));
+    const rows=trace.steps.map(q=>[q.scope,q.step,q.outcome==='pass'?'OK':'Fehler',[q.reason,q.http_status?'HTTP '+q.http_status:null,q.rows!==null?q.rows+' Einträge':null,q.counts?q.counts.active+' aktiv / '+q.counts.inactive+' inaktiv / '+q.counts.unqualified+' nicht qualifiziert':null].filter(Boolean).join(' · ')||'—']);
+    tb.append(table(['Abfrageseite','Prüfschritt','Ergebnis','Details'],rows));
+    if(trace.truncated)tb.append(element('p','Prüfspur begrenzt; weitere Schritte nicht enthalten.','mesh2-note'));
+    tr.append(tb);box.append(tr);
+   }
   }else if(v.stage==='reserved'||v.stage==='uncertain')box.append(element('p','Wirkung nicht bestätigt. Keine weiteren Versuche.'));
   if(withExport&&reconnectProjection(v)&&terminal){const b=element('button','Reconnect-Diagnose exportieren','secondary');b.type='button';b.onclick=()=>exportReconnect(e,v);box.append(b)}
   return box;
@@ -508,35 +529,36 @@ function createDashboard2(ui){
   const m=reconnectModal;if(!m)return;
   const e=clientEntries().find(x=>x.id===m.id&&x.profile.master_id===m.master),v=e?.row.reconnect;
   if(m.phase==='confirm'){
-   m.submit.disabled=!m.risk.checked||!e||!m.valid();return;
+   m.submit.disabled=!m.risk.checked||!e||!m.valid();m.diagnose.disabled=!e||!m.valid();return;
   }
   const matches=v?.operation_id&&(m.operation?v.operation_id===m.operation:v.operation_id!==m.previous);
   if(!matches){if(!watched?.active&&m.phase==='progress'){m.title.textContent='Ergebnis nicht bestätigt';m.body.replaceChildren(element('p','Monitoring oder aktuelle Statusverbindung nicht verfügbar. Keine erneute Aktion ohne Ergebnisprüfung.'));}return;}
   const key=JSON.stringify(v);if(key===m.key)return;m.key=key;
   m.body.replaceChildren(reconnectResultCard(e,v));
-  m.title.textContent=v.active?'Reconnect wird ausgeführt':v.stage==='verified'?'Reconnect abgeschlossen':reconnectTerminal(v.stage)?'Reconnect-Ergebnis':'Reconnect angefordert';
+  m.title.textContent=v.diagnose_only?(v.active?'Lesende Diagnose läuft':'Diagnose-Ergebnis'):v.active?'Reconnect wird ausgeführt':v.stage==='verified'?'Reconnect abgeschlossen':reconnectTerminal(v.stage)?'Reconnect-Ergebnis':'Reconnect angefordert';
   m.close.textContent='Schließen';
  }
  function openReconnectModal(e,eligible){
   if(reconnectModal)return;
-  const dialog=element('dialog',undefined,'mesh2-reconnect-modal'),title=element('h3','WLAN-Reconnect'),head=element('div',undefined,'mesh2-reconnect-head'),x=element('button','×','secondary'),body=element('div',undefined,'mesh2-reconnect-body'),footer=element('div',undefined,'mesh2-reconnect-footer'),close=element('button','Abbrechen','secondary'),submit=element('button','Reconnect auslösen'),risk=element('input');
-  title.id='mesh2-reconnect-title';dialog.setAttribute('aria-labelledby',title.id);x.type=close.type=submit.type='button';x.setAttribute('aria-label','Schließen');head.append(title,x);footer.append(close,submit);
+  const dialog=element('dialog',undefined,'mesh2-reconnect-modal'),title=element('h3','WLAN-Reconnect'),head=element('div',undefined,'mesh2-reconnect-head'),x=element('button','×','secondary'),body=element('div',undefined,'mesh2-reconnect-body'),footer=element('div',undefined,'mesh2-reconnect-footer'),close=element('button','Abbrechen','secondary'),submit=element('button','Reconnect auslösen'),diagnose=element('button','Diagnose (nur lesen)','secondary'),risk=element('input');
+  title.id='mesh2-reconnect-title';dialog.setAttribute('aria-labelledby',title.id);x.type=close.type=submit.type=diagnose.type='button';x.setAttribute('aria-label','Schließen');head.append(title,x);footer.append(close,diagnose,submit);
   const target=element('div',undefined,'mesh2-reconnect-target');target.append(element('strong',clientName(e)),element('p',(clientPurpose[e.profile.purpose]||'Individuell')+' · '+clientTag(e)[1],'mesh2-note'));
   facts(target,[['Aktueller Access Point',dname(e.observation.ap_id)],['Aktuelles Band',clientBand(e)],['Soll-Band',arr(e.profile.bands).join(' / ')||'Keine Vorgabe']]);
   const warn=element('div',undefined,'mesh2-reconnect-warning');warn.append(element('strong','Kurzzeitige Verbindungsunterbrechung'),element('p','Genau ein Trennversuch. Wiederverbindung, anderes Band oder anderer AP und unveränderte Geräteeinstellungen sind nicht garantiert. Kein automatischer Rollback.'),element('p','Nur eigenes, entbehrliches Endgerät; kein Verwaltungs-PC oder sicherheitskritisches Gerät. Router-Backup und unabhängigen LAN-Verwaltungszugang sicherstellen. Unbekannte AP-Einstellungen und IPv6-Zustand sind nicht als sicher verifiziert.'));
-  const label=element('label',undefined,'check');risk.type='checkbox';label.append(risk,element('span','Ich akzeptiere das verbleibende Risiko.'));body.append(target,warn,label);dialog.append(head,body,footer);document.body.append(dialog);
+  const label=element('label',undefined,'check');risk.type='checkbox';label.append(risk,element('span','Ich akzeptiere das verbleibende Risiko.'));body.append(target,element('p','Diagnose (nur lesen) führt die Vorprüfung ohne Trennversuch aus.','mesh2-note'),warn,label);dialog.append(head,body,footer);document.body.append(dialog);
   const scope={confirmed:true,risk_acknowledged:true,revision:watched.revision,run_id:e.row.run_id,identity:{master_id:e.profile.master_id,client_id:e.profile.client_id}};
   const valid=()=>eligible()&&selection?.type==='client'&&selection.id===e.id&&watched?.revision===scope.revision&&clientEntries().some(x=>x.id===e.id&&x.row.run_id===scope.run_id&&x.row.reconnect?.allowed===true&&x.ap===e.ap&&x.observation?.band===e.observation.band);
-  reconnectModal={dialog,title,body,close,submit,risk,id:e.id,master:e.profile.master_id,previous:e.row.reconnect?.operation_id,phase:'confirm',valid};
+  reconnectModal={dialog,title,body,close,submit,diagnose,risk,id:e.id,master:e.profile.master_id,previous:e.row.reconnect?.operation_id,phase:'confirm',valid};
   submit.disabled=true;risk.onchange=()=>updateReconnectModal();x.onclick=close.onclick=closeReconnectModal;
   dialog.oncancel=ev=>{ev.preventDefault();closeReconnectModal()};dialog.onclose=()=>{if(reconnectModal?.dialog===dialog){reconnectModal=null;dialog.remove()}};
-  submit.onclick=async()=>{
-   const m=reconnectModal;if(!m||m.dialog!==dialog||!risk.checked||!valid())return;
-   m.phase='progress';reconnectPending=true;reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage wird gesendet …'};title.textContent='Reconnect angefordert';body.replaceChildren(element('p','Anfrage wird gesendet …'));submit.remove();close.textContent='Schließen';draw(true);
-   try{const response=await ui.requestReconnect(scope);m.operation=response.operation_id;reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage angenommen – noch kein Reconnect-Nachweis.'};if(reconnectModal===m)body.replaceChildren(element('p',reconnectMessage.text))}
+  const send=async diagnoseOnly=>{
+   const m=reconnectModal;if(!m||m.dialog!==dialog||(!diagnoseOnly&&!risk.checked)||!valid())return;
+   m.phase='progress';reconnectPending=true;reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage wird gesendet …'};title.textContent=diagnoseOnly?'Lesende Diagnose angefordert':'Reconnect angefordert';body.replaceChildren(element('p','Anfrage wird gesendet …'));submit.remove();diagnose.remove();close.textContent='Schließen';draw(true);
+   try{const response=await ui.requestReconnect({...scope,diagnose_only:diagnoseOnly,risk_acknowledged:!diagnoseOnly&&risk.checked});m.operation=response.operation_id;reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage angenommen – noch kein Reconnect-Nachweis.'};if(reconnectModal===m)body.replaceChildren(element('p',reconnectMessage.text))}
    catch(error){reconnectMessage={id:e.id,run:scope.run_id,text:'Anfrage nicht bestätigt. Status abwarten, nicht blind wiederholen.'};if(reconnectModal===m){title.textContent='Anfrage nicht bestätigt';body.replaceChildren(element('p',error?.message||reconnectMessage.text),element('p','Status prüfen – nicht blind wiederholen.','mesh2-note'))}}
    finally{reconnectPending=false;m.key='';draw(true);updateReconnectModal()}
   };
+  submit.onclick=()=>send(false);diagnose.onclick=()=>send(true);
   if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
   risk.focus();
  }

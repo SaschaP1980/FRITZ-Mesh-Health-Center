@@ -582,9 +582,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const rcSubmit=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Reconnect auslösen');
   const rcRisk=()=>rcDialog().querySelectorAll('input')[0];
   check(rcDialog()&&rcSubmit().disabled,'CP3 integrated modal requires acknowledgement');
+  const rcDiagnose=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Diagnose (nur lesen)');
+  check(rcDiagnose()&&!rcDiagnose().disabled,'CP6 read-only diagnosis without risk acceptance');
   rcRisk().checked=true;rcRisk().onchange();check(!rcSubmit().disabled,'CP3 explicit risk acknowledgement');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
-  check(rcSubmit().disabled,'CP3 open modal rejects stale selection');
+  check(rcSubmit().disabled&&rcDiagnose().disabled,'CP3/6 open modal rejects stale selection');
   rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
   check(!rcDialog(),'CP3 cancel without dispatch');
   const op='a'.repeat(32),activeRC={operation_id:op,active:true,stage:'master_preflight',before_band:'2.4 GHz',before_ap:z,allowed:false};
@@ -604,6 +606,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(adText($('mesh2-detail')).includes('Keine WLAN-Trennung ausgelöst')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.actual==='zero_mac','CP3 failure evidence visible and exportable');
   const counts=dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.counts;
   check(counts.matching===3&&counts.active===1&&counts.inactive===1&&counts.other_state===1&&!Object.hasOwn(counts,'private')&&adText($('mesh2-detail')).includes('Passende Stationseinträge'),'CP5 bounded station counts visible and exported');
+  const diagnostic={...failure,diagnose_only:true,stage:'diagnostic_ready',result:{state:'reconnect_diagnostic_ready',diagnose_only:true,attempted:false,preflight_trace:{steps:[{scope:'master',step:'host_correlation',outcome:'pass',rows:1,private:'never-export'},{scope:'master',step:'PRIVATE_STEP',outcome:'fail',reason:'PRIVATE_REASON'}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:diagnostic}]));
+  const trace=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace;
+  check(trace.steps.length===1&&trace.truncated===true&&!JSON.stringify(trace).includes('PRIVATE')&&!JSON.stringify(trace).includes('never-export')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung'),'CP6 safe trace and read-only result');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));

@@ -123,13 +123,15 @@ func webChallengeResponse(ctx context.Context, challenge, password string) (stri
 // legacy login, second authentication attempt or automatic trust enrollment.
 func OpenWebSession(ctx context.Context, approved *Client) (*WebSession, error) {
 	c, err := webClient(approved)
+	TraceReconnect(ctx, "web_origin", err)
 	if err != nil {
 		return nil, err
 	}
 	return openWebSession(ctx, c)
 }
 
-func openWebSession(ctx context.Context, c *Client) (*WebSession, error) {
+func openWebSession(ctx context.Context, c *Client) (session *WebSession, failure error) {
+	defer func() { TraceReconnect(ctx, "web_session", failure) }()
 	success := false
 	defer func() {
 		if !success {
@@ -149,6 +151,7 @@ func openWebSession(ctx context.Context, c *Client) (*WebSession, error) {
 	if err != nil || len(v.Challenge) != 1 || len(v.BlockTime) != 1 || v.SIDs[0] != "0000000000000000" {
 		return nil, errWebChallenge
 	}
+	TraceReconnect(ctx, "challenge_parse", nil)
 	if v.BlockTime[0] != "0" {
 		return nil, errWebLoginBlocked
 	}
@@ -156,6 +159,7 @@ func openWebSession(ctx context.Context, c *Client) (*WebSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	TraceReconnect(ctx, "challenge_response", nil)
 	form := url.Values{"username": {c.credentials.Username}, "response": {answer}}
 	raw, err = s.request(ctx, "login", form)
 	c.credentials = Credentials{}
@@ -204,7 +208,9 @@ func (s *WebSession) Close(ctx context.Context) error {
 	return nil
 }
 
-func (s *WebSession) request(ctx context.Context, action string, form url.Values) ([]byte, error) {
+func (s *WebSession) request(ctx context.Context, action string, form url.Values) (data []byte, failure error) {
+	status := 0
+	defer func() { traceReconnect(ctx, "http_"+action, failure, status, nil, nil) }()
 	if s == nil || s.client == nil || ctx.Err() != nil {
 		return nil, ErrTarget
 	}
@@ -245,6 +251,7 @@ func (s *WebSession) request(ctx context.Context, action string, form url.Values
 		return nil, TransportClass(err)
 	}
 	defer res.Body.Close()
+	status = res.StatusCode
 	switch res.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:

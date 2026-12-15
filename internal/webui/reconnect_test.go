@@ -145,3 +145,42 @@ func TestReconnectPreflightDiagnosticDoesNotReserve(t *testing.T) {
 		t.Fatal("preflight diagnostic lost on reload")
 	}
 }
+
+func TestReconnectReadOnlyNeverReserves(t *testing.T) {
+	id := "dev-0123456789abcdef01234567"
+	master := "dev-1123456789abcdef01234567"
+	ap := "dev-2123456789abcdef01234567"
+	identity := discovery.WatchIdentity{MasterID: master, ClientID: id}
+	s, p, _ := monitorFixture(t, func(_ context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if cfg.ClientReconnect == nil || !cfg.ClientReconnect.DiagnoseOnly || cfg.ClientReconnect.Reserve() {
+			t.Error("diagnostic plan authorized reservation")
+		}
+		return app.Result{Reconnect: &app.ReconnectResult{State: "reconnect_diagnostic_ready", DiagnoseOnly: true}}
+	})
+	s.mu.Lock()
+	s.watchState = "ready"
+	s.watchBook = watchBook{Version: 1, Revision: strings.Repeat("b", 32), Entries: []watchProfile{{WatchIdentity: identity, TargetID: p.Devices[0].ID, Name: "Fixture", Purpose: "custom", BandPolicy: "required", APPolicy: "required"}}}
+	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: strings.Repeat("c", 32), ProfileRevision: p.Revision, LastRunID: strings.Repeat("d", 32), IntervalSeconds: 60}
+	s.monitor.wake = make(chan struct{}, 1)
+	s.watchLatest = &discovery.WatchSnapshot{MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.WatchObservation{{ClientID: id, State: "observed", APID: ap, Medium: "WLAN", Band: "5 GHz", AssociationID: "dev-3123456789abcdef01234567"}}}
+	s.watchTargetID, s.watchLatestRunID = p.Devices[0].ID, s.monitor.status.LastRunID
+	s.mu.Unlock()
+	q := map[string]any{"confirmed": true, "risk_acknowledged": false, "diagnose_only": true, "revision": strings.Repeat("b", 32), "run_id": strings.Repeat("d", 32), "identity": identity}
+	raw, _ := json.Marshal(q)
+	if monitorPost(s, "/api/clients/reconnect", string(raw)).Code != 200 {
+		t.Fatal("read-only request not queued")
+	}
+	s.mu.Lock()
+	job := s.reconnectPending
+	s.reconnectActive, s.reconnectPending = job, nil
+	s.monitor.status.Phase = "reconnecting"
+	s.mu.Unlock()
+	s.runReconnect(context.Background(), job)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.monitor.status.Active = false
+	s.initReconnectLocked()
+	if len(s.reconnectBook.Entries) != 0 || len(s.reconnectBook.Diagnostics) != 1 || s.reconnectBook.Diagnostics[0].State != "diagnostic_ready" || s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
+		t.Fatal("diagnosis changed dispatch audit or was not persisted")
+	}
+}

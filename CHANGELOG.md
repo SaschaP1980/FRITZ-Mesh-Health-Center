@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP6 – lesende Reconnect-Diagnose und Prüfspur
+
+- Bisher generische Ablehnungen von Listen-/Host-Korrelationen getrennt diagnostiziert. Begrenzte, anonymisierte Prüfspur mit erfolgreichen und abgelehnten Schritten, HTTP-Status und Stationszählern. Expliziter lesender Diagnosemodus im Reconnect-Dialog bis einschließlich finaler lokaler Vorprüfung; keine Reservierung, keine WLAN-Trennung. Bestehende Sicherheitsbedingungen unverändert. Ältere Prüfspuren können zum Schutz des begrenzten lokalen Speichers entfallen.
+
 ## FMHC-21 CP5 – aktive Remote-Station eindeutig auswählen
 
 - Remote-Master-Vorprüfung wertet alle identitätsbezogenen Stationseinträge unabhängig von ihrer Reihenfolge aus. Nur exakt qualifizierte state-0-Einträge werden von der aktiven Auswahl getrennt; genau eine aktive Remote-Station erforderlich. Direkte/lokale Ausführung und alle unabhängigen UID-/LAN-/Parent-/Association-/Trust-/Dispatch-Gates bleiben strikt. Anonymisierte Zähler im Fehlerdialog und Export; native Koexistenz und Wiederverbindung noch nicht nachgewiesen.

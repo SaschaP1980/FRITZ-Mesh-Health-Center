@@ -81,7 +81,7 @@ func reconnectJSON(raw []byte) (any, error) {
 					return nil, ErrResponse
 				}
 				if _, exists := m[key]; exists {
-					return nil, ErrResponse
+					return nil, preflightReject("json_duplicate_key")
 				}
 				v, err := read(depth + 1)
 				if err != nil {
@@ -209,7 +209,7 @@ func reconnectRows(raw []byte, key string, item bool) ([]reconnectObject, error)
 	}
 	if m, ok := v.(reconnectObject); ok {
 		if m["error"] != nil || m["errors"] != nil {
-			return nil, ErrResponse
+			return nil, preflightReject("list_error_envelope")
 		}
 		if item && m["UID"] != nil {
 			v = []any{m}
@@ -217,22 +217,28 @@ func reconnectRows(raw []byte, key string, item bool) ([]reconnectObject, error)
 			v = m[key]
 		}
 	} else if key == "landevice" {
-		return nil, ErrResponse
+		return nil, preflightReject("list_envelope")
 	}
 	a, ok := v.([]any)
-	if !ok || len(a) > 512 || key == "landevice" && len(a) == 0 {
-		return nil, ErrResponse
+	if !ok {
+		return nil, preflightReject("list_shape")
+	}
+	if len(a) > 512 || key == "landevice" && len(a) == 0 {
+		return nil, preflightReject("list_count")
 	}
 	out := make([]reconnectObject, 0, len(a))
 	seen := map[string]bool{}
 	for _, row := range a {
 		m, ok := row.(reconnectObject)
 		if !ok {
-			return nil, ErrResponse
+			return nil, preflightReject("list_row_shape")
 		}
 		uid := reconnectString(m["UID"])
-		if key == "landevice" && !reconnectHostUID.MatchString(uid) || key == "wlanlist" && (!reconnectMeshUID.MatchString(uid) || strings.Contains(uid, "..")) || seen[uid] {
-			return nil, ErrResponse
+		if key == "landevice" && !reconnectHostUID.MatchString(uid) || key == "wlanlist" && (!reconnectMeshUID.MatchString(uid) || strings.Contains(uid, "..")) {
+			return nil, preflightReject("list_uid_format")
+		}
+		if seen[uid] {
+			return nil, preflightReject("list_duplicate_uid")
 		}
 		seen[uid] = true
 		out = append(out, m)
@@ -336,10 +342,13 @@ func stationInactive(v any) bool {
 // after its identity, role and remaining station predicates are validated.
 // Direct/local selection and the one-shot dispatch path stay strict.
 func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnectObject, error) {
+	return reconnectStationCounted(rows, mac, remote, &StationMatchCounts{})
+}
+
+func reconnectStationCounted(rows []reconnectObject, mac string, remote bool, counts *StationMatchCounts) (reconnectObject, error) {
 	if len(rows) > 512 {
 		return nil, ErrResponse
 	}
-	counts := &StationMatchCounts{}
 	seen := map[string]bool{}
 	var active reconnectObject
 	var failure *StationQualificationError
@@ -506,9 +515,23 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 		if reconnectMAC(r["mac"]) != mac && !reconnectContainsMAC(r["maclist"], mac) && !linked && reconnectString(r["ip"]) != ip.String() {
 			continue
 		}
-		if found != nil || reconnectMAC(r["mac"]) != mac || reconnectString(r["ip"]) != ip.String() || !valid || len(ids) != 1 || ids[0] != uid ||
-			reconnectText(r["active"]) != "1" || reconnectString(r["wlan_station_type"]) != "default" {
-			return nil, ErrResponse
+		switch {
+		case found != nil:
+			return nil, preflightReject("host_ambiguous")
+		case reconnectMAC(r["mac"]) != mac:
+			return nil, preflightReject("host_mac_mismatch")
+		case reconnectString(r["ip"]) != ip.String():
+			return nil, preflightReject("host_ipv4_mismatch")
+		case !valid:
+			return nil, preflightReject("host_wlan_uid_format")
+		case len(ids) != 1:
+			return nil, preflightReject("host_wlan_uid_count")
+		case ids[0] != uid:
+			return nil, preflightReject("host_wlan_uid_mismatch")
+		case reconnectText(r["active"]) != "1":
+			return nil, preflightReject("host_inactive")
+		case reconnectString(r["wlan_station_type"]) != "default":
+			return nil, preflightReject("host_station_type")
 		}
 		for _, key := range []string{"static_dhcp", "blocked"} {
 			if (strict || r[key] != nil) && !reconnectFlag(r[key], "0") {
@@ -527,14 +550,15 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 		found = r
 	}
 	if found == nil {
-		return nil, ErrResponse
+		return nil, preflightReject("host_not_found")
 	}
 	return found, nil
 }
 
 // Fixed Web read paths and one exact consumed local station token. No
 // arbitrary path/method is exposed through a browser-facing or public API.
-func (s *WebSession) reconnectRequest(ctx context.Context, action, uid string) ([]byte, int, error) {
+func (s *WebSession) reconnectRequest(ctx context.Context, action, uid string) (data []byte, status int, failure error) {
+	defer func() { traceReconnect(ctx, "http_"+action, failure, status, nil, nil) }()
 	if s == nil || s.client == nil || !validWebSID(s.sid) || ctx.Err() != nil {
 		return nil, 0, ErrTarget
 	}
@@ -606,7 +630,8 @@ func (s *WebSession) reconnectRequest(ctx context.Context, action, uid string) (
 	return raw, res.StatusCode, nil
 }
 
-func (s *WebSession) reconnectPage(ctx context.Context, page, uid string) (reconnectObject, error) {
+func (s *WebSession) reconnectPage(ctx context.Context, page, uid string) (result reconnectObject, failure error) {
+	defer func() { TraceReconnect(ctx, "page_"+page, failure) }()
 	raw, _, err := s.reconnectRequest(ctx, page, uid)
 	if err != nil {
 		return nil, err
@@ -617,13 +642,17 @@ func (s *WebSession) reconnectPage(ctx context.Context, page, uid string) (recon
 		return nil, err
 	}
 	m, ok := v.(reconnectObject)
-	if !ok || m["error"] != nil || m["errors"] != nil || (m["pid"] != page && !(page == "edit_device" && m["pid"] == "edit_device2")) {
-		return nil, ErrResponse
+	if !ok || m["error"] != nil || m["errors"] != nil {
+		return nil, preflightReject("page_shape_or_error")
+	}
+	if m["pid"] != page && !(page == "edit_device" && m["pid"] == "edit_device2") {
+		return nil, preflightReject("page_pid_mismatch")
 	}
 	return m, nil
 }
 
-func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject, mac string, strict bool) (reconnectObject, [32]byte, error) {
+func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject, mac string, strict bool) (result reconnectObject, digest [32]byte, failure error) {
+	defer func() { TraceReconnect(ctx, "settings", failure) }()
 	var zero [32]byte
 	uid := reconnectString(host["UID"])
 	edit, err := s.reconnectPage(ctx, "edit_device", uid)
@@ -638,6 +667,7 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 		!reconnectFlag(reconnectPath(dev, "page.own"), "0") || !reconnectFlag(dev["isGuest"], "0") || reconnectString(dev["devType"]) != "wlan" {
 		return nil, zero, errors.New("reconnect_ui_identity_blocked")
 	}
+	TraceReconnect(ctx, "settings_identity", nil)
 	w, err := s.reconnectPage(ctx, "wSet", "")
 	if err != nil {
 		return nil, zero, err
@@ -646,26 +676,37 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 	if !reconnectFlag(filter, "0") {
 		return nil, zero, errors.New("reconnect_mac_filter_blocked")
 	}
+	TraceReconnect(ctx, "settings_mac_filter", nil)
 	fields := reconnectObject{"UID": uid, "mac": mac, "filter": filter, "own": reconnectPath(dev, "page.own"), "guest": dev["isGuest"], "type": dev["devType"]}
 	for _, key := range []string{"ipv4.dhcp.alwaysSameIp", "netAccess.kisi.isDeviceBlocked", "netAccess.portRules.ipv4.exposedHost", "netAccess.portRules.ipv6.exposedHost"} {
 		v := reconnectPath(dev, key)
 		if key != "netAccess.portRules.ipv6.exposedHost" || v != nil {
 			if !reconnectFlag(v, "0") {
+				TraceReconnect(ctx, "setting_"+key, preflightReject("setting_not_zero"))
 				return nil, zero, errors.New("reconnect_ui_settings_blocked")
 			}
+		}
+		if v != nil || key != "netAccess.portRules.ipv6.exposedHost" {
+			TraceReconnect(ctx, "setting_"+key, nil)
 		}
 		fields[key] = v
 	}
 	for _, key := range []string{"netAccess.portRules.ipv4.rules", "netAccess.portRules.ipv6.rules", "netAccess.portRules.ipv4.igd"} {
 		v, ok := reconnectPath(dev, key).([]any)
 		if !ok || len(v) != 0 {
+			TraceReconnect(ctx, "setting_"+key, preflightReject("rules_not_empty_or_unknown"))
 			return nil, zero, errors.New("reconnect_ui_rules_blocked")
 		}
+		TraceReconnect(ctx, "setting_"+key, nil)
 		fields[key] = v
 	}
 	profile := reconnectPath(dev, "netAccess.kisi.profiles.selected")
 	if strict && !reconnectProfile.MatchString(reconnectString(profile)) {
+		TraceReconnect(ctx, "settings_profile", preflightReject("profile_unqualified"))
 		return nil, zero, errors.New("reconnect_ui_settings_blocked")
+	}
+	if strict {
+		TraceReconnect(ctx, "settings_profile", nil)
 	}
 	fields["profile"] = profile
 	for _, key := range []string{"friendly_name", "name", "ip", "static_dhcp", "blocked", "wlan_UIDs", "forwardrules_UIDs", "ipv6firewallrules_UIDs", "dhcp", "allow_pcp_and_upnp", "auto_wakeup", "wlan_station_type"} {
@@ -686,7 +727,8 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 // AP-specific optional fields may be absent as documented in #20; known
 // nonzero flags and visible forwarding rules still block. The user must
 // explicitly accept this residual risk before any operation is requested.
-func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip netip.Addr, remote, strict bool) (*ReconnectProof, error) {
+func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip netip.Addr, remote, strict bool) (proof *ReconnectProof, failure error) {
+	defer func() { TraceReconnect(ctx, "qualification", failure) }()
 	if reconnectMAC(mac) != mac || !ip.Is4() || !localAddress(ip) {
 		return nil, ErrTarget
 	}
@@ -696,6 +738,8 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	}
 	hosts, err := reconnectRows(raw, "landevice", false)
 	clear(raw)
+	hostCount := len(hosts)
+	traceReconnect(ctx, "lan_parse", err, 0, &hostCount, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -705,10 +749,14 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	}
 	rows, err := reconnectRows(raw, "wlanlist", false)
 	clear(raw)
+	rowCount := len(rows)
+	traceReconnect(ctx, "wlan_parse", err, 0, &rowCount, nil)
 	if err != nil {
 		return nil, err
 	}
-	station, err := reconnectStation(rows, mac, remote)
+	counts := &StationMatchCounts{}
+	station, err := reconnectStationCounted(rows, mac, remote, counts)
+	traceReconnect(ctx, "station_selection", err, 0, nil, counts)
 	if err != nil {
 		return nil, stationSource(err, "wlan_list")
 	}
@@ -717,6 +765,7 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, stationSource(stationError("local_uid", "local_without_suffix", "remote_suffix"), "wlan_list")
 	}
 	host, err := reconnectHost(hosts, mac, uid, ip, strict)
+	TraceReconnect(ctx, "host_correlation", err)
 	if err != nil {
 		return nil, err
 	}
@@ -726,16 +775,26 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	}
 	items, err := reconnectRows(raw, "wlanlist", true)
 	clear(raw)
-	if err != nil || len(items) != 1 {
-		return nil, ErrResponse
+	if err == nil && len(items) != 1 {
+		err = preflightReject("item_count")
 	}
-	item, err := reconnectStation(items, mac, remote)
+	itemCount := len(items)
+	traceReconnect(ctx, "item_parse", err, 0, &itemCount, nil)
+	if err != nil {
+		return nil, err
+	}
+	itemCounts := &StationMatchCounts{}
+	item, err := reconnectStationCounted(items, mac, remote, itemCounts)
+	traceReconnect(ctx, "item_selection", err, 0, nil, itemCounts)
 	if err != nil {
 		return nil, stationSource(err, "wlan_item")
 	}
 	if reconnectString(item["UID"]) != uid {
-		return nil, stationSource(stationError("item_uid", "matching", "mismatched"), "wlan_item")
+		err := stationSource(stationError("item_uid", "matching", "mismatched"), "wlan_item")
+		TraceReconnect(ctx, "item_uid_match", err)
+		return nil, err
 	}
+	TraceReconnect(ctx, "item_uid_match", nil)
 	dev, digest, err := s.reconnectSettings(ctx, host, mac, strict)
 	if err != nil {
 		return nil, err
@@ -858,12 +917,13 @@ func (p *ReconnectProof) Matches(q *ReconnectProof) bool {
 // ExecuteReconnect requires a fresh local proof and a durable reservation.
 // It cannot dispatch a remote UID, constructed UID, or second attempt.
 // A reservation failure always blocks before the only DELETE call.
-func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProof, strict bool, reserve func() bool) (out ReconnectObservation) {
+func (s *WebSession) finalReconnectPreflight(ctx context.Context, before *ReconnectProof, strict bool) (others map[string]bool, out ReconnectObservation, ready bool) {
 	out.Reason = "reconnect_preflight_changed"
-	if before == nil || before.session != s || before.remote || reserve == nil || s.reconnectUsed || ctx.Err() != nil {
+	if before == nil || before.session != s || before.remote || s.reconnectUsed || ctx.Err() != nil {
 		return
 	}
 	fresh, err := s.QualifyReconnectClient(ctx, before.mac, before.ip, false, strict)
+	TraceReconnectCheck(ctx, "local_proof_match", err == nil && before.Matches(fresh))
 	if err != nil || !before.Matches(fresh) {
 		errors.As(err, &out.Diagnostic)
 		return
@@ -874,15 +934,18 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	rows, err := reconnectRows(raw, "wlanlist", false)
 	clear(raw)
+	rowCount := len(rows)
+	traceReconnect(ctx, "final_wlan_parse", err, 0, &rowCount, nil)
 	if err != nil {
 		return
 	}
 	row, err := reconnectStation(rows, before.mac, false)
+	TraceReconnectCheck(ctx, "final_station_match", err == nil && row["UID"] == before.uid)
 	if err != nil || row["UID"] != before.uid {
 		errors.As(stationSource(err, "wlan_list"), &out.Diagnostic)
 		return
 	}
-	others := map[string]bool{}
+	others = map[string]bool{}
 	for _, r := range rows {
 		mac := reconnectMAC(r["mac"])
 		if mac != "" && mac != before.mac && reconnectText(r["state"]) == "5" {
@@ -895,12 +958,43 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	items, err := reconnectRows(raw, "wlanlist", true)
 	clear(raw)
-	if err != nil || len(items) != 1 {
+	if err == nil && len(items) != 1 {
+		err = preflightReject("item_count")
+	}
+	itemCount := len(items)
+	traceReconnect(ctx, "final_item_parse", err, 0, &itemCount, nil)
+	if err != nil {
 		return
 	}
 	item, err := reconnectStation(items, before.mac, false)
+	TraceReconnectCheck(ctx, "final_item_match", err == nil && item["UID"] == before.uid && ctx.Err() == nil)
 	if err != nil || item["UID"] != before.uid || ctx.Err() != nil {
 		errors.As(stationSource(err, "wlan_item"), &out.Diagnostic)
+		return
+	}
+	ready = true
+	return
+}
+
+// CheckReconnect performs the identical final local read-only checks, but
+// has no reservation callback or mutation path.
+func (s *WebSession) CheckReconnect(ctx context.Context, before *ReconnectProof, strict bool) (out ReconnectObservation) {
+	_, out, ready := s.finalReconnectPreflight(ctx, before, strict)
+	if ready {
+		out.Reason = "reconnect_diagnostic_ready"
+	}
+	TraceReconnectCheck(ctx, "final_preflight", ready)
+	return out
+}
+
+func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProof, strict bool, reserve func() bool) (out ReconnectObservation) {
+	out.Reason = "reconnect_preflight_changed"
+	if reserve == nil {
+		return
+	}
+	others, out, ready := s.finalReconnectPreflight(ctx, before, strict)
+	TraceReconnectCheck(ctx, "final_preflight", ready)
+	if !ready {
 		return
 	}
 	if !reserve() {
@@ -910,6 +1004,7 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	s.reconnectUsed = true
 	out.Attempted, out.Reason = true, "reconnect_unverified"
 	_, out.HTTPStatus, _ = s.reconnectRequest(ctx, "disconnect", before.uid)
+	ctx = WithReconnectTrace(ctx, nil, "")
 	deadline := time.Now().Add(60 * time.Second)
 	for ctx.Err() == nil && time.Now().Before(deadline) {
 		raw, err := s.ReadWLANStations(ctx)
