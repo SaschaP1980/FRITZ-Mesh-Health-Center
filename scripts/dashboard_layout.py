@@ -24,13 +24,13 @@ const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
 const size=()=>get('mesh2-graph').querySelector('svg').getBoundingClientRect().width;
-const a=size();get('mesh2-zoom-out').click();get('mesh2-zoom-out').click();const b=size();for(let i=0;i<6;i++)get('mesh2-zoom-in').click();const c=size();
+const baseWidth=Number(get('mesh2-graph').querySelector('svg').getAttribute('viewBox').split(' ')[2]);const a=size();get('mesh2-zoom-out').click();get('mesh2-zoom-out').click();const b=size();for(let i=0;i<6;i++)get('mesh2-zoom-in').click();const c=size();
 get('mesh2-zoom-reset').click();const r=size();
 const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
 const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
 const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
-const basePass=pairGraphicPass&&Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const basePass=pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
 ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -42,7 +42,7 @@ const overlap=cards.some((x,i)=>cards.slice(i+1).some(y=>x.left<y.right&&x.right
 const labels2=[...document.querySelectorAll('.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
 const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
 const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
-const overlayPass=!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
+const overlayPass=size()<=get('mesh2-graph').clientWidth&&!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
 client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));

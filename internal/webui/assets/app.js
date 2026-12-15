@@ -250,8 +250,8 @@ function renderExtended(report,scope=''){
  for(const d of devices){const rows=fields.filter(f=>f.device_id===d.id),details=node('details'),head=node('summary',dashLabel(devices,d.id,scope)+' · '+d.firmware+' · '+d.id+' · '+rows.length+' Felder'),body=node('div',undefined,'body');body.append(table(['Scope / Band','Feld','Status','Wert','Quelle / Grenze','Abruf (UTC)'],rows.map(f=>[[f.scope,f.band,f.scope_id,f.peer_id].filter(Boolean).join(' · '),[f.field,f.direction].filter(Boolean).join(' · '),states[f.state]||f.state,f.value?[f.value,f.unit].filter(Boolean).join(' '):'—',[f.source,f.limit].filter(Boolean).join(' · '),f.observed_at+' · '+f.duration_ms+' ms'])));details.append(head,body);root.append(details)}
 }
 let lastCollectorRun='',collectorRenderKey='';
-function renderCollector(v,r){
- dashboard2.collector(v,r);
+function renderCollector(v,r,updateDashboard=true){
+ if(updateDashboard)dashboard2.collector(v,r);
  const current=v&&r&&v.run_id===r.run_id&&r.run_kind==='mesh_telemetry';
  const key=current?JSON.stringify([v.run_id,v.state,v.peer_state,aliasLabelKey]):'none';
  lastCollectorRun=current?v.run_id:'';
@@ -570,21 +570,56 @@ function renderDashboardHistory(p){
  events.replaceChildren(node('p',rows.length?'Beobachtungen im begrenzten Historienfenster, kein Offline- oder Ursachennachweis.':'Keine Ereignisse oder Datenlücken in diesem Fenster beobachtet.','muted'));
  if(rows.length)events.append(dashTable(['Zeit (UTC)','Ereignis','Evidenz / Grund','Run-ID'],rows))
 }
+let displayedCycle=null;
 function clearDashboard(){
- dashboardData=null;renderDashboardTopology(null,null);renderDashboardHistory(null);
+ displayedCycle=null;dashboardData=null;$('mesh2-refresh-status').textContent='';renderDashboardTopology(null,null);renderDashboardHistory(null);
 }
-async function syncDashboard(h,at){
- if(!h||h.schema_version!==1||!validRunID(h.run_id)){clearDashboard();return}
- if(dashboardData?.run_id!==h.run_id){
-  clearDashboard();
+// Keep only a proven same-session completed observation, within the server's
+// original freshness budget. This is display continuity, never fresh telemetry.
+function retainDashboardDuringCycle(s){
+ const m=s?.monitor,d=displayedCycle,p=dashboardData;
+ if(!m?.active||!['collecting','probing','starting'].includes(m.phase)||!d||!p||!m.session_id||m.session_id!==d.session||m.last_run_id!==p.snapshot_run_id||p.snapshot_run_id!==d.run||p.master_id!==d.master||m.reason||m.last_error_class)return false;
+ if(s.aliases?.master_id&&s.aliases.master_id!==d.master)return false;
+ if(d.profile&&m.profile_revision!==d.profile)return false;
+ const age=(Date.now()-Date.parse(p.acquired_at))/1000;
+ return Number.isFinite(age)&&age>=0&&Number.isFinite(d.maxAge)&&d.maxAge>0&&age<=d.maxAge;
+}
+async function syncDashboard(h,at,s=null){
+ const pending=()=>stopped||at!==epoch||startPending||monitorPending;
+ if(pending())return false;
+ if(retainDashboardDuringCycle(s)){
+  $('mesh2-refresh-status').textContent='Messung läuft … Anzeige: letzter abgeschlossener Abruf '+dashDate(dashboardData.acquired_at)+'.';
+  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+  return false
+ }
+ const publish=(p,health)=>{
+  dashboardData=p;displayedCycle=null;
+  if(s?.monitor?.active&&s.monitor.session_id&&p?.snapshot_run_id&&p.snapshot_run_id===health?.run_id&&p.run_id===health.run_id&&s.monitor.last_run_id===health.run_id&&health.mode==='active_session'&&health.freshness==='recent_acquisition'){
+   displayedCycle={session:s.monitor.session_id,profile:s.monitor.profile_revision,run:p.snapshot_run_id,master:p.master_id,maxAge:health.max_age_seconds}
+  }
+  $('mesh2-refresh-status').textContent=p?'':'Keine bestätigten aktuellen Dashboard-Daten.';
+  if(s)dashboard2.batch(()=>{
+   renderDashboardTopology(p,health);
+   renderWatch(s.client_watch);dashboard2.setTargets(s.manual_targets,s.aliases);
+   dashboard2.collector(s.result?.collector,s.result?.report);
+   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+  });
+  else renderDashboardTopology(p,health);
+  renderDashboardHistory(p);
+ };
+ if(!h||h.schema_version!==1||!validRunID(h.run_id)){publish(null,null);return true}
+ let next=dashboardData;
+ if(next?.run_id!==h.run_id){
+  $('mesh2-refresh-status').textContent='Neue Dashboard-Daten werden geladen …';
   try{
    const p=await(await request('/api/dashboard')).json();
-   if(stopped||at!==epoch||startPending||monitorPending)return;
-   if(p.schema_version===1&&p.state==='ready'&&p.run_id===h.run_id)dashboardData=p;
-   else return;
-  }catch{if(at===epoch&&!stopped)$('dashboard-history-status').textContent='Historienansicht konnte nicht geladen werden.';return}
+   if(pending())return false;
+   next=p.schema_version===1&&p.state==='ready'&&p.run_id===h.run_id?p:null;
+  }catch{if(pending())return false;next=null}
  }
- renderDashboardTopology(dashboardData,h);renderDashboardHistory(dashboardData);
+ publish(next,next?h:null);
+ if(!next)$('dashboard-history-status').textContent='Historienansicht konnte nicht geladen werden.';
+ return true
 }
 
 
@@ -968,18 +1003,17 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   dashboard2.setContext(null);
-  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);renderWatch(s.client_watch);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
-  await syncDashboard(s.health,at);if(stopped||at!==epoch||startPending||monitorPending)return;
-  renderHealth(s.health,dashboardData);
-  dashboard2.setTargets(s.manual_targets,s.aliases);
+  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
+  const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
+  if(published)renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
   $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
   if(!s.running&&id&&s.result?.report?.run_id===id){
-   render(s.result,s.target_diagnostics||[]);renderCollector(s.result.collector,s.result.report);
+   render(s.result,s.target_diagnostics||[]);renderCollector(s.result.collector,s.result.report,false);
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'Master-Snapshot'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
    if(typeof managedObserveState==='function')managedObserveState(s);
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
-  }else{hideReport();renderCollector(null,null)}
+  }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}

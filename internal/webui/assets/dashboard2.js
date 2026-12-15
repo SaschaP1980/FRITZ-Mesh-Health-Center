@@ -54,7 +54,8 @@ function createDashboard2(ui){
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',unsupported:'Nicht unterstützt',inaccessible:'Nicht zugänglich',error:'Fehler'};
  let p=null,h=null,c=null,aliasKey='',scope='',selection=null,group='',metric='',zoom=1,window='24h',range=null,rangeMessage='',generation=0,renderKey='',focusTargets=new Map();
  let manual=null,identity=null,context=null,exportReady=false,editorKey='';
- let watched=null,showClients=true;
+ let watched=null,showClients=true,batchDepth=0,drawPending=false,autoZoom=true,graphSize=null;
+ function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth&&drawPending){drawPending=false;draw()}}}
  function isCurrent(){
   return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
  }
@@ -390,6 +391,22 @@ function createDashboard2(ui){
   });
  }
 
+ function zoomLabel(){
+  const n=get('mesh2-zoom-label');n.textContent=(autoZoom?'Auto · ':'')+Math.round(zoom*100)+' %';
+  get('mesh2-zoom-reset').setAttribute('aria-pressed',String(autoZoom));
+ }
+ function applyZoom(){
+  if(!graphSize)return;
+  const map=get('mesh2-graph'),{w,height,graph}=graphSize;
+  if(autoZoom){
+   const available=map.clientWidth;
+   const maxHeight=typeof getComputedStyle==='function'?parseFloat(getComputedStyle(map).maxHeight)-4:Infinity;
+   if(available>0)zoom=Math.max(.01,Math.floor(Math.min(1,available/w,maxHeight>0?maxHeight/height:1)*100)/100)
+  }
+  graph.setAttribute('width',Math.max(1,Math.floor(w*zoom)));
+  graph.setAttribute('height',Math.max(1,Math.floor(height*zoom)));
+  zoomLabel()
+ }
  function drawGraph(ds,ls){
   const entries=showClients?clientEntries():[];
   const {w,height,pos,unknownY}=entries.length?clientLayout(ds,entries):layout(ds);
@@ -424,7 +441,7 @@ function createDashboard2(ui){
    graph.append(g);
   }
   drawClients(graph,entries,pos,unknownY);
-  get('mesh2-graph').replaceChildren(graph);
+  get('mesh2-graph').replaceChildren(graph);graphSize={w,height,graph};applyZoom();
   for(const n of graph.querySelectorAll('text')){const limit=Number(n.getAttribute?.('data-max-width'));if(limit>0&&typeof n.getComputedTextLength==='function'&&n.getComputedTextLength()>limit){n.setAttribute('textLength',limit);n.setAttribute('lengthAdjust','spacingAndGlyphs')}}
  }
  function appendPairRows(root,q,keyPrefix){
@@ -677,15 +694,16 @@ function createDashboard2(ui){
   });
  }
  function draw(force=false){
-  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,watched,showClients,selection,group,metric,zoom,window,canRange('legacy'),canRange('collector')]);
+  if(batchDepth){drawPending=true;return}
+  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,watched,showClients,selection,group,metric,window,canRange('legacy'),canRange('collector')]);
   if(!force&&key===renderKey)return;renderKey=key;
   const focused=document.activeElement?.getAttribute?.('data-mesh-focus');focusTargets=new Map();
   const status=get('mesh2-summary'),caption=get('mesh2-caption');
   const valid=p?.state==='ready'&&p.snapshot_run_id&&devices().length;
   for(const id of ['mesh2-zoom-in','mesh2-zoom-out','mesh2-zoom-reset'])get(id).disabled=!valid;
-  get('mesh2-zoom-label').textContent=Math.round(zoom*100)+' %';
+  zoomLabel();
   get('mesh2-show-clients').checked=showClients;
-  if(!valid){status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte einen Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
+  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte einen Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
   const ds=devices(),ls=links(),attention=ls.filter(l=>assess(l).observation[0]==='watch').length,unknown=ls.filter(l=>assess(l).coverage!=='complete').length;
   status.replaceChildren();facts(status,[['Infrastrukturgeräte',String(ds.length)],['Gerätepaare / Links',logicalPairs(ls).length+' / '+ls.length],[isCurrent()?'Links mit Sollabweichung':'Aktuelle Sollbeobachtung',isCurrent()?String(attention):'Nicht beurteilbar'],['Unvollständige Sollabdeckung',String(unknown)],['Healthstatus','Nicht qualifiziert']]);
   caption.textContent=(isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status')+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis.';
@@ -695,7 +713,7 @@ function createDashboard2(ui){
  }
  function render(data,health,key=''){
   p=data;h=health;aliasKey=key;
-  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;resetMetric();zoom=1;c=null}
+  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;resetMetric();c=null}
   if(p?.master_id)scope=p.master_id;
   // Do not discard selection during the transient fetch of the next snapshot.
   // Never draw cached data while the authoritative projection is absent.
@@ -707,6 +725,7 @@ function createDashboard2(ui){
  }
 
  function renderEditor(force=false){
+  if(batchDepth){drawPending=true;return}
   const root=get('manual-target-rows'),key=JSON.stringify([p?.snapshot_run_id,p?.master_id,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.can_edit]),aliasKey]);
   const locked=!ui.canEditManual?.();
   if(!force&&key===editorKey){for(const x of root.querySelectorAll('input,button,select'))x.disabled=locked||x.getAttribute?.('data-fixed-disabled')==='true';return}
@@ -774,8 +793,11 @@ function createDashboard2(ui){
   }catch(e){get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
  };
 
- for(const [id,delta] of [['mesh2-zoom-in',.2],['mesh2-zoom-out',-.2],['mesh2-zoom-reset',0]])get(id).onclick=()=>{zoom=delta?Math.max(.6,Math.min(1.8,Math.round((zoom+delta)*10)/10)):1;draw(true)};
+ for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
+ get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;applyZoom()};
+ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{if(autoZoom)applyZoom()});observer.observe(get('mesh2-graph'))}
+ if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients&&selection?.type==='client'){selection=null;resetMetric()}draw(true)};
- return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence};
+ return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch};
 }

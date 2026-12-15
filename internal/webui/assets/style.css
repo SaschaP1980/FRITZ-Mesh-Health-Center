@@ -64,3 +64,6 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 .fmhc-signal-row[data-current=true]{background:#e8eef8;outline:1px solid #879bb7}
 .fmhc-signal-text{display:grid;flex:1;min-width:0}.fmhc-signal-row small,.fmhc-signal-note{font-size:10px;color:var(--muted)}
 .fmhc-signal-note{border-top:1px solid var(--line);padding-top:5px}
+
+/* UX-11: fit dimensions are controlled by the map, never forced to 100%. */
+.mesh2-svg{min-width:0;margin-inline:auto}#mesh2-refresh-status:empty{display:none}

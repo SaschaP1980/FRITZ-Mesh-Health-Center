@@ -121,3 +121,6 @@
 ### FMHC-17 / CP7.2 UX follow-up (development, qualification pending)
 - Routine monitoring, end-device reads, extended discovery and local alias/reference/profile saves no longer repeat the explicit button confirmation. Active diagnostic/throughput, certificate, destructive/profile and private export confirmations remain.
 - Per-requirement Soll status, independent Health, informative four-level dBm indicators with interactive legend; compact topology labels, rates and summary. No new device IO, persistence or Health/Recovery semantics. Manufacturer-assigned device icons remain open: documented DeviceClassUser candidate, no qualified live mapping and manufacturer graphics excluded by published guidance.
+
+### FMHC-17 / CP7.2 UX stabilization (development)
+- UX-10 keeps the last completed, same-session, freshness-bounded observation during collection; next projection and supporting evidence published together, no transient clearing while fetching; failures and session changes remain fail-closed. UX-11 automatic map fit, 5-percentage-point manual zoom, reset to Auto; resize and topology changes recompute fit, manual zoom retained. No device I/O, history or Health policy changes. Qualification pending.
