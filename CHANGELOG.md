@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP7 – Remote-Master LAN/WLAN-UID-Korrelation
+
+- Korrigiert die nativ beobachtete Kardinalitätsblockade nur für Remote-Master-Qualifikation: eine eindeutige aktive UID und ausschließlich unabhängig qualifizierte inaktive Referenzen desselben frischen Stationsabrufs zulässig. Keine unbekannten, fehlenden, doppelten oder fremden Referenzen. Lokale/direkte Ausführung unverändert strikt. Anonymisierte WLAN-UID-Zähler im Diagnoseexport. Native Referenzstruktur und weitere Vorprüfungen bleiben zu bestätigen.
+
 ## FMHC-21 CP6 – lesende Reconnect-Diagnose und Prüfspur
 
 - Bisher generische Ablehnungen von Listen-/Host-Korrelationen getrennt diagnostiziert. Begrenzte, anonymisierte Prüfspur mit erfolgreichen und abgelehnten Schritten, HTTP-Status und Stationszählern. Expliziter lesender Diagnosemodus im Reconnect-Dialog bis einschließlich finaler lokaler Vorprüfung; keine Reservierung, keine WLAN-Trennung. Bestehende Sicherheitsbedingungen unverändert. Ältere Prüfspuren können zum Schutz des begrenzten lokalen Speichers entfallen.

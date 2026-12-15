@@ -346,6 +346,12 @@ func reconnectStation(rows []reconnectObject, mac string, remote bool) (reconnec
 }
 
 func reconnectStationCounted(rows []reconnectObject, mac string, remote bool, counts *StationMatchCounts) (reconnectObject, error) {
+	return reconnectStationWithHistory(rows, mac, remote, counts, nil)
+}
+
+// History references originate only from individually qualified state-0
+// stations in the same list. They are never execution candidates.
+func reconnectStationWithHistory(rows []reconnectObject, mac string, remote bool, counts *StationMatchCounts, history map[string]bool) (reconnectObject, error) {
 	if len(rows) > 512 {
 		return nil, ErrResponse
 	}
@@ -406,6 +412,9 @@ func reconnectStationCounted(rows []reconnectObject, mac string, remote bool, co
 			// Validate historical evidence, but never return it as a candidate.
 			_, err := reconnectStationStrict([]reconnectObject{r}, mac, remoteRole, true)
 			reject(err)
+			if err == nil && history != nil {
+				history[uid] = true
+			}
 			continue
 		}
 		row, err := reconnectStationStrict([]reconnectObject{r}, mac, remote, false)
@@ -505,15 +514,38 @@ func reconnectStationStrict(rows []reconnectObject, mac string, remote, historic
 }
 
 func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, strict bool) (reconnectObject, error) {
+	return reconnectHostWithHistory(rows, mac, uid, ip, strict, nil, nil)
+}
+
+// A nil history retains the original direct/local single-reference gate.
+// Only remote qualification supplies the validated same-snapshot history.
+func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.Addr, strict bool, history map[string]bool, stats *HostUIDCounts) (reconnectObject, error) {
 	var found reconnectObject
 	for _, r := range rows {
 		ids, valid := reconnectIDs(r["wlan_UIDs"], reconnectWLANUID)
 		linked := false
 		for _, id := range ids {
-			linked = linked || id == uid
+			linked = linked || id == uid || history[id]
 		}
 		if reconnectMAC(r["mac"]) != mac && !reconnectContainsMAC(r["maclist"], mac) && !linked && reconnectString(r["ip"]) != ip.String() {
 			continue
+		}
+		// Record only bounded counts, and only for the first relevant host
+		// with exact MAC/IP and syntactically valid reference evidence.
+		if stats != nil && !stats.available && valid && len(ids) <= 512 && reconnectMAC(r["mac"]) == mac && reconnectString(r["ip"]) == ip.String() {
+			stats.available = true
+			stats.Total = len(ids)
+			for _, id := range ids {
+				switch {
+				case id == uid:
+					stats.Active++
+				case history[id]:
+					stats.Inactive++
+				default:
+					stats.Unknown++
+				}
+			}
+			stats.ActivePresent = stats.Active == 1
 		}
 		switch {
 		case found != nil:
@@ -524,10 +556,12 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 			return nil, preflightReject("host_ipv4_mismatch")
 		case !valid:
 			return nil, preflightReject("host_wlan_uid_format")
-		case len(ids) != 1:
+		case len(ids) == 0 || len(ids) > 512 || history == nil && len(ids) != 1:
 			return nil, preflightReject("host_wlan_uid_count")
-		case ids[0] != uid:
+		case !containsActiveUID(ids, uid):
 			return nil, preflightReject("host_wlan_uid_mismatch")
+		case !qualifiedHostUIDs(ids, uid, history):
+			return nil, preflightReject("host_wlan_uid_unknown")
 		case reconnectText(r["active"]) != "1":
 			return nil, preflightReject("host_inactive")
 		case reconnectString(r["wlan_station_type"]) != "default":
@@ -553,6 +587,24 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 		return nil, preflightReject("host_not_found")
 	}
 	return found, nil
+}
+
+func containsActiveUID(ids []string, uid string) bool {
+	for _, id := range ids {
+		if id == uid {
+			return true
+		}
+	}
+	return false
+}
+
+func qualifiedHostUIDs(ids []string, uid string, history map[string]bool) bool {
+	for _, id := range ids {
+		if id != uid && !history[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // Fixed Web read paths and one exact consumed local station token. No
@@ -770,7 +822,11 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, err
 	}
 	counts := &StationMatchCounts{}
-	station, err := reconnectStationCounted(rows, mac, remote, counts)
+	var history map[string]bool
+	if remote {
+		history = make(map[string]bool)
+	}
+	station, err := reconnectStationWithHistory(rows, mac, remote, counts, history)
 	traceReconnect(ctx, "station_selection", err, 0, nil, counts)
 	if err != nil {
 		return nil, stationSource(err, "wlan_list")
@@ -779,8 +835,9 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	if !remote && len(uid) != 21 {
 		return nil, stationSource(stationError("local_uid", "local_without_suffix", "remote_suffix"), "wlan_list")
 	}
-	host, err := reconnectHost(hosts, mac, uid, ip, strict)
-	TraceReconnect(ctx, "host_correlation", err)
+	uidCounts := &HostUIDCounts{}
+	host, err := reconnectHostWithHistory(hosts, mac, uid, ip, strict, history, uidCounts)
+	traceHostUIDs(ctx, err, uidCounts)
 	if err != nil {
 		return nil, err
 	}

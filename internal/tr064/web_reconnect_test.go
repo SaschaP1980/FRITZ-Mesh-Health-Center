@@ -361,3 +361,71 @@ func TestReconnectRemoteHostHistory(t *testing.T) {
 	}
 }
 
+func TestReconnectHostHistoryGuards(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const local = "wlan" + mac
+	const uid = local + "-01234567"
+	const unknown = local + "-89abcdef"
+	ip := netip.MustParseAddr("10.123.0.22")
+	history := map[string]bool{local: true}
+	host := func(refs any) reconnectObject {
+		return reconnectObject{"UID": "landevice1", "mac": mac, "ip": ip.String(), "wlan_UIDs": refs, "active": "1", "wlan_station_type": "default", "static_dhcp": "0", "blocked": "0", "forwardrules_UIDs": "", "ipv6firewallrules_UIDs": ""}
+	}
+	for _, tc := range []struct {
+		name   string
+		refs   any
+		reason string
+	}{
+		{"active_only", []any{uid}, ""},
+		{"historical_first", []any{local, uid}, ""},
+		{"historical_last", []any{uid, local}, ""},
+		{"zero", "", "host_wlan_uid_count"},
+		{"missing_active", []any{local}, "host_wlan_uid_mismatch"},
+		{"unknown", []any{uid, unknown}, "host_wlan_uid_unknown"},
+		{"foreign", []any{uid, "wlan02:11:22:33:44:66"}, "host_wlan_uid_unknown"},
+		{"duplicate", []any{uid, uid}, "host_wlan_uid_format"},
+		{"malformed", []any{uid, "invalid"}, "host_wlan_uid_format"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stats := &HostUIDCounts{}
+			row, err := reconnectHostWithHistory([]reconnectObject{host(tc.refs)}, mac, uid, ip, true, history, stats)
+			if tc.reason == "" {
+				if err != nil || row == nil || !stats.ActivePresent || stats.Active != 1 || stats.Unknown != 0 || stats.Total != stats.Active+stats.Inactive {
+					t.Fatalf("valid references rejected: %v, %+v", err, stats)
+				}
+			} else if err == nil || err.Error() != tc.reason || row != nil {
+				t.Fatalf("expected %s, got %v", tc.reason, err)
+			}
+		})
+	}
+	if _, err := reconnectHost([]reconnectObject{host([]any{uid, local})}, mac, uid, ip, true); err == nil {
+		t.Fatal("strict local cardinality changed")
+	}
+	other := host([]any{local})
+	other["UID"], other["mac"], other["ip"] = "landevice2", "02:11:22:33:44:66", "10.123.0.23"
+	for _, rows := range [][]reconnectObject{{host([]any{uid, local}), other}, {other, host([]any{uid, local})}} {
+		if _, err := reconnectHostWithHistory(rows, mac, uid, ip, true, history, nil); err == nil {
+			t.Fatal("conflicting host reference accepted")
+		}
+	}
+	for _, key := range []string{"active", "static_dhcp", "blocked", "wlan_station_type", "mac", "ip"} {
+		row := host([]any{uid, local})
+		row[key] = "unexpected"
+		if _, err := reconnectHostWithHistory([]reconnectObject{row}, mac, uid, ip, true, history, nil); err == nil {
+			t.Fatalf("host safety guard weakened: %s", key)
+		}
+	}
+}
+
+func TestReconnectHostUIDTracePrivacy(t *testing.T) {
+	trace := &ReconnectTrace{}
+	ctx := WithReconnectTrace(context.Background(), trace, "master")
+	traceHostUIDs(ctx, preflightReject("host_wlan_uid_unknown"), &HostUIDCounts{Total: 3, Active: 1, Inactive: 1, Unknown: 1, ActivePresent: true, available: true})
+	if len(trace.Steps) != 1 || trace.Steps[0].HostUIDs == nil || trace.Steps[0].HostUIDs.Unknown != 1 || trace.Steps[0].Outcome != "fail" {
+		t.Fatal("missing host UID diagnostic")
+	}
+	raw, _ := json.Marshal(trace)
+	if strings.Contains(string(raw), "available") || !strings.Contains(string(raw), `"host_uids":{"total":3,"active":1,"inactive":1,"unknown":1,"active_present":true}`) {
+		t.Fatalf("unexpected anonymous host UID projection: %s", raw)
+	}
+}

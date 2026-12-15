@@ -23,6 +23,17 @@ type ReconnectTraceStep struct {
 	HTTPStatus int                 `json:"http_status,omitempty"`
 	Rows       *int                `json:"rows,omitempty"`
 	Counts     *StationMatchCounts `json:"counts,omitempty"`
+	HostUIDs   *HostUIDCounts      `json:"host_uids,omitempty"`
+}
+
+// HostUIDCounts is anonymous classification of valid host references.
+type HostUIDCounts struct {
+	Total         int  `json:"total"`
+	Active        int  `json:"active"`
+	Inactive      int  `json:"inactive"`
+	Unknown       int  `json:"unknown"`
+	ActivePresent bool `json:"active_present"`
+	available     bool
 }
 
 type reconnectTraceKey struct{}
@@ -121,4 +132,18 @@ func traceReconnect(ctx context.Context, step string, err error, status int, row
 		r.Counts = &c
 	}
 	v.trace.Steps = append(v.trace.Steps, r)
+}
+
+func traceHostUIDs(ctx context.Context, err error, stats *HostUIDCounts) {
+	v, ok := ctx.Value(reconnectTraceKey{}).(reconnectTraceContext)
+	if !ok || v.trace == nil {
+		return
+	}
+	before := len(v.trace.Steps)
+	TraceReconnect(ctx, "host_correlation", err)
+	if len(v.trace.Steps) == before+1 && stats != nil && stats.available {
+		c := *stats
+		c.available = false
+		v.trace.Steps[before].HostUIDs = &c
+	}
 }
