@@ -535,7 +535,7 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 		}
 		for _, key := range []string{"static_dhcp", "blocked"} {
 			if (strict || r[key] != nil) && !reconnectFlag(r[key], "0") {
-				return nil, errors.New("reconnect_host_settings_blocked")
+				return nil, &preflightError{reason: "host_" + key + "_blocked", cause: errors.New("reconnect_host_settings_blocked")}
 			}
 		}
 		for _, key := range []string{"forwardrules_UIDs", "ipv6firewallrules_UIDs"} {
@@ -544,7 +544,7 @@ func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, stric
 			}
 			refs, ok := reconnectIDs(r[key], reconnectMeshUID)
 			if !ok || len(refs) != 0 {
-				return nil, errors.New("reconnect_host_settings_blocked")
+				return nil, &preflightError{reason: "host_" + key + "_blocked", cause: errors.New("reconnect_host_settings_blocked")}
 			}
 		}
 		found = r
@@ -663,8 +663,23 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 	if !ok {
 		dev, ok = reconnectPath(edit, "data.dev").(reconnectObject)
 	}
-	if !ok || reconnectString(dev["UID"]) != uid || reconnectMAC(dev["mac"]) != mac ||
-		!reconnectFlag(reconnectPath(dev, "page.own"), "0") || !reconnectFlag(dev["isGuest"], "0") || reconnectString(dev["devType"]) != "wlan" {
+	reason := ""
+	switch {
+	case !ok:
+		reason = "settings_device_shape"
+	case reconnectString(dev["UID"]) != uid:
+		reason = "settings_uid_mismatch"
+	case reconnectMAC(dev["mac"]) != mac:
+		reason = "settings_mac_mismatch"
+	case !reconnectFlag(reconnectPath(dev, "page.own"), "0"):
+		reason = "settings_own_unqualified"
+	case !reconnectFlag(dev["isGuest"], "0"):
+		reason = "settings_guest_unqualified"
+	case reconnectString(dev["devType"]) != "wlan":
+		reason = "settings_device_type"
+	}
+	if reason != "" {
+		TraceReconnect(ctx, "settings_identity", preflightReject(reason))
 		return nil, zero, errors.New("reconnect_ui_identity_blocked")
 	}
 	TraceReconnect(ctx, "settings_identity", nil)

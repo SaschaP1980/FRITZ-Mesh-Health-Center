@@ -223,7 +223,7 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Confirmed    bool                    `json:"confirmed"`
 		Risk         bool                    `json:"risk_acknowledged"`
-	DiagnoseOnly bool                    `json:"diagnose_only"`
+		DiagnoseOnly bool                    `json:"diagnose_only"`
 		Revision     string                  `json:"revision"`
 		RunID        string                  `json:"run_id"`
 		Identity     discovery.WatchIdentity `json:"identity"`

@@ -49,6 +49,9 @@ func reconnectFailure(err error) string {
 		return tr064.Code(err)
 	default:
 		if err != nil {
+			if cause := errors.Unwrap(err); cause != nil && cause.Error() == "reconnect_host_settings_blocked" {
+				return "reconnect_host_settings_blocked"
+			}
 			switch err.Error() {
 			case "reconnect_host_settings_blocked", "reconnect_ui_identity_blocked", "reconnect_ui_settings_blocked", "reconnect_ui_rules_blocked", "reconnect_mac_filter_blocked", "reconnect_station_unqualified", "web_login_blocked", "web_challenge_invalid":
 				return err.Error()

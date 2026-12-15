@@ -108,8 +108,11 @@ func traceReconnect(ctx context.Context, step string, err error, status int, row
 	}
 	if status >= 100 && status <= 599 {
 		r.HTTPStatus = status
+		if status != 200 && err == nil {
+			r.Outcome, r.Reason = "fail", "http_unexpected_status"
+		}
 	}
-	if rows != nil && *rows >= 0 && *rows <= 512 {
+	if err == nil && rows != nil && *rows >= 0 && *rows <= 512 {
 		n := *rows
 		r.Rows = &n
 	}
