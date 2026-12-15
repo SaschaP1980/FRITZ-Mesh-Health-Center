@@ -39,3 +39,13 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 
 /* CP7.2 compact connection detail */
 .mesh2-connection-detail{display:grid;grid-template-columns:minmax(115px,1fr) minmax(140px,1.35fr) minmax(115px,1fr);align-items:center;gap:12px;margin:12px 0}.mesh2-connection-endpoint{display:grid;gap:5px;border:1px solid #8496ac;border-radius:10px;padding:12px;text-align:center;min-width:0;overflow-wrap:anywhere}.mesh2-connection-bands{display:grid;gap:10px}.mesh2-connection-lane{display:grid;gap:3px;text-align:center;padding:6px;border-bottom:2px dashed var(--mesh-color,#8496ac);color:var(--mesh-color,#536579);font-size:13px}.mesh2-connection-lane span{color:inherit}.mesh2-detail details{margin-top:10px}.mesh2-detail table{width:100%}@media(max-width:600px){.mesh2-connection-detail{grid-template-columns:1fr;gap:6px}.mesh2-connection-lane{border:1px dashed var(--mesh-color,#8496ac);border-radius:8px}}
+
+/* CP7.2 UX: compact, explicitly separate Soll colours. */
+#mesh2-summary .mesh2-facts{gap:6px;margin:6px 0}
+#mesh2-summary .mesh2-fact{padding:6px 9px;border-radius:7px}
+#mesh2-summary .mesh2-fact small{margin-bottom:1px}
+.mesh2-legend{gap:5px;margin:5px 0 10px}
+.mesh2-tag:before{content:'';display:inline-block;width:7px;height:7px;background:var(--mesh-color);border-radius:50%;margin-right:5px;vertical-align:1px}
+.mesh2-connection-endpoint[data-state]{border-color:var(--mesh-color);background:var(--mesh-bg)}
+.mesh2-device[data-state=ok] .mesh2-node-card,.mesh2-device[data-state=watch] .mesh2-node-card{fill:var(--mesh-bg)}
+.mesh2-node-name{font-size:13px}.mesh2-pair .mesh2-edge-rate{font-size:10px}

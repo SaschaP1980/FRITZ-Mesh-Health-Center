@@ -473,9 +473,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(manualFixture,activeHealth);
   dashboard2.setTargets({state:'ready',revision:'fixture',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
-  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
+  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='watch'&&graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-health-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
   check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','D01: manual shortfall and missing coverage remain visible');
-  check(graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceA)['data-state']==='unknown','master not downgraded by idle-candidate PHY alone');
+  check(graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceA)['data-health-state']==='unknown','master not downgraded by idle-candidate PHY alone');
   dashboard2.setContext({build:{version:'0.1.0',source_commit:'a'.repeat(40)},monitor:{active:true,phase:'waiting',token:'PRIVATE_TOKEN',profile_revision:'PRIVATE_REVISION'},history:{records:4,endpoint:'https://192.168.10.2'}});
   const evidence=dashboard2.evidence(),serialized=JSON.stringify(evidence);
   check(evidence.coverage.private_names==='omitted'&&!serialized.includes('PRIVATE_')&&!serialized.includes('192.168.10.2'),'export excludes aliases, tokens and endpoints');
@@ -537,8 +537,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   clientsIn().find(n=>n['data-client-id']===ci).onclick();
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
+  check($('mesh2-detail').querySelectorAll('span').some(n=>n['data-state']==='ok'),'UX-02 individual status pills');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
-  check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='watch','CP7.1 observed roam moves edge and marks deviation');
+  check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='alert','CP7.1 observed roam moves edge and marks deviation');
   $('mesh2-show-clients').checked=false;$('mesh2-show-clients').onchange();
   check(clientsIn().length===0&&edgesIn().length===0&&dashboard2.evidence().client_overlay.rows.length===0,'CP7.1 hide overlay and leave infrastructure');
   $('mesh2-show-clients').checked=true;$('mesh2-show-clients').onchange();
