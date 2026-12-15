@@ -29,7 +29,8 @@ get('mesh2-zoom-reset').click();const r=size();
 const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
 const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
-const basePass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
+const basePass=pairGraphicPass&&Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
 ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -42,8 +43,10 @@ const labels2=[...document.querySelectorAll('.mesh2-edge-label,.mesh2-client-lab
 const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
 const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
 const overlayPass=!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
+client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
-const pass=basePass&&overlayPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+const pass=basePass&&overlayPass&&clientGraphicPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
 document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
 document.body.setAttribute('data-widths',[a,b,c,r].join(','));
 """

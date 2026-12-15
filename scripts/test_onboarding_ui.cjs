@@ -318,7 +318,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-next',active:true,rows:[wRow]});
   check($('watch-save').disabled&&$('watch-rows').children.length===1&&clientSnapshot===cp53Snapshot,'CP7 live view independent of retained discovery');
   check(!('watch_aps' in clientExportProjection(cp53Snapshot,cp53Snapshot.rows[1])),'CP7 local AP labels not in anonymized evidence');
-  monitorState={active:false,phase:'stopped'};renderWatch(null);
+  monitorState={active:false,phase:'stopped'};
+  wProfile.target_id=meshView.devices[0].id;
+  clientClear();renderWatch({state:'ready',revision:'watch-saved',active:false,rows:[wRow]});
+  $('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Profil bearbeiten').onclick();
+  check(clientSnapshot===null&&!$('watch-save').disabled&&$('watch-purpose').value==='streaming'&&$('watch-ap').value===cp53AP,'CP7.2 edit stored profile without new scan');
+  renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
   clientRender(cp53Snapshot,'stale-revision');
   check(clientSnapshot===null&&$('client-select').children.length===0,'HOTFIX: revision invalidation still clears evidence');
@@ -387,6 +392,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    check(path==='/api/status','monitor UI status reads only');return reply({running:false,run_id:'',history,monitor:currentMonitor});
   };
   await poll();check(!$('monitor-start').disabled&&$('monitor-stop').disabled&&monitorPosts===0,'monitor starts only explicitly');
+  renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
+  check($('monitor-interval').value==='5'&&$('monitor-probe').checked&&$('monitor-peer-reads').checked,'CP7.2 restore protected monitoring settings');
+  $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
+  check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
+  renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
   $('monitor-interval').value='1';confirm=()=>false;await $('monitor-start').onclick();check(monitorPosts===0,'declined monitoring performs no write');
   confirm=()=>true;await $('monitor-start').onclick();
   check(monitorPosts===1&&$('monitor-start').disabled&&!$('monitor-stop').disabled&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
@@ -452,6 +462,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
   check($('mesh2-detail').querySelectorAll('svg').length===1,'metric drilldown contains actual recent values');
+  graph.querySelectorAll('g').find(n=>n.class==='mesh2-device').onclick();
+  check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 device view graphical with folded evidence');
+  linkButton.onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='band|'+linkID).onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
   const ifA='if-a',ifB='if-b',link2={...scoped.links[0],endpoints:[{device_id:deviceA,interface_id:ifA},{device_id:deviceB,interface_id:ifB}]};
   const manualFixture={...scoped,links:[link2],interfaces:[{id:ifA,device_id:deviceA,band:'5 GHz',channel_context:'valid'},{id:ifB,device_id:deviceB,band:'5 GHz',channel_context:'valid'}]};
   const identity={master_id:deviceA,snapshot_run_id:dashID,rows:[{id:deviceA,qualified:true,present:true,can_edit:true,name:'PRIVATE_ALIAS_FIXTURE'},{id:deviceB,qualified:true,present:true,can_edit:true,address:'192.168.10.2'}]};

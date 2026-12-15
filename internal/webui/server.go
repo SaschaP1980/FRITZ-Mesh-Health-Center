@@ -79,12 +79,12 @@ type Server struct {
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
 
-	watchBook        watchBook
-	watchState       string
-	watchEnrollment  watchEnrollment
-	watchLatest      *discovery.WatchSnapshot
-	watchTargetID    string
-	watchLatestRunID string
+	watchBook         watchBook
+	watchState        string
+	watchEnrollment   watchEnrollment
+	watchLatest       *discovery.WatchSnapshot
+	watchTargetID     string
+	watchLatestRunID  string
 	monitorPreference monitorPreference
 
 	manualBook   manualBook

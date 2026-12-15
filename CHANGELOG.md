@@ -2,7 +2,7 @@
 
 ## FMHC-17 CP7.2 – UI-Konsolidierung
 
-- Dashboard auf Monitoring, Topologie, Export und kompakte grafische Objektansichten fokussiert; allgemeine Übersichten und technische Evidenz eingeklappt. Aufnahme und Verwaltung der Endgeräte im Mesh-Management; globale Messparameter und bestehende V2-Aufbewahrung in Einstellungen. Native Abnahme offen.
+- Dashboard auf Monitoring, Topologie, Export und kompakte grafische Objektansichten fokussiert; allgemeine Übersichten und technische Evidenz eingeklappt. Aufnahme und Verwaltung der Endgeräte im Mesh-Management; globale Messparameter und bestehende V2-Aufbewahrung in Einstellungen. Geschützte persistente Monitoring-Einstellungen und Bearbeitung bestehender Opt-ins ohne erneuten Scan im gleichen Zielkontext; neuer AP benötigt belegte Erkennung. Native Abnahme offen.
 
 ## FMHC-17 CP7.1 – Endgeräte in der Mesh-Topologie
 
