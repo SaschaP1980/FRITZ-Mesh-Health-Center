@@ -153,8 +153,8 @@ function createDashboard2(ui){
   return activate(b,key,title,action)
  }
  function resetMetric(){group='';metric='';range=null;rangeMessage='';generation++}
- function choose(type,id){selection={type,id};resetMetric();draw(true)}
- function backMesh(){selection=null;resetMetric();draw(true)}
+ function choose(type,id){selection={type,id};detailOpen.clear();resetMetric();draw(true)}
+ function backMesh(){selection=null;detailOpen.clear();resetMetric();draw(true)}
  function chooseGroup(id){group=id;metric='';range=null;rangeMessage='';generation++;draw(true)}
  function chooseMetric(id){metric=id;range=null;rangeMessage='';generation++;draw(true)}
  function svgText(x,y,text,cls,attrs={}){
@@ -275,14 +275,50 @@ function createDashboard2(ui){
    graph.append(g);
   }
  }
+
+ // Compact graphical detail: only observed endpoints/links and existing qualified values.
+ let detailOpen=new Set();
+ function fold(root,key,title,fill){
+  const el=element('details'),body=element('div',undefined,'body');el.open=detailOpen.has(key);
+  el.ontoggle=()=>{if(el.open)detailOpen.add(key);else detailOpen.delete(key)};
+  el.append(element('summary',title),body);fill(body);root.append(el);
+ }
+ function connectionGraphic(root,left,right,channels){
+  const box=element('div',undefined,'mesh2-connection-detail');
+  function endpoint(e){const n=element('div',undefined,'mesh2-connection-endpoint');n.append(element('strong',e.name),element('small',e.model||''));if(e.action)n.append(button('Details',e.action,e.key));return n}
+  const middle=element('div',undefined,'mesh2-connection-bands');
+  for(const band of channels){
+   const lane=element('div',undefined,'mesh2-connection-lane');lane.setAttribute('data-state',band.tag[0]);
+   lane.append(element('strong',band.band),element('span','→ '+band.forward),element('span','← '+band.reverse),element('small',band.tag[1]));
+   if(band.action)lane.append(button('Banddetails',band.action,band.key));
+   middle.append(lane);
+  }
+  box.append(endpoint(left),middle,endpoint(right));root.append(box)
+ }
+ function endpointCard(id){const obj=devices().find(d=>d.id===id);return {name:dname(id),model:obj?.model,action:()=>choose('device',id),key:'detail-device|'+id}}
+ function rateText(l,a,b){const r=rateFor(l,a,b);return r.kbps===null?'Unbekannt':(r.kbps/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s'}
+ function pairGraphic(root,q,ls=q.links){
+  connectionGraphic(root,endpointCard(q.peers[0]),endpointCard(q.peers[1]),ls.map(l=>({band:instanceLabel(q,l),forward:rateText(l,q.peers[0],q.peers[1]),reverse:rateText(l,q.peers[1],q.peers[0]),tag:assess(l).observation,action:()=>choose('link',l.id),key:'graphic-band|'+l.id})));
+ }
+ function compactChecks(root,ls){
+  const rows=ls.flatMap(l=>{const ev=assess(l);return ev.checks.map(x=>[bandLabel(l)+' · '+x.title,x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,x.actual==null?'Unbekannt':x.actual+' '+x.unit,ev.eligible?tags[x.status][1]:tags.unknown[1]])});
+  if(rows.length)root.append(element('h4','Individuelle Sollvorgaben'),table(['Kennzahl','Soll','Ist','Bewertung'],rows));
+  const tag=aggregateObservations(ls);
+  root.append(pill(tag),element('p',ls.length?ls.map(l=>bandLabel(l)+': '+assess(l).why).join(' · '):'Keine belegte Verbindung.','mesh2-note'),element('p','Health nicht qualifiziert · Verbindungsaktivität unbekannt · Abruf '+dateText(p.acquired_at),'mesh2-note'));
+ }
  function clientDetail(root,e){
   root.append(button('Mesh',backMesh,'back-mesh'),element('h3',clientName(e)),pill(clientTag(e)));
   const o=e.observation,profile=e.profile;
-  facts(root,[['Nutzungsprofil',clientPurpose[profile.purpose]||'Individuell'],['Tatsächlich verbundener AP',e.ap?dname(e.ap):'Nicht belegt'],['Medium / Band',o?clientBand(e):'Unbekannt'],['Abrufzeit',o?dateText(e.row.acquired_at):'Kein passender Abruf'],['Bandvorgabe',arr(profile.bands).join(' / ')||'Keine'],['AP-Vorgabe',profile.preferred_ap?dname(profile.preferred_ap):'Keine'],['Band-Sollvergleich',o?clientMatch[e.row.band_match]||'Unbekannt':'Unbekannt'],['AP-Sollvergleich',o?clientMatch[e.row.ap_match]||'Unbekannt':'Unbekannt']]);
-  if(e.ap)root.append(button('Zum verbundenen AP',()=>choose('device',e.ap),'client-ap|'+e.ap));
-  if(o&&clientFields(e).length)root.append(table(['Kennzahl','Richtung','Wert'],clientFields(e).map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)])));
-  else root.append(element('p','Keine qualifizierten Messwerte für diesen Topologieabruf. Kein Offline-Nachweis.','mesh2-note'));
-  root.append(element('p','Nur passive Beobachtung · kein Health-Urteil, keine Auswirkung auf Infrastruktur-Health. Linkrate ist kein Nutzdatendurchsatz. Abrufzeit ist nicht Hersteller-Messzeit.','mesh2-note'));
+  root.append(element('p',(clientPurpose[profile.purpose]||'Individuell')+' · '+(o?'Abruf '+dateText(e.row.acquired_at):'Kein passender Abruf'),'mesh2-note'));
+  if(e.ap)connectionGraphic(root,endpointCard(e.ap),{name:clientName(e),model:'Endgerät'},[{band:clientBand(e),forward:clientRate(e,'ap_to_client')==='—'?'Unbekannt':clientRate(e,'ap_to_client')+' Mbit/s',reverse:clientRate(e,'client_to_ap')==='—'?'Unbekannt':clientRate(e,'client_to_ap')+' Mbit/s',tag:clientTag(e)}]);
+  else root.append(element('p','Keine belegte AP-Zuordnung – kein Offline-Nachweis.','mesh2-note'));
+  root.append(element('h4','Individuelle Sollvorgaben'),table(['Eigenschaft','Soll','Ist','Bewertung'],[['Frequenzband',arr(profile.bands).join(' / ')||'Keine Vorgabe',o?clientBand(e):'Unbekannt',o?clientMatch[e.row.band_match]||'Unbekannt':'Unbekannt'],['Access Point',profile.preferred_ap?dname(profile.preferred_ap):'Keine Vorgabe',e.ap?dname(e.ap):'Unbekannt',o?clientMatch[e.row.ap_match]||'Unbekannt':'Unbekannt']]));
+  root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
+  fold(root,'client-tech|'+e.id,'Technische Details',body=>{
+   if(o&&clientFields(e).length)body.append(table(['Kennzahl','Richtung','Wert'],clientFields(e).map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)])));
+   else body.append(element('p','Keine qualifizierten Messwerte für diesen Topologieabruf.','mesh2-note'));
+   body.append(element('p','PHY ist kein Nutzdatendurchsatz. Abrufzeit ist nicht Hersteller-Messzeit. Keine Endgerätehistorie.','mesh2-note'));
+  });
  }
 
  function drawGraph(ds,ls){
@@ -486,7 +522,7 @@ function createDashboard2(ui){
  }
  function drilldown(){
   const root=get('mesh2-detail');root.replaceChildren();
-  if(!selection){root.append(element('p','Wähle ein Gerät oder eine Verbindung in der Karte, um gezielt tiefer einzusteigen.','mesh2-note'));return}
+  if(!selection){root.append(element('p','Wähle ein Gerät oder eine Verbindung in der Karte.','mesh2-note'));return}
   if(selection.type==='client'){
    const e=showClients&&clientEntries().find(x=>x.id===selection.id);
    if(e)clientDetail(root,e);else root.append(element('p','Endgerät nicht mehr im sichtbaren Überwachungsscope.','mesh2-note'),button('Zur Mesh-Übersicht',backMesh,'back-mesh'));
@@ -496,10 +532,8 @@ function createDashboard2(ui){
    const q=logicalPairs().find(x=>x.key===selection.id);
    if(!q){root.append(element('p','Gerätepaarung im jüngsten Snapshot nicht eindeutig vorhanden.','mesh2-note'),button('Zur Mesh-Übersicht',backMesh,'back-mesh'));return}
    root.append(button('Mesh',backMesh,'back-mesh'),element('h3',pairName(q)),element('p',q.level===null?'Topologiezuordnung unklar; keine abgeleitete Richtung.':'Ebene '+q.level+' · Master-näheres Gerät zuerst.','mesh2-note'));
-   observationFacts(root,q.links);
-   for(const r of pairRates(q))facts(root,[[dname(r.from)+' → '+dname(r.to),rateSummary(q,r)]]);
-   root.append(element('p','Summe ausschließlich belegter gleichgerichteter PHY-Raten. Kein Nutzdatendurchsatz und kein Nachweis des aktiven Backhaul-Bands.','mesh2-note'),element('h4','Frequenzbänder / Link-Instanzen'));
-   appendPairRows(root,q,'band');return
+   pairGraphic(root,q);compactChecks(root,q.links);
+   fold(root,'pair-tech|'+q.key,'Technische Details',body=>{observationFacts(body,q.links);for(const r of pairRates(q))facts(body,[[dname(r.from)+' → '+dname(r.to),rateSummary(q,r)]]);appendPairRows(body,q,'band')});return
   }
   const obj=selection.type==='device'?devices().find(d=>d.id===selection.id):links().find(l=>l.id===selection.id);
   if(!obj){root.append(element('p','Die bisherige Auswahl ist im jüngsten Snapshot nicht eindeutig vorhanden.','mesh2-note'),button('Zur Mesh-Übersicht',backMesh,'back-mesh'));return}
@@ -538,22 +572,38 @@ function createDashboard2(ui){
    if(!rows.some(x=>x.group===group))root.append(element('p','Keine passende Reihe in diesem Abruf.','mesh2-note'));
    return;
   }
+  const related=logicalPairs().filter(q=>q.peers.includes(id));
+  if(type==='device'){
+   root.append(element('p',(obj.model||'Unbekannt')+' · '+(obj.role==='master'?'Mesh Master':'Mesh-Gerät'),'mesh2-note'));
+   for(const q of related){pairGraphic(root,q);root.append(button('Verbindung öffnen',()=>choose('pair',q.key),'related|'+q.key))}
+   compactChecks(root,related.flatMap(q=>q.links));
+  }else{
+   const q=logicalPairs().find(x=>x.key===pairKey(obj));
+   if(q)pairGraphic(root,q,[obj]);
+   compactChecks(root,[obj]);
+  }
+  fold(root,'metrics|'+type+'|'+id,'Messwertverläufe und Kennzahlen',body=>{
+   groupList(body,rows);
+   if(!matchingCollector())body.append(element('p','Erweiterte Telemetrie des passenden Abrufs nicht im Arbeitsspeicher verfügbar.','mesh2-note'));
+  });
+  fold(root,'tech|'+type+'|'+id,'Technische Details',body=>{
   if(type==='device'){
    const parent=devices().find(d=>d.id===obj.parent_id);
-   facts(root,[['Modell',obj.model||'Unbekannt'],['Uplink',obj.role==='master'?'Mesh Master':obj.parent_evidence==='inferred_unique_shortest_path'&&parent?dname(parent.id)+' · '+(obj.uplink||'Medium unklar'):'Parent nicht eindeutig'],['Gerätezugriff',obj.reachability==='verified_read'?'Direkter Lesezugriff belegt':obj.reachability==='not_tested'?'Nicht direkt geprüft':'Nicht belegt'],['Letzter Abruf',dateText(p.acquired_at)]]);
-   root.append(element('p','Zusammenfassung der direkt beobachteten Verbindungen, auch beim Mesh Master. Kein eigenständiger Hardware-Health- oder Erreichbarkeitsnachweis.','mesh2-note'));
-   if(ev?.upstream_hints?.length)root.append(element('p','Vorgelagerte Beobachtungen vorhanden; keine automatische Übertragung eines Defekts.','mesh2-note'));
-   const related=logicalPairs().filter(q=>q.peers.includes(id));observationFacts(root,related.flatMap(q=>q.links));
-   root.append(element('h4','Verbindungen'));
-   for(const q of related){const row=element('div',undefined,'mesh2-row');row.append(button(pairName(q)+' · '+pairBandLabels(q).join(' / '),()=>choose('pair',q.key),'related|'+q.key),pill(aggregateObservations(q.links)));root.append(row)}
+   facts(body,[['Modell',obj.model||'Unbekannt'],['Uplink',obj.role==='master'?'Mesh Master':obj.parent_evidence==='inferred_unique_shortest_path'&&parent?dname(parent.id)+' · '+(obj.uplink||'Medium unklar'):'Parent nicht eindeutig'],['Gerätezugriff',obj.reachability==='verified_read'?'Direkter Lesezugriff belegt':obj.reachability==='not_tested'?'Nicht direkt geprüft':'Nicht belegt'],['Letzter Abruf',dateText(p.acquired_at)]]);
+   body.append(element('p','Zusammenfassung der direkt beobachteten Verbindungen, auch beim Mesh Master. Kein eigenständiger Hardware-Health- oder Erreichbarkeitsnachweis.','mesh2-note'));
+   if(ev?.upstream_hints?.length)body.append(element('p','Vorgelagerte Beobachtungen vorhanden; keine automatische Übertragung eines Defekts.','mesh2-note'));
+   const related=logicalPairs().filter(q=>q.peers.includes(id));observationFacts(body,related.flatMap(q=>q.links));
+   body.append(element('h4','Verbindungen'));
+   for(const q of related){const row=element('div',undefined,'mesh2-row');row.append(button(pairName(q)+' · '+pairBandLabels(q).join(' / '),()=>choose('pair',q.key),'related|'+q.key),pill(aggregateObservations(q.links)));body.append(row)}
   }else{
-   facts(root,[['Verbindung',bandLabel(obj)],['Band / Kanal',linkContext(p,obj)],['Letzter Abruf',dateText(p.acquired_at)],['Bewertung',tag[1]]]);
-   observationFacts(root,[obj]);showChecks(root,obj);previousEvidence(root,obj);
-   root.append(element('p','Eine Sollwertabweichung allein beweist weder Nutzerbeeinträchtigung noch Gerätefehler.','mesh2-note'));
+   facts(body,[['Verbindung',bandLabel(obj)],['Band / Kanal',linkContext(p,obj)],['Letzter Abruf',dateText(p.acquired_at)],['Bewertung',tag[1]]]);
+   observationFacts(body,[obj]);showChecks(body,obj);previousEvidence(body,obj);
+   body.append(element('p','Eine Sollwertabweichung allein beweist weder Nutzerbeeinträchtigung noch Gerätefehler.','mesh2-note'));
   }
-  root.append(element('h4','Messkennzahlen'));groupList(root,rows);
-  if(!matchingCollector())root.append(element('p','Erweiterte Telemetrie des passenden Abrufs nicht im aktuellen Arbeitsspeicher verfügbar. Gespeicherte Reihen sind in der Experten-Historie abrufbar.','mesh2-note'));
-  technical(root,type==='device'?[['Geräte-ID',id],['Firmware',obj.firmware],['Parent-Evidenz',obj.parent_evidence],['Abrufstatus',obj.reachability]]:[['Link-ID',id],['Endpunkte',endpoints(obj).join(' ↔ ')],['Familienabdeckung',ev?.coverage],['Frühere M06-Evidenz (nicht Ampelgrund)',ev?.reason]]);
+
+  if(!matchingCollector())body.append(element('p','Erweiterte Telemetrie des passenden Abrufs nicht im aktuellen Arbeitsspeicher verfügbar. Gespeicherte Reihen sind in der Experten-Historie abrufbar.','mesh2-note'));
+  technical(body,type==='device'?[['Geräte-ID',id],['Firmware',obj.firmware],['Parent-Evidenz',obj.parent_evidence],['Abrufstatus',obj.reachability]]:[['Link-ID',id],['Endpunkte',endpoints(obj).join(' ↔ ')],['Familienabdeckung',ev?.coverage],['Frühere M06-Evidenz (nicht Ampelgrund)',ev?.reason]]);
+  });
  }
  function draw(force=false){
   const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,watched,showClients,selection,group,metric,zoom,window,canRange('legacy'),canRange('collector')]);

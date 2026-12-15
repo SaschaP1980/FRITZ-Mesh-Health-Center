@@ -191,3 +191,7 @@ Bei gestopptem Monitoring Endgeräte erkennen und genau ein eindeutig zugeordnet
 #### CP7.1 – Überwachte Endgeräte in der Mesh-Topologie
 
 Standardmäßig sichtbare, separat gekennzeichnete Endgeräte-Knoten ausschließlich für gespeicherte aktive Profile des dargestellten Masters. Verbindung nur bei eindeutig beobachtetem AP und exakt passender abgeschlossener Run-ID; Roaming verschiebt die Kante beim nächsten passenden Abruf. Unbelegte Zuordnungen ohne Kante in separatem Bereich; historische Zuordnungen neutral. Band, gerichtete verfügbare Linkraten, Band-/AP-Sollvergleich und anklickbare Details; Sichtbarkeit umschaltbar, ohne Überwachung zu ändern. Keine neuen Netzwerkabfragen, Infrastruktur-Health, Historisierung oder Recovery. Anonymisierter Dashboard-Export enthält die sichtbare Client-Projektion separat ohne Namen.
+
+#### CP7.2 – Dashboard und Verwaltung
+
+Dashboard: Start/Stopp, einmaliger Abruf, Topologie, Export und kompakte grafische Soll-/Ist-Details. Allgemeine Verbindungslisten und technische Evidenz eingeklappt. Endgeräteaufnahme, AD01/AD02 und Discovery im Mesh-Management; Monitoringparameter und V2-Aufbewahrung in Einstellungen. Keine Änderung der Messbudgets, Health- oder History-Semantik.

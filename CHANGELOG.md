@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP7.2 – UI-Konsolidierung
+
+- Dashboard auf Monitoring, Topologie, Export und kompakte grafische Objektansichten fokussiert; allgemeine Übersichten und technische Evidenz eingeklappt. Aufnahme und Verwaltung der Endgeräte im Mesh-Management; globale Messparameter und bestehende V2-Aufbewahrung in Einstellungen. Native Abnahme offen.
+
 ## FMHC-17 CP7.1 – Endgeräte in der Mesh-Topologie
 
 - Separate sichtbare Endgeräte-Knoten für ausgewählte Profile, belegte AP-Kanten nur bei exakt passender Run-/Master-Zuordnung, Roaming, gerichtete Linkraten, Band-/AP-Sollvergleich, Drill-down und Sichtbarkeitsschalter. Unbekannte Zuordnung ohne Kante; historische Evidenz neutral. Infrastruktur-Zähler, Health, History und Geräteabfragen unverändert. Native Abnahme offen.
