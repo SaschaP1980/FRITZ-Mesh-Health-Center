@@ -211,7 +211,6 @@ func collectorUnavailableReason(f discovery.ExtendedField, peerState string) str
 	return "source_value_unavailable"
 }
 
-
 // PeerDiagnostics is transient evidence keyed only by already-qualified
 // collector row IDs. Do not extend the persisted History V2 reason vocabulary:
 // older readers must continue to accept new records. Never turn a hypothesis
