@@ -61,6 +61,9 @@ func TestAD01MasterAdapter(t *testing.T) {
 		if echoes != want || result.AD01.EchoCalls != want || result.AD01.State == "complete" || len(m.calls) != 3+2*want {
 			t.Fatalf("unexpected active requests: %v %+v", m.calls, result.AD01)
 		}
+		if changed && result.AD01.Reason != "client_selection_changed_or_unqualified" {
+			t.Fatal("changed association reason missing")
+		}
 		b, err := json.Marshal(result)
 		if err != nil || strings.Contains(string(b), "completed_pairs") {
 			t.Fatal("AD01 leaked into ordinary report")

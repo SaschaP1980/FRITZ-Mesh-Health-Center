@@ -122,3 +122,36 @@ func TestAD01FailClosedAndPartial(t *testing.T) {
 		})
 	}
 }
+
+func TestAD01DeadlineAndSafeReadReason(t *testing.T) {
+	q, _, obs := fixture()
+	echo := func(context.Context, netip.Addr) probe.AD01Result {
+		t.Fatal("echo on invalid scope or deadline")
+		return probe.AD01Result{}
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	r := Run(ctx, true, q, func(context.Context) (Observation, error) {
+		t.Fatal("read after budget")
+		return obs, nil
+	}, echo, nil)
+	if r.State != "partial" || r.Reason != "time_budget" || r.Reads != 0 {
+		t.Fatalf("deadline mislabeled: %+v", r)
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{ClientSelectionChanged, "client_selection_changed_or_unqualified"},
+		{ClientAddressBlocked, "client_address_unqualified"},
+		{MasterIdentityChanged, "master_identity_changed"},
+		{errors.New("PRIVATE_ERROR"), "mesh_read_failed"},
+	} {
+		r := Run(context.Background(), true, q, func(context.Context) (Observation, error) {
+			return Observation{}, tc.err
+		}, echo, nil)
+		if r.Reason != tc.want || r.EchoCalls != 0 {
+			t.Fatalf("unsafe read failure: %+v", r)
+		}
+	}
+}

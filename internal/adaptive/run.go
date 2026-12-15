@@ -34,6 +34,29 @@ type Observation struct {
 // freshly acquired authenticated master evidence, and honor the context.
 type Read func(context.Context) (Observation, error)
 
+// ReadFailure is a fixed safe vocabulary for the adapter; raw errors are
+// never copied into the evidence. A failed identity is not a timeout.
+type ReadFailure string
+
+const (
+	MeshReadFailed         ReadFailure = "mesh_read_failed"
+	MeshUnqualified        ReadFailure = "mesh_unqualified"
+	MasterIdentityChanged  ReadFailure = "master_identity_changed"
+	ClientSelectionChanged ReadFailure = "client_selection_changed_or_unqualified"
+	ClientAddressBlocked   ReadFailure = "client_address_unqualified"
+)
+
+func (e ReadFailure) Error() string { return string(e) }
+
+func readReason(err error) string {
+	switch err {
+	case MeshReadFailed, MeshUnqualified, MasterIdentityChanged, ClientSelectionChanged, ClientAddressBlocked:
+		return err.Error()
+	default:
+		return string(MeshReadFailed)
+	}
+}
+
 type Metrics struct {
 	APToClientKbps *int64 `json:"ap_to_client_kbit_s,omitempty"`
 	ClientToAPKbps *int64 `json:"client_to_ap_kbit_s,omitempty"`
@@ -121,7 +144,7 @@ func run(parent context.Context, confirmed bool, scope discovery.ClientSelection
 	out.State = "partial"
 	stop := func(reason string) {
 		out.Reason = reason
-		if parent.Err() != nil {
+		if parent.Err() == context.Canceled {
 			out.State, out.Reason = "cancelled", "cancelled"
 		} else if ctx.Err() != nil {
 			out.Reason = "time_budget"
@@ -141,7 +164,7 @@ func run(parent context.Context, confirmed bool, scope discovery.ClientSelection
 		expired := child.Err() != nil
 		done()
 		if err != nil || expired {
-			stop("mesh_read_failed")
+			stop(readReason(err))
 			return nil
 		}
 		if v.Scope != scope || !v.Address.Is4() || !v.Address.IsPrivate() || (address.IsValid() && v.Address != address) || !v.Row.QueryReady || v.Row.Medium != "WLAN" ||

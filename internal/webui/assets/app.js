@@ -753,6 +753,7 @@ function ad01Toggle(locked){
 function ad01Clear(){
  ad01ID='';ad01Result=null;$('ad01-result').replaceChildren();$('ad01-status').textContent='Noch kein Test.';$('ad01-progress').value=0;
 }
+const ad01Reasons={time_budget:'Zeitbudget erreicht',read_budget:'Abfragebudget erreicht',mesh_read_failed:'Mesh-Abruf fehlgeschlagen',mesh_unqualified:'Mesh-Daten nicht qualifiziert',master_identity_changed:'Master-Identität geändert oder mehrdeutig',client_selection_changed_or_unqualified:'Endgerät/AP/Band-Zuordnung geändert oder unklar',client_address_unqualified:'Private Zieladresse nicht eindeutig',association_or_address_changed:'Zuordnung oder Zieladresse geändert',acquisition_time_unqualified:'Abrufzeit nicht qualifiziert',echo_not_qualified:'Echo technisch nicht qualifiziert',cancelled:'Benutzerabbruch'};
 const ad01Outcomes={echo_reply:'Gültige Echo-Antwort',timeout:'Timeout',icmp_error:'ICMP-Fehler',technical_error:'Technischer Fehler',unavailable:'Nicht verfügbar',cancelled:'Abgebrochen'};
 function ad01Number(x){return typeof x==='number'&&Number.isFinite(x)}
 function ad01Median(xs){if(!xs.length)return null;const a=[...xs].sort((a,b)=>a-b),i=Math.floor(a.length/2);return a.length%2?a[i]:(a[i-1]+a[i])/2}
@@ -821,7 +822,7 @@ async function ad01Start(){
   if(!v.result||!Array.isArray(v.result.pairs)||v.result.pairs.length>10||v.result.scope?.id!==selection.id||v.result.scope?.association_id!==selection.association_id||v.result.scope?.master_id!==selection.master_id||v.result.scope?.ap_id!==selection.ap_id||v.result.scope?.band!==selection.band)throw Error('Kein qualifiziertes Testresultat.');
   $('ad01-progress').value=v.result.completed_pairs||0;
   $('ad01-status').textContent=({complete:'Abgeschlossen',cancelled:'Abgebrochen',partial:'Teilresultat',blocked:'Blockiert'})[v.result.state]||'Nicht verfügbar';
-  if(v.result.reason)$('ad01-status').textContent+=' · '+v.result.reason;
+  if(v.result.reason)$('ad01-status').textContent+=' · '+(ad01Reasons[v.result.reason]||v.result.reason);
   ad01Render(v.result);
  }catch(e){if(!stopped&&at===epoch){$('ad01-status').textContent='Teststatus nicht verfügbar: '+e.message+' Der Server begrenzt den Testlauf unabhängig.';if(ad01ID)try{await request('/api/clients/test-cancel','POST',undefined,ad01ID)}catch{}}}
  finally{ad01Pending=false;ad01CancelPending=false;clientPending=false;setBusy(false)}
