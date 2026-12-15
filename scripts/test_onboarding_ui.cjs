@@ -3,10 +3,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
-const inventory=html.slice(html.indexOf('<section id="managed-inventory"'),html.indexOf('<section id="managed-settings"'));
-assert.equal((html.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
-assert.ok(inventory.includes('id="managed-cards"')&&inventory.indexOf('id="managed-cards"')<inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
+const cp53HTML=fs.readFileSync('internal/webui/assets/index.html','utf8');
+const cp53Inventory=cp53HTML.slice(cp53HTML.indexOf('<section id="managed-inventory"'),cp53HTML.indexOf('<section id="managed-settings"'));
+assert.equal((cp53HTML.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
+assert.ok(cp53Inventory.includes('id="managed-cards"')&&cp53Inventory.indexOf('id="managed-cards"')<cp53Inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
 const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
