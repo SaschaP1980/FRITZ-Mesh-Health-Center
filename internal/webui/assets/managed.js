@@ -4,7 +4,8 @@
 let meshView={state:'loading'},meshTab='dashboard',meshResult=null,meshCandidates=[],meshCandidateScope='',meshDiagnostics=new Map();
 const trustLabel=d=>({manual:'Unabhängig bestätigt',legacy_manual:'Bisheriger bestätigter Pin',automatic:'Automatisch angenommen (Identität nicht unabhängig bestätigt)',pending_manual:'Unabhängige Bestätigung erforderlich',none:'Kein Pin · reguläre PKI-Prüfung'}[d.trust_origin]||(d.fingerprint?'Zertifikat-Pin hinterlegt':'Kein Pin · reguläre PKI-Prüfung'));
 const targetDiagnosticText=d=>d.error_class?(diagnosticText[d.error_class]||d.error_class):d.auth_outcome?(diagnosticText[d.auth_outcome]||d.auth_outcome):'TR-064: '+(d.transport||'nicht geprüft')+' · Authentifizierung nicht nachgewiesen';
-const managedActive=()=>meshView.state==='ready';
+// Named global function: safe for classic-script callers initialized before managed.js.
+function managedActive(){return meshView.state==='ready'}
 const meshBusy=()=>running||busy||startPending||monitorActive()||monitorPending||stopped||!token;
 const meshMsg=s=>{$('managed-message').textContent=s};
 function meshButton(label,action,secondary=true){

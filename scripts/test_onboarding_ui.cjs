@@ -197,6 +197,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(loadPosts===1&&$('result-title').textContent==='Begrenzte TCP-Durchsatzmessung','throughput result correlated with correct run');
   check($('throughput-result').children.some(n=>n.textContent.includes('deaktiviert')),'disabled endpoint explained rather than zero throughput');
  })()`,context);
+ // Exercise the late classic-script binding after repeated pre-managed calls.
+ vm.runInContext(`for(let i=0;i<100000;i++)clientToggle();if(!$('client-read').disabled||!$('client-export').disabled)throw Error('CP5.3 pre-managed controls must remain locked')`,context);
  vm.runInContext(fs.readFileSync('internal/webui/assets/managed.js','utf8'),context);
  await vm.runInContext(`(async()=>{
   const check=(v,m)=>{if(!v)throw Error(m)};
