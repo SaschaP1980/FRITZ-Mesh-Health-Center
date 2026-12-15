@@ -5,6 +5,67 @@ import (
 	"testing"
 )
 
+func TestReconnectStationZeroMLD(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	for _, scope := range []struct {
+		name, uid, remoteFlag string
+		remote                bool
+	}{
+		{"local", "wlan" + mac, "0", false},
+		{"remote", "wlan" + mac + "-01234567", "1", true},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			good := func() reconnectObject {
+				return reconnectObject{"UID": scope.uid, "mac": mac, "state": "5", "is_remote": scope.remoteFlag, "is_ap": "0", "is_repeater": "0", "mld_mac_addr": "00:00:00:00:00:00", "mlo_mode": "0"}
+			}
+			t.Run("zero_sentinel", func(t *testing.T) {
+				row := good()
+				got, err := reconnectStation([]reconnectObject{row}, mac, scope.remote)
+				if err != nil {
+					t.Fatalf("CP4 zero MLD sentinel rejected: %v", err)
+				}
+				if got["UID"] != scope.uid || got["mld_mac_addr"] != "00:00:00:00:00:00" {
+					t.Fatal("station identity or raw evidence changed")
+				}
+			})
+			for _, tc := range []struct {
+				name, key string
+				value     any
+			}{
+				{"real_mld", "mld_mac_addr", "02:11:22:33:44:66"},
+				{"same_mld", "mld_mac_addr", mac},
+				{"broadcast", "mld_mac_addr", "ff:ff:ff:ff:ff:ff"},
+				{"noncanonical_zero", "mld_mac_addr", "00-00-00-00-00-00"},
+				{"malformed", "mld_mac_addr", "invalid"},
+				{"whitespace", "mld_mac_addr", " "},
+				{"non_scalar", "mld_mac_addr", []any{}},
+				{"non_string", "mld_mac_addr", false},
+				{"active_mlo", "mlo_mode", "1"},
+				{"unknown_mlo", "mlo_mode", "unknown"},
+				{"ap", "is_ap", "1"},
+				{"repeater", "is_repeater", "1"},
+				{"inactive", "state", "0"},
+				{"wrong_uid", "UID", "wlan02:11:22:33:44:66"},
+				{"wrong_mac", "mac", "02:11:22:33:44:66"},
+				{"missing_remote", "is_remote", nil},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					row := good()
+					row[tc.key] = tc.value
+					if _, err := reconnectStation([]reconnectObject{row}, mac, scope.remote); err == nil {
+						t.Fatal("unsafe station accepted with zero MLD sentinel")
+					}
+				})
+			}
+			t.Run("duplicate", func(t *testing.T) {
+				if _, err := reconnectStation([]reconnectObject{good(), good()}, mac, scope.remote); err == nil {
+					t.Fatal("duplicate station accepted")
+				}
+			})
+		})
+	}
+}
+
 func TestReconnectStationDiagnostic(t *testing.T) {
 	const mac = "02:11:22:33:44:55"
 	for _, tc := range []struct {
