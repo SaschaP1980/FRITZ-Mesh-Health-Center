@@ -289,23 +289,35 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	next := watchBook{Version: 1, Entries: []watchProfile{}}
 	found := false
+	var previous watchProfile
 	for _, p := range s.watchBook.Entries {
 		if p.WatchIdentity != req.Identity {
 			next.Entries = append(next.Entries, p)
 		} else {
 			found = true
+			previous = p
 		}
 	}
 	if req.Enabled {
 		p, err := loadManaged(s.managedStore())
-		e := s.watchEnrollment
-		if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision || e.Revision != p.Revision ||
-			e.TargetID != p.Devices[0].ID || e.MasterID != req.Identity.MasterID || e.Names[req.Identity.ClientID] == "" ||
-			(req.PreferredAP != "" && !e.APs[req.PreferredAP]) {
+		if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision {
 			http.Error(w, "watch_identity_unqualified", 409)
 			return
 		}
-		entry := watchProfile{WatchIdentity: req.Identity, TargetID: e.TargetID, Name: e.Names[req.Identity.ClientID], Purpose: req.Purpose,
+		e := s.watchEnrollment
+		enrolled := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID && e.Names[req.Identity.ClientID] != ""
+		// Editing local preferences of an existing opt-in never enrolls a new identity
+		// or retargets its authenticated master. A different AP requires fresh proof.
+		if (!found || previous.TargetID != p.Devices[0].ID) && !enrolled ||
+			req.PreferredAP != "" && !(found && previous.TargetID == p.Devices[0].ID && previous.PreferredAP == req.PreferredAP) && !(enrolled && e.APs[req.PreferredAP]) {
+			http.Error(w, "watch_identity_unqualified", 409)
+			return
+		}
+		name := e.Names[req.Identity.ClientID]
+		if found && previous.TargetID == p.Devices[0].ID {
+			name = previous.Name
+		}
+		entry := watchProfile{WatchIdentity: req.Identity, TargetID: p.Devices[0].ID, Name: name, Purpose: req.Purpose,
 			Bands: append([]string{}, req.Bands...), BandPolicy: req.BandPolicy, PreferredAP: req.PreferredAP, APPolicy: req.APPolicy}
 		if !validWatchProfile(entry) {
 			http.Error(w, "watch_invalid", 400)

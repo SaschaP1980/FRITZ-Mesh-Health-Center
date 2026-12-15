@@ -46,7 +46,8 @@ type state struct {
 	Aliases         *aliasView         `json:"aliases,omitempty"`
 	ManualTargets   *manualView        `json:"manual_targets,omitempty"`
 
-	ClientWatch *watchView `json:"client_watch,omitempty"`
+	ClientWatch        *watchView         `json:"client_watch,omitempty"`
+	MonitorPreferences *monitorPreference `json:"monitor_preferences,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -84,6 +85,7 @@ type Server struct {
 	watchLatest      *discovery.WatchSnapshot
 	watchTargetID    string
 	watchLatestRunID string
+	monitorPreference monitorPreference
 
 	manualBook   manualBook
 	manualState  string
@@ -120,6 +122,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.initAliasesLocked()
 	s.initManualLocked()
 	s.initWatchLocked()
+	s.initMonitorPreferenceLocked()
 }
 
 // SetBuildIdentity is called before the server starts serving.
@@ -185,6 +188,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget", "POST /api/managed/trust-policy":
 		s.managedRequest(w, r)
+	case "POST /api/monitor/preferences":
+		s.monitorPreferenceRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
 	case "POST /api/history/range":
@@ -228,6 +233,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.ManualTargets = &manual
 		watch := s.watchViewLocked()
 		v.ClientWatch = &watch
+		prefs := s.monitorPreference
+		v.MonitorPreferences = &prefs
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":

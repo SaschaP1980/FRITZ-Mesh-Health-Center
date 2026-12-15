@@ -90,7 +90,18 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if strings.Contains(string(raw), "Fixture IoT") || strings.Contains(string(raw), unselected) {
 		t.Fatal("unselected profile persisted")
 	}
+	// Existing profile preferences can be edited without re-enrollment. No new AP or identity allowed.
+	s.watchEnrollment = watchEnrollment{}
 	req.Revision = saved.Revision
+	bad = req
+	bad.PreferredAP = id("e")
+	if monitorPost(s, path, encode(bad)).Code != 409 {
+		t.Fatal("unqualified AP changed without enrollment")
+	}
+	if monitorPost(s, path, encode(req)).Code != 200 {
+		t.Fatal("saved profile edit required new discovery")
+	}
+	req.Revision = view().Revision
 	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
 		t.Fatal("monitor start failed")
 	}

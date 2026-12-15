@@ -7,7 +7,8 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false;
 let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
-let watchData=null,watchPending=false,watchDraftKey='';
+let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
+let monitorPreferences=null,monitorPreferencesPending=false;
 let ad01ID='',ad01Result=null,ad01Pending=false,ad01CancelPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
@@ -16,6 +17,7 @@ function monitorToggle(){
  $('monitor-start').disabled=!canStart;
  $('monitor-stop').disabled=busyUI||!monitorActive()||monitorState.phase==='stopping';
  $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;
+ $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
 }
 function renderMonitor(m){
  monitorState=m||null;
@@ -697,7 +699,7 @@ function clientDetail(){
 }
 function clientRender(v,rev,choice=null){
  if(v?.schema_version!==1||v.state!=='ready'||!Array.isArray(v.rows)||v.rows.length>512||!v.master_id||!v.acquired_at)throw Error('Keine gültige Endgeräteprojektion.');
- clientSnapshot=v;clientRevision=rev;clientChoice=choice;
+ watchSavedChoice=null;clientSnapshot=v;clientRevision=rev;clientChoice=choice;
  clientRenderOptions(v,choice);
  $('client-status').textContent=new Set(v.rows.map(r=>r.id)).size+' erkannte Endgeräte · '+v.rows.length+' Beobachtungen · Abruf '+new Date(v.acquired_at).toLocaleString('de-DE')+' · '+(clientReadStates[v.selected_state]||clientRouteText(v.selected_state))+' · '+v.operations+' Zusatzoperationen. Manuelle Momentaufnahme – kein Live- oder Offline-Nachweis.';
  clientDetail();clientToggle();
@@ -735,7 +737,7 @@ async function clientLoad(selected){
 }
 $('client-refresh').onclick=()=>clientLoad(false);
 $('client-read').onclick=()=>clientLoad(true);
-$('client-select').onchange=()=>{clientDetail();clientToggle()};
+$('client-select').onchange=()=>{watchSavedChoice=null;clientDetail();clientToggle()};
 $('client-clear').onclick=()=>{clientClear();clientToggle()};
 $('client-export').onclick=()=>{
  if(!clientSnapshot||$('client-export').disabled)return;
@@ -754,6 +756,7 @@ const watchPurpose={streaming:'Streaming',gaming:'Gaming',custom:'Individuell'};
 const watchMatch={not_configured:'Keine Vorgabe',unknown:'Unbekannt',match:'Entspricht Vorgabe',preference_deviation:'Präferenzabweichung',requirement_deviation:'Anforderungsabweichung'};
 const watchLocked=()=>running||busy||startPending||monitorPending||monitorActive()||clientPending||watchPending||stopped||!token;
 function watchSelectedProfile(){
+ if(watchSavedChoice)return (watchData?.rows||[]).find(x=>x.profile.master_id===watchSavedChoice.master_id&&x.profile.client_id===watchSavedChoice.client_id)?.profile||null;
  const row=clientSelected();
  return row&&clientSnapshot?(watchData?.rows||[]).find(x=>x.profile.master_id===clientSnapshot.master_id&&x.profile.client_id===row.id)?.profile:null;
 }
@@ -765,9 +768,10 @@ function watchAPName(master,id){
  return (local?local+' · ':'AP · ')+id.slice(-6);
 }
 function watchToggle(locked=watchLocked()){
- const r=clientSelected(),eligible=watchData?.state==='ready'&&r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1;
+ const r=clientSelected(),saved=watchSavedChoice?watchSelectedProfile():null;
+ const eligible=watchData?.state==='ready'&&(saved?saved.target_id===meshView.devices?.[0]?.id:r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1);
  const profile=eligible?watchSelectedProfile():null;
- const key=eligible?[watchData.revision,clientSnapshot.master_id,clientSnapshot.acquired_at,r.id].join('|'):'';
+ const key=eligible?[watchData.revision,saved?.master_id||clientSnapshot?.master_id,saved?'saved':clientSnapshot?.acquired_at,saved?.client_id||r?.id].join('|'):'';
  if(key!==watchDraftKey){
   watchDraftKey=key;
   $('watch-purpose').value=profile?.purpose||'custom';
@@ -777,20 +781,22 @@ function watchToggle(locked=watchLocked()){
   const aps=$('watch-ap');aps.replaceChildren();
   const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
   const seen=new Set();
-  for(const id of Object.keys(clientSnapshot?.watch_aps||{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
-  for(const row of clientSnapshot?.rows||[]){
+  const matching=!saved||saved.master_id===clientSnapshot?.master_id;
+  for(const id of Object.keys(matching?clientSnapshot?.watch_aps||{}:{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
+  for(const row of matching?clientSnapshot?.rows||[]:[]){
    if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;
    seen.add(row.ap_id);const o=node('option',watchAPName(clientSnapshot.master_id,row.ap_id));o.value=row.ap_id;aps.append(o);
   }
   if(profile?.preferred_ap&&!seen.has(profile.preferred_ap)){const o=node('option','Bisheriger AP · nicht erneut belegt · '+profile.preferred_ap.slice(-6));o.value=profile.preferred_ap;aps.append(o)}
   aps.value=profile?.preferred_ap||'';
  }
- $('watch-selection-status').textContent=!eligible?'Nur eindeutig zugeordnetes Endgerät aus manueller Erkennung auswählbar.':clientLabel(r)+' · '+(profile?'Überwachung aktiviert':'Überwachung aus');
+ $('watch-selection-status').textContent=!eligible?'Gespeichertes Profil bearbeiten oder eindeutig zugeordnetes Endgerät aus manueller Erkennung auswählen.':(saved?saved.name+' · gespeichertes Profil (kein neuer Scan)':clientLabel(r))+' · '+(profile?'Überwachung aktiviert':'Überwachung aus');
  for(const id of ['watch-purpose','watch-band-policy','watch-ap','watch-ap-policy','watch-save',...watchBands.map(x=>x[0])])$(id).disabled=locked||!eligible;
  for(const el of $('watch-rows').querySelectorAll('button'))el.disabled=locked||watchData?.state!=='ready';
 }
 function renderWatch(v){
  watchData=v||null;
+ if(watchSavedChoice&&!watchSelectedProfile())watchSavedChoice=null;
  dashboard2.setWatch(watchData);
  const root=$('watch-rows');root.replaceChildren();
  $('watch-status').textContent=v?.state==='blocked'?'Geschützter Endgeräteprofilspeicher blockiert. Keine Endgeräteüberwachung.':v?.state!=='ready'?'Geschützter Endgeräteprofilspeicher nicht verfügbar.':(v.rows||[]).length+' ausgewählte Endgeräte · '+(v.active?'Monitoring aktiv; letzter abgeschlossener Abruf':'Monitoring gestoppt; keine Live-Beobachtung');
@@ -802,16 +808,18 @@ function renderWatch(v){
   card.append(node('p',p.purpose==='gaming'?'Latenz, Jitter und Verlust passiv nicht gemessen.':p.purpose==='streaming'?'Aktivität und Nutzdatendurchsatz nicht qualifiziert.':'Keine automatische Qualitätsschwelle.','muted'));
   card.append(node('p',(row.acquired_at?'Abruf '+new Date(row.acquired_at).toLocaleString('de-DE')+(v.active?' · letzter Zyklus':' · historisch'):'Kein qualifizierter Abruf')+' · '+(o?.fields?.length||0)+' gemeldete Kennzahlen · Qualität nicht bewertet.','muted'));
   if(known&&o.fields?.length)card.append(table(['Kennzahl','Richtung','Wert'],o.fields.map(f=>[clientMetricLabel(f,o),clientDirections[f.direction]||'—',clientValue(f)])));
-  const disable=node('button','Überwachung deaktivieren','secondary');disable.type='button';disable.onclick=()=>watchEdit({master_id:p.master_id,client_id:p.client_id},false);card.append(disable);root.append(card);
+  const edit=node('button','Profil bearbeiten','secondary');edit.type='button';edit.onclick=()=>{if(watchLocked())return;watchSavedChoice={master_id:p.master_id,client_id:p.client_id};watchDraftKey='';$('client-telemetry-panel').open=true;watchToggle();$('watch-selection-status').scrollIntoView({block:'start'})};
+  const disable=node('button','Überwachung deaktivieren','secondary');disable.type='button';disable.onclick=()=>watchEdit({master_id:p.master_id,client_id:p.client_id},false);card.append(edit,disable);root.append(card);
  }
  watchToggle();
 }
 async function watchEdit(identity,enabled){
  if(watchLocked()||watchData?.state!=='ready')return;
- const r=clientSelected();
- if(enabled&&(!r?.watch_eligible||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id||clientRevision!==meshView.revision))return;
+ const r=clientSelected(),saved=watchSavedChoice&&watchSelectedProfile();
+ const editing=saved&&saved.master_id===identity.master_id&&saved.client_id===identity.client_id&&saved.target_id===meshView.devices?.[0]?.id;
+ if(enabled&&!editing&&(!r?.watch_eligible||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id||clientRevision!==meshView.revision))return;
  if(!confirm(enabled?'Passives Überwachungsprofil für genau dieses Endgerät speichern und aktivieren? Keine zusätzlichen Geräteabfragen.':'Überwachung dieses Endgerätes deaktivieren und lokales Profil entfernen? Keine Historie wird gelöscht.'))return;
- const req={confirmed:true,revision:watchData.revision,profile_revision:enabled?clientRevision:'',identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
+ const req={confirmed:true,revision:watchData.revision,profile_revision:enabled?(editing?meshView.revision:clientRevision):'',identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
  watchPending=true;const at=++epoch;setBusy(true);
  try{
   const v=await(await request('/api/clients/watch','POST',req)).json();
@@ -820,7 +828,7 @@ async function watchEdit(identity,enabled){
  }catch(e){if(at===epoch&&!stopped){$('watch-feedback').textContent='Profiländerung nicht bestätigt: '+e.message;$('watch-selection-feedback').textContent=$('watch-feedback').textContent}}
  finally{watchPending=false;setBusy(false)}
 }
-$('watch-save').onclick=()=>{const r=clientSelected();if(r&&clientSnapshot)watchEdit({master_id:clientSnapshot.master_id,client_id:r.id},true)};
+$('watch-save').onclick=()=>{if(watchSavedChoice){watchEdit(watchSavedChoice,true);return}const r=clientSelected();if(r&&clientSnapshot)watchEdit({master_id:clientSnapshot.master_id,client_id:r.id},true)};
 
 function ad01Ready(r){return r?.query_ready===true&&r.test_ready===true&&r.medium==='WLAN'}
 function ad01Toggle(locked){
@@ -954,7 +962,7 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
-async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
   if(stopped||startPending||monitorPending||at!==epoch)return;
@@ -964,7 +972,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   dashboard2.setContext(null);
-  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderWatch(s.client_watch);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
+  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);renderWatch(s.client_watch);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
   await syncDashboard(s.health,at);if(stopped||at!==epoch||startPending||monitorPending)return;
   renderHealth(s.health,dashboardData);
   dashboard2.setTargets(s.manual_targets,s.aliases);
@@ -978,7 +986,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
   }else{hideReport();renderCollector(null,null)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -1045,6 +1053,29 @@ $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf be
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
 $('extended-json').onclick=()=>{if(lastKind==='extended_discovery')return download('/api/export/extended','fmhc-extended-discovery.json')};
+
+function renderMonitorPreferences(v){
+ const old=monitorPreferences;monitorPreferences=v||null;
+ if(v?.state==='ready'&&v.revision!==old?.revision){
+  $('monitor-interval').value=String(v.interval_minutes);
+  $('monitor-probe').checked=v.probe===true;$('monitor-peer-reads').checked=v.peer_reads===true;
+ }
+ $('monitor-preferences-status').textContent=v?.state==='ready'?'Lokale Monitoring-Einstellungen geladen. Änderungen ausdrücklich speichern.':v?.state==='blocked'?'Gespeicherte Einstellungen nicht lesbar; kein automatischer Ersatz.':'Geschützter Einstellungsspeicher nicht verfügbar.';
+ monitorToggle();
+}
+$('monitor-preferences-save').onclick=async()=>{
+ if($('monitor-preferences-save').disabled)return;
+ const minutes=Number($('monitor-interval').value);
+ if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-preferences-status').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
+ const at=++epoch;monitorPreferencesPending=true;setBusy(true);
+ try{
+  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked})).json();
+  if(at!==epoch||stopped)return;
+  renderMonitorPreferences(v);$('monitor-preferences-status').textContent='Geschützt gespeichert. Gilt beim nächsten bestätigten Start.';
+ }catch(e){if(at===epoch&&!stopped)$('monitor-preferences-status').textContent='Speicherung nicht bestätigt: '+e.message}
+ finally{monitorPreferencesPending=false;setBusy(false)}
+};
+
 $('monitor-start').onclick=async()=>{
  if($('monitor-start').disabled)return;
  const minutes=Number($('monitor-interval').value);

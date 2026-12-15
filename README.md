@@ -195,3 +195,5 @@ Standardmäßig sichtbare, separat gekennzeichnete Endgeräte-Knoten ausschließ
 #### CP7.2 – Dashboard und Verwaltung
 
 Dashboard: Start/Stopp, einmaliger Abruf, Topologie, Export und kompakte grafische Soll-/Ist-Details. Allgemeine Verbindungslisten und technische Evidenz eingeklappt. Endgeräteaufnahme, AD01/AD02 und Discovery im Mesh-Management; Monitoringparameter und V2-Aufbewahrung in Einstellungen. Keine Änderung der Messbudgets, Health- oder History-Semantik.
+
+Monitoring-Parameter lassen sich ausdrücklich in den Einstellungen geschützt speichern; die Anwendung startet nach Neustart weiterhin nicht automatisch. Bereits gespeicherte Endgeräteprofile können ohne neue Erkennung bearbeitet werden, sofern derselbe lokale Zielkontext besteht; neue AP-Vorgaben benötigen belegte Erkennung, bisherige oder leere AP-Vorgabe bleibt editierbar.
