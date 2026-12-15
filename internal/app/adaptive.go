@@ -19,7 +19,7 @@ func (e *Engine) runAD01(ctx context.Context, master Transport, service tr064.Se
 		if err != nil || child.Err() != nil {
 			return adaptive.Observation{}, errors.New("mesh_read_failed")
 		}
-		at := time.Now().UTC()
+		at := time.Now()
 		mesh, err := discovery.ParseMesh(raw, e.Key, at)
 		if err != nil || mesh.Compatibility == "unverified_subset" {
 			return adaptive.Observation{}, errors.New("mesh_unqualified")
@@ -49,7 +49,7 @@ func (e *Engine) runAD01(ctx context.Context, master Transport, service tr064.Se
 		if row == nil || !row.TestReady || !row.DiagnosticAddress.IsValid() || row.DiagnosticAddress == master.Address() {
 			return adaptive.Observation{}, errors.New("client_identity_or_address_unqualified")
 		}
-		return adaptive.Observation{Scope: scope, Address: row.DiagnosticAddress, Row: *row}, nil
+		return adaptive.Observation{Scope: scope, Address: row.DiagnosticAddress, Row: *row, At: at}, nil
 	}
 	r := adaptive.Run(ctx, true, scope, read, e.AD01Echo, func(n int) {
 		progress(Progress{n, adaptive.Cycles, "client_ad01"})

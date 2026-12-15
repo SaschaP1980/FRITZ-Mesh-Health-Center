@@ -33,6 +33,10 @@ vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 check($('client-refresh').disabled&&$('client-read').disabled,'client reads require managed profile');
+check($('ad01-start').disabled&&$('ad01-cancel').disabled&&$('ad01-export').disabled,'AD01 requires managed profile and active selection');
+check(ad01Ready({query_ready:true,test_ready:true,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:false,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:true,medium:'LAN'}),'AD01 address and WLAN gate');
+const adStats=ad01Stats([{before:{metrics:{ap_to_client_kbit_s:0}},after:{metrics:{ap_to_client_kbit_s:1000}}},{before:{metrics:{}},after:{metrics:{ap_to_client_kbit_s:5000}}}],'ap_to_client_kbit_s');
+check(adStats.count===1&&adStats.before===0&&adStats.delta===1000,'AD01 paired values preserve qualified zero, exclude missing values');
 check(clientValue({state:'unknown',unit:'kbit/s'})==='—','missing client telemetry is not zero');
 check(clientValue({state:'reported',unit:'kbit/s',value:'585000'})==='585 Mbit/s','client PHY unit conversion');
 check(!clientReadReady({query_ready:true,readiness:'ap_binding_missing'}),'CP5.1 structural readiness alone cannot enable read');

@@ -27,6 +27,7 @@ type Observation struct {
 	Scope   discovery.ClientSelection
 	Address netip.Addr
 	Row     discovery.ClientRow
+	At      time.Time
 }
 
 // Read must revalidate the selected own-device identity and address against
@@ -45,6 +46,7 @@ type Metrics struct {
 type Sample struct {
 	StartedAt  time.Time `json:"read_started_at"`
 	AcquiredAt time.Time `json:"acquired_at"`
+	EndedAt    time.Time `json:"read_ended_at"`
 	ElapsedUS  int64     `json:"read_elapsed_us"`
 	Metrics    Metrics   `json:"metrics"`
 }
@@ -150,7 +152,11 @@ func run(parent context.Context, confirmed bool, scope discovery.ClientSelection
 		if !address.IsValid() {
 			address = v.Address
 		}
-		return &Sample{StartedAt: start.UTC(), AcquiredAt: finished.UTC(), ElapsedUS: finished.Sub(start).Microseconds(), Metrics: project(v.Row.Fields)}
+		if v.At.IsZero() || v.At.Before(start) || v.At.After(finished) {
+			stop("acquisition_time_unqualified")
+			return nil
+		}
+		return &Sample{StartedAt: start.UTC(), AcquiredAt: v.At.UTC(), EndedAt: finished.UTC(), ElapsedUS: finished.Sub(start).Microseconds(), Metrics: project(v.Row.Fields)}
 	}
 	if progress != nil {
 		progress(0)

@@ -570,7 +570,7 @@ func (r *ClientRow) ObserveAssociation(values map[string]string, at time.Time) b
 }
 
 // diagnosticClientAddress is a local-only address binding, never an exported
- // target or a substitute for re-identification on every active sample.
+// target or a substitute for re-identification on every active sample.
 func diagnosticClientAddress(n meshNode, owners map[string]int) netip.Addr {
 	addresses := map[string]bool{}
 	for _, a := range n.Addresses {

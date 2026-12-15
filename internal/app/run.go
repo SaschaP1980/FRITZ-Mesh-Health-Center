@@ -242,6 +242,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	if cfg.MeshOnly {
 		r.Report.RunKind = "mesh_telemetry"
 	}
+	if cfg.ClientTest {
+		r.Report.RunKind = "client_ad01"
+	}
 	if cfg.AuthOnly {
 		r.Report.RunKind = "authentication_test"
 	}

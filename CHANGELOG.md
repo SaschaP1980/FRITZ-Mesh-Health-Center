@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP6 – aktiver AD01-Endgerätetest
+
+- Separater begrenzter Testkern, eindeutige private Zielbindung aus frischen Master-Snapshots, native Windows-Echo-Klassifikation, UI mit Fortschritt, Abbruch, getrennten PHY-Richtungen und anonymisiertem Export. Keine passive History-/Health- oder Recovery-Änderung. Native Abnahme offen.
+
 ## FMHC-17 CP6 – Vorbereitung der AD01-Zeitqualifikation
 
 - Additive lokale monotone Zeitdiagnostik für bestehende manuelle Endgeräte-Snapshots und ausgewählte TR-064-Abfragen. Keine zusätzlichen Geräteoperationen oder Änderung bestehender Sicherheitsgrenzen; tatsächliche Schnittstellenlatenz und Messfrische vor Umsetzung der aktiven zehn Messpaare noch zu qualifizieren.

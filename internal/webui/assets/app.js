@@ -7,6 +7,7 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false;
 let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
+let ad01ID='',ad01Result=null,ad01Pending=false,ad01CancelPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
  const busyUI=busy||startPending||monitorPending||stopped||!token;
@@ -611,6 +612,7 @@ function clientExportProjection(snap,row){
 }
 function clientClear(){
  clientSnapshot=null;clientChoice=null;clientRevision='';$('client-select').replaceChildren();$('client-detail').replaceChildren();$('client-status').textContent='Noch kein Endgeräteabruf.';
+ if(!ad01Pending)ad01Clear();
 }
 function clientToggle(){
  const ready=typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
@@ -618,6 +620,7 @@ function clientToggle(){
  const locked=running||busy||startPending||monitorPending||monitorActive()||clientPending||stopped||!token||!ready;
  $('client-refresh').disabled=locked;$('client-clear').disabled=clientPending||!clientSnapshot;$('client-export').disabled=locked||!clientSnapshot;
  $('client-select').disabled=locked||!clientSnapshot?.rows?.length;$('client-read').disabled=locked||!clientReadReady(clientSelected());
+ ad01Toggle(locked);
 }
 const clientFieldLabels={cur_data_rate_tx:'Aktuelle PHY-Rate',cur_data_rate_rx:'Aktuelle PHY-Rate',max_data_rate_tx:'Maximale PHY-Rate',max_data_rate_rx:'Maximale PHY-Rate',tx_rcpi:'Empfangssignal',rx_rcpi:'Empfangssignal',tx_rsni:'Signal-Rausch-Abstand',rx_rsni:'Signal-Rausch-Abstand',channel:'Funkkanal',radio_width:'Radio-Kanalbreite (AP)',peer_channel_width:'Peer-Kanalbreite',peer_speed_raw:'TR-064 Speed (Rohwert)',peer_signal_strength_raw:'TR-064 SignalStrength (Rohwert)',supported_streams_tx:'Unterstützte Sendedatenströme',supported_streams_rx:'Unterstützte Empfangsdatenströme',interface_phy_modes:'WLAN-Modi der Schnittstelle',interface_security:'Verschlüsselung der Schnittstelle',client_interface_width:'Kanalbreite der Endgeräte-Schnittstelle',negotiated_standard:'Ausgehandelter WLAN-Standard',active_streams_tx:'Aktive Sendedatenströme',active_streams_rx:'Aktive Empfangsdatenströme','11k_friendly':'802.11k – Schnittstelleneigenschaft','11v_friendly':'802.11v – Schnittstelleneigenschaft',rrm_compliant:'RRM – Schnittstelleneigenschaft',stbc:'STBC',ldpc:'LDPC',pmf:'PMF',mu_mimo:'MU-MIMO',wds:'WDS',dualband:'Dualbandfähigkeit',wmm:'WMM',peer_encryption:'Peer-Verschlüsselung',peer_traffic_bytes:'Verkehrsbytes',peer_traffic_packets:'Verkehrspakete',retransmissions:'Wiederholungen',transmission_errors:'Übertragungsfehler'};
 const clientDirections={ap_to_client:'AP → Endgerät',client_to_ap:'Endgerät → AP',ap_interface:'AP-Schnittstelle',client_interface:'Endgerät-Schnittstelle',client_tx:'Endgerät TX',client_rx:'Endgerät RX'};
@@ -673,6 +676,7 @@ function clientDetail(){
  const manage=node('button','Mesh-Management · Gerätetests und Zertifikate','secondary');manage.type='button';manage.onclick=()=>meshNav('inventory');root.append(manage);
  root.append(node('h3',clientLabel(r)),node('p',clientAP(r)+' · '+r.medium+(r.medium==='WLAN'?' · '+(r.band==='unknown'?'Band unklar':r.band.replace('.',',')):'')+' · '+(clientStates[r.state]||r.state),'muted'));
  root.append(node('p','TR-064: '+clientRouteText(r.readiness)+(clientReadReady(r)?' · tatsächlicher Abruf noch nicht garantiert.':''),'muted'));
+ root.append(node('p',ad01Ready(r)?'Endgerätetest: private Zielbindung vorqualifiziert; erneute Prüfung im Test.':'Endgerätetest blockiert: WLAN-Zuordnung oder eindeutige private IPv4-Adresse nicht qualifiziert.','muted'));
  if(Array.isArray(r.association_checks)&&r.association_checks.length){
   const d=node('details'),body=node('div',undefined,'body');d.append(node('summary','Einzelprüfungen der WLAN-Assoziation'));
   if(r.association_checks.some(c=>c.state==='blocked'))d.open=true;
@@ -738,6 +742,101 @@ $('client-export').onclick=()=>{
  const blob=new Blob([JSON.stringify(v,null,2)],{type:'application/json'});
  if(blob.size>8*1024*1024){$('client-status').textContent='Exportgrenze erreicht; keine unvollständige Datei erzeugt.';return}
  const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='fmhc-client-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+
+function ad01Ready(r){return r?.query_ready===true&&r.test_ready===true&&r.medium==='WLAN'}
+function ad01Toggle(locked){
+ $('ad01-start').disabled=locked||!ad01Ready(clientSelected());
+ $('ad01-cancel').disabled=!ad01Pending||!ad01ID||ad01CancelPending||stopped;
+ $('ad01-export').disabled=locked||!ad01Result;
+}
+function ad01Clear(){
+ ad01ID='';ad01Result=null;$('ad01-result').replaceChildren();$('ad01-status').textContent='Noch kein Test.';$('ad01-progress').value=0;
+}
+const ad01Outcomes={echo_reply:'Gültige Echo-Antwort',timeout:'Timeout',icmp_error:'ICMP-Fehler',technical_error:'Technischer Fehler',unavailable:'Nicht verfügbar',cancelled:'Abgebrochen'};
+function ad01Number(x){return typeof x==='number'&&Number.isFinite(x)}
+function ad01Median(xs){if(!xs.length)return null;const a=[...xs].sort((a,b)=>a-b),i=Math.floor(a.length/2);return a.length%2?a[i]:(a[i-1]+a[i])/2}
+function ad01Stats(pairs,key){
+ const valid=pairs.filter(p=>ad01Number(p.before?.metrics?.[key])&&ad01Number(p.after?.metrics?.[key]));
+ const b=valid.map(p=>p.before.metrics[key]),a=valid.map(p=>p.after.metrics[key]),d=a.map((v,i)=>v-b[i]);
+ return {count:valid.length,before:ad01Median(b),after:ad01Median(a),delta:ad01Median(d),min:b.length?Math.min(...b,...a):null,max:b.length?Math.max(...b,...a):null}
+}
+function ad01PHY(v){return ad01Number(v)?(v/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s':'—'}
+function ad01Metric(v){return ad01Number(v)?String(v):'—'}
+function ad01Chart(pairs,key,label){
+ const root=node('div');root.append(node('h4',label));
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 640 160');svg.setAttribute('width','100%');svg.setAttribute('role','img');svg.setAttribute('aria-label',label+' · Vorher/Nachher in Mbit/s');
+ const el=(tag,attrs,text)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(text!=null)n.textContent=text;svg.append(n);return n};
+ const vals=pairs.flatMap(p=>[p.before?.metrics?.[key],p.after?.metrics?.[key]]).filter(ad01Number);
+ if(!vals.length){root.append(node('p','Keine qualifizierten PHY-Werte.','muted'));return root}
+ const max=Math.max(1000,...vals),x=i=>52+i*60,y=v=>132-v/max*108;
+ el('line',{x1:42,y1:132,x2:610,y2:132,stroke:'currentColor','stroke-opacity':0.35});
+ el('text',{x:4,y:18,fill:'currentColor','font-size':11},(max/1000).toLocaleString('de-DE')+' Mbit/s');
+ el('text',{x:12,y:132,fill:'currentColor','font-size':10},'0');
+ for(let i=0;i<10;i++)el('text',{x:x(i),y:151,fill:'currentColor','font-size':10,'text-anchor':'middle'},i+1);
+ for(const [phase,color] of [['before','#3979c5'],['after','#16a085']]){
+  let last=null;
+  for(let i=0;i<10;i++){const p=pairs.find(p=>p.sequence===i+1),v=p?.[phase]?.metrics?.[key];if(!ad01Number(v)){last=null;continue}const point=[x(i),y(v)];if(last)el('line',{x1:last[0],y1:last[1],x2:point[0],y2:point[1],stroke:color,'stroke-width':2});el('circle',{cx:point[0],cy:point[1],r:3,fill:color});last=point}
+ }
+ root.append(svg,node('p','Blau: vorher · Grün: nachher. Fehlende Werte bilden Lücken.','muted'));return root
+}
+function ad01Render(r){
+ ad01Result=r;const root=$('ad01-result');root.replaceChildren();
+ const pairs=Array.isArray(r.pairs)?r.pairs:[],echoes=pairs.filter(p=>p.echo),valid=echoes.filter(p=>p.echo.outcome==='echo_reply'&&ad01Number(p.echo.rtt_ms)),eligible=echoes.filter(p=>['echo_reply','timeout','icmp_error'].includes(p.echo.outcome)),timeouts=echoes.filter(p=>p.echo.outcome==='timeout').length,icmp=echoes.filter(p=>p.echo.outcome==='icmp_error').length;
+ const initial=eligible.findIndex(p=>p.echo.outcome==='echo_reply'),first=valid[0],firstStart=echoes[0]?.echo_started_at,delay=first&&firstStart?Date.parse(first.echo_ended_at)-Date.parse(firstStart):null,rt=valid.map(p=>p.echo.rtt_ms);
+ root.append(node('p','Testlauf '+r.run_id+' · Endgerät '+(r.scope?.id||'').slice(-6)+' · '+(r.scope?.band||'')+' · '+r.completed_pairs+'/10 Paare · '+r.mesh_reads+' Mesh-Abrufe · '+r.echo_calls+' Echo-Aufrufe.'));
+ root.append(table(['ICMP-Evidenz','Wert'],[['Gültige Antworten / qualifizierte Echo-Versuche',valid.length+'/'+eligible.length],['Antwortquote',eligible.length?(100*valid.length/eligible.length).toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'—'],['Timeouts',timeouts],['ICMP-Fehler',icmp],['Andere / technische Aufrufe',echoes.length-eligible.length],['Initiale erfolglose qualifizierte Versuche',initial<0?eligible.length:initial],['Zeit bis erste gültige Antwort',ad01Number(delay)&&delay>=0?delay+' ms':'—'],['RTT Median / Min / Max',rt.length?ad01Median(rt)+' / '+Math.min(...rt)+' / '+Math.max(...rt)+' ms':'—']]));
+ for(const [key,label] of [['ap_to_client_kbit_s','AP → Endgerät'],['client_to_ap_kbit_s','Endgerät → AP']]){
+  const s=ad01Stats(pairs,key),verdict=r.state==='complete'&&s.count===10?(s.delta>0?'PHY-Anstieg beobachtet':'kein Anstieg beobachtet'):'nicht eindeutig bewertbar';
+  root.append(ad01Chart(pairs,key,label),node('p',verdict+' · '+s.count+'/10 vergleichbare Paare · Median vorher '+ad01PHY(s.before)+' / nachher '+ad01PHY(s.after)+' · Median gepaarter Differenz '+ad01PHY(s.delta)+' · Spanne '+ad01PHY(s.min)+' – '+ad01PHY(s.max)));
+ }
+ root.append(node('p','Nur zeitlich aufeinanderfolgende Abrufe; Hersteller-Messzeit und Frische unbekannt. Keine Kausalität, kein Durchsatz- oder Health-Nachweis.','muted'));
+ const detail=node('details'),body=node('div',undefined,'body');detail.append(node('summary','Rohwerte pro Runde und passive Messungen'));
+ const row=(phase,s,p)=>[phase,s?.acquired_at||'—',ad01PHY(s?.metrics?.ap_to_client_kbit_s),ad01PHY(s?.metrics?.client_to_ap_kbit_s),ad01Metric(s?.metrics?.ap_to_client_rcpi_dbm)+' / '+ad01Metric(s?.metrics?.client_to_ap_rcpi_dbm),ad01Metric(s?.metrics?.ap_to_client_rsni_db)+' / '+ad01Metric(s?.metrics?.client_to_ap_rsni_db),p?.echo?(ad01Outcomes[p.echo.outcome]||p.echo.outcome)+(p.echo.rtt_ms!=null?' · '+p.echo.rtt_ms+' ms':''):'—'];
+ body.append(table(['Phase','Abruf (UTC)','AP → Client','Client → AP','RCPI dBm (beide Richtungen)','RSNI dB (beide Richtungen)','Echo'],[...(r.pre||[]).map((s,i)=>row('Vorlauf '+(i+1),s)),...pairs.flatMap(p=>[row(p.sequence+' vorher',p.before,p),row(p.sequence+' nachher',p.after)]),...(r.post||[]).map((s,i)=>row('Nachlauf '+(i+1),s))]));detail.append(body);root.append(detail);
+}
+async function ad01Start(){
+ if($('ad01-start').disabled||ad01Pending||clientPending||running||busy||monitorActive()||stopped||!token)return;
+ const r=clientSelected();if(!ad01Ready(r)||!clientSnapshot||clientRevision!==meshView.revision)return;
+ if(!confirm('Endgerätetest für '+clientLabel(r)+' im eigenen Netz starten? Maximal 10 kleine ICMP-Echos und 24 lesende Mesh-Abrufe; bis zu 120 Sekunden. Keine Geräteänderung.'))return;
+ const selection={id:r.id,master_id:clientSnapshot.master_id,ap_id:r.ap_id,band:r.band,association_id:r.association_id},rev=meshView.revision,at=++epoch;
+ ad01Clear();ad01Pending=true;clientPending=true;setBusy(true);$('ad01-status').textContent='Test wird vorbereitet …';
+ try{
+  let v=await(await request('/api/clients/test','POST',{confirmed:true,revision:rev,selection})).json();
+  if(!/^[a-f0-9]{32}$/.test(v.id||''))throw Error('Keine gültige Testlauf-ID.');
+  ad01ID=v.id;ad01Toggle(true);
+  const until=Date.now()+125000;
+  while(v.state==='running'||v.state==='cancelling'){
+   if(stopped||at!==epoch)return;
+   $('ad01-progress').value=v.completed||0;$('ad01-status').textContent=(v.state==='cancelling'?'Abbruch angefordert':'Test läuft')+' · '+(v.completed||0)+'/10 Paare';
+   if(Date.now()>until)throw Error('Statuszeitlimit erreicht.');
+   await new Promise(resolve=>setTimeout(resolve,500));
+   v=await(await request('/api/clients/test-status','GET',undefined,ad01ID)).json();
+   if(v.id!==ad01ID)throw Error('Testlauf-ID geändert.');
+  }
+  if(stopped||at!==epoch)return;
+  if(v.profile_revision!==rev){await meshLoad();if(stopped||at!==epoch||meshView.revision!==v.profile_revision)throw Error('Profilrevision nicht bestätigt.');}
+  else if(meshView.revision!==rev)throw Error('Profilrevision geändert.');
+  if(!v.result||!Array.isArray(v.result.pairs)||v.result.pairs.length>10||v.result.scope?.id!==selection.id||v.result.scope?.association_id!==selection.association_id||v.result.scope?.master_id!==selection.master_id||v.result.scope?.ap_id!==selection.ap_id||v.result.scope?.band!==selection.band)throw Error('Kein qualifiziertes Testresultat.');
+  $('ad01-progress').value=v.result.completed_pairs||0;
+  $('ad01-status').textContent=({complete:'Abgeschlossen',cancelled:'Abgebrochen',partial:'Teilresultat',blocked:'Blockiert'})[v.result.state]||'Nicht verfügbar';
+  if(v.result.reason)$('ad01-status').textContent+=' · '+v.result.reason;
+  ad01Render(v.result);
+ }catch(e){if(!stopped&&at===epoch){$('ad01-status').textContent='Teststatus nicht verfügbar: '+e.message+' Der Server begrenzt den Testlauf unabhängig.';if(ad01ID)try{await request('/api/clients/test-cancel','POST',undefined,ad01ID)}catch{}}}
+ finally{ad01Pending=false;ad01CancelPending=false;clientPending=false;setBusy(false)}
+}
+$('ad01-start').onclick=ad01Start;
+$('ad01-cancel').onclick=async()=>{
+ if(!ad01Pending||!ad01ID||ad01CancelPending||stopped)return;
+ const id=ad01ID;ad01CancelPending=true;ad01Toggle(true);
+ try{await request('/api/clients/test-cancel','POST',undefined,id);if(ad01Pending&&ad01ID===id)$('ad01-status').textContent='Abbruch angefordert …'}
+ catch(e){if(ad01Pending&&ad01ID===id){$('ad01-status').textContent='Abbruch nicht bestätigt: '+e.message;ad01CancelPending=false;ad01Toggle(true)}}
+};
+$('ad01-export').onclick=()=>{
+ if(!ad01Result||$('ad01-export').disabled)return;
+ const blob=new Blob([JSON.stringify(ad01Result,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=node('a');
+ a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
 async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||!token)return;polling=true;const at=epoch;

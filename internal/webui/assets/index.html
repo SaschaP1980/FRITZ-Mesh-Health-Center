@@ -31,14 +31,15 @@
 <div class="mesh2-legend"><span class="mesh2-tag" data-state="unknown">Health: nicht qualifiziert</span><span class="mesh2-band-key">Sollvergleich separat: </span><span class="mesh2-tag" data-state="ok">Im Soll</span><span class="mesh2-tag" data-state="watch">Sollabweichung</span><span class="mesh2-tag" data-state="unknown">Nicht bewertbar</span><span class="mesh2-band-key">Bänder je Gerätepaar im Drill-down · Σ = gerichtete Bruttoraten</span></div>
 <div id="mesh2-link-list" class="mesh2-link-list"></div><div id="mesh2-issues" class="mesh2-issues"></div><section id="mesh2-detail" class="mesh2-detail" aria-label="Geräte- und Verbindungsdetails"></section>
 </section>
-<details id="client-telemetry-panel"><summary>Endgeräte · lesende WLAN-Telemetrie</summary><div class="body">
-<p class="muted">Manueller Abruf des gespeicherten Mesh Masters. Keine permanente Endgeräteüberwachung, keine Pings und keine Geräteänderungen. Nur bei gestopptem Monitoring. Abrufzeit ist nicht zwingend Funkmesszeit.</p>
+<details id="client-telemetry-panel"><summary>Endgeräte · WLAN-Telemetrie und Endgerätetest</summary><div class="body">
+<p class="muted">Manueller Abruf des gespeicherten Mesh Masters. Keine permanente Endgeräteüberwachung oder Geräteänderungen. Pings ausschließlich im separat bestätigten Endgerätetest. Nur bei gestopptem Monitoring. Abrufzeit ist nicht zwingend Funkmesszeit.</p>
 <div class="actions"><button id="client-refresh" type="button" class="secondary" disabled>Endgeräte erkennen</button><button id="client-clear" type="button" class="secondary" disabled>Ansicht leeren</button><button id="client-export" type="button" class="secondary" disabled>Anonymisierte Evidenz exportieren</button></div>
 <p id="client-status" role="status">Noch kein Endgeräteabruf.</p>
 <label class="managed-field">Endgerät / Verbindung auswählen<select id="client-select" disabled></select></label>
 <div class="actions"><button id="client-read" type="button" class="secondary" disabled>Ausgewähltes Gerät: TR-064-Details abrufen</button></div>
 <p class="muted">Die TR-064-Vorprüfung zeigt den konkreten Blockierungsgrund oder einen zulässigen gespeicherten AP-Pfad. Vor jedem Zusatzabruf werden Identität, Zuordnung und Vertrauen erneut geprüft. Bei fehlender Bindung bitte die vollständige Geräteerkennung bzw. gespeicherte Mesh-Einrichtung prüfen. Abfrage erfolgt am AP, nicht am Endgerät. Radio- und Peer-Breite sowie unterstützte und aktive Streams bleiben getrennt.</p>
-<div id="client-detail"></div></div></details>
+<div id="client-detail"></div>
+<section aria-label="Endgerätetest"><h3>Endgerätetest (AD01)</h3><p class="muted">Nur das ausgewählte eigene, eindeutig zugeordnete WLAN-Endgerät. Zwei Vorlaufmessungen, zehn PHY/Ping-Paare, zwei Nachlaufmessungen. Maximal 120 Sekunden; kein Durchsatz- oder Defektnachweis.</p><div class="actions"><button id="ad01-start" type="button" class="secondary" disabled>Endgerätetest starten</button><button id="ad01-cancel" type="button" class="secondary" disabled>Test abbrechen</button><button id="ad01-export" type="button" class="secondary" disabled>Testergebnis exportieren</button></div><p id="ad01-status" role="status">Noch kein Test.</p><progress id="ad01-progress" max="10" value="0" aria-label="Abgeschlossene Messpaare"></progress><div id="ad01-result"></div></section></div></details>
 <details id="dashboard2-expert"><summary>Expertenansicht · bisherige M06-Auswertung (nicht Ampelgrund), Historie &amp; Exporte</summary><div class="body">
 <section class="dash-section" aria-labelledby="health-heading">
 <div class="eyebrow">01 · Beobachtete Lage</div><h3 id="health-heading">Health-Übersicht</h3>

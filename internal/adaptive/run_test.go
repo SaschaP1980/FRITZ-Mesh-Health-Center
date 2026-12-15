@@ -35,6 +35,7 @@ func TestAD01SequenceAndPrivacy(t *testing.T) {
 		if d, ok := ctx.Deadline(); !ok || time.Until(d) > ReadBudget {
 			t.Fatal("missing read budget")
 		}
+		obs.At = time.Now()
 		return obs, nil
 	}, func(ctx context.Context, target netip.Addr) probe.AD01Result {
 		echoes++
@@ -93,6 +94,7 @@ func TestAD01FailClosedAndPartial(t *testing.T) {
 				if name == "read_error" {
 					return Observation{}, errors.New("PRIVATE_ERROR")
 				}
+				v.At = time.Now()
 				return v, nil
 			}, func(context.Context, netip.Addr) probe.AD01Result {
 				echoes++

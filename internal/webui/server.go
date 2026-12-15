@@ -60,6 +60,7 @@ type Server struct {
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
+	ad01               clientAD01View
 	observeCertificate certificateObserver
 
 	previousTelemetry         *telemetry.Snapshot
@@ -185,6 +186,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.dashboardRequest(w)
 	case "POST /api/clients/snapshot":
 		s.clientRequest(w, r)
+	case "POST /api/clients/test":
+		s.startAD01(w, r)
+	case "GET /api/clients/test-status", "POST /api/clients/test-cancel":
+		s.ad01Request(w, r)
 	case "POST /api/manual-targets/edit":
 		s.manualRequest(w, r)
 	case "POST /api/aliases/edit":
