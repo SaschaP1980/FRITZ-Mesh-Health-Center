@@ -494,6 +494,13 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   dashboard2.setTargets({state:'ready',revision:'fixture3',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
   const peer={id:'width',metric:'peer_channel_width',scope:'peer',scope_id:linkID,device_id:deviceA,peer_id:deviceB,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80',observed_at:greenFixture.acquired_at};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer]},{run_kind:'mesh_telemetry',run_id:dashID});
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='unknown'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','UX-14 omitted query side cannot produce green');
+  const peerReverse={...peer,id:'width2',device_id:deviceB,peer_id:deviceA};
+  dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID});
+  $('mesh2-graph').querySelectorAll('g').find(n=>n.class==='mesh2-pair').onclick();
+  check(adText($('mesh2-detail')).includes('3 von 4 Anforderungen erfüllt'),'UX-14 exact configured coverage');
+  check($('mesh2-detail').querySelectorAll('span,small').some(n=>String(n.title).includes('Peer-MAC-Adresse nicht eindeutig')),'UX-13 specific missing evidence tooltip');
+  dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,peerReverse]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','manual references fulfilled without claiming health');
   check(dashboard2.evidence().device_evaluations.every(x=>x.state==='unknown'&&x.observation_state==='ok'),'master and repeater aggregate observations separately');
   check($('mesh2-link-list').querySelectorAll('button').length===1,'compact link overview stays navigable');
@@ -502,6 +509,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const widthMismatch={...peer,value:'40'};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[widthMismatch]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].state==='unknown','verified width deviation is an observation, not a qualified health verdict');
+  check(adText($('mesh2-detail')).includes('Ist 40 MHz / Soll 80 MHz'),'UX-12 concrete width deviation visible in band graphic');
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='band|'+linkID).onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
   renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');

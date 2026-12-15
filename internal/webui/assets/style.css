@@ -67,3 +67,5 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 
 /* UX-11: fit dimensions are controlled by the map, never forced to 100%. */
 .mesh2-svg{min-width:0;margin-inline:auto}#mesh2-refresh-status:empty{display:none}
+
+.mesh2-band-coverage,.mesh2-band-finding{display:block;font-size:11px;overflow-wrap:anywhere;line-height:1.35}.mesh2-band-finding{padding:3px 5px;border-radius:4px;background:var(--mesh-bg);color:var(--mesh-color)}.mesh2-check-reason{display:block;max-width:230px;font-size:11px;color:var(--muted);margin-top:3px}

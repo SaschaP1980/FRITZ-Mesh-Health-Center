@@ -124,3 +124,5 @@
 
 ### FMHC-17 / CP7.2 UX stabilization (development)
 - UX-10 keeps the last completed, same-session, freshness-bounded observation during collection; next projection and supporting evidence published together, no transient clearing while fetching; failures and session changes remain fail-closed. UX-11 automatic map fit, 5-percentage-point manual zoom, reset to Auto; resize and topology changes recompute fit, manual zoom retained. No device I/O, history or Health policy changes. Qualification pending.
+
+- UX-12–14: band graphics show concrete configured deviations and per-side missing evidence, coverage counts and qualified reason explanations. Both expected peer query sides counted independently even if a row is absent. No Health verdict derived from manual targets.

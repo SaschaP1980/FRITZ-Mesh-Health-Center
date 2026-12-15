@@ -107,7 +107,7 @@ function createDashboard2(ui){
  function rateFor(l,a,b){
   const ms=metricRows('link',l.id).filter(m=>m.kind==='legacy'&&m.group==='link_rate'&&m.unit==='kbit/s'&&m.from_device_id===a&&m.to_device_id===b);
   const m=ms.length===1?ms[0]:null,v=m?.valid?frame()?.values?.[m.id]:null;
-  return {key:m?.key||'',id:m?.id||'',kbps:finite(v)&&v>=0?v:null}
+  return {key:m?.key||'',id:m?.id||'',kbps:finite(v)&&v>=0?v:null,missingReason:ms.length>1?'Mehrere Messreihen für dieselbe Richtung.':'Keine gültige aktuelle PHY-Messung für diese Richtung.'}
  }
  // No sum of opposite directions, duplicate bands, shared interfaces,
  // incomplete snapshots, unknown orientations or unqualified link identities.
@@ -147,18 +147,55 @@ function createDashboard2(ui){
  function qualified(l,edit=false){
   return identity?.master_id===p?.master_id&&identity?.snapshot_run_id===p?.snapshot_run_id&&[p.master_id,...endpoints(l)].every(id=>arr(identity.rows).some(r=>r.id===id&&r.present&&r.qualified&&(!edit||r.can_edit)));
  }
+ function peerReason(m){
+  const messages={
+   peer_mac_ambiguous:'Peer-MAC-Adresse nicht eindeutig; Abfrage nicht ausgeführt.',
+   local_mac_ambiguous:'Lokale WLAN-Schnittstelle nicht eindeutig.',
+   source_value_unavailable:m.state==='not_tested'?'Peer-Abfrage nicht ausgeführt; genauer Zuordnungsgrund noch nicht verfügbar.':'Kein verwendbarer Quellwert.',
+   no_verified_eligible_service_match:'Kein eindeutig passender, qualifizierter WLAN-Service.',
+   service_channel_missing_or_mismatch:'WLAN-Service meldet keinen passenden Kanal.',
+   ambiguous_service_match:'Mehrere passende WLAN-Services; Abfrage nicht ausgeführt.',
+   peer_reads_disabled:'Zusätzliche Peer-Abfragen deaktiviert.',
+   peer_reads_blocked:'Peer-Abfragen wegen einer Sicherheits-/Zugriffsgrenze ausgesetzt.',
+   peer_query_budget_exhausted:'Abfragebudget erschöpft.',
+   association_not_authenticated:'WLAN-Assoziation nicht als authentifiziert bestätigt.',
+   zero_missing_or_invalid:'Quelle liefert keinen gültigen Kanalbreitenwert.',
+   endpoint_channel_context_disagrees:'Funkkanal-Kontexte der Endpunkte widersprechen sich.',
+   transport_timeout:'Abfragezeit überschritten.'
+  };
+  return messages[m.reason]||(m.state==='not_tested'?'Nicht geprüft; kein näher qualifizierter Grund.':'Keine verifizierte Peer-Kanalbreite.')
+ }
+ function checkExplanation(ev,x){
+  if(x.expected==null)return 'Keine manuelle Sollvorgabe für diese Kennzahl.';
+  if(!ev.eligible)return ev.why;
+  if(x.conflict)return 'Widersprüchliche Peer-Kanalbreiten; keine eindeutige Bewertung.';
+  if(x.status==='unknown')return x.reason||'Kein gültiger Messnachweis.';
+  if(x.status==='watch')return x.unit==='Mbit/s'?'Konfigurierte Mindest-PHY-Linkrate unterschritten; Verbindungsaktivität unbekannt, keine Störungsdiagnose.':'Konfigurierte Peer-Kanalbreite weicht ab.';
+  return 'Konfigurierte Vorgabe im letzten qualifizierten Abruf erfüllt.'
+ }
+ function coverageLine(ev){
+  const expected=ev.checks.filter(x=>x.expected!=null);
+  if(!expected.length)return 'Keine manuellen Sollvorgaben.';
+  const ok=ev.eligible?expected.filter(x=>x.status==='ok').length:0,watch=ev.eligible?expected.filter(x=>x.status==='watch').length:0;
+  return ok+' von '+expected.length+' Anforderungen erfüllt · '+watch+' Sollabweichung(en) · '+(expected.length-ok-watch)+' nicht prüfbar'+(ev.checks.length>expected.length?' · '+(ev.checks.length-expected.length)+' ohne Vorgabe':'')
+ }
+ function describeCheck(x){return x.title+': Ist '+(x.actual==null?'unbekannt':x.actual+' '+x.unit)+' / Soll '+(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit}
  function assess(l){
   const t=configured(l),band=bandOf(l),rows=metricRows('link',l.id),checks=[];
-  const put=(key,title,actual,expected,unit,match)=>checks.push({key,title,actual,expected,unit,status:actual==null||expected==null?'unknown':match?'ok':'watch'});
+  const put=(key,title,actual,expected,unit,match,reason='')=>checks.push({key,title,actual,expected,unit,reason,status:actual==null||expected==null?'unknown':match?'ok':'watch'});
   const peers=orderedPeers(l);
   for(const [a,b] of [[peers[0],peers[1]],[peers[1],peers[0]]]){
    const r=rateFor(l,a,b),v=r.kbps===null?null:r.kbps/1000;
-   put(r.key,dname(a)+' → '+dname(b),v,t?.min_rate_mbps??null,'Mbit/s',v>=t?.min_rate_mbps);
+   put(r.key,dname(a)+' → '+dname(b),v,t?.min_rate_mbps??null,'Mbit/s',v>=t?.min_rate_mbps,v==null?r.missingReason:'');
   }
   const widths=rows.filter(m=>m.kind==='collector'&&m.group==='peer_channel_width'&&m.unit==='MHz'&&m.band===band&&m.direction==='query_side'&&m.source==='tr064/GetSpecificAssociatedDeviceInfo');
-  if(!widths.length)put('','Peer-Kanalbreite',null,t?.peer_width_mhz??null,'MHz',false);
-  for(const m of widths){const v=m.state==='verified_read'&&['20','40','80','160','320'].includes(m.value)?Number(m.value):null;
-   put(m.key,'Peer-Kanalbreite · '+dname(m.device_id)+' / '+dname(m.peer_id),v,t?.peer_width_mhz??null,'MHz',v===t?.peer_width_mhz)}
+  // Coverage is per query side, even if a collector row is absent.
+  for(const [a,b] of [[peers[0],peers[1]],[peers[1],peers[0]]]){
+   const ms=widths.filter(m=>m.device_id===a&&m.peer_id===b),m=ms.length===1?ms[0]:null;
+   const v=m?.state==='verified_read'&&['20','40','80','160','320'].includes(m.value)?Number(m.value):null;
+   const reason=ms.length>1?'Mehrere Peer-Messwerte für dieselbe Abfrageseite.':m?peerReason(m):context?.monitor?.peer_reads_enabled===false?'Zusätzliche Peer-Abfragen deaktiviert.':'Kein passender Peer-Nachweis für diese Abfrageseite im Abruf.';
+   put(m?.key||'','Peer-Kanalbreite · '+dname(a)+' / '+dname(b),v,t?.peer_width_mhz??null,'MHz',v===t?.peer_width_mhz,v==null?reason:'')
+  }
   const widthEvidence=checks.filter(x=>x.unit==='MHz'&&x.actual!=null).map(x=>x.actual);
   if(new Set(widthEvidence).size>1)for(const x of checks.filter(x=>x.unit==='MHz')){x.status='unknown';x.conflict=true}
   const current=isCurrent(),eligible=current&&!!band&&qualified(l),missing=checks.some(x=>x.status==='unknown'),deviation=checks.some(x=>x.status==='watch');
@@ -261,7 +298,7 @@ function createDashboard2(ui){
  }
  function statusTable(headers,rows){
   const t=table(headers,rows.map(r=>r.map((v,i)=>i===r.length-1?v[1]:v))),cells=t.querySelectorAll('td');
-  rows.forEach((r,i)=>{const cell=cells[i*headers.length+headers.length-1];if(cell)cell.replaceChildren(pill(r[r.length-1]))});
+  rows.forEach((r,i)=>{const cell=cells[i*headers.length+headers.length-1],tag=r[r.length-1];if(cell){const b=pill(tag);if(tag[2]){b.setAttribute('title',tag[2]);b.setAttribute('aria-label',tag[1]+': '+tag[2]);b.setAttribute('tabindex','0');cell.setAttribute('title',tag[2]);if(tag[0]==='unknown')cell.replaceChildren(b,element('small',tag[2],'mesh2-check-reason'));else cell.replaceChildren(b)}else cell.replaceChildren(b)}});
   return t
  }
  function nodeName(x,y,name,width){
@@ -347,6 +384,8 @@ function createDashboard2(ui){
   for(const band of channels){
    const lane=element('div',undefined,'mesh2-connection-lane');lane.setAttribute('data-state',band.tag[0]);
    lane.append(element('strong',band.band),element('span','→ '+band.forward),element('span','← '+band.reverse),element('small',band.tag[1]));
+   if(band.coverage)lane.append(element('small',band.coverage,'mesh2-band-coverage'));
+   for(const issue of band.issues||[]){const n=element('small',issue.text,'mesh2-band-finding');n.setAttribute('title',issue.reason);n.setAttribute('data-state',issue.state);n.setAttribute('tabindex','0');lane.append(n)}
    for(const s of band.signals||[]){const info=element('small',s.label+': '+s.text,'fmhc-signal-value');info.append(fmhcSignal(s.value));lane.append(info)}
    if(band.action)lane.append(button('Banddetails',band.action,band.key));
    middle.append(lane);
@@ -368,19 +407,27 @@ function createDashboard2(ui){
   return Object.entries(clientDirection).map(([dir,label])=>{const fs=arr(e.observation.fields).filter(f=>['tx_rcpi','rx_rcpi'].includes(f.field)&&f.direction===dir),v=fs.length===1?fmhcSignalField(fs[0]):null;return {label,text:fmhcSignalLevel(v)?v+' dBm':'Unbekannt',value:v}})
  }
  function pairGraphic(root,q,ls=q.links){
-  const tag=aggregateObservations(ls);connectionGraphic(root,{...endpointCard(q.peers[0]),tag},{...endpointCard(q.peers[1]),tag},ls.map(l=>({band:instanceLabel(q,l),forward:rateText(l,q.peers[0],q.peers[1]),reverse:rateText(l,q.peers[1],q.peers[0]),tag:assess(l).observation,signals:l.medium==='WLAN'?linkSignals(l):[],action:()=>choose('link',l.id),key:'graphic-band|'+l.id})));
+  const tag=aggregateObservations(ls);connectionGraphic(root,{...endpointCard(q.peers[0]),tag},{...endpointCard(q.peers[1]),tag},ls.map(l=>{
+   const ev=assess(l),issues=ev.checks.filter(x=>x.expected!=null&&(!ev.eligible||x.status!=='ok')).map(x=>({text:describeCheck(x),reason:checkExplanation(ev,x),state:ev.eligible?x.status:'unknown'}));
+   return {band:instanceLabel(q,l),forward:rateText(l,q.peers[0],q.peers[1]),reverse:rateText(l,q.peers[1],q.peers[0]),tag:ev.observation,coverage:coverageLine(ev),issues,signals:l.medium==='WLAN'?linkSignals(l):[],action:()=>choose('link',l.id),key:'graphic-band|'+l.id}
+  }));
  }
  function compactChecks(root,ls){
-  const rows=ls.flatMap(l=>{const ev=assess(l);return ev.checks.map(x=>[bandLabel(l)+' · '+x.title,x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,x.actual==null?'Unbekannt':x.actual+' '+x.unit,ev.eligible?tags[x.status]:tags.unknown])});
+  const rows=ls.flatMap(l=>{const ev=assess(l);return ev.checks.map(x=>[bandLabel(l)+' · '+x.title,x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,x.actual==null?'Unbekannt':x.actual+' '+x.unit,[...(ev.eligible?tags[x.status]:tags.unknown),checkExplanation(ev,x)]])});
   if(rows.length)root.append(element('h4','Individuelle Sollvorgaben'),statusTable(['Kennzahl','Soll','Ist','Bewertung'],rows));
   const tag=aggregateObservations(ls);
-  root.append(pill(tag),element('p',ls.length?ls.map(l=>bandLabel(l)+': '+assess(l).why).join(' · '):'Keine belegte Verbindung.','mesh2-note'),element('p','Health nicht qualifiziert · Verbindungsaktivität unbekannt · Abruf '+dateText(p.acquired_at),'mesh2-note'));
+  root.append(pill(tag),element('p',ls.length?ls.map(l=>bandLabel(l)+' · '+coverageLine(assess(l))+' · '+assess(l).why).join(' · '):'Keine belegte Verbindung.','mesh2-note'),element('p','Health nicht qualifiziert · Verbindungsaktivität unbekannt · Abruf '+dateText(p.acquired_at),'mesh2-note'));
+ }
+ function clientFindings(e){
+  const configured=[{key:'band_match',title:'Frequenzband',expected:arr(e.profile.bands).join(' / '),actual:e.observation?clientBand(e):'Unbekannt'},{key:'ap_match',title:'Access Point',expected:e.profile.preferred_ap?dname(e.profile.preferred_ap):'',actual:e.ap?dname(e.ap):'Unbekannt'}].filter(x=>x.expected);
+  const items=configured.map(x=>({...x,tag:clientCheck(e,x.key)})),ok=items.filter(x=>x.tag[0]==='ok').length,notChecked=items.filter(x=>x.tag[0]==='unknown').length;
+  return {coverage:items.length?ok+' von '+items.length+' Anforderungen erfüllt · '+(items.length-ok-notChecked)+' Abweichung(en) · '+notChecked+' nicht prüfbar':'Keine individuellen Einschränkungen.',issues:items.filter(x=>x.tag[0]!=='ok').map(x=>({text:x.title+': Ist '+x.actual+' / Soll '+x.expected,reason:x.tag[1],state:x.tag[0]}))}
  }
  function clientDetail(root,e){
   root.append(button('Mesh',backMesh,'back-mesh'),element('h3',clientName(e)),pill(clientTag(e)));
   const o=e.observation,profile=e.profile;
   root.append(element('p',(clientPurpose[profile.purpose]||'Individuell')+' · '+(o?'Abruf '+dateText(e.row.acquired_at):'Kein passender Abruf'),'mesh2-note'));
-  if(e.ap)connectionGraphic(root,{...endpointCard(e.ap),tag:clientTag(e)},{name:clientName(e),model:'Endgerät',tag:clientTag(e)},[{band:clientBand(e),forward:clientRate(e,'ap_to_client')==='—'?'Unbekannt':clientRate(e,'ap_to_client')+' Mbit/s',reverse:clientRate(e,'client_to_ap')==='—'?'Unbekannt':clientRate(e,'client_to_ap')+' Mbit/s',tag:clientTag(e),signals:clientSignals(e)}]);
+  if(e.ap)connectionGraphic(root,{...endpointCard(e.ap),tag:clientTag(e)},{name:clientName(e),model:'Endgerät',tag:clientTag(e)},[{band:clientBand(e),forward:clientRate(e,'ap_to_client')==='—'?'Unbekannt':clientRate(e,'ap_to_client')+' Mbit/s',reverse:clientRate(e,'client_to_ap')==='—'?'Unbekannt':clientRate(e,'client_to_ap')+' Mbit/s',tag:clientTag(e),...clientFindings(e),signals:clientSignals(e)}]);
   else root.append(element('p','Keine belegte AP-Zuordnung – kein Offline-Nachweis.','mesh2-note'));
   root.append(element('h4','Individuelle Sollvorgaben'),statusTable(['Eigenschaft','Soll','Ist','Bewertung'],[['Frequenzband',arr(profile.bands).join(' / ')||'Keine Vorgabe',o?clientBand(e):'Unbekannt',clientCheck(e,'band_match')],['Access Point',profile.preferred_ap?dname(profile.preferred_ap):'Keine Vorgabe',e.ap?dname(e.ap):'Unbekannt',clientCheck(e,'ap_match')]]));
   root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
@@ -453,7 +500,7 @@ function createDashboard2(ui){
     const value=x.actual==null?'—':x.actual+' '+x.unit;
     metrics.append(element('span',x.title+': '+value+(x.conflict?' (widersprüchlich)':'')));
    }
-   metrics.append(element('span',coverageText[ev.coverage]));row.append(metrics);root.append(row)
+   metrics.append(element('span',coverageLine(ev)));row.append(metrics);root.append(row)
   }
  }
  function levelHeading(root,level){root.append(element('h4',level===null?'Topologiezuordnung unklar':'Ebene '+level+' · '+(level===1?'Direkt am Mesh Master':'Nachgelagerte Verbindungen'),'mesh2-level'))}
@@ -483,10 +530,10 @@ function createDashboard2(ui){
   root.append(element('p','Verbindungsaktivität unbekannt. Niedrige PHY-Raten können auch im Leerlauf auftreten. Sollabweichungen sind keine Health- oder Störungsdiagnose.','mesh2-note'));
  }
  function showChecks(root,l,onlyKey=''){
-  const ev=assess(l);root.append(element('h4','Soll/Ist – Beobachtung'),element('p',ev.why+' '+coverageText[ev.coverage]+'. Aktivität unbekannt; Health nicht abschließend bewertbar.','mesh2-note'));
+  const ev=assess(l);root.append(element('h4','Soll/Ist – Beobachtung'),element('p',ev.why+' '+coverageLine(ev)+'. Aktivität unbekannt; Health nicht abschließend bewertbar.','mesh2-note'));
   for(const x of ev.checks.filter(x=>!onlyKey||x.key===onlyKey)){
    const row=element('div',undefined,'mesh2-row'),actual=x.actual==null?'Nicht verfügbar':x.actual+' '+x.unit,expected=x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'mind. ':'')+x.expected+' '+x.unit;
-   row.append(pill(ev.eligible?tags[x.status]:tags.unknown),element('strong',x.title),element('p','Ist: '+actual+' · Soll: '+expected+(x.conflict?' · widersprüchliche Peer-Evidenz':'')+(x.unit==='Mbit/s'?' · Aktivität unbekannt, kein Healthalarm':''),'mesh2-note'));
+   row.append(pill(ev.eligible?tags[x.status]:tags.unknown),element('strong',x.title),element('p','Ist: '+actual+' · Soll: '+expected+' · '+checkExplanation(ev,x),'mesh2-note'));
    if(x.key)row.append(button('Messreihe öffnen',()=>{group=x.unit==='MHz'?'peer_channel_width':'link_rate';chooseMetric(x.key)},'check|'+x.key));root.append(row)
   }
  }
