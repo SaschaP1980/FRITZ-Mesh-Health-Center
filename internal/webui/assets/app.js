@@ -7,6 +7,7 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false;
 let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
+let watchData=null,watchPending=false,watchDraftKey='';
 let ad01ID='',ad01Result=null,ad01Pending=false,ad01CancelPending=false;
 const monitorActive=()=>monitorState?.active===true;
 function monitorToggle(){
@@ -622,6 +623,7 @@ function clientToggle(){
  $('client-refresh').disabled=locked;$('client-clear').disabled=clientPending||!clientSnapshot;$('client-export').disabled=locked||!clientSnapshot;
  $('client-select').disabled=locked||!clientSnapshot?.rows?.length;$('client-read').disabled=locked||!clientReadReady(clientSelected());
  ad01Toggle(locked);
+ watchToggle(locked);
 }
 const clientFieldLabels={cur_data_rate_tx:'Aktuelle PHY-Rate',cur_data_rate_rx:'Aktuelle PHY-Rate',max_data_rate_tx:'Maximale PHY-Rate',max_data_rate_rx:'Maximale PHY-Rate',tx_rcpi:'Empfangssignal',rx_rcpi:'Empfangssignal',tx_rsni:'Signal-Rausch-Abstand',rx_rsni:'Signal-Rausch-Abstand',channel:'Funkkanal',radio_width:'Radio-Kanalbreite (AP)',peer_channel_width:'Peer-Kanalbreite',peer_speed_raw:'TR-064 Speed (Rohwert)',peer_signal_strength_raw:'TR-064 SignalStrength (Rohwert)',supported_streams_tx:'Unterstützte Sendedatenströme',supported_streams_rx:'Unterstützte Empfangsdatenströme',interface_phy_modes:'WLAN-Modi der Schnittstelle',interface_security:'Verschlüsselung der Schnittstelle',client_interface_width:'Kanalbreite der Endgeräte-Schnittstelle',negotiated_standard:'Ausgehandelter WLAN-Standard',active_streams_tx:'Aktive Sendedatenströme',active_streams_rx:'Aktive Empfangsdatenströme','11k_friendly':'802.11k – Schnittstelleneigenschaft','11v_friendly':'802.11v – Schnittstelleneigenschaft',rrm_compliant:'RRM – Schnittstelleneigenschaft',stbc:'STBC',ldpc:'LDPC',pmf:'PMF',mu_mimo:'MU-MIMO',wds:'WDS',dualband:'Dualbandfähigkeit',wmm:'WMM',peer_encryption:'Peer-Verschlüsselung',peer_traffic_bytes:'Verkehrsbytes',peer_traffic_packets:'Verkehrspakete',retransmissions:'Wiederholungen',transmission_errors:'Übertragungsfehler'};
 const clientDirections={ap_to_client:'AP → Endgerät',client_to_ap:'Endgerät → AP',ap_interface:'AP-Schnittstelle',client_interface:'Endgerät-Schnittstelle',client_tx:'Endgerät TX',client_rx:'Endgerät RX'};
@@ -744,6 +746,78 @@ $('client-export').onclick=()=>{
  if(blob.size>8*1024*1024){$('client-status').textContent='Exportgrenze erreicht; keine unvollständige Datei erzeugt.';return}
  const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='fmhc-client-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+
+
+// CP7 is deliberately separate from manual discovery, AD01 and health.
+const watchBands=[['watch-band-24','2.4 GHz'],['watch-band-5','5 GHz'],['watch-band-6','6 GHz'],['watch-band-lan','LAN']];
+const watchPurpose={streaming:'Streaming',gaming:'Gaming',custom:'Individuell'};
+const watchMatch={not_configured:'Keine Vorgabe',unknown:'Unbekannt',match:'Entspricht Vorgabe',preference_deviation:'Präferenzabweichung',requirement_deviation:'Anforderungsabweichung'};
+const watchLocked=()=>running||busy||startPending||monitorPending||monitorActive()||clientPending||watchPending||stopped||!token;
+function watchSelectedProfile(){
+ const row=clientSelected();
+ return row&&clientSnapshot?(watchData?.rows||[]).find(x=>x.profile.master_id===clientSnapshot.master_id&&x.profile.client_id===row.id)?.profile:null;
+}
+function watchAPName(master,id){
+ if(!id)return '—';
+ const a=aliasData?.master_id===master&&aliasData.rows?.find(x=>x.id===id&&x.qualified&&!x.conflict&&x.present);
+ if(a?.name)return a.name+' · '+id.slice(-6);
+ const local=clientSnapshot?.master_id===master&&clientSnapshot.ap_names?.[id];
+ return (local?local+' · ':'AP · ')+id.slice(-6);
+}
+function watchToggle(locked=watchLocked()){
+ const r=clientSelected(),eligible=watchData?.state==='ready'&&r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1;
+ const profile=eligible?watchSelectedProfile():null;
+ const key=eligible?[watchData.revision,clientSnapshot.master_id,clientSnapshot.acquired_at,r.id].join('|'):'';
+ if(key!==watchDraftKey){
+  watchDraftKey=key;
+  $('watch-purpose').value=profile?.purpose||'custom';
+  $('watch-band-policy').value=profile?.band_policy||'preferred';
+  $('watch-ap-policy').value=profile?.ap_policy||'preferred';
+  for(const [id,band] of watchBands)$(id).checked=!!profile?.bands?.includes(band);
+  const aps=$('watch-ap');aps.replaceChildren();
+  const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
+  const seen=new Set();
+  for(const row of clientSnapshot?.rows||[]){
+   if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;
+   seen.add(row.ap_id);const o=node('option',watchAPName(clientSnapshot.master_id,row.ap_id));o.value=row.ap_id;aps.append(o);
+  }
+  if(profile?.preferred_ap&&!seen.has(profile.preferred_ap)){const o=node('option','Bisheriger AP · nicht erneut belegt · '+profile.preferred_ap.slice(-6));o.value=profile.preferred_ap;aps.append(o)}
+  aps.value=profile?.preferred_ap||'';
+ }
+ $('watch-selection-status').textContent=!eligible?'Nur eindeutig zugeordnetes Endgerät aus manueller Erkennung auswählbar.':clientLabel(r)+' · '+(profile?'Überwachung aktiviert':'Überwachung aus');
+ for(const id of ['watch-purpose','watch-band-policy','watch-ap','watch-ap-policy','watch-save',...watchBands.map(x=>x[0])])$(id).disabled=locked||!eligible;
+ for(const el of $('watch-rows').querySelectorAll('button'))el.disabled=locked||watchData?.state!=='ready';
+}
+function renderWatch(v){
+ watchData=v||null;
+ const root=$('watch-rows');root.replaceChildren();
+ $('watch-status').textContent=v?.state==='blocked'?'Geschützter Endgeräteprofilspeicher blockiert. Keine Endgeräteüberwachung.':v?.state!=='ready'?'Geschützter Endgeräteprofilspeicher nicht verfügbar.':(v.rows||[]).length+' ausgewählte Endgeräte · '+(v.active?'Monitoring aktiv; letzter abgeschlossener Abruf':'Monitoring gestoppt; keine Live-Beobachtung');
+ for(const row of v?.rows||[]){
+  const p=row.profile,o=row.observation,known=o?.state==='observed',card=node('article',undefined,'dash-device');
+  const label=p.name+' · '+(watchPurpose[p.purpose]||'Individuell')+' · '+p.client_id.slice(-6);
+  card.append(node('strong',label),node('p',known?'AP: '+watchAPName(p.master_id,o.ap_id)+' · '+(o.medium==='LAN'?'LAN':o.band||'Band unbekannt'):'Zuordnung unbekannt – kein Offline-Nachweis.','muted'));
+  card.append(node('p','Band: '+(watchMatch[row.band_match]||'Unbekannt')+' · AP: '+(watchMatch[row.ap_match]||'Unbekannt')+' · '+(p.bands?.length?p.bands.join(' / '):'keine Bandvorgabe')+(p.preferred_ap?' · Soll-AP: '+watchAPName(p.master_id,p.preferred_ap):'')));
+  card.append(node('p',(row.acquired_at?'Abruf '+new Date(row.acquired_at).toLocaleString('de-DE')+(v.active?' · letzter Zyklus':' · historisch'):'Kein qualifizierter Abruf')+' · '+(o?.fields?.length||0)+' gemeldete Kennzahlen · Qualität nicht bewertet.','muted'));
+  if(known&&o.fields?.length)card.append(table(['Kennzahl','Richtung','Wert'],o.fields.map(f=>[clientMetricLabel(f,o),clientDirections[f.direction]||'—',clientValue(f)])));
+  const disable=node('button','Überwachung deaktivieren','secondary');disable.type='button';disable.onclick=()=>watchEdit({master_id:p.master_id,client_id:p.client_id},false);card.append(disable);root.append(card);
+ }
+ watchToggle();
+}
+async function watchEdit(identity,enabled){
+ if(watchLocked()||watchData?.state!=='ready')return;
+ const r=clientSelected();
+ if(enabled&&(!r?.watch_eligible||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id||clientRevision!==meshView.revision))return;
+ if(!confirm(enabled?'Passives Überwachungsprofil für genau dieses Endgerät speichern und aktivieren? Keine zusätzlichen Geräteabfragen.':'Überwachung dieses Endgerätes deaktivieren und lokales Profil entfernen? Keine Historie wird gelöscht.'))return;
+ const req={confirmed:true,revision:watchData.revision,profile_revision:enabled?clientRevision:'',identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
+ watchPending=true;const at=++epoch;setBusy(true);
+ try{
+  const v=await(await request('/api/clients/watch','POST',req)).json();
+  if(at!==epoch||stopped)return;
+  renderWatch(v);$('watch-feedback').textContent=enabled?'Überwachungsprofil gespeichert.':'Überwachung deaktiviert.';$('watch-selection-feedback').textContent=$('watch-feedback').textContent;
+ }catch(e){if(at===epoch&&!stopped){$('watch-feedback').textContent='Profiländerung nicht bestätigt: '+e.message;$('watch-selection-feedback').textContent=$('watch-feedback').textContent}}
+ finally{watchPending=false;setBusy(false)}
+}
+$('watch-save').onclick=()=>{const r=clientSelected();if(r&&clientSnapshot)watchEdit({master_id:clientSnapshot.master_id,client_id:r.id},true)};
 
 function ad01Ready(r){return r?.query_ready===true&&r.test_ready===true&&r.medium==='WLAN'}
 function ad01Toggle(locked){
@@ -877,7 +951,7 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
-async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
   if(stopped||startPending||monitorPending||at!==epoch)return;
@@ -887,7 +961,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   dashboard2.setContext(null);
-  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
+  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderWatch(s.client_watch);renderHealth(s.health,dashboardData?.run_id===s.health?.run_id?dashboardData:null);toggle(s.running);
   await syncDashboard(s.health,at);if(stopped||at!==epoch||startPending||monitorPending)return;
   renderHealth(s.health,dashboardData);
   dashboard2.setTargets(s.manual_targets,s.aliases);
@@ -901,7 +975,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
   }else{hideReport();renderCollector(null,null)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
