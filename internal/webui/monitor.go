@@ -234,6 +234,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if result.Collector != nil {
 			result.Collector.RunID = id
 		}
+		if result.PeerServiceAudit != nil {
+			result.PeerServiceAudit.RunID = id
+		}
 		result.Report.TargetScope.Authorization = "explicit_monitoring_session"
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()

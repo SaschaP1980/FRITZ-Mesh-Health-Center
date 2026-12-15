@@ -101,6 +101,8 @@ type Result struct {
 
 	WatchedClients  *discovery.WatchSnapshot `json:"-"`
 	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
+
+	PeerServiceAudit *PeerReadAudit `json:"peer_service_audit,omitempty"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`

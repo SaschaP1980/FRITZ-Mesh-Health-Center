@@ -608,7 +608,7 @@ async function syncDashboard(h,at,s=null){
   if(s)dashboard2.batch(()=>{
    renderDashboardTopology(p,health);
    renderWatch(s.client_watch);dashboard2.setTargets(s.manual_targets,s.aliases);
-   dashboard2.collector(s.result?.collector,s.result?.report,s.result?.peer_diagnostics);
+   dashboard2.collector(s.result?.collector,s.result?.report,s.result?.peer_diagnostics,s.result?.peer_service_audit);
    dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
   });
   else renderDashboardTopology(p,health);

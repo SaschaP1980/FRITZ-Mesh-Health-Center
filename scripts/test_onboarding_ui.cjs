@@ -528,6 +528,20 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const pf={...scoped,master_id:a,devices:pd,interfaces:pi,links:pl,series:ps,frames:[{run_id:dashID,master_id:a,available:true,at:scoped.acquired_at,values:pv}]};
   const ai={master_id:a,snapshot_run_id:dashID,rows:pd.map(d=>({id:d.id,present:true,qualified:true,can_edit:true}))};
   renderDashboardTopology(pf,activeHealth);dashboard2.setTargets({state:'ready',revision:'pair-fixture',entries:[]},ai);
+  const ac={schema_version:1,master_id:a,run_id:dashID,source_commit:'a'.repeat(40),acquired_at:pf.acquired_at,peer_state:'budget_exhausted',rows:[]};
+  const ar={run_kind:'mesh_telemetry',run_id:dashID};
+  const au={schema_version:1,master_id:a,run_id:dashID,source_commit:ac.source_commit,acquired_at:ac.acquired_at,deadline_scope:'collector_extra',budget_stop:'context_deadline',elapsed_ms:8000,truncated:false,services:[{device_id:a,service_version:1,control_instance:7,stage:'matched',matched_links:['dev-'+'f'.repeat(24)],path:'PRIVATE_RAW_PATH'}]};
+  const previousChecks=JSON.stringify(dashboard2.evidence().link_evaluations);
+  dashboard2.collector(ac,ar,null,au);
+  const auditExport=dashboard2.evidence().peer_service_audit;
+  check(auditExport?.services[0].control_instance===7&&auditExport.budget_stop==='context_deadline'&&!JSON.stringify(auditExport).includes('PRIVATE_RAW_PATH'),'DATA07 service instance and redacted exact stop');
+  check(JSON.stringify(dashboard2.evidence().link_evaluations)===previousChecks,'DATA07 audit does not change evaluations');
+  for(const invalid of [{...au,run_id:'e'.repeat(32)},{...au,master_id:b},{...au,acquired_at:'2026-01-01T00:00:00Z'},{...au,budget_stop:'none'},{...au,services:[{...au.services[0],device_id:'PRIVATE'}]}]){
+   dashboard2.collector(ac,ar,null,invalid);
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 invalid audit rejected');
+  }
+  dashboard2.collector(ac,ar);
+  check(dashboard2.evidence().peer_service_audit===null,'DATA07 absent audit remains unavailable');
   const pairEvidence=dashboard2.evidence().logical_pairs;
   check(pairEvidence.map(x=>x.level).join(',')==='1,1,2,','rooted depth first; unknown last');
   check(pairEvidence[0].endpoints[1]===z&&pairEvidence[1].endpoints[0]===a&&pairEvidence[1].endpoints[1]===b&&pairEvidence[2].endpoints[0]===b,'same-level alphabetic and master-nearest first');

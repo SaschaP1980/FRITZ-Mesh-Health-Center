@@ -30,6 +30,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		clientStarted = time.Now()
 	}
 	var extended *discovery.ExtendedReport
+	var peerAudit *PeerReadAudit
 	peerState, peerOps := "disabled", 0
 	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
 	d := model.Device{ID: id, Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
@@ -71,6 +72,13 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		if extended != nil {
 			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, peerState, peerOps)
 			out.PeerDiagnostics = telemetry.PeerDiagnostics(out.Collector, extended)
+			if peerAudit != nil && out.Collector != nil && out.Collector.AcquiredAt != nil && out.Collector.State == "available" {
+				peerAudit.RunID = out.Collector.RunID
+				peerAudit.MasterID = out.Collector.MasterID
+				peerAudit.SourceCommit = out.Collector.SourceCommit
+				peerAudit.AcquiredAt = *out.Collector.AcquiredAt
+				out.PeerServiceAudit = peerAudit
+			}
 		}
 		if out.Clients != nil && out.Clients.Timing != nil {
 			out.Clients.Timing.EngineElapsedUS = time.Since(clientStarted).Microseconds()
@@ -266,7 +274,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		extended = discovery.NewExtendedReport()
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
 		if collectPeers {
-			peerState, peerOps = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
+			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
 		}
 		extended.Finalize()
 	}

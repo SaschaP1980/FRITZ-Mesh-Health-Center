@@ -65,6 +65,9 @@ func TestCollectorPassiveP0NoAdditionalRequests(t *testing.T) {
 	if r.Collector == nil || r.Collector.State != "available" || r.Collector.RunID != r.Report.RunID || r.Collector.PeerState != "disabled" || r.Collector.PeerQueries != 0 {
 		t.Fatalf("collector unavailable: %+v", r.Collector)
 	}
+	if r.PeerServiceAudit != nil {
+		t.Fatal("passive collector exposed optional audit")
+	}
 	if !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
 		t.Fatal("actual passive collector output cannot be persisted")
 	}
@@ -123,6 +126,23 @@ func TestCollectorPeerScopeAndFailureIsolation(t *testing.T) {
 			}
 			if !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
 				t.Fatal("actual peer collector output cannot be persisted")
+			}
+			a := r.PeerServiceAudit
+			wantServices := 1
+			if tc.duplicate {
+				wantServices = 2
+			}
+			if a == nil || a.RunID != r.Collector.RunID || a.MasterID != r.Collector.MasterID || a.BudgetStop != "none" || len(a.Services) != wantServices || r.Collector.Operations != 2*wantServices+tc.calls {
+				t.Fatalf("audit scope or request-count regression: %+v", a)
+			}
+			for i, row := range a.Services {
+				wantStage := "matched"
+				if tc.name == "wrong channel" {
+					wantStage = "no_candidate_match"
+				}
+				if row.DeviceID != a.MasterID || row.ServiceVersion != i+1 || row.ControlInstance != i+1 || row.Stage != wantStage || (wantStage == "matched") != (len(row.MatchedLinks) == 1) {
+					t.Fatalf("wrong service audit: %+v", row)
+				}
 			}
 			verified := 0
 			for _, row := range r.Collector.Rows {

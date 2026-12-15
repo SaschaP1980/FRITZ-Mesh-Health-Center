@@ -21,14 +21,19 @@ const (
 type collectorBudget struct {
 	ops   int
 	state string
+	audit *PeerReadAudit
 }
 
 func (b *collectorBudget) take(ctx context.Context) bool {
 	if b.state == "blocked" || b.state == "budget_exhausted" {
 		return false
 	}
-	if b.ops >= collectorMaxOps || ctx.Err() != nil {
-		b.state = "budget_exhausted"
+	if b.ops >= collectorMaxOps {
+		b.exhaust("operation_limit")
+		return false
+	}
+	if ctx.Err() != nil {
+		b.exhaustContext(ctx)
 		return false
 	}
 	b.ops++
@@ -71,21 +76,24 @@ func collectorTrust(c Transport) bool {
 		(c.TrustMode() == "https_pki" || c.TrustMode() == "https_pinned")
 }
 
-func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.ExtendedReport, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, masterID string, targets []Target) (string, int) {
+func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.ExtendedReport, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, masterID string, targets []Target) (string, int, *PeerReadAudit) {
 	stable := map[string]bool{}
 	for _, i := range mesh.Identities {
 		stable[i.ID] = true
 	}
 	if !stable[masterID] || (ext.MeshState != "observed_subset" && ext.MeshState != "documented_subset") {
-		return "identity_unverified", 0
+		return "identity_unverified", 0, nil
 	}
-	deadline := time.Now().Add(collectorExtraBudget)
+	started := time.Now()
+	deadline := started.Add(collectorExtraBudget)
+	audit := &PeerReadAudit{SchemaVersion: 1, DeadlineScope: "collector_extra", BudgetStop: "none", Services: []PeerServiceAudit{}}
 	if d, ok := parent.Deadline(); ok && d.Add(-time.Second).Before(deadline) {
 		deadline = d.Add(-time.Second)
+		audit.DeadlineScope = "parent_reserve"
 	}
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
-	b := &collectorBudget{state: "complete"}
+	b := &collectorBudget{state: "complete", audit: audit}
 	seen := map[string]bool{masterID: true}
 	if ext.HasCollectorPeer(masterID, stable) {
 		collectDeviceWidths(ctx, ext, master, desc, masterID, stable, b)
@@ -126,12 +134,13 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		}()
 	}
 	if ctx.Err() != nil && b.state != "blocked" {
-		b.state = "budget_exhausted"
+		b.exhaustContext(ctx)
 	}
 	if ext.PeerQueries == 0 && b.state == "complete" {
 		b.state = "no_eligible_read"
 	}
-	return b.state, b.ops
+	audit.ElapsedMS = time.Since(started).Milliseconds()
+	return b.state, b.ops, audit
 }
 
 type collectorMatch struct {
@@ -150,15 +159,23 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 	}
 	services := desc.AllServices()
 	counts := map[string]int{}
-	for _, s := range services {
+	auditRows := make([]int, len(services))
+	for i, s := range services {
+		auditRows[i] = b.audit.addService(id, s)
 		if s.Type == "urn:dslforum-org:service:WLANConfiguration:1" || s.Type == "urn:dslforum-org:service:WLANConfiguration:2" || s.Type == "urn:dslforum-org:service:WLANConfiguration:3" {
 			counts[s.ControlURL]++
 		}
 	}
 	matches := map[string][]collectorMatch{}
-	for _, s := range services {
-		if counts[s.ControlURL] != 1 || (s.Type != "urn:dslforum-org:service:WLANConfiguration:1" &&
-			s.Type != "urn:dslforum-org:service:WLANConfiguration:2" && s.Type != "urn:dslforum-org:service:WLANConfiguration:3") {
+	for i, s := range services {
+		row := auditRows[i]
+		if s.Type != "urn:dslforum-org:service:WLANConfiguration:1" &&
+			s.Type != "urn:dslforum-org:service:WLANConfiguration:2" && s.Type != "urn:dslforum-org:service:WLANConfiguration:3" {
+			b.audit.mark(row, "unsupported_type")
+			continue
+		}
+		if counts[s.ControlURL] != 1 {
+			b.audit.mark(row, "duplicate_control")
 			continue
 		}
 		if !b.take(ctx) {
@@ -166,6 +183,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		}
 		actions, _, err := c.DescribeService(ctx, s)
 		if err != nil {
+			b.audit.mark(row, "description_error")
 			b.record(err)
 			if b.state == "blocked" {
 				return
@@ -185,21 +203,26 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			}
 		}
 		if infoCount != 1 || !valid || !tr064.SpecificAssociatedAllowed(s) {
+			b.audit.mark(row, "action_contract_rejected")
 			continue
 		}
+		b.audit.mark(row, "info_not_examined")
 		if !b.take(ctx) {
 			return
 		}
 		values, _, err := c.Read(ctx, s, "GetInfo")
 		if err != nil {
+			b.audit.mark(row, "info_error")
 			b.record(err)
 			if b.state == "blocked" {
 				return
 			}
 			continue
 		}
+		b.audit.mark(row, "no_candidate_match")
 		for _, p := range ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"]) {
 			if p.DeviceID == id && stable[p.PeerID] {
+				b.audit.match(row, p.LinkID)
 				key := p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID
 				matches[key] = append(matches[key], collectorMatch{peer: p, service: s})
 			}
@@ -219,7 +242,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		if ext.PeerQueries >= collectorMaxQueries {
-			b.state = "budget_exhausted"
+			b.exhaust("query_limit")
 			return
 		}
 		if !b.take(ctx) {

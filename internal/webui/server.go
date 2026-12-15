@@ -506,6 +506,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if r.Collector != nil {
 			r.Collector.RunID = id
 		}
+		if r.PeerServiceAudit != nil {
+			r.PeerServiceAudit.RunID = id
+		}
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
 		if cfg.MeshOnly {
