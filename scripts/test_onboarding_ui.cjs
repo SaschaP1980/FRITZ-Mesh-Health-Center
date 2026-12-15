@@ -218,8 +218,17 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(JSON.stringify(cp53Labels)===JSON.stringify(['Master Alias · 2,4 GHz','AP Alias · 5 GHz','AP nicht eindeutig']),'CP5.3 master/AP/band groups and unknown last: '+JSON.stringify(cp53Labels));
   check(cp53Groups.map(g=>g.children[0].value).join(',')==='2,1,0','CP5.3 grouped options preserve original row indices');
   check(clientSnapshot===cp53Snapshot,'CP5.3 rendering does not replace snapshot');
+  // Explicit idle/available fixture: earlier cases deliberately alter lifecycle state.
+  const cp53Previous={credentialProvider,monitorState,stopped};
+  renderCredentialProvider({available:true,provider:'fixture'});renderMonitor(null);stopped=false;
+  check(managedActive()&&meshView.revision===cp53Rev&&!credentialUnavailable()&&!monitorActive()&&!stopped,'CP5.3 ready render fixture preconditions');
   clientRender(cp53Snapshot,cp53Rev);
-  check(clientSnapshot===cp53Snapshot&&$('client-select').children.length===4,'CP5.3 complete render preserves ready scoped snapshot');
+  check(clientSnapshot===cp53Snapshot&&$('client-select').children.length===4,'CP5.3 complete render preserves ready scoped snapshot: '+JSON.stringify({snapshot:!!clientSnapshot,groups:$('client-select').children.length,ready:managedActive(),rev:meshView.revision,clientRevision,stopped,monitor:monitorActive(),unavailable:credentialUnavailable()}));
+  clientRender(cp53Snapshot,'stale-revision');
+  check(clientSnapshot===null&&$('client-select').children.length===0,'CP5.3 revision guard clears stale snapshot');
+  clientRender(cp53Snapshot,cp53Rev);monitorState={active:true};clientToggle();
+  check(clientSnapshot===null&&$('client-read').disabled,'CP5.3 monitoring guard clears snapshot and blocks read');
+  renderCredentialProvider(cp53Previous.credentialProvider);renderMonitor(cp53Previous.monitorState);stopped=cp53Previous.stopped;
   clientClear();
   check($('managed-credential-editor').querySelectorAll('input').every(n=>n.type!=='password'||n.value===''),'saved password never hydrated');
   const matches=meshMatches([{fingerprint:fp},{fingerprint:'b'.repeat(64)}],[{id:'one',fingerprint:fp},{id:'two',fingerprint:'b'.repeat(64)},{id:'three',fingerprint:'b'.repeat(64)}]);
