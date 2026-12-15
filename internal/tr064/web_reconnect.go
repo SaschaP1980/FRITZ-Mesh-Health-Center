@@ -330,7 +330,7 @@ func (s *WebSession) reconnectRequest(ctx context.Context, action, uid string) (
 	form := url.Values{}
 	switch action {
 	case "item", "disconnect":
-		if !reconnectWLANUID.MatchString(uid) {
+		if !reconnectWLANUID.MatchString(uid) || action == "disconnect" && (!s.reconnectUsed || len(uid) != 21) {
 			return nil, 0, ErrDenied
 		}
 		path = webWLANList + "/" + uid
@@ -501,7 +501,7 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, errors.New("reconnect_station_unqualified")
 	}
 	uid := reconnectString(station["UID"])
-	if !remote && !strict && len(uid) != 21 {
+	if !remote && len(uid) != 21 {
 		return nil, errors.New("reconnect_station_unqualified")
 	}
 	host, err := reconnectHost(hosts, mac, uid, ip, strict)
@@ -569,7 +569,11 @@ func (p *ReconnectProof) VerifyParent(ap netip.Addr, matches func(string) bool) 
 	}
 	connected := 0
 	for _, c := range containers {
-		for _, link := range reconnectObjects(c["entry"]) {
+		entries := reconnectObjects(c["entry"])
+		if len(entries) == 0 {
+			return false
+		}
+		for _, link := range entries {
 			if !reconnectFlag(link["is_connected"], "1") || reconnectString(link["media_type"]) != "wlan" {
 				continue
 			}

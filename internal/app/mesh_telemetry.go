@@ -268,11 +268,11 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 				if selection != nil {
 					selectedStarted := time.Now()
 					if reconnect != nil {
-					v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, c, desc, service, clientPlan, reconnect)
-					out.Reconnect = &v
-				} else {
-					e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)
-				}
+						v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, c, desc, service, clientPlan, reconnect)
+						out.Reconnect = &v
+					} else {
+						e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)
+					}
 					duration := time.Since(selectedStarted).Microseconds()
 					out.Clients.Timing.SelectedReadDurationUS = &duration
 				}

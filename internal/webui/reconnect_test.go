@@ -1,9 +1,13 @@
 package webui
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 )
 
@@ -27,5 +31,97 @@ func TestReconnectGateAndUncertainAudit(t *testing.T) {
 	row.RunID = "stale"
 	if v := s.reconnectRowLocked(row); v.Allowed || v.Reason != "snapshot_stale" {
 		t.Fatalf("stale action allowed: %+v", v)
+	}
+}
+
+func TestReconnectHTTPReservationAndRestart(t *testing.T) {
+	id := "dev-0123456789abcdef01234567"
+	master := "dev-1123456789abcdef01234567"
+	ap := "dev-2123456789abcdef01234567"
+	identity := discovery.WatchIdentity{MasterID: master, ClientID: id}
+	entered, release := make(chan bool, 1), make(chan struct{}, 1)
+	s, p, _ := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if cfg.ClientReconnect != nil {
+			if cfg.ClientSelection == nil || cfg.ClientSelection.ID != id || cfg.ClientSelection.APID != ap || cfg.ClientSelection.MasterID != master {
+				t.Error("unbound selection")
+			}
+			ok := cfg.ClientReconnect.Reserve()
+			if cfg.ClientReconnect.Reserve() {
+				t.Error("duplicate reservation")
+			}
+			entered <- ok
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return app.Result{Reconnect: &app.ReconnectResult{State: "reconnect_unverified", Attempted: true}}
+		}
+		r := syntheticMonitorResult("complete")
+		r.WatchedClients = &discovery.WatchSnapshot{MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.WatchObservation{{ClientID: id, State: "observed", APID: ap, Medium: "WLAN", Band: "5 GHz", AssociationID: "dev-3123456789abcdef01234567"}}}
+		return r
+	})
+	defer close(release)
+	s.mu.Lock()
+	s.watchState = "ready"
+	s.watchBook = watchBook{Version: 1, Revision: strings.Repeat("b", 32), Entries: []watchProfile{{WatchIdentity: identity, TargetID: p.Devices[0].ID, Name: "Fixture", Purpose: "custom", BandPolicy: "required", APPolicy: "required"}}}
+	// The fixture only exercises the server contract; no physical target.
+	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: strings.Repeat("c", 32), ProfileRevision: p.Revision, LastRunID: strings.Repeat("d", 32), IntervalSeconds: 60}
+	s.monitor.wake = make(chan struct{}, 1)
+	s.watchLatest = &discovery.WatchSnapshot{MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.WatchObservation{{ClientID: id, State: "observed", APID: ap, Medium: "WLAN", Band: "5 GHz", AssociationID: "dev-3123456789abcdef01234567"}}}
+	s.watchTargetID, s.watchLatestRunID = p.Devices[0].ID, s.monitor.status.LastRunID
+	s.mu.Unlock()
+	q := map[string]any{"confirmed": true, "risk_acknowledged": true, "revision": strings.Repeat("b", 32), "run_id": strings.Repeat("d", 32), "identity": identity}
+	body := func() string { b, _ := json.Marshal(q); return string(b) }
+	path := "/api/clients/reconnect"
+	q["risk_acknowledged"] = false
+	if monitorPost(s, path, body()).Code != 400 {
+		t.Fatal("risk gate bypass")
+	}
+	q["risk_acknowledged"] = true
+	if monitorPost(s, path, body()).Code != 200 || monitorPost(s, path, body()).Code != 409 {
+		t.Fatal("queue or exclusivity failed")
+	}
+	s.mu.Lock()
+	job := s.reconnectPending
+	s.reconnectActive, s.reconnectPending = job, nil
+	s.monitor.status.Phase = "reconnecting"
+	s.mu.Unlock()
+	// Execute only the fake runner to prove durable-before-dispatch.
+	go s.runReconnect(context.Background(), job)
+	select {
+	case ok := <-entered:
+		if !ok {
+			t.Fatal("reservation failed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runner did not reach reservation")
+	}
+	s.mu.Lock()
+	b, err := loadReconnect(s.reconnectStore())
+	s.mu.Unlock()
+	if err != nil || len(b.Entries) != 1 || b.Entries[0].State != "reserved" {
+		t.Fatal("reservation not durable")
+	}
+	// Release the fake runner and await the terminal state.
+	release <- struct{}{}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.mu.Lock()
+		active := s.reconnectActive != nil
+		if !active {
+			s.initReconnectLocked()
+			reason := s.reconnectAuditReasonLocked(time.Now().UTC())
+			s.monitor.status.Active = false
+			s.mu.Unlock()
+			if reason != "previous_outcome_uncertain" {
+				t.Fatal("uncertain outcome did not survive reload")
+			}
+			break
+		}
+		s.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("runner did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
