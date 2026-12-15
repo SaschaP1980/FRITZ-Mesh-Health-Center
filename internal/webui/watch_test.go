@@ -23,6 +23,7 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 		}
 		r := syntheticMonitorResult("complete")
 		if cfg.CollectClients {
+			r.Identities = []discovery.DeviceIdentity{{ID: master, Model: "FRITZ!Box 5690 Pro"}, {ID: id("f"), Model: "FRITZ!Repeater 6000"}}
 			r.Clients = &discovery.ClientSnapshot{SchemaVersion: 1, State: "ready", MasterID: master, AcquiredAt: time.Now().UTC(),
 				Rows: []discovery.ClientRow{{ID: selected, Name: "Fixture TV", APID: ap, WatchEligible: true}, {ID: unselected, Name: "Fixture IoT", APID: ap}}}
 			return r
@@ -71,6 +72,9 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if monitorPost(s, path, encode(bad)).Code != 400 ||
 		monitorRequestFixture(s, "POST", path, encode(req), "", "http://127.0.0.1:12345", "").Code != 403 {
 		t.Fatal("consent or token bypassed")
+	}
+	if !s.watchEnrollment.APs[id("f")] {
+		t.Fatal("qualified AP without client excluded from preference choices")
 	}
 	if monitorPost(s, path, encode(req)).Code != 200 {
 		t.Fatal("valid explicit opt-in rejected")

@@ -74,8 +74,9 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 	current, err := loadManaged(s.managedStore())
 	names := s.clientDisplayNamesLocked(result.Clients, result.Identities)
 	stopping := s.stopping || err != nil || current.Revision != revision
+	var watchAPs map[string]string
 	if !stopping {
-		s.observeWatchEnrollmentLocked(current, result.Clients)
+		watchAPs = s.observeWatchEnrollmentLocked(current, result.Clients, result.Identities)
 	}
 	s.mu.Unlock()
 	if stopping {
@@ -86,7 +87,8 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		*discovery.ClientSnapshot
 		APNames         map[string]string `json:"ap_names,omitempty"`
 		ProfileRevision string            `json:"profile_revision"`
-	}{result.Clients, names, revision})
+		WatchAPs        map[string]string `json:"watch_aps,omitempty"`
+	}{result.Clients, names, revision, watchAPs})
 }
 
 // Plan from the protected inventory and identity evidence, not the dashboard

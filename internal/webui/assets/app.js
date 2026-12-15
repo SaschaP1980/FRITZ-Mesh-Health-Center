@@ -608,7 +608,7 @@ function clientSelectionProjection(r,master){
  return r?{id:r.id,master_id:master,ap_id:r.ap_id||'',band:r.band,association_id:r.association_id||'',link_id:r.link_id||''}:null
 }
 function clientExportProjection(snap,row){
- const {ap_names,profile_revision,...evidence}=snap;
+ const {ap_names,profile_revision,watch_aps,...evidence}=snap;
  return {...evidence,rows:snap.rows.map(({name,...r})=>r),view_selection:clientSelectionProjection(row,snap.master_id),coverage:'temporary_requested_snapshot_not_history'}
 }
 function clientClear(){
@@ -761,7 +761,7 @@ function watchAPName(master,id){
  if(!id)return '—';
  const a=aliasData?.master_id===master&&aliasData.rows?.find(x=>x.id===id&&x.qualified&&!x.conflict&&x.present);
  if(a?.name)return a.name+' · '+id.slice(-6);
- const local=clientSnapshot?.master_id===master&&clientSnapshot.ap_names?.[id];
+ const local=clientSnapshot?.master_id===master&&(clientSnapshot.ap_names?.[id]||clientSnapshot.watch_aps?.[id]);
  return (local?local+' · ':'AP · ')+id.slice(-6);
 }
 function watchToggle(locked=watchLocked()){
@@ -777,6 +777,7 @@ function watchToggle(locked=watchLocked()){
   const aps=$('watch-ap');aps.replaceChildren();
   const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
   const seen=new Set();
+  for(const id of Object.keys(clientSnapshot?.watch_aps||{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
   for(const row of clientSnapshot?.rows||[]){
    if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;
    seen.add(row.ap_id);const o=node('option',watchAPName(clientSnapshot.master_id,row.ap_id));o.value=row.ap_id;aps.append(o);
@@ -797,6 +798,7 @@ function renderWatch(v){
   const label=p.name+' · '+(watchPurpose[p.purpose]||'Individuell')+' · '+p.client_id.slice(-6);
   card.append(node('strong',label),node('p',known?'AP: '+watchAPName(p.master_id,o.ap_id)+' · '+(o.medium==='LAN'?'LAN':o.band||'Band unbekannt'):'Zuordnung unbekannt – kein Offline-Nachweis.','muted'));
   card.append(node('p','Band: '+(watchMatch[row.band_match]||'Unbekannt')+' · AP: '+(watchMatch[row.ap_match]||'Unbekannt')+' · '+(p.bands?.length?p.bands.join(' / '):'keine Bandvorgabe')+(p.preferred_ap?' · Soll-AP: '+watchAPName(p.master_id,p.preferred_ap):'')));
+  card.append(node('p',p.purpose==='gaming'?'Latenz, Jitter und Verlust passiv nicht gemessen.':p.purpose==='streaming'?'Aktivität und Nutzdatendurchsatz nicht qualifiziert.':'Keine automatische Qualitätsschwelle.','muted'));
   card.append(node('p',(row.acquired_at?'Abruf '+new Date(row.acquired_at).toLocaleString('de-DE')+(v.active?' · letzter Zyklus':' · historisch'):'Kein qualifizierter Abruf')+' · '+(o?.fields?.length||0)+' gemeldete Kennzahlen · Qualität nicht bewertet.','muted'));
   if(known&&o.fields?.length)card.append(table(['Kennzahl','Richtung','Wert'],o.fields.map(f=>[clientMetricLabel(f,o),clientDirections[f.direction]||'—',clientValue(f)])));
   const disable=node('button','Überwachung deaktivieren','secondary');disable.type='button';disable.onclick=()=>watchEdit({master_id:p.master_id,client_id:p.client_id},false);card.append(disable);root.append(card);

@@ -142,12 +142,22 @@ func (s *Server) initWatchLocked() {
 	s.watchState, s.watchBook = "ready", b
 }
 
-func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.ClientSnapshot) {
+func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.ClientSnapshot, ids []discovery.DeviceIdentity) map[string]string {
 	s.watchEnrollment = watchEnrollment{}
 	if snap == nil || snap.State != "ready" || !aliasID.MatchString(snap.MasterID) || len(p.Devices) == 0 {
-		return
+		return nil
 	}
 	e := watchEnrollment{Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}}
+	aps := map[string]string{}
+	idCounts := map[string]int{}
+	for _, id := range ids {
+		idCounts[id.ID]++
+	}
+	for _, id := range ids {
+		if idCounts[id.ID] == 1 && aliasID.MatchString(id.ID) && id.Model != "unknown" && discovery.Product(id.Model) == id.Model {
+			e.APs[id.ID], aps[id.ID] = true, id.Model
+		}
+	}
 	counts := map[string]int{}
 	for _, r := range snap.Rows {
 		counts[r.ID]++
@@ -162,8 +172,12 @@ func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.
 			name = "Endgerät " + r.ID[len(r.ID)-6:]
 		}
 		e.Names[r.ID], e.APs[r.APID] = name, true
+		if aps[r.APID] == "" {
+			aps[r.APID] = "AP"
+		}
 	}
 	s.watchEnrollment = e
+	return aps
 }
 
 // Profiles are additionally bound to the local managed target. A replaced

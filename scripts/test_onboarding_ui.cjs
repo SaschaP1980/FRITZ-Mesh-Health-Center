@@ -294,6 +294,23 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   }
   monitorState={active:false,phase:'stopped'};clientToggle();
   check(clientSnapshot===cp53Snapshot&&clientSelected()===cp53Snapshot.rows[1]&&ad01Result===retainedResult,'HOTFIX: stopping monitor retains snapshot without scan');
+  const cp7Previous={running,busy,startPending,monitorPending,clientPending,watchPending,token};
+  running=busy=startPending=monitorPending=clientPending=watchPending=false;token='fixture';
+  cp53Snapshot.rows[1].watch_eligible=true;cp53Snapshot.watch_aps={[cp53Master]:'Fixture master model',[cp53AP]:'Fixture AP model'};
+  renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
+  check(!$('watch-save').disabled&&$('watch-rows').children.length===0,'CP7 default OFF, explicit qualified selection');
+  $('watch-purpose').value='gaming';
+  renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
+  check($('watch-purpose').value==='gaming','CP7 polling must preserve unsaved profile draft');
+  const wProfile={master_id:cp53Master,client_id:'r',name:'Client',purpose:'streaming',bands:['5 GHz'],band_policy:'required',preferred_ap:cp53AP,ap_policy:'preferred'};
+  const wRow={profile:wProfile,observation:{state:'observed',ap_id:cp53AP,medium:'WLAN',band:'2.4 GHz',fields:[]},acquired_at:cp53Snapshot.acquired_at,band_match:'requirement_deviation',ap_match:'match'};
+  renderWatch({state:'ready',revision:'watch-next',active:false,rows:[wRow]});
+  check($('watch-purpose').value==='streaming'&&$('watch-band-5').checked&&$('watch-ap').value===cp53AP,'CP7 reload persisted profile values');
+  monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-next',active:true,rows:[wRow]});
+  check($('watch-save').disabled&&$('watch-rows').children.length===1&&clientSnapshot===cp53Snapshot,'CP7 live view independent of retained discovery');
+  check(!('watch_aps' in clientExportProjection(cp53Snapshot,cp53Snapshot.rows[1])),'CP7 local AP labels not in anonymized evidence');
+  monitorState={active:false,phase:'stopped'};renderWatch(null);
+  ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
   clientRender(cp53Snapshot,'stale-revision');
   check(clientSnapshot===null&&$('client-select').children.length===0,'HOTFIX: revision invalidation still clears evidence');
   renderCredentialProvider(cp53Previous.credentialProvider);renderMonitor(cp53Previous.monitorState);stopped=cp53Previous.stopped;

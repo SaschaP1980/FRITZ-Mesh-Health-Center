@@ -153,3 +153,37 @@ func TestCP6TimingCancelledSnapshotNotExposed(t *testing.T) {
 		t.Fatal("CP6 preflight: cancelled client acquisition exposed timing or snapshot")
 	}
 }
+
+func TestCP7PassiveScopeNoAdditionalIO(t *testing.T) {
+	raw := strings.Replace(collectorFixture, `"mesh_role":"slave"`, `"mesh_role":"unknown","is_meshed":false`, 1)
+	raw = strings.Replace(raw, `"uid":"ap","type":"WLAN"`, `"uid":"ap","type":"WLAN","opmode":"AP"`, 1)
+	raw = strings.Replace(raw, `"uid":"sta","type":"WLAN"`, `"uid":"sta","type":"WLAN","opmode":"STATION"`, 1)
+	key := make([]byte, 32)
+	mesh, err := discovery.ParseMesh([]byte(raw), key, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := discovery.ParseClients([]byte(raw), key, mesh, mesh.Devices[0].ID, time.Now())
+	if err != nil || len(snap.Rows) != 1 || !snap.Rows[0].WatchEligible {
+		t.Fatal("fixture not qualified")
+	}
+	id := discovery.WatchIdentity{MasterID: snap.MasterID, ClientID: snap.Rows[0].ID}
+	m := &telemetryMock{services: 1, raw: []byte(raw)}
+	cfg := telemetryConfig()
+	cfg.ClientWatch = []discovery.WatchIdentity{id}
+	r := telemetryEngine(t, m).Run(context.Background(), cfg, nil)
+	if r.Report.CompletionStatus != "complete" || r.Collector == nil || r.Clients != nil || r.WatchedClients == nil || len(r.WatchedClients.Rows) != 1 || r.WatchedClients.Rows[0].ClientID != id.ClientID || r.WatchedClients.Rows[0].State != "observed" {
+		t.Fatal("passive projection or infrastructure collection failed")
+	}
+	if strings.Join(m.calls, ",") != "describe,service:urn:dslforum-org:service:Hosts:1,X_AVM-DE_GetMeshListPath" {
+		t.Fatalf("CP7 added device requests: %v", m.calls)
+	}
+	b, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(b), id.ClientID) || strings.Contains(string(b), "client_id") {
+		t.Fatal("client evidence escaped regular result")
+	}
+	cfg.CollectClients = true
+	if ValidateConfig(cfg) == nil {
+		t.Fatal("manual and passive client scopes mixed")
+	}
+}
