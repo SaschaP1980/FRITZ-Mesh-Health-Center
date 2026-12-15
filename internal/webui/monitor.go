@@ -149,7 +149,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 		cancel: cancel,
 		done:   done,
 	}
-	s.watchLatest, s.watchTargetID = nil, ""
+	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 	// A new explicitly started session does not compare across the stopped gap.
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
@@ -246,9 +246,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		s.publishTrustView(before, req.Revision)
 		s.publishDiagnostics(req.Revision, cfg, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
-		s.watchLatest, s.watchTargetID = nil, ""
+		s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && validWatchSnapshot(result.WatchedClients, cfg.ClientWatch) {
-			s.watchLatest, s.watchTargetID = result.WatchedClients, p.Devices[0].ID
+			s.watchLatest, s.watchTargetID, s.watchLatestRunID = result.WatchedClients, p.Devices[0].ID, id
 		}
 		result.WatchedClients = nil
 		for _, attempt := range result.Report.TargetAttempts {

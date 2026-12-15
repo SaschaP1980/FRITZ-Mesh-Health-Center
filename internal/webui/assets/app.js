@@ -791,6 +791,7 @@ function watchToggle(locked=watchLocked()){
 }
 function renderWatch(v){
  watchData=v||null;
+ dashboard2.setWatch(watchData);
  const root=$('watch-rows');root.replaceChildren();
  $('watch-status').textContent=v?.state==='blocked'?'Geschützter Endgeräteprofilspeicher blockiert. Keine Endgeräteüberwachung.':v?.state!=='ready'?'Geschützter Endgeräteprofilspeicher nicht verfügbar.':(v.rows||[]).length+' ausgewählte Endgeräte · '+(v.active?'Monitoring aktiv; letzter abgeschlossener Abruf':'Monitoring gestoppt; keine Live-Beobachtung');
  for(const row of v?.rows||[]){

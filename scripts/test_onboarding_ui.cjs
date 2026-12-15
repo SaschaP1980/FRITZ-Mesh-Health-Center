@@ -495,6 +495,34 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const duplicate={...pl[0],id:'duplicate'};
   renderDashboardTopology({...pf,links:[...pl,duplicate]},{...activeHealth,reason:'duplicate'});
   check(dashboard2.evidence().logical_pairs[1].rates.every(x=>x.sum_mbps===null),'duplicate band/interface evidence suppresses summation');
+  // CP7.1: selected clients are separate leaves, never mesh infrastructure.
+  const ci='dev-'+ '1'.repeat(24),cj='dev-'+ '2'.repeat(24),foreign='dev-'+ '3'.repeat(24);
+  const wr=(id,master,ap,run= dashID,match='match')=>({profile:{master_id:master,client_id:id,name:'PRIVATE_CLIENT_'+id,purpose:'streaming',bands:['5 GHz'],band_policy:'required',preferred_ap:z,ap_policy:'required'},run_id:run,acquired_at:pf.acquired_at,band_match:'match',ap_match:match,observation:{client_id:id,state:'observed',ap_id:ap,medium:'WLAN',band:'5 GHz',fields:[{field:'cur_data_rate_tx',direction:'ap_to_client',unit:'kbit/s',value:'72200',state:'reported',source:'mesh_json'}]}});
+  const wv=rows=>({state:'ready',active:true,revision:'cp71',rows});
+  const clientsIn=()=> $('mesh2-graph').querySelectorAll('g').filter(n=>n.class==='mesh2-client');
+  const edgesIn=()=> $('mesh2-graph').querySelectorAll('g').filter(n=>n.class==='mesh2-client-connection');
+  renderDashboardTopology(pf,activeHealth);
+  const beforeOverlay=JSON.stringify(dashboard2.evidence().logical_pairs);
+  dashboard2.setWatch(wv([wr(ci,a,z),wr(cj,a,b,'old'),wr(foreign,b,z)]));
+  check(clientsIn().length===2&&edgesIn().length===1&&edgesIn()[0]['data-ap-id']===z,'CP7.1 only selected same-master, same-run evidence gets a link');
+  check(clientsIn().find(n=>n['data-client-id']===cj)['data-state']==='unknown','CP7.1 mismatched observation neutral');
+  check(JSON.stringify(dashboard2.evidence().logical_pairs)===beforeOverlay&&dashboard2.evidence().device_evaluations.length===pd.length,'CP7.1 infrastructure unaffected');
+  check(!JSON.stringify(dashboard2.evidence()).includes('PRIVATE_CLIENT_')&&dashboard2.evidence().client_overlay.rows.length===2,'CP7.1 anonymous overlay export');
+  clientsIn().find(n=>n['data-client-id']===ci).onclick();
+  check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
+  dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
+  check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='watch','CP7.1 observed roam moves edge and marks deviation');
+  $('mesh2-show-clients').checked=false;$('mesh2-show-clients').onchange();
+  check(clientsIn().length===0&&edgesIn().length===0&&dashboard2.evidence().client_overlay.rows.length===0,'CP7.1 hide overlay and leave infrastructure');
+  $('mesh2-show-clients').checked=true;$('mesh2-show-clients').onchange();
+  check(clientsIn().length===1,'CP7.1 show overlay');
+  dashboard2.setWatch({...wv([wr(ci,a,k)]),active:false});
+  check(clientsIn()[0]['data-state']==='unknown'&&edgesIn().length===1,'CP7.1 stopped matching evidence historical only');
+  dashboard2.setWatch(wv([{profile:wr(ci,a,k).profile}]));
+  check(clientsIn().length===1&&edgesIn().length===0,'CP7.1 saved profile before observation visible without guessed edge');
+  dashboard2.setWatch(wv([]));
+  check(clientsIn().length===0&&edgesIn().length===0,'CP7.1 disabled profile removed');
+  dashboard2.setWatch(null);
   renderDashboardTopology(null,null);
   check($('mesh2-graph').children.length===0&&$('mesh2-detail').children.length===0,'missing authoritative projection clears new display');
 

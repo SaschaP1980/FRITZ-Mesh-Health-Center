@@ -100,7 +100,7 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 		t.Fatal("monitor scope or infrastructure history changed")
 	}
 	got := view()
-	if len(got.Rows) != 1 || got.Rows[0].BandMatch != "requirement_deviation" || got.Rows[0].APMatch != "match" || got.Rows[0].Observation == nil {
+	if len(got.Rows) != 1 || got.Rows[0].BandMatch != "requirement_deviation" || got.Rows[0].APMatch != "match" || got.Rows[0].Observation == nil || got.Rows[0].RunID != v.LastRunID {
 		t.Fatal("passive comparison failed")
 	}
 	req.Enabled = false

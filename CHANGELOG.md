@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP7.1 – Endgeräte in der Mesh-Topologie
+
+- Separate sichtbare Endgeräte-Knoten für ausgewählte Profile, belegte AP-Kanten nur bei exakt passender Run-/Master-Zuordnung, Roaming, gerichtete Linkraten, Band-/AP-Sollvergleich, Drill-down und Sichtbarkeitsschalter. Unbekannte Zuordnung ohne Kante; historische Evidenz neutral. Infrastruktur-Zähler, Health, History und Geräteabfragen unverändert. Native Abnahme offen.
+
 ## FMHC-17 CP7 – Selektive passive Endgeräteüberwachung und Snapshot-Hotfix
 
 - Manuelle Endgeräteliste, Auswahl und AD01-Ergebnis bleiben beim Monitoring-Start/-Stopp erhalten, solange Profilrevision und Sicherheitskontext unverändert sind. Keine Lockerung der wechselseitigen Startsperren; historische Momentaufnahme bleibt gekennzeichnet.

@@ -64,6 +64,7 @@ type watchRow struct {
 	Profile     watchProfile                `json:"profile"`
 	Observation *discovery.WatchObservation `json:"observation,omitempty"`
 	AcquiredAt  *time.Time                  `json:"acquired_at,omitempty"`
+	RunID       string                      `json:"run_id,omitempty"`
 	BandMatch   string                      `json:"band_match"`
 	APMatch     string                      `json:"ap_match"`
 }
@@ -249,6 +250,7 @@ func (s *Server) watchViewLocked() watchView {
 					row.Observation = &s.watchLatest.Rows[i]
 					at := s.watchLatest.AcquiredAt
 					row.AcquiredAt = &at
+					row.RunID = s.watchLatestRunID
 				}
 			}
 		}
@@ -328,10 +330,10 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	readback, err := loadWatch(store)
 	if err != nil || readback.Revision != next.Revision {
-		s.watchState, s.watchLatest = "blocked", nil
+		s.watchState, s.watchLatest, s.watchLatestRunID = "blocked", nil, ""
 		http.Error(w, "watch_readback_failed", 500)
 		return
 	}
-	s.watchBook, s.watchLatest, s.watchTargetID = readback, nil, ""
+	s.watchBook, s.watchLatest, s.watchTargetID, s.watchLatestRunID = readback, nil, "", ""
 	writeJSON(w, s.watchViewLocked())
 }

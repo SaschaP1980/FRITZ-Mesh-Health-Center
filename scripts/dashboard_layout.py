@@ -29,7 +29,17 @@ get('mesh2-zoom-reset').click();const r=size();
 const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
 const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
-const pass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const basePass=Math.abs(b/a-.6)<.01&&Math.abs(c/a-1.8)<.01&&Math.abs(r/a-1)<.01&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
+const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
+ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
+ui.setWatch({state:'ready',active:true,rows:[{profile:{master_id:master,client_id:cid,name:'Fixture TV',purpose:'streaming'},run_id:'r',band_match:'match',ap_match:'not_configured',observation:{client_id:cid,state:'observed',ap_id:ap,medium:'WLAN',band:'5 GHz',fields:[]}}]});
+const client=document.querySelector('.mesh2-client'),connection=document.querySelector('.mesh2-client-connection');
+const cards=[...document.querySelectorAll('.mesh2-node-card,.mesh2-client-card')].map(e=>e.getBoundingClientRect());
+const overlap=cards.some((x,i)=>cards.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const overlayPass=!!client&&!!connection&&!overlap&&connection.getAttribute('data-ap-id')===ap;
+get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
+const pass=basePass&&overlayPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
 document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
 document.body.setAttribute('data-widths',[a,b,c,r].join(','));
 """
@@ -40,6 +50,7 @@ document.body.setAttribute('data-widths',[a,b,c,r].join(','));
             markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)
             markup += "".join('<button id="' + x + '"></button>' for x in buttons)
+            markup += '<input type="checkbox" id="mesh2-show-clients" checked>'
             html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
