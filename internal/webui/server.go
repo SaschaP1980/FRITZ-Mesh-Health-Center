@@ -85,6 +85,8 @@ type Server struct {
 	watchLatest       *discovery.WatchSnapshot
 	watchTargetID     string
 	watchLatestRunID  string
+	watchHistory      watchHistoryBook
+	watchHistoryState string
 	monitorPreference monitorPreference
 
 	manualBook   manualBook
@@ -122,6 +124,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.initAliasesLocked()
 	s.initManualLocked()
 	s.initWatchLocked()
+	s.initWatchHistoryLocked()
 	s.initMonitorPreferenceLocked()
 }
 

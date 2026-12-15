@@ -54,10 +54,11 @@ type watchEdit struct {
 }
 
 type watchView struct {
-	State    string     `json:"state"`
-	Revision string     `json:"revision,omitempty"`
-	Active   bool       `json:"active"`
-	Rows     []watchRow `json:"rows"`
+	State                string     `json:"state"`
+	Revision             string     `json:"revision,omitempty"`
+	Active               bool       `json:"active"`
+	Rows                 []watchRow `json:"rows"`
+	DurationHistoryState string     `json:"duration_history_state"`
 }
 
 type watchRow struct {
@@ -67,6 +68,7 @@ type watchRow struct {
 	RunID       string                      `json:"run_id,omitempty"`
 	BandMatch   string                      `json:"band_match"`
 	APMatch     string                      `json:"ap_match"`
+	Durations   map[string]watchDuration    `json:"durations,omitempty"`
 }
 
 func validWatchProfile(p watchProfile) bool {
@@ -238,7 +240,7 @@ func (s *Server) watchViewLocked() watchView {
 	if state == "" {
 		state = "unavailable"
 	}
-	v := watchView{State: state, Revision: s.watchBook.Revision, Active: s.monitor.status.Active, Rows: []watchRow{}}
+	v := watchView{State: state, Revision: s.watchBook.Revision, Active: s.monitor.status.Active, Rows: []watchRow{}, DurationHistoryState: s.watchHistoryState}
 	if state != "ready" {
 		return v
 	}
@@ -267,6 +269,7 @@ func (s *Server) watchViewLocked() watchView {
 		}
 		row.BandMatch = watchComparison(len(p.Bands) > 0, known && band != "" && band != "unknown", match, p.BandPolicy)
 		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
+		row.Durations = s.watchDurationsLocked(row)
 		v.Rows = append(v.Rows, row)
 	}
 	return v
@@ -347,5 +350,6 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.watchBook, s.watchLatest, s.watchTargetID, s.watchLatestRunID = readback, nil, "", ""
+	s.pruneWatchHistoryLocked()
 	writeJSON(w, s.watchViewLocked())
 }

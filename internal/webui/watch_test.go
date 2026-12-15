@@ -114,6 +114,9 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if len(got.Rows) != 1 || got.Rows[0].BandMatch != "requirement_deviation" || got.Rows[0].APMatch != "match" || got.Rows[0].Observation == nil || got.Rows[0].RunID != v.LastRunID {
 		t.Fatal("passive comparison failed")
 	}
+	if got.DurationHistoryState != "ready" || got.Rows[0].Durations["band_match"].State != "requirement_deviation" || !got.Rows[0].Durations["aggregate"].LowerBound {
+		t.Fatal("completed monitoring cycle did not persist deviation history")
+	}
 	req.Enabled = false
 	if monitorPost(s, path, encode(req)).Code != 409 {
 		t.Fatal("profile edit accepted while monitor active")

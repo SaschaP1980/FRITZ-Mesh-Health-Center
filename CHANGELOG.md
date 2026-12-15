@@ -1,5 +1,10 @@
 # Changelog
 
+## FMHC-21 CP1 – Endgeräte-Sollabweichungsdauer
+
+- Eigenständige geschützte lokale Abweichungsperioden für explizit überwachte Endgeräte, ohne zusätzliche Abfragen oder Änderung der Infrastruktur-Historie. Belegte Dauer je Band/AP und aggregiert; Messlücken, neue Sessions und Sollrevisionen trennen Perioden. 30 Tage/128 abgeschlossene Perioden/96 KiB als begrenzter CP1-Speicher; keine Rückdatierung, keine Uhrzeitfortschreibung. Separates lokales Profilfile, nicht Teil des bestehenden V1/V2-History-Backups. Reconnect-Ausführung noch nicht integriert.
+- Separater Web-HTTPS-Sessionadapter auf derselben TLS-/Adress-/Pin-Implementierung, fest auf Port 443 des vorhandenen freigegebenen Geräts begrenzt. PBKDF2-v2-Login, begrenzte WLAN-/LAN-Leseaufrufe und Logout; kein Schreibpfad, kein HTTP-Fallback, keine automatische Änderung eines abweichenden Web-Zertifikats.
+
 ## FMHC-17 CP7.2 DATA-07 Q1 – WLAN-Service- und Budgetdiagnostik
 
 - Additive, flüchtige Diagnose im Dashboard-Evidenzexport: angebotene WLAN-Service-Version und konkrete Control-Instanz, Prüf-/Zuordnungsstufe, pseudonymisierte Link-Kandidaten, Zeitbudget-Scope und erster Budget-Abbruchgrund. Keine zusätzliche Geräteabfrage, keine Änderung der bisherigen vier Sollkriterien oder History-Schemata. Native Qualifikation offen.

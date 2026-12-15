@@ -43,6 +43,7 @@ type Client struct {
 	credentials Credentials
 	lastRequest time.Time
 	trustMode   string
+	fingerprint string
 	lastAuth    *model.AuthDiagnostic
 	authBlocked bool
 }
@@ -98,7 +99,15 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 	if len(addrs) != 1 || !localAddress(addrs[0].Unmap()) {
 		return nil, ErrTarget
 	}
-	ip := addrs[0].Unmap()
+	return newClientAt(u, addrs[0].Unmap(), credentials, fingerprint)
+}
+
+// newClientAt shares the existing TLS and address-pinning machinery with the
+// dedicated Web session transport. Callers must validate the approved origin.
+func newClientAt(u *url.URL, ip netip.Addr, credentials Credentials, fingerprint string) (*Client, error) {
+	if u == nil || !localAddress(ip) {
+		return nil, ErrTarget
+	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}
 	mode := "https_pki"
 	if u.Scheme == "http" {
@@ -139,7 +148,7 @@ func New(ctx context.Context, endpoint string, credentials Credentials, fingerpr
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), u.Port()))
 		},
 	}
-	return &Client{base: u, ip: ip, credentials: credentials, trustMode: mode, http: &http.Client{
+	return &Client{base: u, ip: ip, credentials: credentials, trustMode: mode, fingerprint: fingerprint, http: &http.Client{
 		Transport: tr, Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect },
 	}}, nil

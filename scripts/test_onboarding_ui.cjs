@@ -575,6 +575,14 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check($('mesh2-detail').querySelectorAll('span').some(n=>n['data-state']==='ok'),'UX-02 individual status pills');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
   check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='alert','CP7.1 observed roam moves edge and marks deviation');
+  const deviation=wr(ci,a,k,dashID,'requirement_deviation'),through=deviation.acquired_at,since=new Date(Date.parse(through)-273*60000).toISOString();
+  const episode={state:'requirement_deviation',since,through,seconds:273*60,samples:200,lower_bound:true};
+  dashboard2.setWatch({...wv([{...deviation,durations:{ap_match:episode,aggregate:episode}}]),duration_history_state:'ready'});
+  check($('mesh2-detail').querySelectorAll('span').some(n=>n.textContent.includes('mindestens 4 Std. 33 Min.')),'FMHC21 current observed duration rendered');
+  check(dashboard2.evidence().client_overlay.rows[0].durations?.aggregate?.seconds===273*60,'FMHC21 duration evidence is exact scope');
+  dashboard2.setWatch({...wv([{...deviation,durations:{ap_match:{...episode,through:'2020-01-01T00:00:00Z'},aggregate:{...episode,through:'2020-01-01T00:00:00Z'}}}]),duration_history_state:'ready'});
+  check(!$('mesh2-detail').querySelectorAll('span').some(n=>n.textContent.includes('mindestens 4 Std. 33 Min.')),'FMHC21 stale duration not rendered');
+  check(!dashboard2.evidence().client_overlay.rows[0].durations?.aggregate,'FMHC21 stale duration excluded from export');
   $('mesh2-show-clients').checked=false;$('mesh2-show-clients').onchange();
   check(clientsIn().length===0&&edgesIn().length===0&&dashboard2.evidence().client_overlay.rows.length===0,'CP7.1 hide overlay and leave infrastructure');
   $('mesh2-show-clients').checked=true;$('mesh2-show-clients').onchange();

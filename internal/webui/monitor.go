@@ -271,6 +271,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		status := s.history.Status()
 		stored := status.State == "ready" && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
+		if stored && s.watchLatest != nil {
+			s.recordWatchHistoryLocked(*v)
+		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
 		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
 		if doProbe {
