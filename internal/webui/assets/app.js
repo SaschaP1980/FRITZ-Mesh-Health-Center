@@ -690,10 +690,10 @@ function clientDetail(){
  const fs=Array.isArray(r.fields)?r.fields:[],facts=fs.filter(f=>primary.includes(f.field));
  if(fs.some(f=>f.limit==='repeater_uplink_zero_semantics_unqualified'))root.append(node('p','Repeater-Uplink: 0 Mbit/s ist ein gemeldeter Rohwert mit ungeklärter Semantik, kein bestätigter Kapazitäts- oder Offline-Nachweis.','muted'));
  if(!fs.length){root.append(node('p','Keine qualifizierte Verbindungstelemetrie vorhanden. Kein Offline-Nachweis.','muted'));return}
- root.append(table(['Kennzahl','Richtung / Scope','Wert','Evidenz'],facts.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state])));
+ root.append(fmhcDecorateTable(table(['Kennzahl','Richtung / Scope','Wert','Evidenz'],facts.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state])),facts.map(f=>f.field.endsWith('rcpi')?fmhcSignalField(f):undefined),2,4));
  root.append(node('p',(r.medium==='WLAN'?'PHY-Bruttoraten sind kein Nutzdatendurchsatz. Empfangswerte gelten am jeweiligen Richtungsempfänger.':'Linkraten sind kein Nutzdatendurchsatz. WLAN-Werte sind nicht anwendbar.')+' Fehlende Werte sind keine Nullwerte.','muted'));
  const extra=node('details'),body=node('div',undefined,'body');extra.append(node('summary','Technische Eigenschaften und vollständige Quellen-Evidenz'));
- body.append(table(['Feld','Richtung / Scope','Wert','Status','Quelle','Abruf (UTC)','Grenze'],fs.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state,f.source,f.acquired_at,f.limit])));extra.append(body);root.append(extra);
+ body.append(fmhcDecorateTable(table(['Feld','Richtung / Scope','Wert','Status','Quelle','Abruf (UTC)','Grenze'],fs.map(f=>[clientMetricLabel(f,r),clientDirections[f.direction]||'—',clientValue(f),clientStates[f.state]||f.state,f.source,f.acquired_at,f.limit])),fs.map(f=>f.field.endsWith('rcpi')?fmhcSignalField(f):undefined),2,7));extra.append(body);root.append(extra);
 }
 function clientRender(v,rev,choice=null){
  if(v?.schema_version!==1||v.state!=='ready'||!Array.isArray(v.rows)||v.rows.length>512||!v.master_id||!v.acquired_at)throw Error('Keine gültige Endgeräteprojektion.');

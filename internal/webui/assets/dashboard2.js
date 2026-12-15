@@ -1,4 +1,45 @@
 'use strict';
+
+// CP7.2 UX-09: informative dBm display, independent of all Soll/Health logic.
+const fmhcSignalLevels=[
+ {name:'Ausgezeichnet',range:'Ab −55 dBm',description:'Sehr starkes Empfangssignal',bars:4},
+ {name:'Gut',range:'−67 bis unter −55 dBm',description:'Günstige Empfangsbedingungen',bars:3},
+ {name:'Mittel',range:'−75 bis unter −67 dBm',description:'Eingeschränkte Signalreserve',bars:2},
+ {name:'Schwach',range:'Unter −75 dBm',description:'Geringe Signalreserve',bars:1}
+];
+function fmhcSignalLevel(v){
+ if(typeof v!=='number'||!Number.isFinite(v)||v < -150||v > 0)return null;
+ return fmhcSignalLevels[v>=-55?0:v>=-67?1:v>=-75?2:3]
+}
+function fmhcSignalField(f){
+ return f&&['tx_rcpi','rx_rcpi'].includes(f.field)&&f.unit==='dBm'&&['reported','verified_read'].includes(f.state)&&f.source==='mesh_json'&&typeof f.value==='string'&&/^-?\d+(?:\.\d+)?$/.test(f.value)?Number(f.value):null;
+}
+function fmhcSignal(v){
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+ const level=fmhcSignalLevel(v),root=el('span',undefined,'fmhc-signal'),button=el('button',undefined,'fmhc-signal-button'),tip=el('span',undefined,'fmhc-signal-tooltip');
+ function bars(l){const n=el('span',undefined,'fmhc-signal-bars');n.setAttribute('aria-hidden','true');for(let i=0;i<4;i++){const b=el('i');b.setAttribute('data-filled',String(!!l&&i<l.bars));if(l&&i<l.bars)b.setAttribute('data-level',String(l.bars));n.append(b)}return n}
+ root.setAttribute('data-quality',level?.name||'Unbekannt');button.type='button';button.setAttribute('aria-label','Empfangssignal: '+(level?v+' dBm, '+level.name:'nicht bewertbar')+'. Richtwerte anzeigen');button.setAttribute('aria-expanded','false');
+ button.append(bars(level));tip.setAttribute('role','tooltip');
+ tip.append(el('strong',level?'Empfangssignal: '+v+' dBm · '+level.name:'Empfangssignal: nicht bewertbar'));
+ for(const l of fmhcSignalLevels){const row=el('span',undefined,'fmhc-signal-row'),text=el('span',undefined,'fmhc-signal-text');row.setAttribute('data-current',String(l===level));text.append(el('strong',l.name),el('small',l.description));row.append(bars(l),text,el('small',l.range));tip.append(row)}
+ tip.append(el('small','Richtwerte, keine Health-Bewertung.','fmhc-signal-note'));
+ let pinned=false;
+ function set(open){
+  root.setAttribute('data-open',String(open));button.setAttribute('aria-expanded',String(open));
+  if(open&&typeof button.getBoundingClientRect==='function'&&typeof window!=='undefined'){
+   const r=button.getBoundingClientRect(),width=Math.min(380,Math.max(180,window.innerWidth-24));tip.style.width=width+'px';
+   tip.style.left=Math.max(12,Math.min(r.left,window.innerWidth-width-12))+'px';
+   const h=tip.getBoundingClientRect().height,below=r.bottom+6;
+   tip.style.top=Math.max(8,below+h<=window.innerHeight-8?below:r.top-h-6)+'px'
+  }
+ }
+ root.onpointerenter=e=>{if(e.pointerType==='mouse')set(true)};
+ root.onpointerleave=e=>{if(e.pointerType==='mouse'&&!pinned)set(false)};
+ button.onfocus=()=>set(true);button.onblur=()=>{pinned=false;set(false)};
+ button.onclick=()=>{pinned=!pinned;set(pinned)};button.onkeydown=e=>{if(e.key==='Escape'){pinned=false;set(false);e.preventDefault()}};
+ root.append(button,tip);return root;
+}
+function fmhcDecorateTable(t,values,col,count){const cells=t.querySelectorAll('td');values.forEach((v,i)=>{if(v!==undefined)cells[i*count+col]?.append(fmhcSignal(v))});return t}
 // Dashboard 2.0 is a presentation controller. It does not evaluate health,
 // start device requests, infer link identities or mutate stored observations.
 function createDashboard2(ui){
@@ -305,7 +346,7 @@ function createDashboard2(ui){
   for(const band of channels){
    const lane=element('div',undefined,'mesh2-connection-lane');lane.setAttribute('data-state',band.tag[0]);
    lane.append(element('strong',band.band),element('span','→ '+band.forward),element('span','← '+band.reverse),element('small',band.tag[1]));
-   if(band.signal)lane.append(element('small',band.signal));
+   for(const s of band.signals||[]){const info=element('small',s.label+': '+s.text,'fmhc-signal-value');info.append(fmhcSignal(s.value));lane.append(info)}
    if(band.action)lane.append(button('Banddetails',band.action,band.key));
    middle.append(lane);
   }
@@ -313,8 +354,20 @@ function createDashboard2(ui){
  }
  function endpointCard(id){const obj=devices().find(d=>d.id===id);return {name:dname(id),model:obj?.model,action:()=>choose('device',id),key:'detail-device|'+id}}
  function rateText(l,a,b){const r=rateFor(l,a,b);return r.kbps===null?'Unbekannt':(r.kbps/1000).toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s'}
+ function metricSignal(m){
+  if(m.group!=='rcpi'||m.unit!=='dBm'||!m.valid)return null;
+  return m.kind==='legacy'?frame()?.values?.[m.id]:(/^-?\d+(?:\.\d+)?$/.test(m.value)?Number(m.value):null)
+ }
+ function linkSignals(l){
+  const rows=metricRows('link',l.id).filter(m=>m.group==='rcpi'&&m.unit==='dBm'&&m.kind==='legacy');
+  return orderedPeers(l).map((id,i)=>{const to=orderedPeers(l)[1-i],ms=rows.filter(m=>m.from_device_id===id&&m.to_device_id===to),v=ms.length===1?metricSignal(ms[0]):null;return {label:dname(id)+' → '+dname(to),text:fmhcSignalLevel(v)?v+' dBm':'Unbekannt',value:v}})
+ }
+ function clientSignals(e){
+  if(e.observation?.medium!=='WLAN')return [];
+  return Object.entries(clientDirection).map(([dir,label])=>{const fs=arr(e.observation.fields).filter(f=>['tx_rcpi','rx_rcpi'].includes(f.field)&&f.direction===dir),v=fs.length===1?fmhcSignalField(fs[0]):null;return {label,text:fmhcSignalLevel(v)?v+' dBm':'Unbekannt',value:v}})
+ }
  function pairGraphic(root,q,ls=q.links){
-  const tag=aggregateObservations(ls);connectionGraphic(root,{...endpointCard(q.peers[0]),tag},{...endpointCard(q.peers[1]),tag},ls.map(l=>({band:instanceLabel(q,l),forward:rateText(l,q.peers[0],q.peers[1]),reverse:rateText(l,q.peers[1],q.peers[0]),tag:assess(l).observation,action:()=>choose('link',l.id),key:'graphic-band|'+l.id})));
+  const tag=aggregateObservations(ls);connectionGraphic(root,{...endpointCard(q.peers[0]),tag},{...endpointCard(q.peers[1]),tag},ls.map(l=>({band:instanceLabel(q,l),forward:rateText(l,q.peers[0],q.peers[1]),reverse:rateText(l,q.peers[1],q.peers[0]),tag:assess(l).observation,signals:l.medium==='WLAN'?linkSignals(l):[],action:()=>choose('link',l.id),key:'graphic-band|'+l.id})));
  }
  function compactChecks(root,ls){
   const rows=ls.flatMap(l=>{const ev=assess(l);return ev.checks.map(x=>[bandLabel(l)+' · '+x.title,x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,x.actual==null?'Unbekannt':x.actual+' '+x.unit,ev.eligible?tags[x.status]:tags.unknown])});
@@ -326,12 +379,12 @@ function createDashboard2(ui){
   root.append(button('Mesh',backMesh,'back-mesh'),element('h3',clientName(e)),pill(clientTag(e)));
   const o=e.observation,profile=e.profile;
   root.append(element('p',(clientPurpose[profile.purpose]||'Individuell')+' · '+(o?'Abruf '+dateText(e.row.acquired_at):'Kein passender Abruf'),'mesh2-note'));
-  if(e.ap)connectionGraphic(root,{...endpointCard(e.ap),tag:clientTag(e)},{name:clientName(e),model:'Endgerät',tag:clientTag(e)},[{band:clientBand(e),forward:clientRate(e,'ap_to_client')==='—'?'Unbekannt':clientRate(e,'ap_to_client')+' Mbit/s',reverse:clientRate(e,'client_to_ap')==='—'?'Unbekannt':clientRate(e,'client_to_ap')+' Mbit/s',tag:clientTag(e),signal:clientFields(e).filter(f=>f.field.endsWith('rcpi')).map(f=>clientDirection[f.direction]+': '+clientValue(f)).join(' · ')}]);
+  if(e.ap)connectionGraphic(root,{...endpointCard(e.ap),tag:clientTag(e)},{name:clientName(e),model:'Endgerät',tag:clientTag(e)},[{band:clientBand(e),forward:clientRate(e,'ap_to_client')==='—'?'Unbekannt':clientRate(e,'ap_to_client')+' Mbit/s',reverse:clientRate(e,'client_to_ap')==='—'?'Unbekannt':clientRate(e,'client_to_ap')+' Mbit/s',tag:clientTag(e),signals:clientSignals(e)}]);
   else root.append(element('p','Keine belegte AP-Zuordnung – kein Offline-Nachweis.','mesh2-note'));
   root.append(element('h4','Individuelle Sollvorgaben'),statusTable(['Eigenschaft','Soll','Ist','Bewertung'],[['Frequenzband',arr(profile.bands).join(' / ')||'Keine Vorgabe',o?clientBand(e):'Unbekannt',clientCheck(e,'band_match')],['Access Point',profile.preferred_ap?dname(profile.preferred_ap):'Keine Vorgabe',e.ap?dname(e.ap):'Unbekannt',clientCheck(e,'ap_match')]]));
   root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
   fold(root,'client-tech|'+e.id,'Technische Details',body=>{
-   if(o&&clientFields(e).length)body.append(table(['Kennzahl','Richtung','Wert'],clientFields(e).map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)])));
+   if(o&&clientFields(e).length){const fs=clientFields(e).filter(f=>!f.field.endsWith('rcpi')),signals=clientSignals(e),rows=[...fs.map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)]),...signals.map(s=>['Empfangssignal',s.label,s.text])];body.append(fmhcDecorateTable(table(['Kennzahl','Richtung','Wert'],rows),[...fs.map(()=>undefined),...signals.map(s=>s.value)],2,3))}
    else body.append(element('p','Keine qualifizierten Messwerte für diesen Topologieabruf.','mesh2-note'));
    body.append(element('p','PHY ist kein Nutzdatendurchsatz. Abrufzeit ist nicht Hersteller-Messzeit. Keine Endgerätehistorie.','mesh2-note'));
   });
@@ -474,7 +527,7 @@ function createDashboard2(ui){
   for(const [key,ms] of grouped){
    const b=button(groups[key],()=>chooseGroup(key),'group|'+key);b.className='mesh2-metric';
    b.replaceChildren(element('strong',groups[key]),element('span',ms.length===1?ms[0].display:ms.filter(m=>m.valid).length+'/'+ms.length+' Werte verfügbar'),element('small',ms.length===1?metricScope(ms[0]):'Richtungen und Funkkontexte öffnen →'));
-   grid.append(b)
+   grid.append(b);if(key==='rcpi'&&ms.length===1){const signal=element('div',undefined,'fmhc-signal-inline');signal.append(fmhcSignal(metricSignal(ms[0])));grid.append(signal)}
   }
   if(grouped.size)root.append(grid);else root.append(element('p','Keine eindeutig zugeordneten Messreihen in diesem Abruf.','mesh2-note'))
  }
@@ -567,7 +620,7 @@ function createDashboard2(ui){
    const m=rows.find(x=>x.key===metric);
    if(!m){root.append(element('p','Die gewählte Reihe ist im letzten Abruf nicht verfügbar. Keine Gegenrichtung oder Nullwert wird ergänzt.','mesh2-note'));return}
    root.append(element('h4',metricTitle(m)),element('p',metricScope(m),'mesh2-note'));
-   facts(root,[[isCurrent()?'Letzter abgeschlossener Zyklus':'Letzter gespeicherter Abruf',m.display],['Abrufzeit',dateText(m.observed_at||p.acquired_at)]]);
+   facts(root,[[isCurrent()?'Letzter abgeschlossener Zyklus':'Letzter gespeicherter Abruf',m.display],['Abrufzeit',dateText(m.observed_at||p.acquired_at)]]);if(m.group==='rcpi')root.append(fmhcSignal(metricSignal(m)));
    const hm=type==='link'?arr(ev?.metrics).find(x=>x.series_id===m.id):null;
    if(type==='link'&&['link_rate','peer_channel_width'].includes(m.group))showChecks(root,obj,m.key);
    else root.append(element('p','Für diese Kennzahl ist kein manueller Sollwert vorgesehen.','mesh2-note'));
@@ -586,7 +639,7 @@ function createDashboard2(ui){
    return;
   }
   if(group){
-   for(const m of rows.filter(x=>x.group===group)){const card=element('div',undefined,'mesh2-row');card.append(metricButton(m),element('p',metricScope(m),'mesh2-note'));root.append(card)}
+   for(const m of rows.filter(x=>x.group===group)){const card=element('div',undefined,'mesh2-row');card.append(metricButton(m),element('p',metricScope(m),'mesh2-note'));if(m.group==='rcpi')card.append(fmhcSignal(metricSignal(m)));root.append(card)}
    if(!rows.some(x=>x.group===group))root.append(element('p','Keine passende Reihe in diesem Abruf.','mesh2-note'));
    return;
   }

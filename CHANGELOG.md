@@ -117,3 +117,7 @@
 - Entwicklungsstand im Work-Path; Ziel v0.1.0, kein veröffentlichtes Release.
 - Keine gerätespezifischen Fähigkeiten praktisch nachgewiesen.
 - Keine Geräte- oder Repository-Konfiguration geändert; keine Recovery aktiviert.
+
+### FMHC-17 / CP7.2 UX follow-up (development, qualification pending)
+- Routine monitoring, end-device reads, extended discovery and local alias/reference/profile saves no longer repeat the explicit button confirmation. Active diagnostic/throughput, certificate, destructive/profile and private export confirmations remain.
+- Per-requirement Soll status, independent Health, informative four-level dBm indicators with interactive legend; compact topology labels, rates and summary. No new device IO, persistence or Health/Recovery semantics. Manufacturer-assigned device icons remain open: documented DeviceClassUser candidate, no qualified live mapping and manufacturer graphics excluded by published guidance.

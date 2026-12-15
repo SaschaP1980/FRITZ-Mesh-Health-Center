@@ -32,6 +32,13 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+ for(const [v,bars] of [[-48,4],[-55,4],[-55.1,3],[-67,3],[-67.1,2],[-75,2],[-75.1,1],[-100,1],[null,0],[NaN,0],[255,0],[-151,0]]){
+  const level=fmhcSignalLevel(v);check((level?.bars||0)===bars,'UX-09 exact boundaries '+v);
+  const n=fmhcSignal(v);check(n.children[0].querySelectorAll('i').filter(b=>b['data-filled']==='true').length===bars,'UX-09 colored bars');
+  check(n.children[1].children.filter(r=>r['data-current']==='true').length===(bars?1:0),'UX-09 tooltip current level');
+  n.children[0].onclick();check(n['data-open']==='true','UX-09 tap opens');n.children[0].onclick();check(n['data-open']==='false','UX-09 second tap closes')
+ }
+ check(fmhcSignalField({field:'rx_rcpi',unit:'dBm',value:'-53',state:'reported',source:'mesh_json'})===-53&&fmhcSignalField({field:'peer_signal_strength_raw',unit:'dBm',value:'-53',state:'verified_read',source:'tr064'})===null,'UX-09 qualified dBm only');
 check($('client-refresh').disabled&&$('client-read').disabled,'client reads require managed profile');
 check($('ad01-start').disabled&&$('ad01-cancel').disabled&&$('ad01-export').disabled,'AD01 requires managed profile and active selection');
 check(ad01Ready({query_ready:true,test_ready:true,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:false,medium:'WLAN'})&&!ad01Ready({query_ready:true,test_ready:true,medium:'LAN'}),'AD01 address and WLAN gate');
