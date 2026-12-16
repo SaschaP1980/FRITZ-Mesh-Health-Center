@@ -46,7 +46,7 @@ const overlayPass=size()<=get('mesh2-graph').clientWidth&&!!client&&!!connection
 client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const selectedID=client?.getAttribute('data-client-id');
-const history={...wrow(selectedID,ap),reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
+const history={...wrow(selectedID,ap),reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
 ui.setWatch({state:'ready',active:true,rows:[history]});
 const historyBody=document.querySelector('.mesh2-reconnect-history-body'),historyToggle=document.querySelector('[data-reconnect-toggle=true]');
 const compactPass=!!historyBody&&!!historyToggle&&historyBody.hidden&&getComputedStyle(historyBody).display==='none'&&historyToggle.getAttribute('aria-expanded')==='false';

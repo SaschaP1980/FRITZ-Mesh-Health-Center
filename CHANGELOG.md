@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP11 – Reconnect-Meldungen dauerhaft ausblenden
+
+- X entfernt die gesamte abgeschlossene, sichere Ergebniskarte. Pro Vorgangs-ID separat geschützte lokale Anzeigepräferenz, unabhängig von wechselndem Loopback-Port und Browser. Neuer Vorgang wieder sichtbar. Aktive, reservierte oder ungeklärte Ergebnisse nicht ausblendbar. Keine Änderung des Aktionsprotokolls, der Sperren, des Cooldowns oder der Dashboard-Evidenz; bei Speicherfehler bleibt die Karte sichtbar. Historischer Gesamtverlauf separat geplant. Native UX-Abnahme offen.
+
 ## FMHC-21 CP10 – kompakte Reconnect-Ergebnisanzeige
 
 - Erfolgreiche Reconnects und lesende Diagnosen nach 60 Sekunden kompakt; Live-Abschluss startet den UI-Countdown, bereits ältere gespeicherte Ergebnisse sind sofort kompakt. Vorprüfungsfehler manuell einklappbar; Details und Diagnoseexport wieder aufrufbar. Aktive und ungeklärte/reservierte Vorgänge dauerhaft vollständig sichtbar. Manuelle Auswahl gilt für den aktuellen UI-Aufenthalt und bleibt bei Monitoring-Redraw und Navigation erhalten. Erfolgsdetails ohne Fehlerbezeichnung. Keine Änderung an Sicherheitsprotokoll, Cooldown, Sperren, Geräteoperationen oder Backend. Native UX-Abnahme offen.

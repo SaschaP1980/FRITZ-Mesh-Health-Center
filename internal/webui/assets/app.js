@@ -451,6 +451,7 @@ const dashboard2=createDashboard2({
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
+ dismissReconnect:async q=>{const v=await(await request('/api/clients/reconnect/dismiss','POST',q)).json();if(v.dismissed!==true||v.operation_id!==q.operation_id)throw Error('Ausblendung nicht bestätigt');return v},
  expertRange:()=>history2Result,
  canEditManual:()=>!running&&!busy&&!startPending&&!monitorPending&&!monitorActive()&&!stopped&&!!token&&!manualPending,
  saveManual:async q=>{

@@ -62,15 +62,16 @@ type watchView struct {
 }
 
 type watchRow struct {
-	Profile     watchProfile                `json:"profile"`
-	Observation *discovery.WatchObservation `json:"observation,omitempty"`
-	AcquiredAt  *time.Time                  `json:"acquired_at,omitempty"`
-	RunID       string                      `json:"run_id,omitempty"`
-	BandMatch   string                      `json:"band_match"`
-	APMatch     string                      `json:"ap_match"`
-	Durations   map[string]watchDuration    `json:"durations,omitempty"`
-	Reconnect   reconnectView               `json:"reconnect"`
-	IPv4        string                      `json:"ipv4,omitempty"`
+	Profile            watchProfile                `json:"profile"`
+	Observation        *discovery.WatchObservation `json:"observation,omitempty"`
+	AcquiredAt         *time.Time                  `json:"acquired_at,omitempty"`
+	RunID              string                      `json:"run_id,omitempty"`
+	BandMatch          string                      `json:"band_match"`
+	APMatch            string                      `json:"ap_match"`
+	Durations          map[string]watchDuration    `json:"durations,omitempty"`
+	Reconnect          reconnectView               `json:"reconnect"`
+	ReconnectDismissed bool                        `json:"reconnect_dismissed,omitempty"`
+	IPv4               string                      `json:"ipv4,omitempty"`
 }
 
 func validWatchProfile(p watchProfile) bool {
@@ -274,6 +275,7 @@ func (s *Server) watchViewLocked() watchView {
 		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
 		row.Durations = s.watchDurationsLocked(row)
 		row.Reconnect = s.reconnectRowLocked(row)
+		row.ReconnectDismissed = s.reconnectDismissedLocked(row.Reconnect)
 		v.Rows = append(v.Rows, row)
 	}
 	return v

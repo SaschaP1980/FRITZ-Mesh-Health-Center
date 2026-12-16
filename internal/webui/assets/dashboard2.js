@@ -521,10 +521,20 @@ function createDashboard2(ui){
  function clearReconnectCollapseTimer(){
   if(reconnectCollapseTimer!==null){clearTimeout(reconnectCollapseTimer);reconnectCollapseTimer=null}
  }
+ function reconnectDismissible(v){
+  if(v.active||!v.operation_id)return false;
+  const r=v.result;
+  if(v.stage==='verified')return !!r&&r.state==='reconnect_loss_return_observed'&&r.attempted===true&&r.http_status===200&&r.loss===true&&r.return===true&&r.settings_unchanged===true&&!r.other_missing&&!r.incomplete&&!!r.after_ap&&!!r.after_band;
+  if(v.stage==='diagnostic_ready')return !!r&&r.diagnose_only===true&&r.state==='reconnect_diagnostic_ready'&&r.attempted!==true;
+  if(v.stage==='preflight_blocked')return !!r&&r.attempted!==true;
+  return v.stage==='cancelled'&&r?.attempted!==true;
+ }
  function reconnectHistoryCard(e,v){
   const collapsible=!v.active&&['verified','diagnostic_ready','preflight_blocked','cancelled'].includes(v.stage);
   const state=observeReconnectPresentation(e.row);
   if(!collapsible||!state)return reconnectResultCard(e,v);
+  const dismissible=reconnectDismissible(v);
+  if(dismissible&&(e.row.reconnect_dismissed===true||state.dismissed===true))return null;
   if(!state.manual&&state.deadline!==null&&Date.now()>=state.deadline)state.collapsed=true;
   const ok=['verified','diagnostic_ready'].includes(v.stage),box=element('div',undefined,'mesh2-reconnect-history'),head=element('div',undefined,'mesh2-reconnect-history-head'),copy=element('div',undefined,'mesh2-reconnect-history-copy');
   box.setAttribute('data-outcome',ok?'ok':'error');
@@ -537,7 +547,24 @@ function createDashboard2(ui){
   const toggle=button('',()=>{state.manual=true;state.collapsed=!state.collapsed;clearReconnectCollapseTimer();apply()},'client-reconnect-history');
   toggle.type='button';toggle.setAttribute('data-reconnect-toggle','true');
   const body=element('div',undefined,'mesh2-reconnect-history-body');body.id='mesh2-reconnect-history-body';toggle.setAttribute('aria-controls',body.id);
-  body.append(reconnectResultCard(e,v));head.append(copy,toggle);box.append(head,body);
+  const actions=element('div',undefined,'mesh2-reconnect-history-actions');actions.append(toggle);
+  if(dismissible&&typeof ui.dismissReconnect==='function'){
+   const dismiss=button('×',async()=>{
+    if(state.dismissPending)return;
+    const current=clientEntries().find(x=>x.id===e.id&&x.profile.master_id===e.profile.master_id&&x.profile.target_id===e.profile.target_id);
+    if(!current||current.row.reconnect?.operation_id!==v.operation_id||!reconnectDismissible(current.row.reconnect))return;
+    state.dismissPending=true;state.dismissError=false;draw(true);
+    try{
+     const response=await ui.dismissReconnect({operation_id:v.operation_id,identity:{master_id:e.profile.master_id,client_id:e.id},target_id:e.profile.target_id});
+     if(response?.dismissed!==true||response.operation_id!==v.operation_id)throw Error('not confirmed');
+     state.dismissed=true;
+    }catch{state.dismissError=true}
+    finally{state.dismissPending=false;draw(true);if(state.dismissed&&selection?.type==='client'&&selection.id===e.id)focusTargets.get('client-reconnect')?.focus({preventScroll:true})}
+   },'client-reconnect-dismiss');
+   dismiss.setAttribute('data-reconnect-dismiss','true');dismiss.setAttribute('aria-label','Reconnect-Meldung ausblenden');dismiss.title='Meldung dauerhaft ausblenden (Diagnose bleibt gespeichert)';dismiss.disabled=state.dismissPending===true;actions.append(dismiss);
+  }
+  body.append(reconnectResultCard(e,v));head.append(copy,actions);box.append(head,body);
+  if(state.dismissError)box.append(element('p','Meldung konnte nicht dauerhaft ausgeblendet werden. Bitte erneut versuchen.','mesh2-note'));
   function apply(){
    if(state.collapsed&&body.contains?.(document.activeElement))toggle.focus({preventScroll:true});
    body.hidden=state.collapsed;toggle.textContent=state.collapsed?'Details anzeigen':'Meldung schließen';toggle.setAttribute('aria-expanded',String(!state.collapsed));toggle.setAttribute('aria-label',toggle.textContent);
@@ -640,7 +667,7 @@ function createDashboard2(ui){
   const action=button('Reconnect',()=>{if(eligible()&&selection?.type==='client'&&selection.id===e.id)openReconnectModal(e,eligible)},'client-reconnect');
   action.disabled=!eligible();head.append(element('h3',clientName(e)),action);root.append(head);
   if(action.disabled)root.append(element('p',reconnectReasons[v.reason]||'Reconnect nur bei aktueller, qualifizierter WLAN-Beobachtung verfügbar.','mesh2-note'));
-  if(v.stage)root.append(reconnectHistoryCard(e,v));
+  if(v.stage){const card=reconnectHistoryCard(e,v);if(card)root.append(card)}
   if(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id&&!v.stage)root.append(element('p',reconnectMessage.text,'mesh2-note'));
  }
  function clientDetail(root,e){
