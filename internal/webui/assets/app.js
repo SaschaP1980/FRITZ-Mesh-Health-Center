@@ -144,6 +144,7 @@ function toggle(v){running=v;const locked=v||busy||startPending||monitorPending|
  for(const id of ['json','markdown','raw'])$(id).disabled=locked||!lastRun||lastRun!==currentRun;
  $('telemetry-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='mesh_telemetry';
  $('extended-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='extended_discovery';
+ $('peer-qualification-json').disabled=locked||!lastRun||lastRun!==currentRun||lastKind!=='peer_qualification';
  $('history-export').disabled=locked||!historyReady;
  history2Toggle(manualLocked);
  $('collector-json').disabled=locked||!lastCollectorRun||lastCollectorRun!==currentRun;
@@ -282,13 +283,18 @@ function render(result,targetDiagnostics=[]){
  if(r.run_id===lastRun&&lastReportAliasKey===aliasLabelKey)return;lastRun=r.run_id;lastKind=r.run_kind;lastReportAliasKey=aliasLabelKey;
  for(const id of ['telemetry-json','telemetry-export-hint'])$(id).classList.toggle('hidden',lastKind!=='mesh_telemetry');
  $('extended-json').classList.toggle('hidden',lastKind!=='extended_discovery');
+ $('peer-qualification-json').classList.toggle('hidden',lastKind!=='peer_qualification'||!result.peer_qualification);
  renderExtended(lastKind==='extended_discovery'?result.extended:null,aliasScope);
  $('run-status').textContent=r.completion_status;
  const caps=ds.flatMap(d=>d.capabilities||[]);
  $('summary').replaceChildren(stat('Mesh-Mitglieder',r.target_scope?.mesh_members||0),stat('Lesend verifiziert',caps.filter(c=>c.status==='verified_read').length),stat('Angeboten',caps.filter(c=>c.status==='advertised').length),stat('Unbekannt / Fehler',caps.filter(c=>!['verified_read','advertised'].includes(c.status)).length));
  const scope=r.target_scope||{};if(scope.mesh_snapshot_available)$('summary').append(stat('Mesh direkt geprüft',scope.directly_verified_mesh_members+' / '+scope.mesh_members));
  $('summary').append(stat('Mesh-Schema',r.mesh_schema||'—'));
- $('result-title').textContent=r.run_kind==='extended_discovery'?'Extended Capability Discovery':r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
+ if(r.run_kind==='peer_qualification'){
+  const q=result.peer_qualification;
+  $('summary').append(stat('Q7-Quellenstatus',q?.state||'Nicht verfügbar'),stat('Geräteversuche',q?.devices?.length||0),stat('Diagnostische Link-Seiten',(q?.devices||[]).reduce((n,d)=>n+(d.sides?.length||0),0)),node('p','Keine qualifizierten Messwerte: ausschließlich Quellen- und Identitätsevidenz. Collector, Historie und Soll/Ist-Bewertung bleiben unverändert.','muted'));
+ }
+ $('result-title').textContent=r.run_kind==='peer_qualification'?'Q7 · WLAN-Stationsquellen':r.run_kind==='extended_discovery'?'Extended Capability Discovery':r.run_kind==='mesh_telemetry'?'Mesh-Master-Telemetrie':r.run_kind==='latency_test'?'Gezielte Latenzmessung':r.run_kind==='throughput_test'?'Begrenzte TCP-Durchsatzmessung':r.run_kind==='authentication_test'?'Gezielter Authentifizierungstest':'Capability-Matrix';
  $('auth-description').textContent=r.run_kind==='mesh_telemetry'?'Der Basissnapshot stammt vom Master; optionale Peer-Abfragen sind getrennte Evidenz. Authentifizierung des Basisberichts bezieht sich auf den Mesh-List-SOAP-Aufruf, nicht auf Repeater. Abrufzeit ist nicht Geräte-Messzeit.':'Die erste DeviceInfo/GetInfo-Abfrage dient als Vorprüfung. Ein erfolgreicher Zugriff ohne Challenge belegt keine Prüfung der Zugangsdaten. Nach endgültiger Ablehnung werden weitere geschützte Aufrufe übersprungen; HTTP 503 beendet weitere SOAP-Aufrufe des Ziels.';
  if(r.run_kind==='mesh_telemetry')$('summary').append(stat('Abrufdauer (s)',((new Date(r.ended_at)-new Date(r.started_at))/1000).toFixed(2)));
  const t=r.throughput;
@@ -1099,6 +1105,7 @@ $('exit').onclick=async()=>{if(!confirm('Anwendung und eventuell aktiven Lauf be
 $('json').onclick=()=>download('/api/export/json','fmhc-report.json');
 $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download('/api/export/telemetry','fmhc-telemetry.json')};
 $('extended-json').onclick=()=>{if(lastKind==='extended_discovery')return download('/api/export/extended','fmhc-extended-discovery.json')};
+$('peer-qualification-json').onclick=()=>{if(lastKind==='peer_qualification')return download('/api/export/peer-qualification','fmhc-peer-qualification.json')};
 
 function renderMonitorPreferences(v){
  const old=monitorPreferences;monitorPreferences=v||null;
