@@ -22,18 +22,18 @@ type PeerStationWidthShape struct {
 }
 
 type PeerStationEvidence struct {
-	State            string                  `json:"state"`
-	MACMatches       int                     `json:"mac_matches"`
-	MLDMatches       int                     `json:"mld_matches"`
-	Matching         int                     `json:"matching"`
-	Active           int                     `json:"active"`
-	FrequencyState   string                  `json:"frequency_state,omitempty"`
-	RemoteState      string                  `json:"remote_state,omitempty"`
-	RepeaterState    string                  `json:"repeater_state,omitempty"`
-	APState          string                  `json:"ap_state,omitempty"`
-	BSSIDState       string                  `json:"bssid_state,omitempty"`
-	LinkIDState      string                  `json:"link_id_state,omitempty"`
-	WidthFields      []PeerStationWidthShape `json:"width_fields,omitempty"`
+	State          string                  `json:"state"`
+	MACMatches     int                     `json:"mac_matches"`
+	MLDMatches     int                     `json:"mld_matches"`
+	Matching       int                     `json:"matching"`
+	Active         int                     `json:"active"`
+	FrequencyState string                  `json:"frequency_state,omitempty"`
+	RemoteState    string                  `json:"remote_state,omitempty"`
+	RepeaterState  string                  `json:"repeater_state,omitempty"`
+	APState        string                  `json:"ap_state,omitempty"`
+	BSSIDState     string                  `json:"bssid_state,omitempty"`
+	LinkIDState    string                  `json:"link_id_state,omitempty"`
+	WidthFields    []PeerStationWidthShape `json:"width_fields,omitempty"`
 }
 
 func peerStationFrequency(t PeerStationTarget) int {

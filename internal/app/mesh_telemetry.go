@@ -60,6 +60,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Identities = nil
 			out.Clients = nil
 			out.WatchedClients = nil
+			out.PeerQualification = nil
 			extended = nil
 			out.Local.Mesh = nil
 			attempt.CandidateID = ""
@@ -285,10 +286,16 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
 		}
 		extended = discovery.NewExtendedReport()
-		if collectPeers {
+		if collectPeers || r.Report.RunKind == "peer_qualification" {
 			extended.EnablePeerAudit()
 		}
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
+		if r.Report.RunKind == "peer_qualification" {
+			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, d.ID, peerTargets, acquired)
+			out.PeerQualification.RunID = out.Report.RunID
+			extended = nil
+			return
+		}
 		if collectPeers {
 			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
 		}

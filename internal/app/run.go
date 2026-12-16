@@ -59,6 +59,7 @@ type Config struct {
 	Probe               bool                       `json:"probe"`
 	MeshOnly            bool                       `json:"mesh_only,omitempty"`
 	ExtendedOnly        bool                       `json:"-"`
+	PeerQualification   bool                       `json:"-"`
 	CollectPeers        bool                       `json:"-"`
 	PeerTargets         []Target                   `json:"-"`
 	CollectClients      bool                       `json:"-"`
@@ -102,6 +103,8 @@ type Result struct {
 
 	WatchedClients  *discovery.WatchSnapshot `json:"-"`
 	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
+
+	PeerQualification *PeerQualificationReport `json:"peer_qualification,omitempty"`
 
 	PeerServiceAudit *PeerReadAudit   `json:"peer_service_audit,omitempty"`
 	Reconnect        *ReconnectResult `json:"-"`
@@ -184,8 +187,11 @@ func ValidateConfig(cfg Config) error {
 			}
 		}
 	}
-	if cfg.CollectPeers || len(cfg.PeerTargets) != 0 {
-		if !cfg.MeshOnly || !cfg.CollectPeers || len(cfg.PeerTargets) > 15 {
+	if cfg.PeerQualification && (!cfg.MeshOnly || cfg.CollectPeers || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || cfg.ClientReconnect != nil || len(cfg.ClientWatch) != 0 || cfg.Targets[0].Preparation != nil) {
+		return errors.New("peer_qualification_scope_invalid")
+	}
+	if cfg.CollectPeers || cfg.PeerQualification || len(cfg.PeerTargets) != 0 {
+		if !cfg.MeshOnly || (!cfg.CollectPeers && !cfg.PeerQualification) || len(cfg.PeerTargets) > 15 {
 			return errors.New("collector_scope_invalid")
 		}
 		seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
@@ -256,6 +262,9 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	if cfg.MeshOnly {
 		r.Report.RunKind = "mesh_telemetry"
+		if cfg.PeerQualification {
+			r.Report.RunKind = "peer_qualification"
+		}
 	}
 	if cfg.ClientTest {
 		r.Report.RunKind = "client_ad01"

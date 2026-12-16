@@ -384,6 +384,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		download(w, "fmhc-telemetry.json", "application/json", b)
+	case "GET /api/export/peer-qualification":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil || res.PeerQualification == nil || res.Report.RunKind != "peer_qualification" || res.PeerQualification.RunID != res.Report.RunID {
+			http.Error(w, "Keine aktuelle Q7-Quellendiagnose vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(res.PeerQualification)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-peer-qualification.json", "application/json", b)
 	case "GET /api/export/collector":
 		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil || res.Collector == nil || res.Report.RunKind != "mesh_telemetry" || res.Collector.RunID != res.Report.RunID {
@@ -509,7 +521,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if err != nil || p.Revision != revision {
 			return false
 		}
-		s.attachManagedTrust(&cfg, p, &revision)
+		if !cfg.PeerQualification {
+			s.attachManagedTrust(&cfg, p, &revision)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
@@ -522,12 +536,15 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if r.Collector != nil {
 			r.Collector.RunID = id
 		}
+		if r.PeerQualification != nil {
+			r.PeerQualification.RunID = id
+		}
 		if r.PeerServiceAudit != nil {
 			r.PeerServiceAudit.RunID = id
 		}
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
-		if cfg.MeshOnly {
+		if cfg.MeshOnly && !cfg.PeerQualification {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
 			s.recordExtendedLocked(revision, r, nil, "")
@@ -535,8 +552,10 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}
-		s.publishTrustView(before, revision)
-		s.publishDiagnostics(revision, cfg, r.Report)
+		if !cfg.PeerQualification {
+			s.publishTrustView(before, revision)
+			s.publishDiagnostics(revision, cfg, r.Report)
+		}
 		s.state.Running = false
 		s.state.Result = &r
 		s.cancel = nil
