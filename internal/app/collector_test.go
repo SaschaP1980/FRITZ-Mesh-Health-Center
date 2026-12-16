@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
@@ -16,18 +17,20 @@ const collectorFixture = `{"schema_version":"8.7","nodes":[{"uid":"m","mesh_role
 
 type collectorMock struct {
 	telemetryMock
-	duplicate bool
-	channel   string
-	bssid     *string
-	peerErr   error
-	peerCalls int
+	duplicate            bool
+	channel              string
+	bssid                *string
+	peerErr              error
+	peerCalls            int
+	descriptionURL       string
+	secondDescriptionURL string
 }
 
 func (m *collectorMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
 	d, raw, err := m.telemetryMock.Describe(ctx)
-	d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:1", ControlURL: "/upnp/control/wlanconfig1"})
+	d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:1", ControlURL: "/upnp/control/wlanconfig1", DescriptionURL: m.descriptionURL})
 	if m.duplicate {
-		d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:2", ControlURL: "/upnp/control/wlanconfig2"})
+		d.Services = append(d.Services, tr064.Service{Type: "urn:dslforum-org:service:WLANConfiguration:2", ControlURL: "/upnp/control/wlanconfig2", DescriptionURL: m.secondDescriptionURL})
 	}
 	return d, raw, err
 }
@@ -322,5 +325,110 @@ func TestQ2PrefilterWithoutEligibleService(t *testing.T) {
 		if row.IdentityRejected != 1 || row.EligibleCandidates != 0 || row.MLDAliasCandidates != 0 {
 			t.Fatal("wrong endpoint rejection counts")
 		}
+	}
+}
+
+func TestQ3SharedSCPDWithinDeviceScan(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		descriptions        int
+	}{
+		{"same", "/wlan.xml", "/wlan.xml", 1},
+		{"different", "/wlan1.xml", "/wlan2.xml", 2},
+		{"missing", "", "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(collectorFixture)}, duplicate: true, channel: "36", descriptionURL: tc.first, secondDescriptionURL: tc.second}
+			e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+			e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+			cfg := telemetryConfig()
+			cfg.CollectPeers = true
+			for i := 0; i < 2; i++ {
+				m.calls = nil
+				r := e.Run(context.Background(), cfg, nil)
+				if r.Collector == nil || r.PeerServiceAudit == nil || r.Collector.PeerState != "no_eligible_read" ||
+					r.Collector.Operations != tc.descriptions+2 || r.Collector.PeerQueries != 0 || m.peerCalls != 0 ||
+					strings.Count(strings.Join(m.calls, ","), "wlan-description") != tc.descriptions ||
+					strings.Count(strings.Join(m.calls, ","), "GetInfo") != 2 || len(r.PeerServiceAudit.Services) != 2 {
+					t.Fatalf("wrong per-scan SCPD reuse or fresh GetInfo coverage: %v", m.calls)
+				}
+				for _, row := range r.PeerServiceAudit.Services {
+					if row.Stage != "matched" {
+						t.Fatal("duplicate service correlation must remain visible")
+					}
+				}
+				if !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
+					t.Fatal("history contract changed")
+				}
+			}
+		})
+	}
+}
+
+func TestQ3BudgetScopedUnmatched(t *testing.T) {
+	for _, tc := range []struct {
+		name, bssid string
+		ops         int
+		complete    bool
+	}{
+		{"completed_no_match", "02:00:00:00:01:09", collectorMaxOps - 2, true},
+		{"incomplete", "02:00:00:00:01:09", collectorMaxOps - 1, false},
+		{"matched_but_not_queried", "02:00:00:00:01:01", collectorMaxOps - 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := make([]byte, 32)
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(collectorFixture)}, channel: "36", bssid: &tc.bssid}
+			e := NewEngine(key, "0.1.0", "unknown")
+			e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+			r := e.Run(context.Background(), telemetryConfig(), nil)
+			s := telemetry.Normalize(r.Report)
+			if s.AcquiredAt == nil {
+				t.Fatal("missing fixture acquisition")
+			}
+			mesh, err := discovery.ParseMesh([]byte(collectorFixture), key, *s.AcquiredAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ext := discovery.NewExtendedReport()
+			ext.EnablePeerAudit()
+			ext.CaptureMesh([]byte(collectorFixture), mesh, key, "10.123.0.1", "FRITZ!Box 5690 Pro", *s.AcquiredAt, 0)
+			stable := map[string]bool{}
+			for _, id := range mesh.Identities {
+				stable[id.ID] = true
+			}
+			ctx := context.Background()
+			desc, _, err := m.Describe(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := &collectorBudget{state: "complete", ops: tc.ops, audit: &PeerReadAudit{BudgetStop: "none"}}
+			collectDeviceWidths(ctx, ext, m, desc, s.MasterID, stable, b)
+			if b.take(ctx) || b.state != "budget_exhausted" || m.peerCalls != 0 {
+				t.Fatal("test did not reach budget without peer read")
+			}
+			ext.Finalize()
+			c := telemetry.ProjectCollector(s, ext, mesh.Identities, b.state, b.ops)
+			diagnostics := telemetry.PeerDiagnostics(c, ext)
+			if !telemetry.ValidCollectorCycle(s, c) {
+				t.Fatal("history contract changed")
+			}
+			n := 0
+			for _, row := range c.Rows {
+				if row.Metric != "peer_channel_width" {
+					continue
+				}
+				n++
+				want, diagnostic := "peer_query_budget_exhausted", ""
+				if tc.complete && row.DeviceID == s.MasterID {
+					want, diagnostic = "source_value_unavailable", "no_verified_eligible_service_match"
+				}
+				if row.State != "not_tested" || row.Value != "" || row.Reason != want || diagnostics[row.ID] != diagnostic {
+					t.Fatalf("incorrect budget scope: %+v / %s", row, diagnostics[row.ID])
+				}
+			}
+			if n != 2 {
+				t.Fatalf("expected two scoped rows, got %d", n)
+			}
+		})
 	}
 }
