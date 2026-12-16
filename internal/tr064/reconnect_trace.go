@@ -41,15 +41,26 @@ type HostUIDCounts struct {
 // Seen counters may be partial when a predicate rejects early. An omitted
 // field means that its evidence was not reached, invalid, or out of bounds.
 type ParentCorrelationCounts struct {
-	HostCandidatesSeen *int `json:"host_candidates_seen,omitempty"`
-	HostMACMatchesSeen *int `json:"host_mac_matches_seen,omitempty"`
-	HostIPMatchesSeen  *int `json:"host_ip_matches_seen,omitempty"`
-	HostActiveSeen     *int `json:"host_active_seen,omitempty"`
-	MeshUIDs           *int `json:"mesh_uids,omitempty"`
-	LinkContainers     *int `json:"link_containers,omitempty"`
-	ConnectedWLANSeen  *int `json:"connected_wlan_seen,omitempty"`
-	TopologySelfSeen   *int `json:"topology_self_seen,omitempty"`
-	TopologyPeerSeen   *int `json:"topology_peer_seen,omitempty"`
+	HostCandidatesSeen          *int `json:"host_candidates_seen,omitempty"`
+	HostMACMatchesSeen          *int `json:"host_mac_matches_seen,omitempty"`
+	HostIPMatchesSeen           *int `json:"host_ip_matches_seen,omitempty"`
+	HostActiveSeen              *int `json:"host_active_seen,omitempty"`
+	MeshUIDs                    *int `json:"mesh_uids,omitempty"`
+	LinkContainers              *int `json:"link_containers,omitempty"`
+	ConnectedWLANSeen           *int `json:"connected_wlan_seen,omitempty"`
+	TopologySelfSeen            *int `json:"topology_self_seen,omitempty"`
+	TopologyPeerSeen            *int `json:"topology_peer_seen,omitempty"`
+	MeshMACCount                *int `json:"mesh_mac_count,omitempty"`
+	MeshMACConflicts            *int `json:"mesh_mac_conflicts,omitempty"`
+	HostPrimaryMACMatchesSeen   *int `json:"host_primary_mac_matches_seen,omitempty"`
+	HostInterfaceMACMatchesSeen *int `json:"host_interface_mac_matches_seen,omitempty"`
+	HostMissingMACSeen          *int `json:"host_missing_mac_seen,omitempty"`
+	HostInvalidMACSeen          *int `json:"host_invalid_mac_seen,omitempty"`
+	HostUnmatchedMACSeen        *int `json:"host_unmatched_mac_seen,omitempty"`
+	HostMACListMatchesSeen      *int `json:"host_maclist_matches_seen,omitempty"`
+	HostMACListMissingSeen      *int `json:"host_maclist_missing_seen,omitempty"`
+	HostMACListInvalidSeen      *int `json:"host_maclist_invalid_seen,omitempty"`
+	HostMACListValidSeen        *int `json:"host_maclist_valid_seen,omitempty"`
 }
 
 func parentCount(n int) *int {

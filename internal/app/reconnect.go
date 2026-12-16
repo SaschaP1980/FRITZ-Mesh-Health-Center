@@ -61,7 +61,7 @@ func reconnectFailure(err error) string {
 	}
 }
 
-func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
+func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, meshRaw []byte, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
 	trace := &tr064.ReconnectTrace{}
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master")
 	defer func() {
@@ -120,6 +120,9 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		return
 	}
 	w, proof, local, localDesc := mw, mp, m, desc
+	var parentMACs map[string]bool
+	var parentConflicts int
+	parentCanonical := func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }
 	if remote {
 		ctx = tr064.WithReconnectTrace(ctx, trace, "ap")
 		stage("ap_preflight")
@@ -161,8 +164,8 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 		tr064.TraceReconnectCheck(ctx, "firmware", true)
-		parent := func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }
-		if !mp.VerifyParentTraced(ctx, local.Address(), parent) {
+		parentMACs, parentConflicts = mesh.ReconnectParentMACs(meshRaw, e.Key, row.APID)
+		if !mp.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
 			out.State = "reconnect_parent_unqualified"
 			return
 		}
@@ -194,7 +197,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	// before the final AP proof and durable one-attempt reservation.
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master_recheck")
 	fresh, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
-	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParentTraced(ctx, local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
+	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
 		tr064.TraceReconnectCheck(ctx, "master_proof_match", false)
 		out.State = "reconnect_preflight_changed"
 		stationDiagnostic(err, "master_recheck")
@@ -259,8 +262,14 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	}
 	// Compare sampled Master settings independently; a changed remote
 	// station UID is not promoted into a proven result.
-	mAfter, err := mw.QualifyReconnectClient(tr064.WithReconnectTrace(ctx, nil, ""), row.Query.MAC, row.DiagnosticAddress, remote, true)
-	if err != nil || !mp.Matches(mAfter) || remote && !mAfter.VerifyParent(local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
+	afterCtx := tr064.WithReconnectTrace(ctx, nil, "")
+	mAfter, err := mw.QualifyReconnectClient(afterCtx, row.Query.MAC, row.DiagnosticAddress, remote, true)
+	parentAfterOK := true
+	if remote && err == nil && mp.Matches(mAfter) {
+		afterMACs, afterConflicts := afterMesh.ReconnectParentMACs(raw, e.Key, row.APID)
+		parentAfterOK = mAfter.VerifyParentMACsTraced(afterCtx, local.Address(), afterMACs, afterConflicts, parentCanonical)
+	}
+	if err != nil || !mp.Matches(mAfter) || !parentAfterOK {
 		out.SettingsUnchanged, out.State = false, "reconnect_unverified"
 		stationDiagnostic(err, "master_after")
 	}

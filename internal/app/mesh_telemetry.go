@@ -268,7 +268,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 				if selection != nil {
 					selectedStarted := time.Now()
 					if reconnect != nil {
-						v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, c, desc, service, clientPlan, reconnect)
+						v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, raw, c, desc, service, clientPlan, reconnect)
 						out.Reconnect = &v
 					} else {
 						e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)

@@ -878,14 +878,14 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 // references, edit_device topology.path and the already qualified topology
 // identity/address supplied by the app. No name-based routing.
 func (p *ReconnectProof) VerifyParent(ap netip.Addr, matches func(string) bool) bool {
-	return p.verifyParent(ap, matches, &ParentCorrelationCounts{}) == ""
+	return p.verifyParent(ap, matches, &ParentCorrelationCounts{}, nil) == ""
 }
 
 // VerifyParentTraced evaluates exactly the same predicate once, retaining
 // only its first rejection and bounded non-identifying observed counts.
 func (p *ReconnectProof) VerifyParentTraced(ctx context.Context, ap netip.Addr, matches func(string) bool) bool {
 	counts := &ParentCorrelationCounts{}
-	reason := p.verifyParent(ap, matches, counts)
+	reason := p.verifyParent(ap, matches, counts, nil)
 	var err error
 	if reason != "" {
 		err = preflightReject(reason)
@@ -894,24 +894,150 @@ func (p *ReconnectProof) VerifyParentTraced(ctx context.Context, ap netip.Addr, 
 	return reason == ""
 }
 
-func (p *ReconnectProof) verifyParent(ap netip.Addr, matches func(string) bool, counts *ParentCorrelationCounts) string {
+// VerifyParentMACsTraced accepts only the caller's current, independently
+// qualified mesh-node MAC set. The canonical callback is classification,
+// not a fallback. A foreign-owner conflict blocks before any host match.
+// The original IP, active, mesh UID, link and path predicates remain.
+func (p *ReconnectProof) VerifyParentMACsTraced(ctx context.Context, ap netip.Addr, macs map[string]bool, conflicts int, canonical func(string) bool) bool {
+	counts := &ParentCorrelationCounts{}
+	if conflicts >= 0 {
+		counts.MeshMACConflicts = parentCount(conflicts)
+	}
+	reason := "parent_mesh_mac_set_unqualified"
+	if conflicts > 0 {
+		reason = "parent_mesh_mac_conflict"
+	} else if conflicts == 0 && len(macs) > 0 && len(macs) <= 512 && canonical != nil {
+		valid, primary := true, 0
+		for mac, included := range macs {
+			if !included || reconnectMAC(mac) != mac || mac == "" {
+				valid = false
+			}
+			if canonical(mac) {
+				primary++
+			}
+		}
+		if valid && primary == 1 {
+			counts.MeshMACCount = parentCount(len(macs))
+			evidence := &parentMACEvidence{macs: macs, canonical: canonical}
+			reason = p.verifyParent(ap, func(mac string) bool { return macs[mac] }, counts, evidence)
+		}
+	}
+	var err error
+	if reason != "" {
+		err = preflightReject(reason)
+	}
+	traceParentCounts(ctx, err, counts)
+	return reason == ""
+}
+
+type parentMACEvidence struct {
+	macs      map[string]bool
+	canonical func(string) bool
+}
+
+// A host maclist is diagnostic/collision evidence only. Even a matching
+// list cannot substitute for a valid primary host MAC in the mesh set.
+// Parse the same scalar/list and separator forms as reconnectContainsMAC.
+func parentMACList(v any, macs map[string]bool) (match bool, state string) {
+	var values []any
+	switch x := v.(type) {
+	case nil:
+		return false, "missing"
+	case string:
+		values = []any{x}
+	case []any:
+		values = x
+	default:
+		return false, "invalid"
+	}
+	if len(values) > 512 {
+		return false, "invalid"
+	}
+	valid, count := true, 0
+	for _, value := range values {
+		s, ok := value.(string)
+		if !ok {
+			valid = false
+			continue
+		}
+		for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }) {
+			count++
+			mac := reconnectMAC(part)
+			if mac == "" {
+				valid = false
+			}
+			match = match || macs[mac]
+		}
+	}
+	if !valid || count > 512 {
+		return match, "invalid"
+	}
+	if count == 0 {
+		return false, "missing"
+	}
+	return match, "valid"
+}
+
+func (p *ReconnectProof) verifyParent(ap netip.Addr, matches func(string) bool, counts *ParentCorrelationCounts, evidence *parentMACEvidence) string {
 	if p == nil || !p.remote || matches == nil || !ap.Is4() || !localAddress(ap) {
 		return "parent_input_unqualified"
 	}
 	var parent reconnectObject
 	candidates, macMatches, ipMatches, active := 0, 0, 0, 0
+	primaryMatches, interfaceMatches, missingMAC, invalidMAC, unmatchedMAC := 0, 0, 0, 0, 0
+	listMatches, listMissing, listInvalid, listValid := 0, 0, 0, 0
 	defer func() {
 		counts.HostCandidatesSeen = parentCount(candidates)
 		counts.HostMACMatchesSeen = parentCount(macMatches)
 		counts.HostIPMatchesSeen = parentCount(ipMatches)
 		counts.HostActiveSeen = parentCount(active)
+		if evidence != nil {
+			counts.HostPrimaryMACMatchesSeen = parentCount(primaryMatches)
+			counts.HostInterfaceMACMatchesSeen = parentCount(interfaceMatches)
+			counts.HostMissingMACSeen = parentCount(missingMAC)
+			counts.HostInvalidMACSeen = parentCount(invalidMAC)
+			counts.HostUnmatchedMACSeen = parentCount(unmatchedMAC)
+			counts.HostMACListMatchesSeen = parentCount(listMatches)
+			counts.HostMACListMissingSeen = parentCount(listMissing)
+			counts.HostMACListInvalidSeen = parentCount(listInvalid)
+			counts.HostMACListValidSeen = parentCount(listValid)
+		}
 	}()
 	for _, h := range p.hosts {
 		mac := reconnectMAC(h["mac"])
 		match := mac != "" && matches(mac)
 		address := reconnectString(h["ip"]) == ap.String()
-		if match || address {
+		listMatch, listState := false, ""
+		if evidence != nil {
+			listMatch, listState = parentMACList(h["maclist"], evidence.macs)
+		}
+		if match || address || listMatch {
 			candidates++
+			if evidence != nil {
+				switch {
+				case match && evidence.canonical(mac):
+					primaryMatches++
+				case match:
+					interfaceMatches++
+				case h["mac"] == nil || h["mac"] == "":
+					missingMAC++
+				case mac == "":
+					invalidMAC++
+				default:
+					unmatchedMAC++
+				}
+				if listMatch {
+					listMatches++
+				}
+				switch listState {
+				case "missing":
+					listMissing++
+				case "invalid":
+					listInvalid++
+				case "valid":
+					listValid++
+				}
+			}
 			if match {
 				macMatches++
 			}
@@ -921,6 +1047,9 @@ func (p *ReconnectProof) verifyParent(ap netip.Addr, matches func(string) bool, 
 			isActive := reconnectText(h["active"]) == "1"
 			if isActive {
 				active++
+			}
+			if listMatch && !match && !address {
+				return "parent_maclist_conflict"
 			}
 			if parent != nil {
 				return "parent_host_ambiguous"

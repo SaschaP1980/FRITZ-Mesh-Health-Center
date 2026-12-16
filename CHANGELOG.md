@@ -1,5 +1,13 @@
 # Changelog
 
+## FMHC-21 CP9 – eindeutige AP-Multi-MAC-Korrelation
+
+- Parent-Identität verwendet die expliziten Geräte-/Schnittstellen-MACs desselben qualifizierten Mesh-Knotens aus dem authentifizierten Snapshot. Geräteübergreifende MAC-Konflikte und konkurrierende Host-Claims sperren; keine aus IP, Name, Suffix oder Adressarithmetik abgeleiteten MACs. Host-MAC-Liste nur Diagnose/Konfliktbeleg, keine alleinige Freigabe. IP-/Aktiv-/Mesh-UID-/Link-/Topologiepfad-, Trust-, Stations- und Dispatch-Gates bleiben erhalten. Anonymisierte Zähler, keine weiteren Geräteabfragen. Native CP9-Abnahme offen.
+
+## FMHC-21 CP8 – spezifische Parent-Diagnose
+
+- Erste abgelehnte Parent-Bedingung und begrenzte anonymisierte Teilzählungen in AP- und Master-Recheck-Prüfspur. Native CP8-Diagnose identifizierte die fehlende MAC-Übereinstimmung bei passender aktiver IPv4-Adresse; keine WLAN-Trennung.
+
 ## FMHC-21 CP7 – Remote-Master LAN/WLAN-UID-Korrelation
 
 - Korrigiert die nativ beobachtete Kardinalitätsblockade nur für Remote-Master-Qualifikation: eine eindeutige aktive UID und ausschließlich unabhängig qualifizierte inaktive Referenzen desselben frischen Stationsabrufs zulässig. Keine unbekannten, fehlenden, doppelten oder fremden Referenzen. Lokale/direkte Ausführung unverändert strikt. Anonymisierte WLAN-UID-Zähler im Diagnoseexport. Native Referenzstruktur und weitere Vorprüfungen bleiben zu bestätigen.
