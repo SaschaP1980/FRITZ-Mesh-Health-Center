@@ -24,7 +24,7 @@ type collectorMock struct {
 	peerCalls            int
 	descriptionURL       string
 	secondDescriptionURL string
-	extraActions          string
+	extraActions         string
 }
 
 func (m *collectorMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {

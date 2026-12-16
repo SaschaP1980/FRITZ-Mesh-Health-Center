@@ -568,7 +568,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    dashboard2.collector(ac,ar,null,{...q4,services:[{...q4row,alternative_actions:bad}]});
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 invalid action shape rejected');
   }
-  dashboard2.collector(ac,ar,null,{...q4,services:[{...q4row,correlation:undefined,stage:'description_error',matched_links:[]}]});
+  const {correlation:ignoredCorrelation,...q4Uncorrelated}=q4row;
+  dashboard2.collector(ac,ar,null,{...q4,services:[{...q4Uncorrelated,stage:'description_error',matched_links:[]}]});
   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 absent description cannot provide action context');
   for(const bad of [{...mld,affiliation_match:2},{...mld,link_id_reported:0},{...mld,single_aggregate:0,multiple_aggregates:1},{...mld,affiliation_invalid:-1},{...mld,explicit_single_with_link_id:4097}]){
    dashboard2.collector(ac,ar,null,{...q4,candidate_prefilters:[{...q4prefilter,mld_alias_context:bad}]});

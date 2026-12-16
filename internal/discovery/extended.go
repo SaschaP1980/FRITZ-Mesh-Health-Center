@@ -275,7 +275,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 	nodes := map[string]string{}
 	type iface struct {
 		id, mac, band, node, key, mode, channel string
-		mld                                    peerMLDShape
+		mld                                     peerMLDShape
 	}
 	interfaces := map[string]iface{}
 	interfaceCount := map[string]int{}
