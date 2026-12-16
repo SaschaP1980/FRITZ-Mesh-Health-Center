@@ -291,7 +291,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		}
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
 		if r.Report.RunKind == "peer_qualification" {
-			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, d.ID, peerTargets, acquired)
+			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, desc, d.ID, peerTargets, acquired)
 			out.PeerQualification.RunID = out.Report.RunID
 			extended = nil
 			return
