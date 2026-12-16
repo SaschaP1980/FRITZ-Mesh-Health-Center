@@ -87,6 +87,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	started := time.Now()
 	deadline := started.Add(collectorExtraBudget)
 	audit := &PeerReadAudit{SchemaVersion: 1, DeadlineScope: "collector_extra", BudgetStop: "none", Services: []PeerServiceAudit{}}
+	audit.CandidatePrefilters, audit.Truncated = ext.PeerPrefilterAudits(stable)
 	if d, ok := parent.Deadline(); ok && d.Add(-time.Second).Before(deadline) {
 		deadline = d.Add(-time.Second)
 		audit.DeadlineScope = "parent_reserve"
@@ -220,7 +221,11 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		b.audit.mark(row, "no_candidate_match")
-		for _, p := range ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"]) {
+		peers := ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"])
+		if row >= 0 {
+			b.audit.observeCorrelation(row, ext.PeerCorrelation(id, values["NewBSSID"], values["NewChannel"], peers, stable))
+		}
+		for _, p := range peers {
 			if p.DeviceID == id && stable[p.PeerID] {
 				b.audit.match(row, p.LinkID)
 				key := p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID

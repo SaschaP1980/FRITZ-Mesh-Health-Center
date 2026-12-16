@@ -61,6 +61,12 @@ type ExtendedReport struct {
 	peers         []ExtendedPeer
 	queried       map[string]bool
 	peerReasons   map[string]string
+
+	peerAuditEnabled           bool
+	peerAuditInterfaces        []peerAuditInterface
+	peerAuditInventoryLimited  bool
+	peerAuditPrefilters        map[string]*PeerPrefilterAudit
+	peerAuditPrefiltersLimited bool
 }
 
 type ExtendedPeer struct {
@@ -370,6 +376,17 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			r.captureCandidateShapes(f, "interface", i)
 		}
 	}
+	if r.peerAuditEnabled {
+		if len(interfaces) > peerAuditMaxCount {
+			r.peerAuditInventoryLimited = true
+		} else {
+			for k, i := range interfaces {
+				if interfaceCount[k] == 1 {
+					r.peerAuditInterfaces = append(r.peerAuditInterfaces, peerAuditInterface{deviceID: nodes[i.node], mac: i.mac, channel: i.channel, mode: i.mode})
+				}
+			}
+		}
+	}
 	type edge struct{ a, b, ia, ib, state, medium string }
 	edges := map[string]edge{}
 	conflicts := map[string]bool{}
@@ -460,6 +477,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			}
 			p := ExtendedPeer{DeviceID: deviceID, PeerID: peerID, LinkID: lid, InterfaceID: local.id, Band: local.band, BSSID: local.mac, MAC: remote.mac, Channel: local.channel}
 			reason := ""
+			mldAlias := false
 			switch {
 			case local.id == "":
 				reason = "local_endpoint_interface_missing"
@@ -487,9 +505,11 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				// explanation only. The remote MAC gate remains strict; no read
 				// or inferred width is permitted on this evidence alone.
 				if localMACUnique(remote) {
+					mldAlias = true
 					r.Add(ExtendedField{DeviceID: p.DeviceID, PeerID: p.PeerID, Scope: "peer", ScopeID: p.LinkID, Band: p.Band, Source: "mesh_json", Field: "peer_identity_diagnostic", State: "not_tested", Limit: "remote_mld_alias_candidate", ObservedAt: at})
 				}
 			}
+			r.recordPeerAuditSide(p, reason, mldAlias)
 			if reason != "" {
 				r.PeerResult(p, "not_tested", reason, "", at, 0)
 				continue

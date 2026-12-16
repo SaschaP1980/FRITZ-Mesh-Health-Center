@@ -1096,12 +1096,33 @@ function createDashboard2(ui){
    const a=cc?.peer_service_audit,dev=x=>typeof x==='string'&&/^dev-[0-9a-f]{24}$/.test(x),bounded=x=>Number.isInteger(x)&&x>=0&&x<=99;
    if(!a||a.schema_version!==1||!dev(a.master_id)||a.master_id!==cc.master_id||!id(a.run_id)||a.run_id!==cc.run_id||!id(a.source_commit)||a.source_commit!==cc.source_commit||!time(a.acquired_at)||a.acquired_at!==cc.acquired_at||!['collector_extra','parent_reserve'].includes(a.deadline_scope)||!['none','operation_limit','query_limit','context_deadline','context_cancelled'].includes(a.budget_stop)||((cc.peer_state==='budget_exhausted')!==(a.budget_stop!=='none'))||!Number.isSafeInteger(a.elapsed_ms)||a.elapsed_ms<0||typeof a.truncated!=='boolean'||!Array.isArray(a.services)||a.services.length>256)return null;
    const stages=['not_examined','unsupported_type','duplicate_control','description_error','action_contract_rejected','info_not_examined','info_error','no_candidate_match','matched'];
+   const q2count=x=>Number.isInteger(x)&&x>=0&&x<=4096;
+   const q2states=['missing','invalid','valid'];
+   const correlationKeys=["eligible_candidates","candidate_bssid_matches","candidate_channel_matches","stable_matches","observed_interfaces","observed_bssid_matches","observed_channel_matches","observed_ap_matches","observed_repeater_matches","observed_mld_matches","observed_other_matches"];
+   const prefilterKeys=["eligible_candidates","unstable_candidates","identity_rejected","channel_rejected","other_rejected","mld_alias_candidates"];
    const services=[];
    for(const row of a.services){
     if(!row||!dev(row.device_id)||!bounded(row.service_version)||!bounded(row.control_instance)||!stages.includes(row.stage)||!Array.isArray(row.matched_links)||row.matched_links.length>64||!row.matched_links.every(dev)||new Set(row.matched_links).size!==row.matched_links.length||(row.stage!=='matched'&&row.matched_links.length))return null;
-    services.push({device_id:row.device_id,service_version:row.service_version,control_instance:row.control_instance,stage:row.stage,matched_links:[...row.matched_links]});
+    const service={device_id:row.device_id,service_version:row.service_version,control_instance:row.control_instance,stage:row.stage,matched_links:[...row.matched_links]};
+    if(Object.hasOwn(row,'correlation')){
+     const q=row.correlation;
+     if(!q||!['matched','no_candidate_match'].includes(row.stage)||!q2states.includes(q.bssid_state)||!q2states.includes(q.channel_state)||!correlationKeys.every(k=>q2count(q[k]))||typeof q.truncated!=='boolean'||(q.truncated&&!a.truncated)||q.candidate_bssid_matches>q.eligible_candidates||q.candidate_channel_matches>q.candidate_bssid_matches||q.stable_matches>q.candidate_channel_matches||q.stable_matches<row.matched_links.length||(row.stage==='matched')!==(q.stable_matches>0)||q.observed_bssid_matches>q.observed_interfaces||q.observed_channel_matches>q.observed_bssid_matches||q.observed_ap_matches+q.observed_repeater_matches+q.observed_mld_matches+q.observed_other_matches!==q.observed_bssid_matches||(q.bssid_state!=='valid'&&(q.candidate_bssid_matches!==0||q.observed_bssid_matches!==0))||(q.channel_state!=='valid'&&(q.candidate_channel_matches!==0||q.observed_channel_matches!==0)))return null;
+     service.correlation={bssid_state:q.bssid_state,channel_state:q.channel_state,...Object.fromEntries(correlationKeys.map(k=>[k,q[k]])),truncated:q.truncated};
+    }
+    services.push(service);
    }
-   return {schema_version:1,run_id:a.run_id,master_id:a.master_id,source_commit:a.source_commit,acquired_at:a.acquired_at,deadline_scope:a.deadline_scope,budget_stop:a.budget_stop,elapsed_ms:a.elapsed_ms,truncated:a.truncated,services};
+   const result={schema_version:1,run_id:a.run_id,master_id:a.master_id,source_commit:a.source_commit,acquired_at:a.acquired_at,deadline_scope:a.deadline_scope,budget_stop:a.budget_stop,elapsed_ms:a.elapsed_ms,truncated:a.truncated,services};
+   if(Object.hasOwn(a,'candidate_prefilters')){
+    if(!Array.isArray(a.candidate_prefilters)||a.candidate_prefilters.length>256)return null;
+    const seen=new Set(),prefilters=[];
+    for(const q of a.candidate_prefilters){
+     if(!q||!dev(q.device_id)||seen.has(q.device_id)||!prefilterKeys.every(k=>q2count(q[k]))||typeof q.truncated!=='boolean'||(q.truncated&&!a.truncated)||q.unstable_candidates>q.eligible_candidates||q.mld_alias_candidates>q.identity_rejected)return null;
+     seen.add(q.device_id);
+     prefilters.push({device_id:q.device_id,...Object.fromEntries(prefilterKeys.map(k=>[k,q[k]])),truncated:q.truncated});
+    }
+    result.candidate_prefilters=prefilters;
+   }
+   return result;
   }
   const hc=h&&p&&h.run_id===p.run_id?h:null,cc=matchingCollector();
   const projection=p?pick(p,{schema_version:num,state:code,run_id:id,snapshot_run_id:id,master_id:id,acquired_at:time,truncated:bool,series_limited:bool,events_limited:bool,devices:list(x=>pick(x,{id,model:code,firmware:code,role:code,parent_id:id,uplink:code,parent_evidence:code,reachability:code})),interfaces:list(x=>pick(x,{id,device_id:id,radio_ids:ids,mode:code,band:code,channel_context:code})),links:list(x=>pick(x,{id,medium:code,endpoints:list(e=>pick(e,{device_id:id,interface_id:id}))})),series:list(metricProjection),frames:list(x=>pick(x,{run_id:id,at:time,available:bool,reason:code,boundary:code,master_id:id,values:y=>Object.fromEntries(Object.entries(y||{}).filter(([k,v])=>id(k)&&finite(v))),events:list(e=>pick(e,{kind:code,entity:code,id,at:time}))}))}):null;

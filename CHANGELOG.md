@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 CP7.2 DATA-07 Q2 – Zuordnungsdiagnose auf CP12
+
+- Bestehender Peer-Service-Audit um begrenzte kategoriale BSSID-/Kanalzustände, Kandidaten-/Identitätsübereinstimmungen und beobachtete Schnittstellenrollen erweitert. Gerätebezogene Vorfilterzählung unterscheidet Identitäts- und Kanalkontext-Ablehnungen sowie mögliche MLD-Aliasse (Teilmenge der Identitätsablehnungen). Nur bereits eingelesene Daten bei aktiviertem Peer-Opt-in; keine zusätzlichen Anfragen, kein erweitertes Abfrageziel, kein verändertes Budget. Rollen sind Diagnosekontext, kein neuer Gate oder Aliasnachweis. Keine Roh-MAC/BSSID/SSID/IP oder Serviceantwort im Audit, keine History-Schema-Änderung. Vorhandene vier Sollprüfungen und alle CP12-Reconnect-/Historienregeln unverändert. Q2-Nativqualifikation offen.
+
 ## FMHC-21 CP12 – Historiengrenze beim Reconnect
 
 - Nach dauerhaft bestätigter Reconnect-Reservierung, vor möglichem Dispatch, werden die bisherigen Abweichungsperioden ausschließlich des gewählten Endgeräts (Master-/Client-/Target-Identität) am letzten tatsächlich beobachteten Zeitpunkt abgeschlossen. Der nächste qualifizierte Monitoringabruf beginnt eine neue Periode mit Untergrenze, auch innerhalb des normalen Messlückenfensters und bei unveränderter Sollabweichung. Lesende Diagnose und vor Reservierung abgebrochene Prüfung bleiben ohne diese explizite Historienunterbrechung. Andere Endgeräte bleiben unverändert. Speicher-/Readback-Fehler sperren die Dauerprojektion, ohne Reconnect-Audit, Cooldown oder Dispatch-Regeln zu ändern. Keine neuen Abfragen oder Dateiformate. Native Historienabnahme offen.

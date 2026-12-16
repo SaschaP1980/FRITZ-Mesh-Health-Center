@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -24,6 +25,8 @@ type PeerReadAudit struct {
 	ElapsedMS     int64              `json:"elapsed_ms"`
 	Truncated     bool               `json:"truncated"`
 	Services      []PeerServiceAudit `json:"services"`
+
+	CandidatePrefilters []discovery.PeerPrefilterAudit `json:"candidate_prefilters,omitempty"`
 }
 
 type PeerServiceAudit struct {
@@ -32,6 +35,8 @@ type PeerServiceAudit struct {
 	ControlInstance int      `json:"control_instance"`
 	Stage           string   `json:"stage"`
 	MatchedLinks    []string `json:"matched_links"`
+
+	Correlation *discovery.PeerCorrelationAudit `json:"correlation,omitempty"`
 }
 
 const auditWLANPrefix = "urn:dslforum-org:service:WLANConfiguration:"
@@ -83,6 +88,14 @@ func (a *PeerReadAudit) match(i int, link string) {
 		return
 	}
 	row.MatchedLinks = append(row.MatchedLinks, link)
+}
+
+func (a *PeerReadAudit) observeCorrelation(i int, correlation discovery.PeerCorrelationAudit) {
+	if a == nil || i < 0 || i >= len(a.Services) {
+		return
+	}
+	a.Services[i].Correlation = &correlation
+	a.Truncated = a.Truncated || correlation.Truncated
 }
 
 func (b *collectorBudget) exhaust(reason string) {

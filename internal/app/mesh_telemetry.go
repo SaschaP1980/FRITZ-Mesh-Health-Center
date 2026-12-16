@@ -284,6 +284,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
 		}
 		extended = discovery.NewExtendedReport()
+		if collectPeers {
+			extended.EnablePeerAudit()
+		}
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
 		if collectPeers {
 			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
