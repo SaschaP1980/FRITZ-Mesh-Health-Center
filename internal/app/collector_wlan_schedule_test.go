@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,6 +91,7 @@ func (m *q6TimedMock) ReadWLANDeviceListTimed(ctx context.Context, _ tr064.Servi
 
 func TestQ6AdaptiveBudgetAndTimeoutSkip(t *testing.T) {
 	s := tr064.Service{Type: auditWLANPrefix + "1", ControlURL: "/upnp/control/wlanconfig1"}
+	aID, bID := "dev-"+strings.Repeat("a", 24), "dev-"+strings.Repeat("b", 24)
 	for _, tc := range []struct {
 		name string
 		hops meshHopEvidence
@@ -102,7 +104,7 @@ func TestQ6AdaptiveBudgetAndTimeoutSkip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &PeerReadAudit{}
 			m := &q6TimedMock{}
-			b := &collectorBudget{state: "complete", audit: a, lists: []wlanListTarget{{reader: m, service: s, row: a.addService("a", s), id: "a", hops: tc.hops}}}
+			b := &collectorBudget{state: "complete", audit: a, lists: []wlanListTarget{{reader: m, service: s, row: a.addService(aID, s), id: aID, hops: tc.hops}}}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			b.probeWLANLists(ctx, discovery.NewExtendedReport(), nil)
@@ -114,7 +116,7 @@ func TestQ6AdaptiveBudgetAndTimeoutSkip(t *testing.T) {
 	}
 	a := &PeerReadAudit{}
 	m := &q6TimedMock{wait: true}
-	b := &collectorBudget{state: "complete", audit: a, lists: []wlanListTarget{{reader: m, service: s, row: a.addService("a", s), id: "a"}, {reader: m, service: s, row: a.addService("b", s), id: "b"}}}
+	b := &collectorBudget{state: "complete", audit: a, lists: []wlanListTarget{{reader: m, service: s, row: a.addService(aID, s), id: aID}, {reader: m, service: s, row: a.addService(bID, s), id: bID}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	b.probeWLANLists(ctx, discovery.NewExtendedReport(), nil)
