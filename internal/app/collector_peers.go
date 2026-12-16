@@ -22,6 +22,7 @@ type collectorBudget struct {
 	ops   int
 	state string
 	audit *PeerReadAudit
+	lists []wlanListTarget
 }
 
 func (b *collectorBudget) take(ctx context.Context) bool {
@@ -95,6 +96,12 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	b := &collectorBudget{state: "complete", audit: audit}
+	var retained []Transport
+	defer func() {
+		for _, c := range retained {
+			c.Close()
+		}
+	}()
 	seen := map[string]bool{masterID: true}
 	if ext.HasCollectorPeer(masterID, stable) {
 		collectDeviceWidths(ctx, ext, master, desc, masterID, stable, b)
@@ -110,7 +117,12 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 			continue
 		}
 		func() {
-			defer c.Close()
+			keep := false
+			defer func() {
+				if !keep {
+					c.Close()
+				}
+			}()
 			if !collectorTrust(c) {
 				b.state = "blocked"
 				return
@@ -131,9 +143,15 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 			if d.UDN == "" || discovery.Product(d.Model) != candidate.Model || ext.BoundDevice(c.Address().String(), candidate.Model) != candidate.ID {
 				return
 			}
+			before := len(b.lists)
 			collectDeviceWidths(ctx, ext, c, d, candidate.ID, stable, b)
+			if len(b.lists) > before {
+				keep = true
+				retained = append(retained, c)
+			}
 		}()
 	}
+	b.probeWLANLists(ctx, ext, stable)
 	if ctx.Err() != nil && b.state != "blocked" {
 		b.exhaustContext(ctx)
 	}
@@ -187,6 +205,8 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 	descriptions := map[string][]tr064.Action{}
 	scanComplete := len(services) < 128 && completeCollectorInventory(desc, 0)
 	successfulInfo := false
+	var listService tr064.Service
+	listRow := -1
 	for i, s := range services {
 		row := auditRows[i]
 		if s.Type != "urn:dslforum-org:service:WLANConfiguration:1" &&
@@ -253,7 +273,10 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		b.audit.mark(row, "no_candidate_match")
 		peers := ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"])
 		if row >= 0 {
-			b.audit.observeCorrelation(row, ext.PeerCorrelation(id, values["NewBSSID"], values["NewChannel"], peers, stable))
+				b.audit.observeCorrelation(row, ext.PeerCorrelation(id, values["NewBSSID"], values["NewChannel"], peers, stable))
+			if listRow < 0 && tr064.WLANDeviceListAllowed(s) {
+				listService, listRow = s, row
+			}
 		}
 		for _, p := range peers {
 			if p.DeviceID == id && stable[p.PeerID] {
@@ -310,5 +333,8 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		ext.ObservePeerProperties(m.peer, values, at.UTC(), at.Sub(start))
+	}
+	if scanComplete && successfulInfo && listRow >= 0 {
+		b.queueWLANList(ext, c, id, stable, listService, listRow)
 	}
 }

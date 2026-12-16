@@ -1,5 +1,10 @@
 # Changelog
 
+## FMHC-17 CP7.2 DATA-07 Q5 – Aktive Qualifikation der WLAN-Geräteliste
+
+- Neue dedizierte, lesende TR-064-Gerätelistenprüfung nach allen bestehenden Peer-Abfragen, nur bei Peer-Opt-in und auf bereits gebundenen HTTPS-Geräten. Fester Action-Vertrag, origin- und pfadgebundener Listenabruf ohne Authentifizierungsretry, maximal fünf Geräte, zwei logische Operationen je Liste, 700 ms je Probe und 150 ms Restreserve innerhalb der unveränderten Gesamtbudgets (8 s, 48 Operationen, 16 bestehende Peer-Abfragen). Fehler/Skip explizit, Auth-/Trust-Fehler stoppen weitere optionale Reads.
+- Geräteweite Liste (Herstellervertrag §2.23): begrenzte XML-Auswertung, Zähl-/Feld-/Mehrdeutigkeitsprüfung, nur pseudonymisierte Linkseiten-Kandidaten nach MAC/Kanal, bestehende MLD-Alias-Kandidaten ausschließlich diagnostisch. Keine Rohlisten, Adressen, SID, fremden Clientdetails, Band-/BSSID-Inferenz oder neue Messwertfreigabe. Kandidatenbreite und Vergleich zur vorhandenen Messung im optionalen transienten Audit `wlan_list_probes`; History, Sollwerte, CP12 und bestehende Peer-Gates unverändert. By-IP/Index und Caller-MLO bleiben ohne neue Aufrufe; unabhängige MLD-/bilaterale Qualifikation offen. Native Q5-Evidenz erforderlich.
+
 ## FMHC-17 CP7.2 DATA-07 Q4 – Alternative Quellen und expliziter MLD-Kontext
 
 - Die bereits gelesenen SCPD-Beschreibungen werden zusätzlich auf feste Argumentverträge der Assoziationszählung, der Index-/IP-basierten Assoziationsabfrage, des WLAN-Gerätelistenpfads und der anfragenden Client-Verbindung (einschließlich MLO-Liste) untersucht. Nur kategoriale Ergebnisse, keine Ausführung der alternativen Actions. Advertisiert bzw. strukturell passend bedeutet nicht als Repeater-Uplink-Quelle qualifiziert.

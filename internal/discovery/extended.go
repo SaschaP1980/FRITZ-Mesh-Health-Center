@@ -67,6 +67,7 @@ type ExtendedReport struct {
 	peerAuditInventoryLimited  bool
 	peerAuditPrefilters        map[string]*PeerPrefilterAudit
 	peerAuditPrefiltersLimited bool
+	peerListAliasCandidates    []ExtendedPeer
 }
 
 type ExtendedPeer struct {
@@ -519,6 +520,9 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			r.recordPeerAuditSide(p, reason, mldAlias)
 			if mldAlias {
 				r.recordPeerMLDAliasContext(p, remote.mld, len(macOwners[remote.mac])-1)
+				if r.peerAuditEnabled && len(r.peerListAliasCandidates) < extendedLimit {
+					r.peerListAliasCandidates = append(r.peerListAliasCandidates, p)
+				}
 			}
 			if reason != "" {
 				r.PeerResult(p, "not_tested", reason, "", at, 0)

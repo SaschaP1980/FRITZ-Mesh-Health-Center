@@ -27,6 +27,7 @@ type PeerReadAudit struct {
 	Services      []PeerServiceAudit `json:"services"`
 
 	CandidatePrefilters []discovery.PeerPrefilterAudit `json:"candidate_prefilters,omitempty"`
+	WLANListProbes      []WLANListProbe                 `json:"wlan_list_probes,omitempty"`
 }
 
 type PeerServiceAudit struct {

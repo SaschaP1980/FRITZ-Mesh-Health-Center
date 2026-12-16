@@ -1136,6 +1136,33 @@ function createDashboard2(ui){
     }
     result.candidate_prefilters=prefilters;
    }
+   if(Object.hasOwn(a,'wlan_list_probes')){
+    if(!Array.isArray(a.wlan_list_probes)||a.wlan_list_probes.length>5||!Number.isInteger(cc.operations)||cc.operations<0||cc.operations>48)return null;
+    const seen=new Set(),probes=[];
+    let ops=0;
+    for(const q of a.wlan_list_probes){
+     if(!q||!dev(q.device_id)||seen.has(q.device_id)||!bounded(q.service_version)||!bounded(q.control_instance)||!['skipped_primary','skipped_budget','terminal_error','deadline','read_error','invalid_list','complete'].includes(q.state)||!Number.isInteger(q.operations)||q.operations<0||q.operations>2||!Number.isInteger(q.row_count)||q.row_count<0||q.row_count>512||!Array.isArray(q.sides)||q.sides.length>64)return null;
+     if(!services.some(s=>s.device_id===q.device_id&&s.service_version===q.service_version&&s.control_instance===q.control_instance&&['matched','no_candidate_match'].includes(s.stage)&&s.alternative_actions?.device_list_path==='contract_candidate'))return null;
+     if(q.state==='complete'?(q.operations!==2||q.sides.length===0):(q.row_count!==0||q.sides.length!==0))return null;
+     if(q.state.startsWith('skipped_')&&q.operations!==0||q.state==='invalid_list'&&q.operations!==2)return null;
+     seen.add(q.device_id);ops+=q.operations;
+     const sides=[],links=new Set();
+     for(const s of q.sides){
+      if(!s||!dev(s.peer_id)||s.peer_id===q.device_id||!dev(s.link_id)||links.has(s.link_id)||!['2.4 GHz','5 GHz','6 GHz'].includes(s.band)||typeof s.mld_alias!=='boolean'||!['no_mac_match','ambiguous','channel_mismatch','inactive_or_guest','width_unavailable','channel_candidate'].includes(s.state)||!Number.isInteger(s.mac_matches)||!Number.isInteger(s.channel_matches)||s.channel_matches<0||s.mac_matches<s.channel_matches||s.mac_matches>q.row_count||!['not_available','match','different'].includes(s.primary_compare))return null;
+      const expected=s.mac_matches===0?'no_mac_match':s.mac_matches>1?'ambiguous':s.channel_matches===0?'channel_mismatch':null;
+      if(expected?expected!==s.state:!['inactive_or_guest','width_unavailable','channel_candidate'].includes(s.state))return null;
+      if(s.state==='channel_candidate'?!['20','40','80','160','320'].includes(s.candidate_width):s.candidate_width!==''||s.primary_compare!=='not_available')return null;
+      const rows=arr(cc.rows).filter(r=>r.metric==='peer_channel_width'&&r.device_id===q.device_id&&r.peer_id===s.peer_id&&r.scope_id===s.link_id&&r.band===s.band);
+      if(rows.length!==1||s.mld_alias!==(rows[0].reason==='peer_mac_ambiguous'&&rows[0].diagnostic_reason==='remote_mld_alias_candidate'))return null;
+      const compare=s.state==='channel_candidate'&&rows[0].state==='verified_read'?(rows[0].value===s.candidate_width?'match':'different'):'not_available';
+      if(s.primary_compare!==compare)return null;
+      links.add(s.link_id);sides.push({peer_id:s.peer_id,link_id:s.link_id,band:s.band,mld_alias:s.mld_alias,state:s.state,mac_matches:s.mac_matches,channel_matches:s.channel_matches,candidate_width:s.candidate_width,primary_compare:s.primary_compare});
+     }
+     probes.push({device_id:q.device_id,service_version:q.service_version,control_instance:q.control_instance,state:q.state,operations:q.operations,row_count:q.row_count,sides});
+    }
+    if(ops>cc.operations)return null;
+    result.wlan_list_probes=probes;
+   }
    return result;
   }
   const hc=h&&p&&h.run_id===p.run_id?h:null,cc=matchingCollector();
