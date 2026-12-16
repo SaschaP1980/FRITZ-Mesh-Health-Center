@@ -69,6 +69,10 @@ func TestReconnectParentMACOwnership(t *testing.T) {
 			if !ok {
 				t.Fatal("CP9 explicit mesh MAC ownership unavailable")
 			}
+			before, err := json.Marshal(mesh)
+			if err != nil {
+				t.Fatal(err)
+			}
 			macs, conflicts := owner.ReconnectParentMACs(raw, key, Pseudonym(key, "mac", primary))
 			if len(macs) != tc.want || conflicts != tc.conflicts || tc.want > 0 && !macs[primary] || macs[foreign] || macs["02:10:20:30:40:51"] {
 				t.Fatal("unexpected MAC ownership or conflict classification")
@@ -80,8 +84,14 @@ func TestReconnectParentMACOwnership(t *testing.T) {
 				t.Fatal("non-mesh node authorized")
 			}
 			encoded, err := json.Marshal(mesh)
-			if err != nil || strings.Contains(string(encoded), radioA) || strings.Contains(string(encoded), radioB) {
-				t.Fatal("new interface evidence leaked into existing mesh projection")
+			// The existing local mesh projection includes node MACs, including
+			// the foreign-node fixture. CP9 must not change that projection
+			// or add its interface MAC evidence to it.
+			if err != nil || string(encoded) != string(before) {
+				t.Fatal("CP9 altered the existing mesh projection")
+			}
+			if tc.want == 3 && (strings.Contains(string(encoded), radioA) || strings.Contains(string(encoded), radioB)) {
+				t.Fatal("private interface MACs leaked into existing mesh projection")
 			}
 		})
 	}
