@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP12 – Historiengrenze beim Reconnect
+
+- Nach dauerhaft bestätigter Reconnect-Reservierung, vor möglichem Dispatch, werden die bisherigen Abweichungsperioden ausschließlich des gewählten Endgeräts (Master-/Client-/Target-Identität) am letzten tatsächlich beobachteten Zeitpunkt abgeschlossen. Der nächste qualifizierte Monitoringabruf beginnt eine neue Periode mit Untergrenze, auch innerhalb des normalen Messlückenfensters und bei unveränderter Sollabweichung. Lesende Diagnose und vor Reservierung abgebrochene Prüfung bleiben ohne diese explizite Historienunterbrechung. Andere Endgeräte bleiben unverändert. Speicher-/Readback-Fehler sperren die Dauerprojektion, ohne Reconnect-Audit, Cooldown oder Dispatch-Regeln zu ändern. Keine neuen Abfragen oder Dateiformate. Native Historienabnahme offen.
+
 ## FMHC-21 CP11 – Reconnect-Meldungen dauerhaft ausblenden
 
 - X entfernt die gesamte abgeschlossene, sichere Ergebniskarte. Pro Vorgangs-ID separat geschützte lokale Anzeigepräferenz, unabhängig von wechselndem Loopback-Port und Browser. Neuer Vorgang wieder sichtbar. Aktive, reservierte oder ungeklärte Ergebnisse nicht ausblendbar. Keine Änderung des Aktionsprotokolls, der Sperren, des Cooldowns oder der Dashboard-Evidenz; bei Speicherfehler bleibt die Karte sichtbar. Historischer Gesamtverlauf separat geplant. Native UX-Abnahme offen.

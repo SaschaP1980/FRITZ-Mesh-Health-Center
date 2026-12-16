@@ -338,6 +338,9 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 			}
 			entries = append(entries, reconnectEntry{ID: job.ID, Identity: job.Profile.WatchIdentity, Target: job.Profile.TargetID, At: time.Now().UTC(), State: "reserved", BeforeBand: job.Selection.Band, BeforeAP: job.Selection.APID})
 			reserved = s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries, Diagnostics: s.reconnectBook.Diagnostics})
+			if reserved {
+				s.interruptWatchHistoryLocked(job.Profile.WatchIdentity, job.Profile.TargetID)
+			}
 			return reserved
 		},
 	}

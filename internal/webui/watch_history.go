@@ -273,6 +273,34 @@ func (s *Server) commitWatchHistoryLocked(b watchHistoryBook) {
 	s.watchHistory = readback
 }
 
+// A durable Reconnect reservation is an explicit observation boundary for
+// that client, even if the operation is short enough to fit the normal
+// sampling tolerance. Keep the last actually observed timestamps; never
+// fabricate an observation at dispatch or infer return from a reservation.
+// Call under the server lock after audit readback, before dispatch is allowed.
+func (s *Server) interruptWatchHistoryLocked(identity discovery.WatchIdentity, target string) {
+	if s.watchHistoryState != "ready" {
+		return
+	}
+	b := s.watchHistory
+	for i, entry := range b.Current {
+		if entry.Scope.WatchIdentity != identity || entry.Scope.TargetID != target {
+			continue
+		}
+		b.Current = append([]watchHistoryEntry(nil), b.Current...)
+		b.Closed = append([]watchHistoryClosed(nil), b.Closed...)
+		for criterion, period := range entry.Periods {
+			b.close(entry.Scope, criterion, period)
+		}
+		b.Current = append(b.Current[:i], b.Current[i+1:]...)
+		// The existing commit marks history blocked on write/readback
+		// failure. No stale duration is projected or extended thereafter.
+		// History failure must not change the independent audit decision.
+		s.commitWatchHistoryLocked(b)
+		return
+	}
+}
+
 // Persist only observations accepted in the existing monitoring transaction.
 // Failed cycles create a discontinuity through the server-owned cycle number.
 // No extra reads; an independent storage failure never stops infrastructure monitoring.

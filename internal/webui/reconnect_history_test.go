@@ -35,7 +35,7 @@ func TestReconnectWatchHistoryBoundary(t *testing.T) {
 			id := func(c string) string { return "dev-" + strings.Repeat(c, 24) }
 			identity := discovery.WatchIdentity{MasterID: id("a"), ClientID: id("b")}
 			other := discovery.WatchIdentity{MasterID: id("a"), ClientID: id("c")}
-			at := time.Now().UTC().Add(-75 * time.Second)
+			at := time.Now().UTC().Add(-150 * time.Second)
 			last := at.Add(60 * time.Second)
 			var s *Server
 			var scope, otherScope watchHistoryScope
@@ -99,7 +99,7 @@ func TestReconnectWatchHistoryBoundary(t *testing.T) {
 			s = server
 			scope = watchHistoryScope{WatchIdentity: identity, TargetID: p.Devices[0].ID, Revision: token("a")}
 			otherScope = watchHistoryScope{WatchIdentity: other, TargetID: p.Devices[0].ID, Revision: token("a")}
-			profile := watchProfile{WatchIdentity: identity, TargetID: scope.TargetID, Name: "Fixture", Purpose: "custom", Bands: []string{"5 GHz"}, BandPolicy: "required", PreferredAP: id("e"), APPolicy: "preference"}
+			profile := watchProfile{WatchIdentity: identity, TargetID: scope.TargetID, Name: "Fixture", Purpose: "custom", Bands: []string{"5 GHz"}, BandPolicy: "required", PreferredAP: id("e"), APPolicy: "preferred"}
 			otherProfile := profile
 			otherProfile.WatchIdentity = other
 			otherProfile.Name = "Other fixture"
