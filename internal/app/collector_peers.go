@@ -19,9 +19,9 @@ const (
 )
 
 type collectorBudget struct {
-	ops   int
-	state string
-	audit *PeerReadAudit
+	ops      int
+	state    string
+	audit    *PeerReadAudit
 	lists    []wlanListTarget
 	masterID string
 	hops     map[string]meshHopEvidence

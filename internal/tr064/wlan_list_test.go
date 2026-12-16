@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func q5WLANService(t *testing.T) Service {
@@ -93,6 +94,52 @@ func TestQ5WLANListOriginAndResponsePath(t *testing.T) {
 				}
 			} else if !errors.Is(err, ErrTarget) || ops != 1 || posts.Load() != 1 || gets.Load() != 0 {
 				t.Fatal("unapproved follow-up was not rejected")
+			}
+		})
+	}
+}
+
+func TestQ6TimedListStages(t *testing.T) {
+	s := q5WLANService(t)
+	for _, tc := range []struct {
+		name, delayed, stage string
+		wantOps              int
+	}{
+		{"complete", "", "complete", 2},
+		{"soap_timeout", "POST", "soap", 1},
+		{"download_timeout", "GET", "download", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.Method == tc.delayed {
+					select {
+					case <-req.Context().Done():
+					case <-time.After(time.Second):
+					}
+					return
+				}
+				if req.Method == "POST" {
+					_, _ = io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:`+wlanListAction+`Response xmlns:u="`+s.Type+`"><`+wlanListOutput+`>/wlandevicelist.lua?sid=12345678</`+wlanListOutput+`></u:`+wlanListAction+`Response></s:Body></s:Envelope>`)
+					return
+				}
+				_, _ = io.WriteString(w, "<List><TotalAssociations>0</TotalAssociations></List>")
+			}))
+			defer srv.Close()
+			u, _ := url.Parse(srv.URL)
+			c := &Client{base: u, http: srv.Client(), trustMode: "https_pinned"}
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			var timing WLANListTiming
+			raw, ops, err := c.ReadWLANDeviceListTimed(ctx, s, &timing)
+			if ops != tc.wantOps || timing.Stage != tc.stage || timing.SOAPElapsedMS < 0 {
+				t.Fatalf("wrong stage: %+v ops=%d err=%v", timing, ops, err)
+			}
+			if tc.delayed == "" {
+				if err != nil || timing.DownloadMS < 0 || timing.ResponseBytes != len(raw) || len(raw) == 0 {
+					t.Fatal("complete trace missing")
+				}
+			} else if err == nil || timing.ResponseBytes != 0 || (tc.delayed == "POST" && timing.DownloadMS != -1) || (tc.delayed == "GET" && timing.DownloadMS < 0) {
+				t.Fatal("timeout trace fabricated a completed response")
 			}
 		})
 	}

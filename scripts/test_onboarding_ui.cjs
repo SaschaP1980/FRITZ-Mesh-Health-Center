@@ -585,6 +585,19 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[bad]});
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q5 invalid scoped list evidence rejected');
   }
+  const timingQ6={mesh_hop_count:2,wlan_hop_count:2,probe_budget_ms:1500,remaining_budget_ms:1700,total_elapsed_ms:901,parse_elapsed_ms:1,timeout_stage:'none',transport:{stage:'complete',soap_elapsed_ms:300,download_elapsed_ms:600,response_bytes:1000,private:'PRIVATE_Q6'},qualification:[{link_id:listSide.link_id,state:'same_side_reference_match',private:'PRIVATE_Q6'}],private:'PRIVATE_Q6'};
+  const probeQ6={...listProbe,q6:timingQ6};
+  dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[probeQ6]});
+  check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].q6?.probe_budget_ms===1500&&!JSON.stringify(dashboard2.evidence().peer_service_audit).includes('PRIVATE_Q6'),'DATA07 Q6 redacted phase and qualification context');
+  for(const bad of [{...timingQ6,wlan_hop_count:3},{...timingQ6,probe_budget_ms:700},{...timingQ6,remaining_budget_ms:8001},{...timingQ6,timeout_stage:'soap'},{...timingQ6,parse_elapsed_ms:902},{...timingQ6,transport:{...timingQ6.transport,stage:'soap'}},{...timingQ6,qualification:[{link_id:listSide.link_id,state:'verified_read'}]}]){
+   dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[{...probeQ6,q6:bad}]});
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q6 invalid timing or unsupported qualification rejected');
+  }
+  const skippedQ6={...probeQ6,state:'skipped_after_deadline',operations:0,row_count:0,sides:[],q6:{mesh_hop_count:1,wlan_hop_count:1,probe_budget_ms:700,remaining_budget_ms:200,total_elapsed_ms:0,parse_elapsed_ms:-1,timeout_stage:'none',qualification:[]}};
+  dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[skippedQ6]});
+  check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].state==='skipped_after_deadline','DATA07 Q6 optional timeout skip distinct from primary');
+  dashboard2.collector(listCollector,ar,null,q5);
+  check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].q6===undefined,'DATA07 Q6 accepts Q5 audit');
   dashboard2.collector(ac,ar,null,q2);
   check(dashboard2.evidence().peer_service_audit?.services[0].alternative_actions===undefined&&dashboard2.evidence().peer_service_audit?.candidate_prefilters[0].mld_alias_context===undefined,'DATA07 Q4 accepts prior audit without new fields');
   check(JSON.stringify(dashboard2.evidence().link_evaluations)===previousChecks,'DATA07 Q4 diagnostic leaves evaluations unchanged');

@@ -60,10 +60,10 @@ func (c *Client) ReadWLANDeviceList(ctx context.Context, s Service) ([]byte, int
 // WLANListTiming contains only durations and a fixed stage, never response
 // content, URLs, credentials or session tokens. -1 means not attempted.
 type WLANListTiming struct {
-	Stage          string `json:"stage"`
-	SOAPElapsedMS  int64  `json:"soap_elapsed_ms"`
-	DownloadMS     int64  `json:"download_elapsed_ms"`
-	ResponseBytes  int    `json:"response_bytes"`
+	Stage         string `json:"stage"`
+	SOAPElapsedMS int64  `json:"soap_elapsed_ms"`
+	DownloadMS    int64  `json:"download_elapsed_ms"`
+	ResponseBytes int    `json:"response_bytes"`
 }
 
 func (c *Client) ReadWLANDeviceListTimed(ctx context.Context, s Service, timing *WLANListTiming) ([]byte, int, error) {

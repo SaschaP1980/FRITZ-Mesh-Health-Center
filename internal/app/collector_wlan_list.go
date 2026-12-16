@@ -47,14 +47,14 @@ type WLANListProbe struct {
 }
 
 type WLANListQ6Audit struct {
-	MeshHopCount      int                  `json:"mesh_hop_count"`
-	WLANHopCount      int                  `json:"wlan_hop_count"`
-	ProbeBudgetMS     int64                `json:"probe_budget_ms"`
-	RemainingBudgetMS int64                `json:"remaining_budget_ms"`
-	TotalElapsedMS    int64                `json:"total_elapsed_ms"`
-	ParseElapsedMS    int64                `json:"parse_elapsed_ms"`
-	TimeoutStage      string               `json:"timeout_stage"`
-	Transport         *tr064.WLANListTiming `json:"transport,omitempty"`
+	MeshHopCount      int                     `json:"mesh_hop_count"`
+	WLANHopCount      int                     `json:"wlan_hop_count"`
+	ProbeBudgetMS     int64                   `json:"probe_budget_ms"`
+	RemainingBudgetMS int64                   `json:"remaining_budget_ms"`
+	TotalElapsedMS    int64                   `json:"total_elapsed_ms"`
+	ParseElapsedMS    int64                   `json:"parse_elapsed_ms"`
+	TimeoutStage      string                  `json:"timeout_stage"`
+	Transport         *tr064.WLANListTiming   `json:"transport,omitempty"`
 	Qualification     []WLANListQualification `json:"qualification"`
 }
 
@@ -93,6 +93,13 @@ func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.Ext
 			}
 			return a.id < z.id
 		})
+		n := len(b.lists)
+		offset := int(ext.ObservedAt.Unix()/60) % n
+		if offset < 0 {
+			offset += n
+		}
+		ordered := append([]wlanListTarget{}, b.lists...)
+		copy(b.lists, append(ordered[offset:], ordered[:offset]...))
 	}
 
 	stopReason := ""
@@ -189,6 +196,9 @@ func bindWLANListAudit(a *PeerReadAudit, c *telemetry.CollectorCycle, diagnostic
 			continue
 		}
 		valid := true
+		if p.Q6 != nil {
+			p.Q6.Qualification = []WLANListQualification{}
+		}
 		for j := range p.Sides {
 			s := &p.Sides[j]
 			count := 0
