@@ -24,6 +24,7 @@ type collectorMock struct {
 	peerCalls            int
 	descriptionURL       string
 	secondDescriptionURL string
+	extraActions          string
 }
 
 func (m *collectorMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
@@ -38,7 +39,7 @@ func (m *collectorMock) Describe(ctx context.Context) (tr064.DeviceDescription, 
 func (m *collectorMock) DescribeService(ctx context.Context, s tr064.Service) ([]tr064.Action, []byte, error) {
 	if strings.Contains(s.Type, ":WLANConfiguration:") {
 		m.calls = append(m.calls, "wlan-description")
-		a, err := tr064.ParseActions([]byte(`<scpd><actionList><action><name>GetInfo</name></action><action><name>GetSpecificAssociatedDeviceInfo</name><argumentList><argument><name>NewAssociatedDeviceMACAddress</name><direction>in</direction></argument></argumentList></action></actionList></scpd>`))
+		a, err := tr064.ParseActions([]byte(`<scpd><actionList><action><name>GetInfo</name></action><action><name>GetSpecificAssociatedDeviceInfo</name><argumentList><argument><name>NewAssociatedDeviceMACAddress</name><direction>in</direction></argument></argumentList></action>` + m.extraActions + `</actionList></scpd>`))
 		return a, nil, err
 	}
 	return m.telemetryMock.DescribeService(ctx, s)
@@ -430,5 +431,39 @@ func TestQ3BudgetScopedUnmatched(t *testing.T) {
 				t.Fatalf("expected two scoped rows, got %d", n)
 			}
 		})
+	}
+}
+
+func TestQ4AlternativeInventoryDoesNotRead(t *testing.T) {
+	extra := q4ActionXML("GetTotalAssociations", "", "NewTotalAssociations") +
+		q4ActionXML("GetGenericAssociatedDeviceInfo", "NewAssociatedDeviceIndex", "NewAssociatedDeviceMACAddress", "NewAssociatedDeviceIPAddress", "NewAssociatedDeviceAuthState", "NewX_AVM-DE_ChannelWidth") +
+		q4ActionXML("X_AVM-DE_GetSpecificAssociatedDeviceInfoByIp", "NewAssociatedDeviceIPAddress", "NewAssociatedDeviceMACAddress", "NewAssociatedDeviceAuthState", "NewX_AVM-DE_ChannelWidth") +
+		q4ActionXML("X_AVM-DE_GetWLANDeviceListPath", "", "NewX_AVM-DE_WLANDeviceListPath")
+	m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(collectorFixture)}, channel: "36", extraActions: extra}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	cfg := telemetryConfig()
+	cfg.CollectPeers = true
+	r := e.Run(context.Background(), cfg, nil)
+	if r.Collector == nil || r.PeerServiceAudit == nil || r.Collector.PeerState != "complete" || r.Collector.PeerQueries != 1 ||
+		r.Collector.Operations != 3 || m.peerCalls != 1 || len(r.PeerServiceAudit.Services) != 1 {
+		t.Fatal("Q4 altered existing qualified reads or operation budget")
+	}
+	if got := strings.Join(m.calls, ","); got != "describe,service:urn:dslforum-org:service:Hosts:1,X_AVM-DE_GetMeshListPath,wlan-description,GetInfo" {
+		t.Fatalf("unexpected IO: %s", got)
+	}
+	a := r.PeerServiceAudit.Services[0].AlternativeActions
+	if a == nil || a.AssociationCount != "contract_candidate" || a.ByIndex != "contract_candidate" || a.ByIP != "contract_candidate" ||
+		a.DeviceListPath != "contract_candidate" || a.CallerConnection != "not_advertised" || a.CallerMLOList != "not_advertised" {
+		t.Fatalf("wrong alternative inventory: %+v", a)
+	}
+	n := 0
+	for _, row := range r.Collector.Rows {
+		if row.Metric == "peer_channel_width" && row.State == "verified_read" && row.Value == "80" {
+			n++
+		}
+	}
+	if n != 1 || !telemetry.ValidCollectorCycle(telemetry.Normalize(r.Report), r.Collector) {
+		t.Fatal("Q4 changed verified metrics or history contract")
 	}
 }

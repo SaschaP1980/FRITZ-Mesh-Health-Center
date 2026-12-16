@@ -219,6 +219,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			}
 		}
 		s.Actions = actions
+		b.audit.observeAlternativeActions(row, actions)
 		infoCount, valid := 0, true
 		for _, a := range actions {
 			if a.Name == "GetInfo" {

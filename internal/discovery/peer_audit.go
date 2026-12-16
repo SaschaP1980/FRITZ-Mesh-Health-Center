@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"encoding/json"
 	"sort"
 	"strconv"
 )
@@ -36,6 +37,90 @@ type PeerPrefilterAudit struct {
 	OtherRejected      int    `json:"other_rejected"`
 	MLDAliasCandidates int    `json:"mld_alias_candidates"`
 	Truncated          bool   `json:"truncated"`
+
+	MLDAliasContext *PeerMLDAliasContext `json:"mld_alias_context,omitempty"`
+}
+
+// PeerMLDAliasContext partitions the existing blocked MLD candidates. These
+// are shape/equality observations from the same topology snapshot, not an
+// independent identity proof, a link-ID uniqueness proof or read permission.
+type PeerMLDAliasContext struct {
+	AffiliationMatch         int `json:"affiliation_match"`
+	AffiliationDifferent     int `json:"affiliation_different"`
+	AffiliationMissing       int `json:"affiliation_missing"`
+	AffiliationInvalid       int `json:"affiliation_invalid"`
+	LinkIDReported           int `json:"link_id_reported"`
+	LinkIDMissing            int `json:"link_id_missing"`
+	LinkIDInvalid            int `json:"link_id_invalid"`
+	SingleAggregate          int `json:"single_aggregate"`
+	MultipleAggregates       int `json:"multiple_aggregates"`
+	ExplicitSingleWithLinkID int `json:"explicit_single_with_link_id"`
+}
+
+type peerMLDShape struct{ affiliation, link string }
+
+func classifyPeerMLDShape(mac string, affiliation, linkID json.RawMessage) peerMLDShape {
+	s := peerMLDShape{affiliation: "invalid", link: "invalid"}
+	if missing(affiliation) {
+		s.affiliation = "missing"
+	} else if m := extendedMAC(rawText(affiliation)); m != "" {
+		s.affiliation = "different"
+		if m == mac {
+			s.affiliation = "match"
+		}
+	}
+	if missing(linkID) {
+		s.link = "missing"
+	} else if _, ok := integer(linkID, 0, 15); ok {
+		s.link = "reported"
+	}
+	return s
+}
+
+// Called only after the existing remote-MAC ambiguity gate identified a
+// same-node, unlinked aggregate candidate. Retain categories, never addresses
+// or raw link IDs. All partitions share the existing capped candidate count.
+func (r *ExtendedReport) recordPeerMLDAliasContext(p ExtendedPeer, s peerMLDShape, aggregates int) {
+	if !r.peerAuditEnabled || r.peerAuditPrefiltersLimited || aggregates < 1 {
+		return
+	}
+	a := r.peerAuditPrefilters[p.DeviceID]
+	if a == nil || a.MLDAliasCandidates == 0 {
+		return
+	}
+	if a.MLDAliasContext == nil {
+		a.MLDAliasContext = &PeerMLDAliasContext{}
+	}
+	c := a.MLDAliasContext
+	if c.AffiliationMatch+c.AffiliationDifferent+c.AffiliationMissing+c.AffiliationInvalid >= a.MLDAliasCandidates {
+		return
+	}
+	switch s.affiliation {
+	case "match":
+		c.AffiliationMatch++
+	case "different":
+		c.AffiliationDifferent++
+	case "missing":
+		c.AffiliationMissing++
+	default:
+		c.AffiliationInvalid++
+	}
+	switch s.link {
+	case "reported":
+		c.LinkIDReported++
+	case "missing":
+		c.LinkIDMissing++
+	default:
+		c.LinkIDInvalid++
+	}
+	if aggregates == 1 {
+		c.SingleAggregate++
+		if s.affiliation == "match" && s.link == "reported" {
+			c.ExplicitSingleWithLinkID++
+		}
+	} else {
+		c.MultipleAggregates++
+	}
 }
 
 // Private, bounded inventory of already parsed, unique WLAN interface keys.

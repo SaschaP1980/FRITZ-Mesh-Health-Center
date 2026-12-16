@@ -1,5 +1,10 @@
 # Changelog
 
+## FMHC-17 CP7.2 DATA-07 Q4 – Alternative Quellen und expliziter MLD-Kontext
+
+- Die bereits gelesenen SCPD-Beschreibungen werden zusätzlich auf feste Argumentverträge der Assoziationszählung, der Index-/IP-basierten Assoziationsabfrage, des WLAN-Gerätelistenpfads und der anfragenden Client-Verbindung (einschließlich MLO-Liste) untersucht. Nur kategoriale Ergebnisse, keine Ausführung der alternativen Actions. Advertisiert bzw. strukturell passend bedeutet nicht als Repeater-Uplink-Quelle qualifiziert.
+- Für bestehende gesperrte MLD-Alias-Kandidaten getrennte begrenzte Zähler zur expliziten MLD-MAC-Zugehörigkeit, Link-ID-Form (0–15, keine Eindeutigkeitsbehauptung) und Zahl ungebundener Aggregate. Gleicher Snapshot, kein unabhängiger Hardwarebeleg; keine Rohadresse oder rohe Link-ID. Remote-MAC-Sperren, Q3-Abfrageoptimierung/Budgets, vier Sollprüfungen, CP12, Metrik-IDs und History-Schemata unverändert. Bereinigter Dashboard-Export validiert die additiven optionalen Felder. Neue Messquelle und native Q4-Qualifikation offen. Herstellerverträge: [WLANConfiguration §§2.19–2.23, 2.38](https://fritz.support/resources/TR-064_WLAN_Configuration.pdf), [Mesh-JSON v8.7](https://fritz.support/resources/Mesh-Topology_Schema_v8.7.json).
+
 ## FMHC-17 CP7.2 DATA-07 Q3 – Collector-Effizienz und Budgetdiagnose auf CP12
 
 - Identische, erfolgreich gelesene SCPD-Beschreibungen werden nur innerhalb desselben gebundenen Gerätescans wiederverwendet; jedes servicebezogene GetInfo und alle bestehenden Prüfungen bleiben frisch. Keine Wiederverwendung fehlgeschlagener Abrufe oder geräte-/zyklusübergreifende Zwischenspeicherung. Unveränderte Zeit-, Operations- und Peer-Abfragelimits.

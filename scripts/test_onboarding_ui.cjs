@@ -556,6 +556,27 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q2 invalid prefilter rejected');
   }
   check(JSON.stringify(dashboard2.evidence().link_evaluations)===previousChecks,'DATA07 Q2 diagnostic leaves evaluations unchanged');
+  const alternatives={association_count:'contract_candidate',by_index:'contract_candidate',by_ip:'contract_rejected',device_list_path:'contract_candidate',caller_connection:'contract_candidate',caller_mlo_list:'contract_rejected',private:'PRIVATE_Q4'};
+  const mld={affiliation_match:1,affiliation_different:0,affiliation_missing:0,affiliation_invalid:0,link_id_reported:1,link_id_missing:0,link_id_invalid:0,single_aggregate:1,multiple_aggregates:0,explicit_single_with_link_id:1,private:'PRIVATE_Q4'};
+  const q4row={...q2.services[0],alternative_actions:alternatives};
+  const q4prefilter={...prefilter,identity_rejected:1,mld_alias_candidates:1,mld_alias_context:mld};
+  const q4={...q2,services:[q4row],candidate_prefilters:[q4prefilter]};
+  dashboard2.collector(ac,ar,null,q4);
+  const q4export=dashboard2.evidence().peer_service_audit;
+  check(q4export?.services[0].alternative_actions?.by_index==='contract_candidate'&&q4export?.candidate_prefilters[0].mld_alias_context?.explicit_single_with_link_id===1&&!JSON.stringify(q4export).includes('PRIVATE_Q4'),'DATA07 Q4 bounded alternate-action and MLD context projection');
+  for(const bad of [{...alternatives,by_ip:'PRIVATE_Q4'},{...alternatives,caller_connection:'not_advertised'},{...alternatives,caller_connection:'contract_rejected',caller_mlo_list:'contract_candidate'}]){
+   dashboard2.collector(ac,ar,null,{...q4,services:[{...q4row,alternative_actions:bad}]});
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 invalid action shape rejected');
+  }
+  dashboard2.collector(ac,ar,null,{...q4,services:[{...q4row,correlation:undefined,stage:'description_error',matched_links:[]}]});
+  check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 absent description cannot provide action context');
+  for(const bad of [{...mld,affiliation_match:2},{...mld,link_id_reported:0},{...mld,single_aggregate:0,multiple_aggregates:1},{...mld,affiliation_invalid:-1},{...mld,explicit_single_with_link_id:4097}]){
+   dashboard2.collector(ac,ar,null,{...q4,candidate_prefilters:[{...q4prefilter,mld_alias_context:bad}]});
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 invalid MLD partition rejected');
+  }
+  dashboard2.collector(ac,ar,null,q2);
+  check(dashboard2.evidence().peer_service_audit?.services[0].alternative_actions===undefined&&dashboard2.evidence().peer_service_audit?.candidate_prefilters[0].mld_alias_context===undefined,'DATA07 Q4 accepts prior audit without new fields');
+  check(JSON.stringify(dashboard2.evidence().link_evaluations)===previousChecks,'DATA07 Q4 diagnostic leaves evaluations unchanged');
   dashboard2.collector(ac,ar);
   check(dashboard2.evidence().peer_service_audit===null,'DATA07 absent audit remains unavailable');
   const pairEvidence=dashboard2.evidence().logical_pairs;

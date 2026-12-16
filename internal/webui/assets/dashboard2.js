@@ -1100,6 +1100,9 @@ function createDashboard2(ui){
    const q2states=['missing','invalid','valid'];
    const correlationKeys=["eligible_candidates","candidate_bssid_matches","candidate_channel_matches","stable_matches","observed_interfaces","observed_bssid_matches","observed_channel_matches","observed_ap_matches","observed_repeater_matches","observed_mld_matches","observed_other_matches"];
    const prefilterKeys=["eligible_candidates","unstable_candidates","identity_rejected","channel_rejected","other_rejected","mld_alias_candidates"];
+   const alternativeKeys=["association_count","by_index","by_ip","device_list_path","caller_connection","caller_mlo_list"];
+   const alternativeStates=["not_advertised","contract_candidate","contract_rejected"];
+   const mldKeys=["affiliation_match","affiliation_different","affiliation_missing","affiliation_invalid","link_id_reported","link_id_missing","link_id_invalid","single_aggregate","multiple_aggregates","explicit_single_with_link_id"];
    const services=[];
    for(const row of a.services){
     if(!row||!dev(row.device_id)||!bounded(row.service_version)||!bounded(row.control_instance)||!stages.includes(row.stage)||!Array.isArray(row.matched_links)||row.matched_links.length>64||!row.matched_links.every(dev)||new Set(row.matched_links).size!==row.matched_links.length||(row.stage!=='matched'&&row.matched_links.length))return null;
@@ -1108,6 +1111,11 @@ function createDashboard2(ui){
      const q=row.correlation;
      if(!q||!['matched','no_candidate_match'].includes(row.stage)||!q2states.includes(q.bssid_state)||!q2states.includes(q.channel_state)||!correlationKeys.every(k=>q2count(q[k]))||typeof q.truncated!=='boolean'||(q.truncated&&!a.truncated)||q.candidate_bssid_matches>q.eligible_candidates||q.candidate_channel_matches>q.candidate_bssid_matches||q.stable_matches>q.candidate_channel_matches||q.stable_matches<row.matched_links.length||(row.stage==='matched')!==(q.stable_matches>0)||q.observed_bssid_matches>q.observed_interfaces||q.observed_channel_matches>q.observed_bssid_matches||q.observed_ap_matches+q.observed_repeater_matches+q.observed_mld_matches+q.observed_other_matches!==q.observed_bssid_matches||(q.bssid_state!=='valid'&&(q.candidate_bssid_matches!==0||q.observed_bssid_matches!==0))||(q.channel_state!=='valid'&&(q.candidate_channel_matches!==0||q.observed_channel_matches!==0)))return null;
      service.correlation={bssid_state:q.bssid_state,channel_state:q.channel_state,...Object.fromEntries(correlationKeys.map(k=>[k,q[k]])),truncated:q.truncated};
+    }
+    if(Object.hasOwn(row,'alternative_actions')){
+     const q=row.alternative_actions;
+     if(!q||!['action_contract_rejected','info_not_examined','info_error','no_candidate_match','matched'].includes(row.stage)||!alternativeKeys.every(k=>alternativeStates.includes(q[k]))||((q.caller_connection==='not_advertised')!==(q.caller_mlo_list==='not_advertised'))||(q.caller_mlo_list==='contract_candidate'&&q.caller_connection!=='contract_candidate'))return null;
+     service.alternative_actions=Object.fromEntries(alternativeKeys.map(k=>[k,q[k]]));
     }
     services.push(service);
    }
@@ -1118,7 +1126,13 @@ function createDashboard2(ui){
     for(const q of a.candidate_prefilters){
      if(!q||!dev(q.device_id)||seen.has(q.device_id)||!prefilterKeys.every(k=>q2count(q[k]))||typeof q.truncated!=='boolean'||(q.truncated&&!a.truncated)||q.unstable_candidates>q.eligible_candidates||q.mld_alias_candidates>q.identity_rejected)return null;
      seen.add(q.device_id);
-     prefilters.push({device_id:q.device_id,...Object.fromEntries(prefilterKeys.map(k=>[k,q[k]])),truncated:q.truncated});
+     const prefilter={device_id:q.device_id,...Object.fromEntries(prefilterKeys.map(k=>[k,q[k]])),truncated:q.truncated};
+     if(Object.hasOwn(q,'mld_alias_context')){
+      const m=q.mld_alias_context,n=q.mld_alias_candidates;
+      if(!m||n<1||!mldKeys.every(k=>q2count(m[k]))||m.affiliation_match+m.affiliation_different+m.affiliation_missing+m.affiliation_invalid!==n||m.link_id_reported+m.link_id_missing+m.link_id_invalid!==n||m.single_aggregate+m.multiple_aggregates!==n||m.explicit_single_with_link_id>Math.min(m.affiliation_match,m.link_id_reported,m.single_aggregate))return null;
+      prefilter.mld_alias_context=Object.fromEntries(mldKeys.map(k=>[k,m[k]]));
+     }
+     prefilters.push(prefilter);
     }
     result.candidate_prefilters=prefilters;
    }

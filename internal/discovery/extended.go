@@ -273,7 +273,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		r.AddDevice(d.ID, d.Model, d.Firmware)
 	}
 	nodes := map[string]string{}
-	type iface struct{ id, mac, band, node, key, mode, channel string }
+	type iface struct {
+		id, mac, band, node, key, mode, channel string
+		mld                                    peerMLDShape
+	}
 	interfaces := map[string]iface{}
 	interfaceCount := map[string]int{}
 	macOwners := map[string][]iface{}
@@ -348,7 +351,11 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			if ctx.ChannelContext == "valid" {
 				channelNumber, _ = integer(i["current_channel"], 1, 233)
 			}
-			interfaces[ik] = iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
+			observed := iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
+			if r.peerAuditEnabled {
+				observed.mld = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
+			}
+			interfaces[ik] = observed
 			f := ExtendedField{DeviceID: id, Scope: "interface", ScopeID: iid, Band: ctx.Band, Source: "mesh_json", ObservedAt: at, DurationMS: duration.Milliseconds()}
 			channel := rawMap(i["current_channel_info"])
 			var width, ch, freq json.RawMessage
@@ -510,6 +517,9 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				}
 			}
 			r.recordPeerAuditSide(p, reason, mldAlias)
+			if mldAlias {
+				r.recordPeerMLDAliasContext(p, remote.mld, len(macOwners[remote.mac])-1)
+			}
 			if reason != "" {
 				r.PeerResult(p, "not_tested", reason, "", at, 0)
 				continue

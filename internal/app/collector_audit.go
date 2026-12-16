@@ -36,7 +36,71 @@ type PeerServiceAudit struct {
 	Stage           string   `json:"stage"`
 	MatchedLinks    []string `json:"matched_links"`
 
-	Correlation *discovery.PeerCorrelationAudit `json:"correlation,omitempty"`
+	Correlation        *discovery.PeerCorrelationAudit `json:"correlation,omitempty"`
+	AlternativeActions *PeerAlternativeActionAudit     `json:"alternative_actions,omitempty"`
+}
+
+// PeerAlternativeActionAudit is a description-only capability inventory.
+// A contract candidate is not a verified source, an allowed call, or evidence
+// that an AP association action covers the device's own repeater uplink.
+type PeerAlternativeActionAudit struct {
+	AssociationCount string `json:"association_count"`
+	ByIndex          string `json:"by_index"`
+	ByIP             string `json:"by_ip"`
+	DeviceListPath   string `json:"device_list_path"`
+	CallerConnection string `json:"caller_connection"`
+	CallerMLOList    string `json:"caller_mlo_list"`
+}
+
+func alternativeActionShape(actions []tr064.Action, name, input string, requiredOutputs ...string) string {
+	count := 0
+	for _, action := range actions {
+		if action.Name != name {
+			continue
+		}
+		count++
+		seen := map[string]string{}
+		for _, arg := range action.Arguments {
+			if _, duplicate := seen[arg.Name]; duplicate || arg.Name == "" {
+				return "contract_rejected"
+			}
+			if arg.Direction != "out" && (arg.Direction != "in" || input == "" || arg.Name != input) {
+				return "contract_rejected"
+			}
+			seen[arg.Name] = arg.Direction
+		}
+		if input != "" && seen[input] != "in" {
+			return "contract_rejected"
+		}
+		for _, output := range requiredOutputs {
+			if seen[output] != "out" {
+				return "contract_rejected"
+			}
+		}
+	}
+	if count == 0 {
+		return "not_advertised"
+	}
+	if count != 1 {
+		return "contract_rejected"
+	}
+	return "contract_candidate"
+}
+
+func (a *PeerReadAudit) observeAlternativeActions(i int, actions []tr064.Action) {
+	if a == nil || i < 0 || i >= len(a.Services) {
+		return
+	}
+	const caller = "X_AVM-DE_GetWLANConnectionInfo"
+	callerOutputs := []string{"NewAssociatedDeviceMACAddress", "NewBSSID", "NewChannel", "NewX_AVM-DE_ChannelWidth", "NewX_AVM-DE_FrequencyBand"}
+	a.Services[i].AlternativeActions = &PeerAlternativeActionAudit{
+		AssociationCount: alternativeActionShape(actions, "GetTotalAssociations", "", "NewTotalAssociations"),
+		ByIndex:          alternativeActionShape(actions, "GetGenericAssociatedDeviceInfo", "NewAssociatedDeviceIndex", "NewAssociatedDeviceMACAddress", "NewAssociatedDeviceIPAddress", "NewAssociatedDeviceAuthState", "NewX_AVM-DE_ChannelWidth"),
+		ByIP:             alternativeActionShape(actions, "X_AVM-DE_GetSpecificAssociatedDeviceInfoByIp", "NewAssociatedDeviceIPAddress", "NewAssociatedDeviceMACAddress", "NewAssociatedDeviceAuthState", "NewX_AVM-DE_ChannelWidth"),
+		DeviceListPath:   alternativeActionShape(actions, "X_AVM-DE_GetWLANDeviceListPath", "", "NewX_AVM-DE_WLANDeviceListPath"),
+		CallerConnection: alternativeActionShape(actions, caller, "", callerOutputs...),
+		CallerMLOList:    alternativeActionShape(actions, caller, "", append(callerOutputs, "NewX_AVM-DE_MLDMACAddress", "NewX_AVM-DE_APMLDMACAddress", "NewX_AVM-DE_MLOModes", "NewX_AVM-DE_MLOList")...),
+	}
 }
 
 const auditWLANPrefix = "urn:dslforum-org:service:WLANConfiguration:"

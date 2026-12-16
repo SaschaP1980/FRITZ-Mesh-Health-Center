@@ -127,3 +127,72 @@ func TestQ2AuditBounds(t *testing.T) {
 		t.Fatal("missing inventory limit signal")
 	}
 }
+
+// Explicit schema fields refine the diagnosis only. Even the strongest
+// fixture cannot change a remote-MAC rejection into a queryable peer.
+func TestQ4MLDAliasContext(t *testing.T) {
+	for _, tc := range []struct {
+		name, properties string
+		secondAggregate  bool
+		want             PeerMLDAliasContext
+	}{
+		{"explicit", `,"mld_mac_address":"02:00:00:00:01:01","link_id":0`, false, PeerMLDAliasContext{AffiliationMatch: 1, LinkIDReported: 1, SingleAggregate: 1, ExplicitSingleWithLinkID: 1}},
+		{"different", `,"mld_mac_address":"02:00:00:00:01:99","link_id":3`, false, PeerMLDAliasContext{AffiliationDifferent: 1, LinkIDReported: 1, SingleAggregate: 1}},
+		{"missing", "", false, PeerMLDAliasContext{AffiliationMissing: 1, LinkIDMissing: 1, SingleAggregate: 1}},
+		{"null", `,"mld_mac_address":null,"link_id":null`, false, PeerMLDAliasContext{AffiliationMissing: 1, LinkIDMissing: 1, SingleAggregate: 1}},
+		{"invalid", `,"mld_mac_address":"PRIVATE_Q4","link_id":-1`, false, PeerMLDAliasContext{AffiliationInvalid: 1, LinkIDInvalid: 1, SingleAggregate: 1}},
+		{"invalid_types", `,"mld_mac_address":42,"link_id":"0"`, false, PeerMLDAliasContext{AffiliationInvalid: 1, LinkIDInvalid: 1, SingleAggregate: 1}},
+		{"multiple", `,"mld_mac_address":"02:00:00:00:01:01","link_id":1`, true, PeerMLDAliasContext{AffiliationMatch: 1, LinkIDReported: 1, MultipleAggregates: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			aggregate := `{"uid":"aggregate","type":"WLAN","mac_address":"02:00:00:00:01:01","opmode":"AP_MLD"},`
+			if tc.secondAggregate {
+				aggregate += `{"uid":"aggregate2","type":"WLAN","mac_address":"02:00:00:00:01:01","opmode":"AP_MLD"},`
+			}
+			raw := strings.Replace(extendedFixture, `"node_interfaces":[{"uid":"ap"`, `"node_interfaces":[`+aggregate+`{"uid":"ap"`, 1)
+			raw = strings.Replace(raw, `"uid":"ap","type":"WLAN"`, `"uid":"ap","type":"WLAN"`+tc.properties, 1)
+			r, baseline := q2Fixture(t, raw, true), q2Fixture(t, raw, false)
+			master := r.BoundDevice("10.123.0.1", "FRITZ!Box 5690 Pro")
+			peer := r.BoundDevice("10.123.0.2", "FRITZ!Repeater 6000")
+			a, truncated := r.PeerPrefilterAudits(map[string]bool{master: true, peer: true})
+			if truncated || len(a) != 2 || !reflect.DeepEqual(r.peers, baseline.peers) || !reflect.DeepEqual(r.Fields, baseline.Fields) {
+				t.Fatal("Q4 changed existing candidate or metric evidence")
+			}
+			for _, row := range a {
+				if row.DeviceID == peer {
+					if row.MLDAliasCandidates != 1 || row.IdentityRejected != 1 || row.EligibleCandidates != 0 || !reflect.DeepEqual(row.MLDAliasContext, &tc.want) {
+						t.Fatalf("unexpected MLD shape: %+v / %+v", row, row.MLDAliasContext)
+					}
+				} else if row.MLDAliasContext != nil {
+					t.Fatal("context attached to wrong side")
+				}
+			}
+			if len(r.PeerTargets("10.123.0.2", "FRITZ!Repeater 6000", "02:00:00:00:01:02", "36")) != 0 {
+				t.Fatal("diagnosis widened remote MAC gate")
+			}
+			if optOut, _ := baseline.PeerPrefilterAudits(nil); optOut != nil {
+				t.Fatal("opt-out exposed Q4 context")
+			}
+			data, err := json.Marshal(a)
+			if err != nil || strings.Contains(string(data), "02:00:00:") || strings.Contains(string(data), "PRIVATE_Q4") {
+				t.Fatal("private MLD value exported")
+			}
+		})
+	}
+}
+
+func TestQ4MLDAliasContextBound(t *testing.T) {
+	r := NewExtendedReport()
+	r.EnablePeerAudit()
+	p := ExtendedPeer{DeviceID: "test"}
+	for i := 0; i <= peerAuditMaxCount; i++ {
+		r.recordPeerAuditSide(p, "peer_mac_ambiguous", true)
+		r.recordPeerMLDAliasContext(p, peerMLDShape{affiliation: "match", link: "reported"}, 1)
+	}
+	a, truncated := r.PeerPrefilterAudits(nil)
+	if !truncated || len(a) != 1 || a[0].MLDAliasCandidates != peerAuditMaxCount ||
+		a[0].MLDAliasContext == nil || a[0].MLDAliasContext.AffiliationMatch != peerAuditMaxCount ||
+		a[0].MLDAliasContext.LinkIDReported != peerAuditMaxCount || a[0].MLDAliasContext.ExplicitSingleWithLinkID != peerAuditMaxCount {
+		t.Fatal("Q4 partition exceeded Q2 count cap")
+	}
+}
