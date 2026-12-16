@@ -179,6 +179,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		close(done)
 	}()
 	rotation := 0
+	listSchedule := app.NewWLANListSchedule()
 	for {
 		s.mu.Lock()
 		v := &s.monitor.status
@@ -241,7 +242,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 
 		// Reuse exactly the M01 collector and M02/M03 write path.
 		runCtx, runCancel := context.WithTimeout(ctx, 35*time.Second)
-		result := s.run(runCtx, cfg, func(progress app.Progress) {
+		result := s.run(app.WithWLANListSchedule(runCtx, listSchedule), cfg, func(progress app.Progress) {
 			s.mu.Lock()
 			s.state.Progress = progress
 			s.mu.Unlock()

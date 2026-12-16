@@ -1141,7 +1141,7 @@ function createDashboard2(ui){
     const seen=new Set(),probes=[];
     let ops=0;
     for(const q of a.wlan_list_probes){
-     if(!q||!dev(q.device_id)||seen.has(q.device_id)||!bounded(q.service_version)||!bounded(q.control_instance)||!['skipped_primary','skipped_budget','terminal_error','deadline','read_error','invalid_list','scope_unavailable','complete'].includes(q.state)||!Number.isInteger(q.operations)||q.operations<0||q.operations>2||!Number.isInteger(q.row_count)||q.row_count<0||q.row_count>512||!Array.isArray(q.sides)||q.sides.length>64)return null;
+     if(!q||!dev(q.device_id)||seen.has(q.device_id)||!bounded(q.service_version)||!bounded(q.control_instance)||!['skipped_primary','skipped_budget','skipped_after_deadline','skipped_after_terminal','terminal_error','deadline','read_error','invalid_list','scope_unavailable','complete'].includes(q.state)||!Number.isInteger(q.operations)||q.operations<0||q.operations>2||!Number.isInteger(q.row_count)||q.row_count<0||q.row_count>512||!Array.isArray(q.sides)||q.sides.length>64)return null;
      if(!services.some(s=>s.device_id===q.device_id&&s.service_version===q.service_version&&s.control_instance===q.control_instance&&['matched','no_candidate_match'].includes(s.stage)&&s.alternative_actions?.device_list_path==='contract_candidate'))return null;
      if(q.state==='complete'?(q.operations!==2||q.sides.length===0):(q.row_count!==0||q.sides.length!==0))return null;
      if(q.state.startsWith('skipped_')&&q.operations!==0||['invalid_list','scope_unavailable'].includes(q.state)&&q.operations!==2)return null;
@@ -1160,7 +1160,28 @@ function createDashboard2(ui){
       if(s.primary_compare!==compare)return null;
       links.add(s.link_id);sides.push({peer_id:s.peer_id,link_id:s.link_id,band:s.band,mld_alias:s.mld_alias,state:s.state,mac_matches:s.mac_matches,channel_matches:s.channel_matches,candidate_width:s.candidate_width,primary_compare:s.primary_compare});
      }
-     probes.push({device_id:q.device_id,service_version:q.service_version,control_instance:q.control_instance,state:q.state,operations:q.operations,failure_class:q.failure_class,row_count:q.row_count,sides});
+     const probe={device_id:q.device_id,service_version:q.service_version,control_instance:q.control_instance,state:q.state,operations:q.operations,failure_class:q.failure_class,row_count:q.row_count,sides};
+     if(Object.hasOwn(q,'q6')){
+      const x=q.q6,integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+      if(!x||!integer(x.mesh_hop_count,-1,31)||!integer(x.wlan_hop_count,-1,31)||x.wlan_hop_count>x.mesh_hop_count||((x.mesh_hop_count===-1)!==(x.wlan_hop_count===-1))||x.probe_budget_ms!==(x.wlan_hop_count>=2?1500:700)||!integer(x.remaining_budget_ms,0,8000)||!integer(x.total_elapsed_ms,0,30000)||!integer(x.parse_elapsed_ms,-1,x.total_elapsed_ms)||!['none','unknown','preflight','soap','download','complete','parse'].includes(x.timeout_stage)||((q.state==='deadline')===(x.timeout_stage==='none'))||!Array.isArray(x.qualification)||x.qualification.length!==sides.length)return null;
+      if(q.state.startsWith('skipped_')&&(x.total_elapsed_ms!==0||x.parse_elapsed_ms!==-1||x.transport!==undefined))return null;
+      const out={mesh_hop_count:x.mesh_hop_count,wlan_hop_count:x.wlan_hop_count,probe_budget_ms:x.probe_budget_ms,remaining_budget_ms:x.remaining_budget_ms,total_elapsed_ms:x.total_elapsed_ms,parse_elapsed_ms:x.parse_elapsed_ms,timeout_stage:x.timeout_stage,qualification:[]};
+      for(let i=0;i<sides.length;i++){
+       const s=sides[i],v=x.qualification[i];
+       const expected=s.state!=='channel_candidate'?'no_candidate':s.primary_compare==='different'?'primary_conflict':s.mld_alias?'mld_link_identity_unproven':s.primary_compare==='match'?'same_side_reference_match':'link_scope_unproven';
+       if(!v||v.link_id!==s.link_id||v.state!==expected)return null;
+       out.qualification.push({link_id:v.link_id,state:v.state});
+      }
+      if(Object.hasOwn(x,'transport')){
+       const t=x.transport;
+       if(!t||!['preflight','soap','download','complete'].includes(t.stage)||!integer(t.soap_elapsed_ms,-1,x.total_elapsed_ms)||!integer(t.download_elapsed_ms,-1,x.total_elapsed_ms)||!integer(t.response_bytes,0,4194304))return null;
+       if(t.stage==='preflight'?(t.soap_elapsed_ms!==-1||t.download_elapsed_ms!==-1):t.stage==='soap'?(t.soap_elapsed_ms<0||t.download_elapsed_ms!==-1):(t.soap_elapsed_ms<0||t.download_elapsed_ms<0))return null;
+       if(t.stage!=='complete'&&t.response_bytes!==0)return null;
+       out.transport={stage:t.stage,soap_elapsed_ms:t.soap_elapsed_ms,download_elapsed_ms:t.download_elapsed_ms,response_bytes:t.response_bytes};
+      }
+      probe.q6=out;
+     }
+     probes.push(probe);
     }
     if(ops>cc.operations)return null;
     result.wlan_list_probes=probes;

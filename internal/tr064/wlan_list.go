@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Dedicated Q5 transport: neither a general SOAP escape hatch nor a generic
@@ -53,6 +54,23 @@ func (c *Client) wlanListPath(p string) bool {
 // The caller must reserve room for both before dispatch. The GET is only the
 // exact approved path obtained in this call; it never retries authentication.
 func (c *Client) ReadWLANDeviceList(ctx context.Context, s Service) ([]byte, int, error) {
+	return c.ReadWLANDeviceListTimed(ctx, s, nil)
+}
+
+// WLANListTiming contains only durations and a fixed stage, never response
+// content, URLs, credentials or session tokens. -1 means not attempted.
+type WLANListTiming struct {
+	Stage          string `json:"stage"`
+	SOAPElapsedMS  int64  `json:"soap_elapsed_ms"`
+	DownloadMS     int64  `json:"download_elapsed_ms"`
+	ResponseBytes  int    `json:"response_bytes"`
+}
+
+func (c *Client) ReadWLANDeviceListTimed(ctx context.Context, s Service, timing *WLANListTiming) ([]byte, int, error) {
+	if timing == nil {
+		timing = &WLANListTiming{}
+	}
+	*timing = WLANListTiming{Stage: "preflight", SOAPElapsedMS: -1, DownloadMS: -1}
 	if !WLANDeviceListAllowed(s) || c.base == nil || c.base.Scheme != "https" ||
 		(c.TrustMode() != "https_pki" && c.TrustMode() != "https_pinned") {
 		return nil, 0, ErrDenied
@@ -68,7 +86,10 @@ func (c *Client) ReadWLANDeviceList(ctx context.Context, s Service) ([]byte, int
 		return nil, 0, ErrDenied
 	}
 	payload := []byte(`<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:` + wlanListAction + ` xmlns:u="` + s.Type + `"></u:` + wlanListAction + `></s:Body></s:Envelope>`)
+	timing.Stage = "soap"
+	start := time.Now()
 	data, err := c.request(ctx, "POST", s.ControlURL, "\""+s.Type+"#"+wlanListAction+"\"", payload, true)
+	timing.SOAPElapsedMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return nil, 1, err
 	}
@@ -89,6 +110,13 @@ func (c *Client) ReadWLANDeviceList(ctx context.Context, s Service) ([]byte, int
 	if err = ctx.Err(); err != nil {
 		return nil, 1, err
 	}
+	timing.Stage = "download"
+	start = time.Now()
 	data, err = c.request(ctx, "GET", p, "", nil, false)
+	timing.DownloadMS = time.Since(start).Milliseconds()
+	if err == nil {
+		timing.Stage = "complete"
+		timing.ResponseBytes = len(data)
+	}
 	return data, 2, err
 }

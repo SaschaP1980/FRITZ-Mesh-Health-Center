@@ -1,5 +1,11 @@
 # Changelog
 
+## FMHC-17 CP7.2 DATA-07 Q6 – Budget, Stufendiagnose und Quellenqualifikation
+
+- Eindeutige, stabil gebundene Mesh-Elternkette: 700 ms für direkte/unbekannte Pfade, 1500 ms bei mindestens zwei WLAN-Hops. Kein Modellsonderfall und keine Änderung der globalen 8 s/48 Operationen/16 Peer-Queries. Primärabfragen zuerst, 150 ms Restreserve. Sitzungsgebundene Planung anhand ältester tatsächlicher Versuche und erfolgreicher Listen; positive Referenzen erhalten eine Gelegenheit, ohne Messwerte über Zyklen zu übernehmen.
+- Transiente Q6-Diagnose mit Topologie-Hops, Restbudget, SOAP-/Download-/Parse-/Gesamtdauer, Antwortgröße und Timeoutphase. Präzise Skip-Gründe nach optionalem Timeout bzw. terminalem Fehler. Keine neuen Zugriffspfade, keine Rohdaten.
+- Pro Linkseite explizite Quellenentscheidung: Referenzübereinstimmung, Konflikt, fehlender Kandidat, unbewiesene Link- oder MLD-Identität. Herstellervertrag WLANConfiguration §2.23/2.38: geräteweite AP-Liste und anfragender Client statt beliebiger Uplink; keine neue Messwertfreigabe ohne unabhängigen Nachweis. C/D bleiben hinsichtlich bilateraler Messwertfreigabe offen. History, Metrik-IDs, CP12 und Trust-Gates unverändert.
+
 ## FMHC-17 CP7.2 DATA-07 Q5 – Aktive Qualifikation der WLAN-Geräteliste
 
 - Neue dedizierte, lesende TR-064-Gerätelistenprüfung nach allen bestehenden Peer-Abfragen, nur bei Peer-Opt-in und auf bereits gebundenen HTTPS-Geräten. Fester Action-Vertrag, origin- und pfadgebundener Listenabruf ohne Authentifizierungsretry, maximal fünf Geräte, zwei logische Operationen je Liste, 700 ms je Probe und 150 ms Restreserve innerhalb der unveränderten Gesamtbudgets (8 s, 48 Operationen, 16 bestehende Peer-Abfragen). Fehler/Skip explizit, Auth-/Trust-Fehler stoppen weitere optionale Reads.

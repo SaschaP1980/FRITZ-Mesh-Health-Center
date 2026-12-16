@@ -86,7 +86,7 @@ func TestQ5CollectorListBudgetAndTerminalStop(t *testing.T) {
 				t.Fatalf("wrong Q5 status: %+v", a.WLANListProbes)
 			}
 			if tc.err != nil {
-				if m.listCalls != 1 || b.ops != tc.ops+1 || b.state != "blocked" || a.WLANListProbes[1].State != "skipped_primary" {
+				if m.listCalls != 1 || b.ops != tc.ops+1 || b.state != "blocked" || a.WLANListProbes[1].State != "skipped_after_terminal" {
 					t.Fatal("terminal error did not stop subsequent reads")
 				}
 			} else if m.listCalls != 0 || b.ops != tc.ops || b.state != tc.state {

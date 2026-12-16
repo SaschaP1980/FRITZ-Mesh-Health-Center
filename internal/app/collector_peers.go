@@ -22,7 +22,9 @@ type collectorBudget struct {
 	ops   int
 	state string
 	audit *PeerReadAudit
-	lists []wlanListTarget
+	lists    []wlanListTarget
+	masterID string
+	hops     map[string]meshHopEvidence
 }
 
 func (b *collectorBudget) take(ctx context.Context) bool {
@@ -95,7 +97,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	}
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
-	b := &collectorBudget{state: "complete", audit: audit}
+	b := &collectorBudget{state: "complete", audit: audit, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
 	var retained []Transport
 	defer func() {
 		for _, c := range retained {
