@@ -305,3 +305,22 @@ func TestQ2PeerCorrelation(t *testing.T) {
 		})
 	}
 }
+
+func TestQ2PrefilterWithoutEligibleService(t *testing.T) {
+	raw := strings.Replace(collectorFixture, `"mac_address":"02:00:00:00:01:02"`, `"mac_address":"02:00:00:00:01:01"`, 1)
+	m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(raw)}, channel: "36"}
+	e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+	e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+	cfg := telemetryConfig()
+	cfg.CollectPeers = true
+	r := e.Run(context.Background(), cfg, nil)
+	a := r.PeerServiceAudit
+	if a == nil || r.Collector == nil || r.Collector.Operations != 0 || m.peerCalls != 0 || len(a.Services) != 0 || len(a.CandidatePrefilters) != 2 {
+		t.Fatal("prefilter audit missing or extra service IO")
+	}
+	for _, row := range a.CandidatePrefilters {
+		if row.IdentityRejected != 1 || row.EligibleCandidates != 0 || row.MLDAliasCandidates != 0 {
+			t.Fatal("wrong endpoint rejection counts")
+		}
+	}
+}
