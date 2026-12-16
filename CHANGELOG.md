@@ -1,5 +1,10 @@
 # Changelog
 
+## FMHC-17 CP7.2 DATA-07 Q3 – Collector-Effizienz und Budgetdiagnose auf CP12
+
+- Identische, erfolgreich gelesene SCPD-Beschreibungen werden nur innerhalb desselben gebundenen Gerätescans wiederverwendet; jedes servicebezogene GetInfo und alle bestehenden Prüfungen bleiben frisch. Keine Wiederverwendung fehlgeschlagener Abrufe oder geräte-/zyklusübergreifende Zwischenspeicherung. Unveränderte Zeit-, Operations- und Peer-Abfragelimits.
+- Vollständig untersuchte Geräte behalten bei einem späteren globalen Budgetabbruch den belegten Grund einer fehlenden Service-Zuordnung für tatsächlich unmatched Kandidaten. Unvollständige Scans oder noch nicht ausgeführte qualifizierte Abfragen erhalten keine solche Entlastung. Bestehende History-Gründe, vier Sollprüfungen, MLD-/Identitäts-/Trust-Gates und CP12 unverändert. Q3-A/B bleiben ohne neue freigegebene Messquelle; native Q3-Qualifikation offen.
+
 ## FMHC-17 CP7.2 DATA-07 Q2 – Zuordnungsdiagnose auf CP12
 
 - Bestehender Peer-Service-Audit um begrenzte kategoriale BSSID-/Kanalzustände, Kandidaten-/Identitätsübereinstimmungen und beobachtete Schnittstellenrollen erweitert. Gerätebezogene Vorfilterzählung unterscheidet Identitäts- und Kanalkontext-Ablehnungen sowie mögliche MLD-Aliasse (Teilmenge der Identitätsablehnungen). Nur bereits eingelesene Daten bei aktiviertem Peer-Opt-in; keine zusätzlichen Anfragen, kein erweitertes Abfrageziel, kein verändertes Budget. Rollen sind Diagnosekontext, kein neuer Gate oder Aliasnachweis. Keine Roh-MAC/BSSID/SSID/IP oder Serviceantwort im Audit, keine History-Schema-Änderung. Vorhandene vier Sollprüfungen und alle CP12-Reconnect-/Historienregeln unverändert. Q2-Nativqualifikation offen.

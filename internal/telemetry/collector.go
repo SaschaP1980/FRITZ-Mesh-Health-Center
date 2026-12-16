@@ -187,6 +187,10 @@ func ProjectCollector(s Snapshot, ext *discovery.ExtendedReport, identities []di
 }
 
 func collectorUnavailableReason(f discovery.ExtendedField, peerState string) string {
+	if peerState == "budget_exhausted" && f.Scope == "peer" && f.Field == "peer_channel_width" &&
+		f.Source == "tr064/GetSpecificAssociatedDeviceInfo" && f.State == "not_tested" && f.Limit == discovery.CompletedServiceScanNoMatch {
+		return "source_value_unavailable"
+	}
 	switch f.Limit {
 	case "duplicate_evidence_disagrees", "link_identity_conflict", "zero_missing_or_invalid", "zero_count_semantics_unverified",
 		"invalid_or_unknown_value", "local_endpoint_interface_missing", "peer_endpoint_interface_missing", "duplicate_endpoint_uid",
@@ -220,7 +224,7 @@ func PeerDiagnostics(c *CollectorCycle, ext *discovery.ExtendedReport) map[strin
 		return nil
 	}
 	type key struct{ device, peer, link, band string }
-	type evidence struct{ mld, unmatched bool }
+	type evidence struct{ mld, unmatched, completedUnmatched bool }
 	bySide := map[key]evidence{}
 	for _, f := range ext.Fields {
 		if f.Scope != "peer" || f.State != "not_tested" || f.Value != "" || !f.ObservedAt.Equal(*c.AcquiredAt) {
@@ -231,8 +235,9 @@ func PeerDiagnostics(c *CollectorCycle, ext *discovery.ExtendedReport) map[strin
 		if f.Field == "peer_identity_diagnostic" && f.Source == "mesh_json" && f.Limit == "remote_mld_alias_candidate" {
 			v.mld = true
 		}
-		if f.Field == "peer_channel_width" && f.Source == "tr064/GetSpecificAssociatedDeviceInfo" && f.Limit == "no_verified_eligible_service_match" {
-			v.unmatched = true
+		if f.Field == "peer_channel_width" && f.Source == "tr064/GetSpecificAssociatedDeviceInfo" {
+			v.unmatched = f.Limit == "no_verified_eligible_service_match"
+			v.completedUnmatched = f.Limit == discovery.CompletedServiceScanNoMatch
 		}
 		bySide[k] = v
 	}
@@ -246,7 +251,9 @@ func PeerDiagnostics(c *CollectorCycle, ext *discovery.ExtendedReport) map[strin
 		switch {
 		case r.Reason == "peer_mac_ambiguous" && v.mld:
 			reason = "remote_mld_alias_candidate"
-		case r.Reason == "source_value_unavailable" && v.unmatched && slices.Contains([]string{"complete", "partial", "no_eligible_read"}, c.PeerState):
+		case r.Reason == "source_value_unavailable" &&
+			(v.unmatched && slices.Contains([]string{"complete", "partial", "no_eligible_read"}, c.PeerState) ||
+				v.completedUnmatched && slices.Contains([]string{"complete", "partial", "no_eligible_read", "budget_exhausted"}, c.PeerState)):
 			reason = "no_verified_eligible_service_match"
 		}
 		if reason != "" {

@@ -149,6 +149,20 @@ type collectorMatch struct {
 	service tr064.Service
 }
 
+// AllServices is bounded by both depth and service count. An incomplete
+// inventory cannot prove that a device's candidate scan finished.
+func completeCollectorInventory(d tr064.DeviceDescription, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	for _, child := range d.Children {
+		if !completeCollectorInventory(child, depth+1) {
+			return false
+		}
+	}
+	return true
+}
+
 func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c Transport, desc tr064.DeviceDescription, id string, stable map[string]bool, b *collectorBudget) {
 	reader, ok := c.(associatedReader)
 	if !ok || !collectorTrust(c) || !stable[id] {
@@ -168,6 +182,11 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		}
 	}
 	matches := map[string][]collectorMatch{}
+	// Reuse only successful, identical advertised SCPD paths on this bound
+	// device and transport. All service-specific checks and GetInfo remain fresh.
+	descriptions := map[string][]tr064.Action{}
+	scanComplete := len(services) < 128 && completeCollectorInventory(desc, 0)
+	successfulInfo := false
 	for i, s := range services {
 		row := auditRows[i]
 		if s.Type != "urn:dslforum-org:service:WLANConfiguration:1" &&
@@ -179,17 +198,25 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			b.audit.mark(row, "duplicate_control")
 			continue
 		}
-		if !b.take(ctx) {
-			return
-		}
-		actions, _, err := c.DescribeService(ctx, s)
-		if err != nil {
-			b.audit.mark(row, "description_error")
-			b.record(err)
-			if b.state == "blocked" {
+		actions, cached := descriptions[s.DescriptionURL]
+		if !cached {
+			if !b.take(ctx) {
 				return
 			}
-			continue
+			var err error
+			actions, _, err = c.DescribeService(ctx, s)
+			if err != nil {
+				scanComplete = false
+				b.audit.mark(row, "description_error")
+				b.record(err)
+				if b.state == "blocked" {
+					return
+				}
+				continue
+			}
+			if s.DescriptionURL != "" {
+				descriptions[s.DescriptionURL] = actions
+			}
 		}
 		s.Actions = actions
 		infoCount, valid := 0, true
@@ -213,6 +240,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		}
 		values, _, err := c.Read(ctx, s, "GetInfo")
 		if err != nil {
+			scanComplete = false
 			b.audit.mark(row, "info_error")
 			b.record(err)
 			if b.state == "blocked" {
@@ -220,6 +248,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			}
 			continue
 		}
+		successfulInfo = true
 		b.audit.mark(row, "no_candidate_match")
 		peers := ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"])
 		if row >= 0 {
@@ -232,6 +261,13 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 				matches[key] = append(matches[key], collectorMatch{peer: p, service: s})
 			}
 		}
+	}
+	if scanComplete && successfulInfo && ctx.Err() == nil {
+		matched := make([]discovery.ExtendedPeer, 0, len(matches))
+		for _, ms := range matches {
+			matched = append(matched, ms[0].peer)
+		}
+		ext.MarkCollectorServiceScanComplete(id, stable, matched)
 	}
 	// Match all advertised eligible services before issuing a peer query.
 	// Ambiguous service-to-peer correlation must never select the first hit.

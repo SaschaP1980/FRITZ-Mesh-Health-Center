@@ -611,3 +611,25 @@ func (r *ExtendedReport) HasCollectorPeer(id string, stable map[string]bool) boo
 func (r *ExtendedReport) SkipCollectorPeer(p ExtendedPeer, reason string) {
 	r.peerReasons[peerKey(p)] = reason
 }
+
+// CompletedServiceScanNoMatch is transient diagnostic evidence, not a new
+// persisted reason or permission to query a different peer or service.
+const CompletedServiceScanNoMatch = "completed_service_scan_no_match"
+
+// MarkCollectorServiceScanComplete preserves a negative result only for
+// stable, unmatched candidates on this fully examined device.
+func (r *ExtendedReport) MarkCollectorServiceScanComplete(id string, stable map[string]bool, matched []ExtendedPeer) {
+	if !stable[id] {
+		return
+	}
+	seen := map[string]bool{}
+	for _, p := range matched {
+		seen[peerKey(p)] = true
+	}
+	for _, p := range r.peers {
+		k := peerKey(p)
+		if p.DeviceID == id && stable[p.PeerID] && !seen[k] && !r.queried[k] && r.peerReasons[k] == "" {
+			r.peerReasons[k] = CompletedServiceScanNoMatch
+		}
+	}
+}
