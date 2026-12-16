@@ -576,12 +576,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q4 invalid MLD partition rejected');
   }
   const listSide={peer_id:b,link_id:au.services[0].matched_links[0],band:'5 GHz',mld_alias:false,state:'channel_candidate',mac_matches:1,channel_matches:1,candidate_width:'80',primary_compare:'match',private:'PRIVATE_Q5'};
-  const listProbe={device_id:a,service_version:1,control_instance:7,state:'complete',operations:2,row_count:1,sides:[listSide],private:'PRIVATE_Q5'};
-  const listCollector={...ac,peer_state:'complete',operations:5,rows:[{metric:'peer_channel_width',device_id:a,peer_id:b,scope_id:listSide.link_id,band:'5 GHz',state:'verified_read',value:'80',reason:'associated_peer_not_radio'}]};
+  const listProbe={device_id:a,service_version:1,control_instance:7,state:'complete',operations:2,failure_class:'',row_count:1,sides:[listSide],private:'PRIVATE_Q5'};
+  const listCollector={...ac,peer_state:'complete',operations:5,rows:[{scope:'peer',source:'tr064/GetSpecificAssociatedDeviceInfo',metric:'peer_channel_width',device_id:a,peer_id:b,scope_id:listSide.link_id,band:'5 GHz',state:'verified_read',value:'80',reason:'associated_peer_not_radio'}]};
   const q5={...q4,budget_stop:'none',wlan_list_probes:[listProbe]};
   dashboard2.collector(listCollector,ar,null,q5);
   check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].sides[0].candidate_width==='80'&&!JSON.stringify(dashboard2.evidence().peer_service_audit).includes('PRIVATE_Q5'),'DATA07 Q5 scoped list evidence redacted');
-  for(const bad of [{...listProbe,operations:3},{...listProbe,row_count:513},{...listProbe,sides:[{...listSide,candidate_width:'0'}]},{...listProbe,sides:[{...listSide,link_id:b}]},{...listProbe,sides:[{...listSide,mld_alias:true}]},{...listProbe,sides:[{...listSide,primary_compare:'different'}]},{...listProbe,sides:[{...listSide,mac_matches:2}]}]){
+  for(const bad of [{...listProbe,operations:3},{...listProbe,row_count:513},{...listProbe,failure_class:'PRIVATE_Q5'},{...listProbe,sides:[{...listSide,candidate_width:'0'}]},{...listProbe,sides:[{...listSide,link_id:b}]},{...listProbe,sides:[{...listSide,mld_alias:true}]},{...listProbe,sides:[{...listSide,primary_compare:'different'}]},{...listProbe,sides:[{...listSide,mac_matches:2}]}]){
    dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[bad]});
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q5 invalid scoped list evidence rejected');
   }

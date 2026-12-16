@@ -98,7 +98,7 @@ type wlanListCandidate struct {
 }
 
 func (r *ExtendedReport) wlanListCandidates(id string, stable map[string]bool) []wlanListCandidate {
-	if !r.peerAuditEnabled || !stable[id] || r.Truncated || r.peerAuditPrefiltersLimited {
+	if !r.peerAuditEnabled || !stable[id] || r.Truncated || r.peerAuditPrefiltersLimited || r.peerListAliasLimited {
 		return nil
 	}
 	prefilter := r.peerAuditPrefilters[id]

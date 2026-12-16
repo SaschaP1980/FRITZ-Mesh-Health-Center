@@ -273,7 +273,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		b.audit.mark(row, "no_candidate_match")
 		peers := ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"])
 		if row >= 0 {
-				b.audit.observeCorrelation(row, ext.PeerCorrelation(id, values["NewBSSID"], values["NewChannel"], peers, stable))
+			b.audit.observeCorrelation(row, ext.PeerCorrelation(id, values["NewBSSID"], values["NewChannel"], peers, stable))
 			if listRow < 0 && tr064.WLANDeviceListAllowed(s) {
 				listService, listRow = s, row
 			}

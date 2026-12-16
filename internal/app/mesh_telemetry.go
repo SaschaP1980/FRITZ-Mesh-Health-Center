@@ -84,6 +84,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 				peerAudit.MasterID = out.Collector.MasterID
 				peerAudit.SourceCommit = out.Collector.SourceCommit
 				peerAudit.AcquiredAt = *out.Collector.AcquiredAt
+				bindWLANListAudit(peerAudit, out.Collector, out.PeerDiagnostics)
 				out.PeerServiceAudit = peerAudit
 			}
 		}
