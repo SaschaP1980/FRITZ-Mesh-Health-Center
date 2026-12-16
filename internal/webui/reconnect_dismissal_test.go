@@ -101,4 +101,21 @@ func TestReconnectDismissalPersistence(t *testing.T) {
 	if monitorPost(s, path, body(newID, identity, profile.TargetID)).Code != 200 {
 		t.Fatal("safe preflight result not dismissible")
 	}
+	s.reconnectLast.Result.Attempted = true
+	if s.watchViewLocked().Rows[0].ReconnectDismissed || monitorPost(s, path, body(newID, identity, profile.TargetID)).Code != 409 {
+		t.Fatal("attempted preflight result hidden")
+	}
+	s.reconnectLast = reconnectView{}
+	if err := os.WriteFile(s.reconnectDismissalStore().path, []byte("corrupt presentation"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.initReconnectDismissalsLocked()
+	check(s, false)
+	after, err = os.ReadFile(s.reconnectStore().path)
+	if err != nil || string(before) != string(after) || audit != s.reconnectAuditReasonLocked(time.Now().UTC()) {
+		t.Fatal("corrupt presentation affected safety")
+	}
+	if monitorPost(s, path, request).Code != 409 {
+		t.Fatal("corrupt preference overwritten")
+	}
 }

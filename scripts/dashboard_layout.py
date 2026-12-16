@@ -19,7 +19,7 @@ class DashboardLayout(unittest.TestCase):
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-let dismissCount=0;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
+let dismissCount=0,allowDismiss=false,dismissRequest=null;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
 const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -46,7 +46,7 @@ const overlayPass=size()<=get('mesh2-graph').clientWidth&&!!client&&!!connection
 client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const selectedID=client?.getAttribute('data-client-id');
-const history={...wrow(selectedID,ap),reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
+const history={...wrow(selectedID,ap),profile:{...wrow(selectedID,ap).profile,target_id:'b'.repeat(32)},reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
 ui.setWatch({state:'ready',active:true,rows:[history]});
 const historyBody=document.querySelector('.mesh2-reconnect-history-body'),historyToggle=document.querySelector('[data-reconnect-toggle=true]');
 const compactPass=!!historyBody&&!!historyToggle&&historyBody.hidden&&getComputedStyle(historyBody).display==='none'&&historyToggle.getAttribute('aria-expanded')==='false';
@@ -54,17 +54,28 @@ historyToggle?.click();
 const expandedPass=!!historyBody&&!historyBody.hidden&&getComputedStyle(historyBody).display!=='none'&&historyToggle.getAttribute('aria-expanded')==='true'&&historyBody.textContent.includes('Technische Ausführungsdetails');
 historyToggle?.click();
 const collapsePass=!!historyBody&&historyBody.hidden&&getComputedStyle(historyBody).display==='none';
-const dismiss=document.querySelector('[data-reconnect-dismiss=true]');
-const dismissPass=!!dismiss&&dismiss.getAttribute('aria-label')==='Reconnect-Meldung ausblenden';
-ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true}]});
-const hiddenPass=!document.querySelector('.mesh2-reconnect-history')&&ui.evidence().client_overlay.rows[0].reconnect.operation_id===history.reconnect.operation_id;
-ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
-const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
-
-get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
-const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&hiddenPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
-document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
-document.body.setAttribute('data-widths',[a,b,c,r].join(','));
+async function checkCP11(){
+ const dismiss=document.querySelector('[data-reconnect-dismiss=true]');
+ const dismissPass=!!dismiss&&dismiss.getAttribute('aria-label')==='Reconnect-Meldung ausblenden';
+ dismiss?.click();await Promise.resolve();await Promise.resolve();
+ const failedPass=dismissCount===1&&!!document.querySelector('.mesh2-reconnect-history')&&get('mesh2-detail').textContent.includes('konnte nicht dauerhaft ausgeblendet');
+ allowDismiss=true;document.querySelector('[data-reconnect-dismiss=true]')?.click();await Promise.resolve();await Promise.resolve();
+ const clickPass=dismissCount===2&&dismissRequest?.operation_id===history.reconnect.operation_id&&dismissRequest?.identity?.client_id===selectedID&&dismissRequest?.identity?.master_id===master&&dismissRequest?.target_id===history.profile.target_id&&!document.querySelector('.mesh2-reconnect-history');
+ const hiddenPass=ui.evidence().client_overlay.rows[0].reconnect.operation_id===history.reconnect.operation_id;
+ const newResult={...history,reconnect:{...history.reconnect,operation_id:'c'.repeat(32)}};
+ ui.setWatch({state:'ready',active:true,rows:[newResult]});
+ const newPass=!!document.querySelector('.mesh2-reconnect-history');
+ ui.setWatch({state:'ready',active:true,rows:[{...newResult,reconnect_dismissed:true}]});
+ const persistedPass=!document.querySelector('.mesh2-reconnect-history')&&ui.evidence().client_overlay.rows[0].reconnect.operation_id===newResult.reconnect.operation_id;
+ ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
+ const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
+ get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
+ const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+ document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
+ document.body.setAttribute('data-widths',[a,b,c,r].join(','));
+ document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
+}
+checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
