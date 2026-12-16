@@ -19,7 +19,7 @@ class DashboardLayout(unittest.TestCase):
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-const ui=createDashboard2({get,node,svg,label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
+let dismissCount=0;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
 const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -54,8 +54,15 @@ historyToggle?.click();
 const expandedPass=!!historyBody&&!historyBody.hidden&&getComputedStyle(historyBody).display!=='none'&&historyToggle.getAttribute('aria-expanded')==='true'&&historyBody.textContent.includes('Technische Ausführungsdetails');
 historyToggle?.click();
 const collapsePass=!!historyBody&&historyBody.hidden&&getComputedStyle(historyBody).display==='none';
+const dismiss=document.querySelector('[data-reconnect-dismiss=true]');
+const dismissPass=!!dismiss&&dismiss.getAttribute('aria-label')==='Reconnect-Meldung ausblenden';
+ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true}]});
+const hiddenPass=!document.querySelector('.mesh2-reconnect-history')&&ui.evidence().client_overlay.rows[0].reconnect.operation_id===history.reconnect.operation_id;
+ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
+const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
+
 get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
-const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&hiddenPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
 document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
 document.body.setAttribute('data-widths',[a,b,c,r].join(','));
 """
