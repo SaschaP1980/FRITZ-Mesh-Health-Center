@@ -44,7 +44,9 @@ func TestReconnectParentTrace(t *testing.T) {
 		{"link_list", "parent_link_list_invalid", func(p *ReconnectProof, _, _, _, _ reconnectObject) { p.host["link_list"] = nil }, "mesh_uids", 1, "connected_wlan_seen"},
 		{"link_entry", "parent_link_entry_invalid", func(p *ReconnectProof, _, _, _, _ reconnectObject) { p.host["link_list"] = reconnectObject{} }, "link_containers", 1, "topology_self_seen"},
 		{"remote_invalid", "parent_remote_uid_invalid", func(_ *ReconnectProof, _, l, _, _ reconnectObject) { l["remote_dev_mesh_uid"] = []any{123} }, "connected_wlan_seen", 1, "topology_self_seen"},
-		{"remote_count", "parent_remote_uid_count", func(_ *ReconnectProof, _, l, _, _ reconnectObject) { l["remote_dev_mesh_uid"] = []any{"PrivateMeshUID", "PrivateOtherUID"} }, "connected_wlan_seen", 1, "topology_self_seen"},
+		{"remote_count", "parent_remote_uid_count", func(_ *ReconnectProof, _, l, _, _ reconnectObject) {
+			l["remote_dev_mesh_uid"] = []any{"PrivateMeshUID", "PrivateOtherUID"}
+		}, "connected_wlan_seen", 1, "topology_self_seen"},
 		{"remote_mismatch", "parent_remote_uid_mismatch", func(_ *ReconnectProof, _, l, _, _ reconnectObject) { l["remote_dev_mesh_uid"] = "PrivateOtherUID" }, "connected_wlan_seen", 1, "topology_self_seen"},
 		{"remote_conflict", "parent_remote_uid_conflict", func(p *ReconnectProof, _, _, _, _ reconnectObject) {
 			p.hosts = append(p.hosts, reconnectObject{"UID": "landevice3", "mesh_UIDs": "PrivateMeshUID"})

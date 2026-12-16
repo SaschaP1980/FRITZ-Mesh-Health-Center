@@ -878,28 +878,73 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 // references, edit_device topology.path and the already qualified topology
 // identity/address supplied by the app. No name-based routing.
 func (p *ReconnectProof) VerifyParent(ap netip.Addr, matches func(string) bool) bool {
+	return p.verifyParent(ap, matches, &ParentCorrelationCounts{}) == ""
+}
+
+// VerifyParentTraced evaluates exactly the same predicate once, retaining
+// only its first rejection and bounded non-identifying observed counts.
+func (p *ReconnectProof) VerifyParentTraced(ctx context.Context, ap netip.Addr, matches func(string) bool) bool {
+	counts := &ParentCorrelationCounts{}
+	reason := p.verifyParent(ap, matches, counts)
+	var err error
+	if reason != "" {
+		err = preflightReject(reason)
+	}
+	traceParentCounts(ctx, err, counts)
+	return reason == ""
+}
+
+func (p *ReconnectProof) verifyParent(ap netip.Addr, matches func(string) bool, counts *ParentCorrelationCounts) string {
 	if p == nil || !p.remote || matches == nil || !ap.Is4() || !localAddress(ap) {
-		return false
+		return "parent_input_unqualified"
 	}
 	var parent reconnectObject
+	candidates, macMatches, ipMatches, active := 0, 0, 0, 0
+	defer func() {
+		counts.HostCandidatesSeen = parentCount(candidates)
+		counts.HostMACMatchesSeen = parentCount(macMatches)
+		counts.HostIPMatchesSeen = parentCount(ipMatches)
+		counts.HostActiveSeen = parentCount(active)
+	}()
 	for _, h := range p.hosts {
 		mac := reconnectMAC(h["mac"])
 		match := mac != "" && matches(mac)
 		address := reconnectString(h["ip"]) == ap.String()
 		if match || address {
-			if parent != nil || !match || !address || reconnectText(h["active"]) != "1" {
-				return false
+			candidates++
+			if match {
+				macMatches++
+			}
+			if address {
+				ipMatches++
+			}
+			isActive := reconnectText(h["active"]) == "1"
+			if isActive {
+				active++
+			}
+			if parent != nil {
+				return "parent_host_ambiguous"
+			}
+			if !match || !address {
+				return "parent_identity_mismatch"
+			}
+			if !isActive {
+				return "parent_host_inactive"
 			}
 			parent = h
 		}
 	}
 	if parent == nil {
-		return false
+		return "parent_host_not_found"
 	}
 	parentUID := reconnectString(parent["UID"])
 	meshUIDs, ok := reconnectIDs(parent["mesh_UIDs"], reconnectMeshUID)
-	if !ok || len(meshUIDs) == 0 {
-		return false
+	if !ok {
+		return "parent_mesh_uids_invalid"
+	}
+	counts.MeshUIDs = parentCount(len(meshUIDs))
+	if len(meshUIDs) == 0 {
+		return "parent_mesh_uids_empty"
 	}
 	contains := func(a []string, v string) bool {
 		for _, s := range a {
@@ -910,22 +955,33 @@ func (p *ReconnectProof) VerifyParent(ap netip.Addr, matches func(string) bool) 
 		return false
 	}
 	containers := reconnectObjects(p.host["link_list"])
-	if len(containers) == 0 {
-		return false
+	if containers != nil {
+		counts.LinkContainers = parentCount(len(containers))
 	}
-	connected := 0
+	if len(containers) == 0 {
+		return "parent_link_list_invalid"
+	}
+	connected, connectedSeen := 0, 0
+	defer func() { counts.ConnectedWLANSeen = parentCount(connectedSeen) }()
 	for _, c := range containers {
 		entries := reconnectObjects(c["entry"])
 		if len(entries) == 0 {
-			return false
+			return "parent_link_entry_invalid"
 		}
 		for _, link := range entries {
 			if !reconnectFlag(link["is_connected"], "1") || reconnectString(link["media_type"]) != "wlan" {
 				continue
 			}
+			connectedSeen++
 			ids, ok := reconnectIDs(link["remote_dev_mesh_uid"], reconnectMeshUID)
-			if !ok || len(ids) != 1 || !contains(meshUIDs, ids[0]) {
-				return false
+			if !ok {
+				return "parent_remote_uid_invalid"
+			}
+			if len(ids) != 1 {
+				return "parent_remote_uid_count"
+			}
+			if !contains(meshUIDs, ids[0]) {
+				return "parent_remote_uid_mismatch"
 			}
 			for _, h := range p.hosts {
 				if h["UID"] == parentUID {
@@ -933,35 +989,52 @@ func (p *ReconnectProof) VerifyParent(ap netip.Addr, matches func(string) bool) 
 				}
 				other, _ := reconnectIDs(h["mesh_UIDs"], reconnectMeshUID)
 				if contains(other, ids[0]) {
-					return false
+					return "parent_remote_uid_conflict"
 				}
 			}
 			connected++
 		}
 	}
-	if connected != 1 || reconnectPath(p.device, "topology.path.uid") != p.hostUID {
-		return false
+	if connected != 1 {
+		return "parent_connected_link_count"
+	}
+	if reconnectPath(p.device, "topology.path.uid") != p.hostUID {
+		return "parent_topology_path_uid_mismatch"
+	}
+	steps := reconnectObjects(reconnectPath(p.device, "topology.path.path"))
+	if len(steps) == 0 {
+		return "parent_topology_path_shape"
 	}
 	self, peer := 0, 0
-	for _, step := range reconnectObjects(reconnectPath(p.device, "topology.path.path")) {
+	defer func() {
+		counts.TopologySelfSeen = parentCount(self)
+		counts.TopologyPeerSeen = parentCount(peer)
+	}()
+	for _, step := range steps {
 		d, ok := step["device"].(reconnectObject)
 		if !ok {
-			return false
+			return "parent_topology_step_shape"
 		}
 		if d["UID"] == p.hostUID {
-			if d["parentuid"] != parentUID {
-				return false
-			}
 			self++
+			if d["parentuid"] != parentUID {
+				return "parent_topology_parent_uid_mismatch"
+			}
 		}
 		if d["UID"] == parentUID {
-			if reconnectString(d["ip"]) != ap.String() {
-				return false
-			}
 			peer++
+			if reconnectString(d["ip"]) != ap.String() {
+				return "parent_topology_ap_ip_mismatch"
+			}
 		}
 	}
-	return self == 1 && peer == 1
+	if self != 1 {
+		return "parent_topology_self_count"
+	}
+	if peer != 1 {
+		return "parent_topology_peer_count"
+	}
+	return ""
 }
 
 func reconnectObjects(v any) []reconnectObject {

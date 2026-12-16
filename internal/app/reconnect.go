@@ -162,12 +162,10 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		}
 		tr064.TraceReconnectCheck(ctx, "firmware", true)
 		parent := func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }
-		if !mp.VerifyParent(local.Address(), parent) {
-			tr064.TraceReconnectCheck(ctx, "parent_correlation", false)
+		if !mp.VerifyParentTraced(ctx, local.Address(), parent) {
 			out.State = "reconnect_parent_unqualified"
 			return
 		}
-		tr064.TraceReconnectCheck(ctx, "parent_correlation", true)
 		w, err = tr064.OpenWebSession(ctx, local)
 		if err != nil {
 			out.State = reconnectFailure(err)
@@ -196,7 +194,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	// before the final AP proof and durable one-attempt reservation.
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master_recheck")
 	fresh, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
-	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParent(local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
+	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParentTraced(ctx, local.Address(), func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }) {
 		tr064.TraceReconnectCheck(ctx, "master_proof_match", false)
 		out.State = "reconnect_preflight_changed"
 		stationDiagnostic(err, "master_recheck")

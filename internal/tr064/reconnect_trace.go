@@ -16,14 +16,15 @@ type ReconnectTrace struct {
 }
 
 type ReconnectTraceStep struct {
-	Scope      string              `json:"scope"`
-	Step       string              `json:"step"`
-	Outcome    string              `json:"outcome"`
-	Reason     string              `json:"reason,omitempty"`
-	HTTPStatus int                 `json:"http_status,omitempty"`
-	Rows       *int                `json:"rows,omitempty"`
-	Counts     *StationMatchCounts `json:"counts,omitempty"`
-	HostUIDs   *HostUIDCounts      `json:"host_uids,omitempty"`
+	Scope        string                   `json:"scope"`
+	Step         string                   `json:"step"`
+	Outcome      string                   `json:"outcome"`
+	Reason       string                   `json:"reason,omitempty"`
+	HTTPStatus   int                      `json:"http_status,omitempty"`
+	Rows         *int                     `json:"rows,omitempty"`
+	Counts       *StationMatchCounts      `json:"counts,omitempty"`
+	HostUIDs     *HostUIDCounts           `json:"host_uids,omitempty"`
+	ParentCounts *ParentCorrelationCounts `json:"parent_counts,omitempty"`
 }
 
 // HostUIDCounts is anonymous classification of valid host references.
@@ -34,6 +35,28 @@ type HostUIDCounts struct {
 	Unknown       int  `json:"unknown"`
 	ActivePresent bool `json:"active_present"`
 	available     bool
+}
+
+// ParentCorrelationCounts contains only anonymous observed cardinalities.
+// Seen counters may be partial when a predicate rejects early. An omitted
+// field means that its evidence was not reached, invalid, or out of bounds.
+type ParentCorrelationCounts struct {
+	HostCandidatesSeen *int `json:"host_candidates_seen,omitempty"`
+	HostMACMatchesSeen *int `json:"host_mac_matches_seen,omitempty"`
+	HostIPMatchesSeen  *int `json:"host_ip_matches_seen,omitempty"`
+	HostActiveSeen     *int `json:"host_active_seen,omitempty"`
+	MeshUIDs           *int `json:"mesh_uids,omitempty"`
+	LinkContainers     *int `json:"link_containers,omitempty"`
+	ConnectedWLANSeen  *int `json:"connected_wlan_seen,omitempty"`
+	TopologySelfSeen   *int `json:"topology_self_seen,omitempty"`
+	TopologyPeerSeen   *int `json:"topology_peer_seen,omitempty"`
+}
+
+func parentCount(n int) *int {
+	if n < 0 || n > 100000 {
+		return nil
+	}
+	return &n
 }
 
 type reconnectTraceKey struct{}
@@ -145,5 +168,18 @@ func traceHostUIDs(ctx context.Context, err error, stats *HostUIDCounts) {
 		c := *stats
 		c.available = false
 		v.trace.Steps[before].HostUIDs = &c
+	}
+}
+
+func traceParentCounts(ctx context.Context, err error, stats *ParentCorrelationCounts) {
+	v, ok := ctx.Value(reconnectTraceKey{}).(reconnectTraceContext)
+	if !ok || v.trace == nil {
+		return
+	}
+	before := len(v.trace.Steps)
+	TraceReconnect(ctx, "parent_correlation", err)
+	if len(v.trace.Steps) == before+1 && stats != nil && *stats != (ParentCorrelationCounts{}) {
+		c := *stats
+		v.trace.Steps[before].ParentCounts = &c
 	}
 }
