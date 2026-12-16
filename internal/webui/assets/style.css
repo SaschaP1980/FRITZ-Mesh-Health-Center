@@ -75,3 +75,13 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 .mesh2-reconnect-modal{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 20px 70px #0004;overflow:auto}.mesh2-reconnect-modal::backdrop{background:#17273a85}.mesh2-reconnect-head,.mesh2-reconnect-footer{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}.mesh2-reconnect-head{justify-content:space-between}.mesh2-reconnect-head h3{margin:0;font-size:19px}.mesh2-reconnect-head button{padding:4px 11px;font-size:20px}.mesh2-reconnect-body{padding:18px 20px;display:grid;gap:14px}.mesh2-reconnect-footer{justify-content:flex-end;border-bottom:0;border-top:1px solid var(--line);flex-wrap:wrap}.mesh2-reconnect-target,.mesh2-reconnect-warning,.mesh2-reconnect-result{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px;overflow-wrap:anywhere}.mesh2-reconnect-warning{border-color:#e4c990;background:#fffbef;color:#765016;font-size:13px}.mesh2-reconnect-result{margin:8px 0;background:#f8fafc}.mesh2-reconnect-result[data-outcome=error]{border-color:#dfa2a2;background:#fff5f5}.mesh2-reconnect-result[data-outcome=ok]{border-color:#a6d4bd;background:#f1faf5}.mesh2-reconnect-result p{margin:0;font-size:13px}.mesh2-reconnect-result button{justify-self:start}.mesh2-reconnect-modal .check{margin:0;font-size:13px}.mesh2-reconnect-modal .mesh2-note{margin:0}
 
 .mesh2-reconnect-steps{margin:0;padding:0 0 0 22px;display:grid;gap:5px;font-size:13px;color:var(--muted)}.mesh2-reconnect-steps li[data-step=active]{color:var(--blue);font-weight:700}.mesh2-reconnect-steps li[data-step=passed]{color:var(--good)}
+/* FMHC-21 CP10: compact last result, never the active/uncertain safety card. */
+.mesh2-reconnect-history{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:#f8fafc;overflow-wrap:anywhere}
+.mesh2-reconnect-history[data-outcome=ok]{border-color:#a6d4bd;background:#f1faf5}
+.mesh2-reconnect-history[data-outcome=error]{border-color:#dfa2a2;background:#fff5f5}
+.mesh2-reconnect-history-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
+.mesh2-reconnect-history-copy{min-width:0;display:grid;gap:3px}
+.mesh2-reconnect-history-copy small{margin:0}
+.mesh2-reconnect-history-head button{flex:none}
+.mesh2-reconnect-history-body[hidden]{display:none!important}
+.mesh2-reconnect-history-body>.mesh2-reconnect-result{margin:10px 0 0;padding:10px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}

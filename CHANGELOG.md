@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-21 CP10 – kompakte Reconnect-Ergebnisanzeige
+
+- Erfolgreiche Reconnects und lesende Diagnosen nach 60 Sekunden kompakt; Live-Abschluss startet den UI-Countdown, bereits ältere gespeicherte Ergebnisse sind sofort kompakt. Vorprüfungsfehler manuell einklappbar; Details und Diagnoseexport wieder aufrufbar. Aktive und ungeklärte/reservierte Vorgänge dauerhaft vollständig sichtbar. Manuelle Auswahl gilt für den aktuellen UI-Aufenthalt und bleibt bei Monitoring-Redraw und Navigation erhalten. Erfolgsdetails ohne Fehlerbezeichnung. Keine Änderung an Sicherheitsprotokoll, Cooldown, Sperren, Geräteoperationen oder Backend. Native UX-Abnahme offen.
+
 ## FMHC-21 CP9 – eindeutige AP-Multi-MAC-Korrelation
 
 - Parent-Identität verwendet die expliziten Geräte-/Schnittstellen-MACs desselben qualifizierten Mesh-Knotens aus dem authentifizierten Snapshot. Geräteübergreifende MAC-Konflikte und konkurrierende Host-Claims sperren; keine aus IP, Name, Suffix oder Adressarithmetik abgeleiteten MACs. Host-MAC-Liste nur Diagnose/Konfliktbeleg, keine alleinige Freigabe. IP-/Aktiv-/Mesh-UID-/Link-/Topologiepfad-, Trust-, Stations- und Dispatch-Gates bleiben erhalten. Anonymisierte Zähler, keine weiteren Geräteabfragen. Native CP9-Abnahme offen.
