@@ -22,6 +22,9 @@ type PeerQualificationComparison struct {
 	ReciprocalReferenceCompare string     `json:"reciprocal_reference_compare"`
 	ReferencePairCompare       string     `json:"reference_pair_compare"`
 	Qualification              string     `json:"qualification"`
+
+	ReferenceReason string `json:"reference_reason"`
+	ScopeGroup      string `json:"scope_group"`
 }
 
 func qualificationWidth(n int) bool {
@@ -65,9 +68,9 @@ func stationCandidate(e tr064.PeerStationEvidence) (kind, state string, width in
 	return kind, "candidate_only", width
 }
 
-func qualificationReference(ext *discovery.ExtendedReport, acquired time.Time, device string, s PeerQualificationSide) (string, int, *time.Time) {
+func qualificationReference(ext *discovery.ExtendedReport, acquired time.Time, device string, s PeerQualificationSide) (string, string, int, *time.Time) {
 	if ext.Truncated {
-		return "truncated", 0, nil
+		return "truncated", "reference_inventory_truncated", 0, nil
 	}
 	var field *discovery.ExtendedField
 	for i := range ext.Fields {
@@ -77,22 +80,22 @@ func qualificationReference(ext *discovery.ExtendedReport, acquired time.Time, d
 			continue
 		}
 		if field != nil {
-			return "ambiguous", 0, nil
+			return "ambiguous", "duplicate_reference_fields", 0, nil
 		}
 		field = f
 	}
 	if field == nil {
-		return "not_available", 0, nil
+		return "not_available", "no_reference_field", 0, nil
 	}
 	if field.State != "verified_read" {
-		return field.State, 0, nil
+		return field.State, safeQualificationReferenceReason(field.Limit), 0, nil
 	}
 	n, err := strconv.Atoi(field.Value)
 	if err != nil || !qualificationWidth(n) || field.ObservedAt.IsZero() || field.ObservedAt.Before(acquired) {
-		return "invalid_reference", 0, nil
+		return "invalid_reference", "invalid_or_stale_reference", 0, nil
 	}
 	at := field.ObservedAt
-	return "verified_read", n, &at
+	return "verified_read", safeQualificationReferenceReason(field.Limit), n, &at
 }
 
 func qualificationCompare(a, b int) string {
@@ -112,7 +115,8 @@ func (r *PeerQualificationReport) compareSources(ext *discovery.ExtendedReport) 
 			s := &d.Sides[j]
 			c := &s.Comparison
 			c.MatchKind, c.CandidateState, c.CandidateWidthMHz = stationCandidate(s.Evidence)
-			c.ReferenceState, c.ReferenceWidthMHz, c.ReferenceObservedAt = qualificationReference(ext, r.AcquiredAt, d.DeviceID, *s)
+			c.ReferenceState, c.ReferenceReason, c.ReferenceWidthMHz, c.ReferenceObservedAt = qualificationReference(ext, r.AcquiredAt, d.DeviceID, *s)
+			c.ScopeGroup = qualificationScopeGroup(s)
 			c.SameSideCompare = qualificationCompare(c.CandidateWidthMHz, c.ReferenceWidthMHz)
 		}
 	}

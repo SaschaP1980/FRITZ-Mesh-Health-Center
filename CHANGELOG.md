@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-17 – DATA-07 Q7.2 (Entwicklung)
+
+- Manueller Q7-Quellenexport: sichere TR-064-Ausschlussgründe je Link-Seite, getrennte gemeldete Uplink-/Downlink-/MLD-Kontexte, exakte BSSID-/Kanal-Korrelation der bereits ausgeführten GetInfo-Aufrufe und lokale Abrufzeit. Kandidaten bleiben diagnostisch; keine zusätzlichen Geräteabfragen, Trust-, Collector-, History- oder Bewertungsfreigabe. Native Quellenqualifikation offen.
+
 ## FMHC-17 CP7.2 DATA-07 Q6 – Budget, Stufendiagnose und Quellenqualifikation
 
 - Eindeutige, stabil gebundene Mesh-Elternkette: 700 ms für direkte/unbekannte Pfade, 1500 ms bei mindestens zwei WLAN-Hops. Kein Modellsonderfall und keine Änderung der globalen 8 s/48 Operationen/16 Peer-Queries. Primärabfragen zuerst, 150 ms Restreserve. Sitzungsgebundene Planung anhand ältester tatsächlicher Versuche und erfolgreicher Listen; positive Referenzen erhalten eine Gelegenheit, ohne Messwerte über Zyklen zu übernehmen.

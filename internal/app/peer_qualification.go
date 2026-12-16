@@ -19,6 +19,11 @@ type PeerQualificationReport struct {
 	ReferenceState   string                    `json:"reference_state"`
 	ReferenceOps     int                       `json:"reference_operations"`
 	ReferenceQueries int                       `json:"reference_queries"`
+
+	ReferenceServices       []PeerServiceAudit             `json:"reference_services,omitempty"`
+	ReferencePrefilters     []discovery.PeerPrefilterAudit `json:"reference_prefilters,omitempty"`
+	ReferenceAuditTruncated bool                           `json:"reference_audit_truncated"`
+	ReferenceBudgetStop     string                         `json:"reference_budget_stop"`
 }
 
 type PeerQualificationDevice struct {
@@ -27,6 +32,8 @@ type PeerQualificationDevice struct {
 	Reason      string                  `json:"reason,omitempty"`
 	TargetIndex int                     `json:"target_index,omitempty"`
 	Sides       []PeerQualificationSide `json:"sides,omitempty"`
+
+	StationReadCompletedAt *time.Time `json:"station_read_completed_at,omitempty"`
 }
 
 type PeerQualificationSide struct {
@@ -36,6 +43,8 @@ type PeerQualificationSide struct {
 	MLDAlias   bool                        `json:"mld_alias"`
 	Evidence   tr064.PeerStationEvidence   `json:"evidence"`
 	Comparison PeerQualificationComparison `json:"comparison"`
+
+	ReferenceServiceScope PeerQualificationServiceScope `json:"reference_service_scope"`
 }
 
 type stationEvidenceReader interface {
@@ -77,6 +86,8 @@ func stationQualificationDevice(ctx context.Context, c Transport, scopes []disco
 		return d, nil
 	}
 	d.State = "diagnostic_only"
+	completed := time.Now().UTC()
+	d.StationReadCompletedAt = &completed
 	for i := range d.Sides {
 		d.Sides[i].Evidence = evidence[i]
 	}
@@ -238,6 +249,9 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 			r.Devices = append(r.Devices, PeerQualificationDevice{DeviceID: id, State: "target_not_read", Sides: sides})
 		}
 	}
+	qualification := newQualificationReferenceAudit(r, ext, stable)
+	r.ReferencePrefilters, r.ReferenceAuditTruncated = ext.PeerPrefilterAudits(stable)
+	r.ReferenceBudgetStop = "not_tested"
 	if blocked {
 		r.State, r.ReferenceState = "blocked", "blocked"
 	} else if len(references) != 0 {
@@ -246,13 +260,16 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 			referenceDeadline = d.Add(-time.Second)
 		}
 		refCtx, stop := context.WithDeadline(parent, referenceDeadline)
-		b := &collectorBudget{state: "complete", masterID: masterID}
+		audit := &PeerReadAudit{BudgetStop: "none", Services: []PeerServiceAudit{}}
+		b := &collectorBudget{state: "complete", masterID: masterID, audit: audit, qualification: qualification}
 		for _, target := range references {
 			if b.state == "blocked" || b.state == "budget_exhausted" || refCtx.Err() != nil {
 				break
 			}
 			if ext.HasCollectorPeer(target.id, stable) {
 				collectDeviceWidths(refCtx, ext, target.transport, target.desc, target.id, stable, b)
+			} else {
+				qualification.mark(target.id, "no_eligible_peer")
 			}
 		}
 		if refCtx.Err() != nil && b.state != "blocked" {
@@ -263,6 +280,9 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 			b.state = "no_eligible_read"
 		}
 		r.ReferenceState, r.ReferenceOps, r.ReferenceQueries = b.state, b.ops, ext.PeerQueries
+		r.ReferenceServices = audit.Services
+		r.ReferenceAuditTruncated = r.ReferenceAuditTruncated || audit.Truncated
+		r.ReferenceBudgetStop = audit.BudgetStop
 	}
 	ext.Finalize()
 	r.compareSources(ext)

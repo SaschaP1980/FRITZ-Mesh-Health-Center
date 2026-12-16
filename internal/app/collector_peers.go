@@ -25,6 +25,8 @@ type collectorBudget struct {
 	lists    []wlanListTarget
 	masterID string
 	hops     map[string]meshHopEvidence
+
+	qualification *qualificationReferenceAudit
 }
 
 func (b *collectorBudget) take(ctx context.Context) bool {
@@ -186,12 +188,15 @@ func completeCollectorInventory(d tr064.DeviceDescription, depth int) bool {
 func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c Transport, desc tr064.DeviceDescription, id string, stable map[string]bool, b *collectorBudget) {
 	reader, ok := c.(associatedReader)
 	if !ok || !collectorTrust(c) || !stable[id] {
+		b.qualification.mark(id, "collector_ineligible")
 		return
 	}
 	product := discovery.Product(desc.Model)
 	if product == "unknown" || ext.BoundDevice(c.Address().String(), product) != id {
+		b.qualification.mark(id, "target_binding_unverified")
 		return
 	}
+	b.qualification.mark(id, "scan_incomplete")
 	services := desc.AllServices()
 	counts := map[string]int{}
 	auditRows := make([]int, len(services))
@@ -272,6 +277,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		successfulInfo = true
+		b.qualification.observe(id, values["NewBSSID"], values["NewChannel"])
 		b.audit.mark(row, "no_candidate_match")
 		peers := ext.PeerTargets(c.Address().String(), product, values["NewBSSID"], values["NewChannel"])
 		if row >= 0 {
@@ -286,6 +292,12 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 				key := p.DeviceID + "|" + p.LinkID + "|" + p.InterfaceID
 				matches[key] = append(matches[key], collectorMatch{peer: p, service: s})
 			}
+		}
+	}
+	if scanComplete && ctx.Err() == nil {
+		b.qualification.mark(id, "scan_no_verified_info")
+		if successfulInfo {
+			b.qualification.mark(id, "scan_complete")
 		}
 	}
 	if scanComplete && successfulInfo && ctx.Err() == nil {
@@ -336,7 +348,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		}
 		ext.ObservePeerProperties(m.peer, values, at.UTC(), at.Sub(start))
 	}
-	if scanComplete && successfulInfo && listRow >= 0 {
+	if b.qualification == nil && scanComplete && successfulInfo && listRow >= 0 {
 		b.queueWLANList(ext, c, id, stable, listService, listRow)
 	}
 }
