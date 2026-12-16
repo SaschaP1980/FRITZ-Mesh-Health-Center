@@ -617,6 +617,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(pt[0].reason==='parent_remote_uid_mismatch'&&pt[0].parent_counts?.host_candidates_seen===1&&pt[0].parent_counts.mesh_uids===2&&pt[0].parent_counts.connected_wlan_seen===1&&!Object.hasOwn(pt[0].parent_counts,'topology_self_seen')&&!Object.hasOwn(pt[0].parent_counts,'private'),'CP8 anonymous parent counts and actual rejection retained');
   check(pt[1].reason==='parent_topology_path_uid_mismatch'&&pt[1].parent_counts===null&&pt[2].reason===null&&pt[2].parent_counts===null&&!JSON.stringify(pt).includes('PRIVATE'),'CP8 invalid counts and arbitrary reasons excluded');
   check(adText($('mesh2-detail')).includes('parent_remote_uid_mismatch')&&adText($('mesh2-detail')).includes('AP-Kandidaten gesehen: 1'),'CP8 parent failure and partial count visible');
+  const multiParent={...parentFailure,result:{...parentFailure.result,preflight_trace:{steps:[{scope:'ap',step:'parent_correlation',outcome:'pass',parent_counts:{mesh_mac_count:3,mesh_mac_conflicts:0,host_interface_mac_matches_seen:1,host_primary_mac_matches_seen:0,host_maclist_matches_seen:1,private:'PRIVATE_MAC'}},{scope:'master_recheck',step:'parent_correlation',outcome:'fail',reason:'parent_mesh_mac_conflict',parent_counts:{mesh_mac_conflicts:1}},{scope:'ap',step:'parent_correlation',outcome:'fail',reason:'parent_maclist_conflict',parent_counts:{host_maclist_matches_seen:-1}}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:multiParent}]));
+  const mt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(mt[0].parent_counts?.mesh_mac_count===3&&mt[0].parent_counts.host_interface_mac_matches_seen===1&&mt[0].parent_counts.host_primary_mac_matches_seen===0&&mt[0].parent_counts.host_maclist_matches_seen===1&&!Object.hasOwn(mt[0].parent_counts,'private'),'CP9 anonymous multi-MAC evidence retained');
+  check(mt[1].reason==='parent_mesh_mac_conflict'&&mt[1].parent_counts?.mesh_mac_conflicts===1&&mt[2].reason==='parent_maclist_conflict'&&mt[2].parent_counts===null&&!JSON.stringify(mt).includes('PRIVATE'),'CP9 conflict reasons and invalid count projection');
+  check(adText($('mesh2-detail')).includes('Qualifizierte Mesh-MACs: 3'),'CP9 multi-MAC counts visible');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
