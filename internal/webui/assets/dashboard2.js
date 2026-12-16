@@ -540,7 +540,7 @@ function createDashboard2(ui){
   body.append(reconnectResultCard(e,v));head.append(copy,toggle);box.append(head,body);
   function apply(){
    if(state.collapsed&&body.contains?.(document.activeElement))toggle.focus({preventScroll:true});
-   body.hidden=state.collapsed;toggle.textContent=state.collapsed?'Details anzeigen':'Meldung schließen';toggle.setAttribute('aria-expanded',String(!state.collapsed));
+   body.hidden=state.collapsed;toggle.textContent=state.collapsed?'Details anzeigen':'Meldung schließen';toggle.setAttribute('aria-expanded',String(!state.collapsed));toggle.setAttribute('aria-label',toggle.textContent);
    box.setAttribute('data-collapsed',String(state.collapsed));
   }
   apply();

@@ -646,7 +646,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   clock+=1000;
   const finalTimer=[...testTimeouts.entries()].find(([,x])=>x.delay===1000);
   check(finalTimer,'CP10 deadline timer retained');testTimeouts.delete(finalTimer[0]);finalTimer[1].fn();
-  check(cp10Body().hidden===true&&cp10Toggle()['aria-expanded']==='false'&&cp10Evidence()===beforeCollapse&&rcButton().disabled,'CP10 auto collapse preserves evidence and disabled safety control');
+  check(cp10Body().hidden===true&&cp10Toggle()['aria-expanded']==='false'&&cp10Toggle()['aria-label']==='Details anzeigen'&&cp10Evidence()===beforeCollapse&&rcButton().disabled,'CP10 auto collapse preserves evidence and disabled safety control');
   cp10Toggle().onclick();
   check(cp10Body().hidden===false&&cp10Toggle()['aria-expanded']==='true'&&$('mesh2-detail').querySelectorAll('button').some(n=>n.textContent==='Reconnect-Diagnose exportieren'),'CP10 historical details and export reopen');
   clock+=120000;cp10Set({...success,reason:'cooldown'});
