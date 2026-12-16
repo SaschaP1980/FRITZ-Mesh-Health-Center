@@ -611,6 +611,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const trace=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace;
   check(trace.steps.length===1&&trace.truncated===true&&!JSON.stringify(trace).includes('PRIVATE')&&!JSON.stringify(trace).includes('never-export')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung'),'CP6 safe trace and read-only result');
   check(trace.steps[0].host_uids.total===2&&trace.steps[0].host_uids.active_present===true&&!Object.hasOwn(trace.steps[0].host_uids,'private')&&adText($('mesh2-detail')).includes('WLAN-UIDs: 2 gesamt'),'CP7 anonymous host UID counts visible and exported');
+  const parentFailure={...diagnostic,stage:'preflight_blocked',result:{...diagnostic.result,state:'reconnect_parent_unqualified',preflight_trace:{steps:[{scope:'ap',step:'parent_correlation',outcome:'fail',reason:'parent_remote_uid_mismatch',parent_counts:{host_candidates_seen:1,mesh_uids:2,connected_wlan_seen:1,private:'PRIVATE_UID'}},{scope:'master_recheck',step:'parent_correlation',outcome:'fail',reason:'parent_topology_path_uid_mismatch',parent_counts:{host_candidates_seen:1,topology_self_seen:-1}},{scope:'ap',step:'parent_correlation',outcome:'fail',reason:'PRIVATE_REASON',parent_counts:{host_candidates_seen:100001,mesh_uids:'PRIVATE_UID'}}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:parentFailure}]));
+  const pt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(pt[0].reason==='parent_remote_uid_mismatch'&&pt[0].parent_counts?.host_candidates_seen===1&&pt[0].parent_counts.mesh_uids===2&&pt[0].parent_counts.connected_wlan_seen===1&&!Object.hasOwn(pt[0].parent_counts,'topology_self_seen')&&!Object.hasOwn(pt[0].parent_counts,'private'),'CP8 anonymous parent counts and actual rejection retained');
+  check(pt[1].reason==='parent_topology_path_uid_mismatch'&&pt[1].parent_counts===null&&pt[2].reason===null&&pt[2].parent_counts===null&&!JSON.stringify(pt).includes('PRIVATE'),'CP8 invalid counts and arbitrary reasons excluded');
+  check(adText($('mesh2-detail')).includes('parent_remote_uid_mismatch')&&adText($('mesh2-detail')).includes('AP-Kandidaten gesehen: 1'),'CP8 parent failure and partial count visible');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
