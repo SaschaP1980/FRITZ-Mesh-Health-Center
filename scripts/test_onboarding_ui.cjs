@@ -541,6 +541,21 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    dashboard2.collector(ac,ar,null,invalid);
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 invalid audit rejected');
   }
+  const correlation={bssid_state:'valid',channel_state:'valid',eligible_candidates:1,candidate_bssid_matches:1,candidate_channel_matches:1,stable_matches:1,observed_interfaces:2,observed_bssid_matches:1,observed_channel_matches:1,observed_ap_matches:1,observed_repeater_matches:0,observed_mld_matches:0,observed_other_matches:0,truncated:false,private:'PRIVATE_Q2'};
+  const prefilter={device_id:a,eligible_candidates:1,unstable_candidates:0,identity_rejected:0,channel_rejected:0,other_rejected:0,mld_alias_candidates:0,truncated:false,private:'PRIVATE_Q2'};
+  const q2={...au,services:[{...au.services[0],correlation}],candidate_prefilters:[prefilter]};
+  dashboard2.collector(ac,ar,null,q2);
+  const q2export=dashboard2.evidence().peer_service_audit;
+  check(q2export?.services[0].correlation?.stable_matches===1&&q2export?.candidate_prefilters?.[0].eligible_candidates===1&&!JSON.stringify(q2export).includes('PRIVATE_Q2'),'DATA07 Q2 categorical diagnostic export');
+  for(const bad of [{...correlation,bssid_state:'PRIVATE_Q2'},{...correlation,eligible_candidates:4097},{...correlation,candidate_channel_matches:2},{...correlation,observed_ap_matches:2},{...correlation,truncated:'false'}]){
+   dashboard2.collector(ac,ar,null,{...q2,services:[{...au.services[0],correlation:bad}]});
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q2 invalid correlation rejected');
+  }
+  for(const bad of [[{...prefilter,device_id:'PRIVATE_Q2'}],[{...prefilter,mld_alias_candidates:1}],[prefilter,prefilter],[{...prefilter,unstable_candidates:2}]]){
+   dashboard2.collector(ac,ar,null,{...q2,candidate_prefilters:bad});
+   check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q2 invalid prefilter rejected');
+  }
+  check(JSON.stringify(dashboard2.evidence().link_evaluations)===previousChecks,'DATA07 Q2 diagnostic leaves evaluations unchanged');
   dashboard2.collector(ac,ar);
   check(dashboard2.evidence().peer_service_audit===null,'DATA07 absent audit remains unavailable');
   const pairEvidence=dashboard2.evidence().logical_pairs;

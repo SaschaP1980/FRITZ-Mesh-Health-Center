@@ -18,6 +18,7 @@ type collectorMock struct {
 	telemetryMock
 	duplicate bool
 	channel   string
+	bssid     *string
 	peerErr   error
 	peerCalls int
 }
@@ -42,7 +43,11 @@ func (m *collectorMock) DescribeService(ctx context.Context, s tr064.Service) ([
 
 func (m *collectorMock) Read(_ context.Context, _ tr064.Service, action string) (map[string]string, []byte, error) {
 	m.calls = append(m.calls, action)
-	return map[string]string{"NewBSSID": "02:00:00:00:01:01", "NewChannel": m.channel}, nil, nil
+	bssid := "02:00:00:00:01:01"
+	if m.bssid != nil {
+		bssid = *m.bssid
+	}
+	return map[string]string{"NewBSSID": bssid, "NewChannel": m.channel}, nil, nil
 }
 
 func (m *collectorMock) ReadSpecificAssociated(_ context.Context, _ tr064.Service, mac string) (map[string]string, error) {
@@ -213,5 +218,90 @@ func TestCollectorProjectionCanBeArchived(t *testing.T) {
 	raw, _ := json.Marshal(v)
 	if strings.Contains(string(raw), "private-fixture-alias") || strings.Contains(string(raw), "10.123.0.") {
 		t.Fatal("private data in archive catalog")
+	}
+}
+
+// Q2 diagnoses the existing decision, never authorizes another peer read.
+// Decode the wire contract independently so this test runs against Q1 too.
+func TestQ2PeerCorrelation(t *testing.T) {
+	const primary = "02:00:00:00:01:01"
+	const spare = "02:00:00:00:01:09"
+	raw := strings.Replace(collectorFixture, `"uid":"ap","type":"WLAN"`, `"uid":"ap","type":"WLAN","opmode":"AP"`, 1)
+	raw = strings.Replace(raw, `"uid":"sta","type":"WLAN"`, `"uid":"sta","type":"WLAN","opmode":"REPEATER"`, 1)
+	raw = strings.Replace(raw, `"node_interfaces":[{"uid":"ap"`, `"node_interfaces":[{"uid":"spare","type":"WLAN","opmode":"REPEATER","mac_address":"02:00:00:00:01:09","current_channel":36,"current_channel_info":{"primary_freq":5180000}},{"uid":"ap"`, 1)
+	for _, tc := range []struct {
+		name, bssid, channel, bssidState, channelState                    string
+		bssidMatches, channelMatches, observedAP, observedRepeater, reads int
+	}{
+		{"exact", primary, "36", "valid", "valid", 1, 1, 1, 0, 1},
+		{"missing_bssid", "", "36", "missing", "valid", 0, 0, 0, 0, 0},
+		{"invalid_bssid", "PRIVATE_BSSID", "36", "invalid", "valid", 0, 0, 0, 0, 0},
+		{"foreign_bssid", "02:00:00:00:01:08", "36", "valid", "valid", 0, 0, 0, 0, 0},
+		{"nonlink_repeater_interface", spare, "36", "valid", "valid", 0, 0, 0, 1, 0},
+		{"missing_channel", primary, "", "valid", "missing", 1, 0, 1, 0, 0},
+		{"invalid_channel", primary, "PRIVATE_CHANNEL", "valid", "invalid", 1, 0, 1, 0, 0},
+		{"noncanonical_channel", primary, "036", "valid", "invalid", 1, 0, 1, 0, 0},
+		{"different_channel", primary, "40", "valid", "valid", 1, 0, 1, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(raw)}, channel: tc.channel, bssid: &tc.bssid}
+			e := NewEngine(make([]byte, 32), "0.1.0", "unknown")
+			e.Factory = func(context.Context, Target) (Transport, error) { return m, nil }
+			cfg := telemetryConfig()
+			cfg.CollectPeers = true
+			r := e.Run(context.Background(), cfg, nil)
+			if r.PeerServiceAudit == nil || r.Collector == nil || m.peerCalls != tc.reads || r.Collector.Operations != 2+tc.reads || r.Collector.PeerQueries != tc.reads {
+				t.Fatal("Q2 altered request count or audit availability")
+			}
+			data, err := json.Marshal(r.PeerServiceAudit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire struct {
+				Services []struct {
+					Correlation *struct {
+						BSSIDState       string `json:"bssid_state"`
+						ChannelState     string `json:"channel_state"`
+						Eligible         int    `json:"eligible_candidates"`
+						BSSIDMatches     int    `json:"candidate_bssid_matches"`
+						ChannelMatches   int    `json:"candidate_channel_matches"`
+						StableMatches    int    `json:"stable_matches"`
+						ObservedAP       int    `json:"observed_ap_matches"`
+						ObservedRepeater int    `json:"observed_repeater_matches"`
+						Truncated        bool   `json:"truncated"`
+					} `json:"correlation"`
+				} `json:"services"`
+				Prefilters []struct {
+					DeviceID string `json:"device_id"`
+					Eligible int    `json:"eligible_candidates"`
+				} `json:"candidate_prefilters"`
+			}
+			if err := json.Unmarshal(data, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if len(wire.Services) != 1 || wire.Services[0].Correlation == nil {
+				t.Fatal("Q2 correlation absent")
+			}
+			c := wire.Services[0].Correlation
+			if c.BSSIDState != tc.bssidState || c.ChannelState != tc.channelState || c.Eligible != 1 ||
+				c.BSSIDMatches != tc.bssidMatches || c.ChannelMatches != tc.channelMatches || c.StableMatches != tc.reads ||
+				c.ObservedAP != tc.observedAP || c.ObservedRepeater != tc.observedRepeater || c.Truncated {
+				t.Fatalf("wrong categorical evidence: %+v", c)
+			}
+			found := false
+			for _, p := range wire.Prefilters {
+				if p.DeviceID == r.Collector.MasterID && p.Eligible == 1 {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("Q2 candidate inventory absent")
+			}
+			for _, private := range []string{"02:00:00:", "10.123.0.", "PRIVATE_", "private-fixture-alias", "/upnp/"} {
+				if strings.Contains(string(data), private) {
+					t.Fatal("Q2 private input leaked")
+				}
+			}
+		})
 	}
 }
