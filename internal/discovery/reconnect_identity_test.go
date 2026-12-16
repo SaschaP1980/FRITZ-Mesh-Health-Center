@@ -86,3 +86,18 @@ func TestReconnectParentMACOwnership(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectIdentityRejectsDuplicateKeys(t *testing.T) {
+	for _, raw := range []string{
+		`{"nodes":[{"uid":"ap","uid":"other"}]}`,
+		`{"nodes":[{"uid":"ap","node_interfaces":[{"mac_address":"02:00:00:00:00:01","MAC_ADDRESS":"02:00:00:00:00:02"}]}]}`,
+		`{"nodes":[]}{"nodes":[]}`,
+	} {
+		if uniqueReconnectIdentityJSON([]byte(raw)) {
+			t.Fatal("ambiguous identity JSON accepted")
+		}
+	}
+	if !uniqueReconnectIdentityJSON([]byte(`{"nodes":[{"uid":"ap","node_interfaces":[{"uid":"one","mac_address":"02:00:00:00:00:01"}]}]}`)) {
+		t.Fatal("unambiguous identity JSON rejected")
+	}
+}

@@ -950,10 +950,10 @@ func parentMACList(v any, macs map[string]bool) (match bool, state string) {
 	default:
 		return false, "invalid"
 	}
-	if len(values) > 512 {
-		return false, "invalid"
-	}
-	valid, count := true, 0
+	// Qualification already bounds the full authenticated JSON response.
+	// An oversized list is invalid for diagnostics, but may still contain
+	// an explicit competing claim. Do not silently hide that claim.
+	valid, count := len(values) <= 512, 0
 	for _, value := range values {
 		s, ok := value.(string)
 		if !ok {

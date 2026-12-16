@@ -36,6 +36,17 @@ func TestReconnectParentMultiMAC(t *testing.T) {
 		{"other_host_maclist", "parent_maclist_conflict", func(p *ReconnectProof, _, _, _, _ reconnectObject) {
 			p.hosts = append(p.hosts, reconnectObject{"UID": "landevice3", "maclist": []any{alternate}, "ip": "10.123.0.3"})
 		}, 0, "host_maclist_matches_seen", 1},
+		{"oversized_competing_maclist", "parent_maclist_conflict", func(p *ReconnectProof, _, _, _, _ reconnectObject) {
+			values := make([]any, 513)
+			for i := range values {
+				values[i] = "invalid"
+			}
+			values[512] = alternate
+			p.hosts = append(p.hosts, reconnectObject{"UID": "landevice3", "maclist": values, "ip": "10.123.0.3"})
+		}, 0, "host_maclist_invalid_seen", 1},
+		{"mixed_competing_maclist", "parent_maclist_conflict", func(p *ReconnectProof, _, _, _, _ reconnectObject) {
+			p.hosts = append(p.hosts, reconnectObject{"UID": "landevice3", "maclist": []any{123, alternate}, "ip": "10.123.0.3"})
+		}, 0, "host_maclist_invalid_seen", 1},
 		{"interface_wrong_ip", "parent_identity_mismatch", func(_ *ReconnectProof, h, _, _, _ reconnectObject) {
 			h["mac"], h["ip"] = alternate, "10.123.0.3"
 		}, 0, "host_ip_matches_seen", 0},
