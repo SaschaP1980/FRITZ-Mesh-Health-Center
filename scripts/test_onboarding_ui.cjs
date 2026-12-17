@@ -341,6 +341,37 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
   check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 stale revision never silently retargets draft');resetWatchDraft();watchToggle();
   check(!$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 live removal must be available at waiting boundary');
+  // UX-14: real application handler, existing protected watch endpoint, synthetic DOM.
+  const nativeConfirmBefore=confirm;let ux14Native=0,ux14Posts=0,ux14Resolve;
+  confirm=()=>{ux14Native++;return false};
+  fetch=(path,options)=>{
+   check(path==='/api/clients/watch'&&options.method==='POST','UX-14 only existing local watch endpoint');
+   const q=JSON.parse(options.body);check(q.confirmed===true&&q.enabled===false&&q.identity.master_id===wProfile.master_id&&q.identity.client_id===wProfile.client_id&&q.revision==='watch-other'&&q.profile_revision===meshView.revision,'UX-14 exact protected removal scope');
+   ux14Posts++;return new Promise(resolve=>{ux14Resolve=resolve})
+  };
+  const ux14Open=()=>$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').onclick();
+  const ux14Dialog=$('watch-remove-dialog'),ux14Submit=$('watch-remove-confirm');
+  ux14Open();check(ux14Dialog.open&&$('watch-remove-name').textContent===wProfile.name&&ux14Native===0&&ux14Posts===0,'UX-14 app modal before any mutation, not native confirm');
+  $('watch-remove-cancel').onclick();check(!ux14Dialog.open&&ux14Posts===0,'UX-14 cancel no mutation');
+  ux14Open();$('watch-remove-x').onclick();check(!ux14Dialog.open&&ux14Posts===0,'UX-14 X no mutation');
+  ux14Open();let ux14Prevented=false;ux14Dialog.oncancel({preventDefault(){ux14Prevented=true}});check(ux14Prevented&&!ux14Dialog.open&&ux14Posts===0,'UX-14 ESC no mutation');
+  ux14Open();monitorState={active:true,phase:'collecting'};watchToggle();
+  check(ux14Submit.disabled&&ux14Dialog.open,'UX-14 wait during collection without dismissing dialog');
+  await ux14Submit.onclick();check(ux14Posts===0,'UX-14 locked confirmation cannot send');
+  monitorState={active:true,phase:'waiting'};watchToggle();check(!ux14Submit.disabled,'UX-14 waiting phase re-enables valid confirmation');
+  renderWatch({state:'ready',revision:'watch-drift',active:true,rows:[wRow]});
+  check(ux14Submit.disabled&&ux14Dialog.open,'UX-14 stale revision must not silently retarget');
+  await ux14Submit.onclick();check(ux14Posts===0,'UX-14 stale confirmation cannot send');
+  $('watch-remove-cancel').onclick();renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
+  ux14Open();const ux14Failed=ux14Submit.onclick();
+  check(ux14Posts===1&&ux14Submit.disabled&&$('watch-remove-cancel').disabled&&$('watch-remove-x').disabled&&ux14Dialog.open,'UX-14 pending prevents double submit and misleading cancellation');
+  await ux14Submit.onclick();ux14Dialog.oncancel({preventDefault(){}});check(ux14Posts===1&&ux14Dialog.open,'UX-14 pending ESC and second submit blocked');
+  ux14Resolve(reply('fixture removal failed',409));await ux14Failed;
+  check(ux14Dialog.open&&$('watch-remove-status').textContent.includes('fixture removal failed')&&watchData.rows.length===1,'UX-14 failed removal remains visible');
+  $('watch-remove-cancel').onclick();ux14Open();const ux14Saved=ux14Submit.onclick();
+  ux14Resolve(reply({state:'ready',revision:'watch-removed',active:true,rows:[]}));await ux14Saved;
+  check(ux14Posts===2&&!ux14Dialog.open&&watchData.rows.length===0&&monitorState.active,'UX-14 closes after readback and retains active session');
+  confirm=nativeConfirmBefore;renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
   // Open the actual picker while monitoring. No cached candidates may be
   // offered while the explicit read is pending; qualified list is sorted
   // by name and excludes already monitored and duplicate identities.

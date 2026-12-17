@@ -131,5 +131,55 @@ await checkCP11();
             self.assertTrue('data-layout="PASS"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
 
+    def test_watch_removal_dialog(self):
+        import re
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text(encoding="utf-8")
+        index = (ASSETS / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        modal = re.search(r'<dialog id="watch-remove-dialog".*?</dialog>', index, re.S)
+        self.assertIsNotNone(modal, "UX-14 application dialog required")
+        start = app.index("function watchRemovalProfile(")
+        end = app.index("$('watch-add').onclick=", start)
+        handlers = app[start:end]
+        fixture = r"""
+const $=id=>document.getElementById(id);
+let watchRemoval=null,watchData={state:'ready',revision:'r1',rows:[]},calls=0,allowed=true,resolver;
+const profile={master_id:'m',client_id:'c',target_id:'t',name:'Fixture <b>tablet</b>'};
+watchData.rows=[{profile}];
+const meshViewSafeRevision=()=> 'scope';
+const canRemoveWatchProfile=p=>allowed&&p===profile;
+const watchEdit=(id,enabled)=>{if(id.master_id!=='m'||id.client_id!=='c'||enabled!==false)throw Error('wrong scope');calls++;return new Promise(r=>resolver=r)};
+window.addEventListener('error',e=>document.body.setAttribute('data-error',e.message));
+"""
+        checks = r"""
+(async()=>{
+ const opener=$('opener'),dialog=$('watch-remove-dialog'),submit=$('watch-remove-confirm'),cancel=$('watch-remove-cancel');
+ opener.focus();removeWatchProfile(profile);
+ const open=dialog.open&&dialog.matches(':modal')&&document.activeElement===cancel&&$('watch-remove-name').textContent===profile.name&&!$('watch-remove-name').querySelector('b');
+ const bounds=dialog.getBoundingClientRect(),layout=bounds.width<=innerWidth-16&&bounds.height<=innerHeight&&bounds.width>250;
+ dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+ const esc=!dialog.open&&document.activeElement===opener&&calls===0;
+ removeWatchProfile(profile);$('watch-remove-x').click();const x=!dialog.open&&calls===0;
+ removeWatchProfile(profile);allowed=false;refreshWatchRemoval();const lock=submit.disabled&&dialog.open;allowed=true;refreshWatchRemoval();
+ const pending=submit.onclick();const busy=submit.disabled&&cancel.disabled&&$('watch-remove-x').disabled&&dialog.open;
+ dialog.dispatchEvent(new Event('cancel',{cancelable:true}));await submit.onclick();const guard=dialog.open&&calls===1;
+ $('watch-feedback').textContent='Profiländerung nicht bestätigt: fixture failure';resolver(false);await pending;
+ const failed=dialog.open&&$('watch-remove-status').textContent.includes('fixture failure');
+ cancel.click();removeWatchProfile(profile);const success=submit.onclick();watchData.rows=[];resolver(true);await success;
+ const saved=!dialog.open&&calls===2;
+ document.body.setAttribute('data-watch-remove',[open,layout,esc,x,lock,busy,guard,failed,saved].join(','));
+})().catch(e=>document.body.setAttribute('data-error',String(e)));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            html = pathlib.Path(d) / "watch-remove.html"
+            html.write_text('<meta charset="utf-8"><style>'+css+'</style><body><button id="opener">Open</button><button id="watch-add">Add</button><p id="watch-feedback"></p>'+modal.group(0)+'<script>'+fixture+handlers+checks+'</script></body>', encoding="utf-8")
+            output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
+                "--window-size=420,720", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
+            self.assertIn('data-watch-remove="true,true,true,true,true,true,true,true,true"', output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
+
+
 if __name__ == "__main__":
     unittest.main()
