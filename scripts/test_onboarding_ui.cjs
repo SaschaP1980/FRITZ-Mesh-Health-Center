@@ -331,6 +331,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   clientClear();renderWatch({state:'ready',revision:'watch-saved',active:false,rows:[wRow]});
   $('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Profil bearbeiten').onclick();
   check(clientSnapshot===null&&!$('watch-save').disabled&&$('watch-purpose').value==='streaming'&&$('watch-ap').value===cp53AP,'CP7.2 edit stored profile without new scan');
+  monitorState={active:true,phase:'waiting'};
+  renderWatch({state:'ready',revision:'watch-saved',active:true,rows:[wRow]});
+  check(!$('watch-save').disabled,'Q24 existing explicit profile editor available during waiting');
+  check($('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 active removal remains locked');
+  monitorState={active:false,phase:'stopped'};
   renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
   clientRender(cp53Snapshot,'stale-revision');

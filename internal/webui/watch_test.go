@@ -117,6 +117,25 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if got.DurationHistoryState != "ready" || got.Rows[0].Durations["band_match"].State != "requirement_deviation" || !got.Rows[0].Durations["aggregate"].LowerBound {
 		t.Fatal("completed monitoring cycle did not persist deviation history")
 	}
+	// FMHC-24: no-op and changed rules may be saved at the waiting
+	// boundary without stopping or extending old deviation evidence.
+	if monitorPost(s, path, encode(req)).Code != 200 || view().Revision != req.Revision {
+		t.Fatal("Q24 active unchanged rule must be accepted without revision churn")
+	}
+	req.Bands = []string{"2.4 GHz"}
+	if monitorPost(s, path, encode(req)).Code != 200 {
+		t.Fatal("Q24 existing rule edit rejected during waiting cycle")
+	}
+	edited := view()
+	if edited.Revision == req.Revision || edited.Rows[0].Observation != nil || len(edited.Rows[0].Durations) != 0 ||
+		edited.Rows[0].BandMatch != "unknown" || monitorView(s).SessionID != v.SessionID || !monitorView(s).Active ||
+		h.Status().Records != 1 {
+		t.Fatal("Q24 rule change retroactively evaluated or interrupted the session")
+	}
+	if monitorPost(s, path, encode(req)).Code != 409 {
+		t.Fatal("Q24 stale edit accepted")
+	}
+	req.Revision = edited.Revision
 	req.Enabled = false
 	if monitorPost(s, path, encode(req)).Code != 409 {
 		t.Fatal("profile edit accepted while monitor active")
