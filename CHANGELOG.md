@@ -2,6 +2,8 @@
 
 ## FMHC-24 – Dashboard-Geräteverwaltung (Entwicklung)
 
+- Native CP6-Korrekturen: Aufnahme/Entfernung und explizite frische, alphabetisch sortierte Endgeräteerkennung während aktiver Session an sicherer Grenze. Gemeinsame, atomare Infrastruktur-Sollwertspeicherung und stabile Modal-Controls über Status-/Snapshotwechsel; konsistente Save-/Abbruch-/ESC-/X-Semantik, verständliche Watch-Felder und bestehende gerichtete Istbeobachtungen. Keine neuen Quellen, Vorlagen oder Geräte-Schreibaktionen. Technische und native Neuqualifikation erforderlich.
+
 - Direkte Aufnahme und Entfernung expliziter Endgeräte-Opt-ins im Dashboard; vorhandene geschützte Profilverwaltung bleibt gemeinsam. Aufnahme/Entfernung nur bei gestopptem Monitoring. Sollregeln vorhandener Profile und exakter WLAN-Linkinstanzen an der sicheren Wartegrenze ohne Stop/Restart speichern. Unveränderte Regelrevisionen und Abweichungsperioden bleiben erhalten, geänderte Regeln benötigen neue qualifizierte Evidenz. Kein Reconnect, keine Geräteänderung und keine neue Quellenfreigabe. Native Abnahme offen.
 
 ## FMHC-29 – DATA-07 MLD-Uplinks (Entwicklung)

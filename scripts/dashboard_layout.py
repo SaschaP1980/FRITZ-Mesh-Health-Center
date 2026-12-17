@@ -40,10 +40,21 @@ const q24Input=get('manual-target-rows').querySelector('input');if(q24Input){q24
 ui.render({...p,run_id:'r2',snapshot_run_id:'r2'},{run_id:'r2',mode:'active_session',freshness:'recent_acquisition'});ui.setTargets(q24Book,q24Identity('r2'));
 const q24Draft=get('manual-target-rows').querySelector('input')===q24Input&&document.activeElement===q24Input&&q24Input.value==='321';
 ui.setTargets({...q24Book,revision:'q24-other'},q24Identity('r2'));
-const q24Stale=get('manual-target-rows').querySelector('input')?.value==='321'&&get('manual-target-rows').querySelector('[data-mesh-focus="save|l0"]')?.disabled;
+const q24Stale=get('manual-target-rows').querySelector('input')?.value==='321'&&get('manual-rule-save')?.disabled;
 get('manual-rule-close').click();
 const q24Close=!get('manual-rule-dialog').open&&get('manual-targets').contains(get('manual-target-rows'))&&get('manual-target-rows').querySelector('input')?.value==='';
-const q24Pass=q24Open&&q24Draft&&q24Stale&&q24Close;
+// Reopen on the new revision. Both fields share a single save action.
+document.querySelector('[data-mesh-focus="manual-edit-pair"]')?.click();
+const q24Fields=[...get('manual-target-rows').querySelectorAll('input')],q24Select=get('manual-target-rows').querySelector('select');
+q24Select?.focus();for(let i=0;i<5;i++){ui.setContext({monitor:{active:true,phase:i%2?'collecting':'waiting'}});ui.setTargets({...q24Book,revision:'q24-other'},q24Identity('r2'))}
+const q24Focus=q24Select===get('manual-target-rows').querySelector('select')&&document.activeElement===q24Select;
+get('manual-rule-x').click();
+const q24X=!get('manual-rule-dialog').open;
+document.querySelector('[data-mesh-focus="manual-edit-pair"]')?.click();
+get('manual-rule-dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
+const q24ESC=!get('manual-rule-dialog').open;
+ui.setContext(null);
+const q24Pass=q24Open&&q24Draft&&q24Stale&&q24Close&&q24Focus&&q24X&&q24ESC&&q24Fields.length===2;
 document.body.setAttribute('data-q24',[q24Open,q24Draft,q24Stale,q24Close].join(','));
 ui.setTargets(null,null);
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
@@ -99,7 +110,7 @@ checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
             markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)
             markup += "".join('<button id="' + x + '"></button>' for x in buttons)
-            markup += '<input type="checkbox" id="mesh2-show-clients" checked><div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><button id="manual-rule-close">Close</button></dialog>'
+            markup += '<input type="checkbox" id="mesh2-show-clients" checked><div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><span id="manual-rule-status"></span><button id="manual-rule-x">X</button><button id="manual-rule-save">Save</button><button id="manual-rule-close">Close</button></dialog>'
             html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",

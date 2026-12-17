@@ -53,7 +53,8 @@ function createDashboard2(ui){
  const groups={link_rate:'PHY-Linkrate',rcpi:'Empfangssignal',rsni:'Signal-Rausch-Abstand',peer_channel_width:'Peer-Kanalbreite',max_phy:'Maximale PHY-Rate',radio_channel_width:'Radio-Kanalbreite',channel_utilization:'Kanalauslastung',current_channel:'Funkkanal',primary_freq:'Primärfrequenz',streams:'Unterstützte Datenströme'};
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',unsupported:'Nicht unterstützt',inaccessible:'Nicht zugänglich',error:'Fehler'};
  let p=null,h=null,c=null,aliasKey='',scope='',selection=null,group='',metric='',zoom=1,window='24h',range=null,rangeMessage='',generation=0,renderKey='',focusTargets=new Map();
- let manual=null,identity=null,context=null,exportReady=false,editorKey='',manualScope=null;
+ let manual=null,identity=null,context=null,exportReady=false,editorKey='',manualScope=null,manualModal=null;
+ let centralRows=[];
  const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
@@ -1046,28 +1047,111 @@ function createDashboard2(ui){
  function manualDraftKey(l){
   const t=linkTarget(l);return t?JSON.stringify([targetKey(t),l.endpoints.map(e=>[e.device_id,e.interface_id]).sort()]):''
  }
+ // The modal owns its original exact link instances and input nodes.
+ // Polls update only the evidence/status text and commit gate; never remount
+ // an open select/input, even while the next snapshot is being published.
+ function manualValues(t){return [t?.min_rate_mbps??null,t?.peer_width_mhz??null]}
+ function sameManualValues(a,b){return a[0]===b[0]&&a[1]===b[1]}
+ function readManualFields(f){
+  const raw=String(f.rate.value).trim(),min=raw===''?null:Number(raw),width=f.width.value===''?null:Number(f.width.value);
+  const valid=!f.rate.validity?.badInput&&(min===null||finite(min)&&min>0&&min<=1000000)&&(width===null||f.options.includes(width));
+  return {valid,values:[min,width]}
+ }
+ function modalLinks(){
+  return manualModal?.fields.map(f=>{const same=links().filter(l=>manualDraftKey(l)===f.key);return same.length===1?same[0]:null})||[]
+ }
+ function manualObservation(f,l){
+  if(!l||!qualified(l)||p?.truncated||p?.series_limited){
+   f.rateEvidence.textContent=f.widthEvidence.textContent='Letzte Beobachtung: nicht eindeutig qualifiziert';return
+  }
+  const ev=assess(l),stamp=dateText(p.acquired_at),age=isCurrent()?'Letzter qualifizierter Abruf':'Historischer Abruf';
+  const lines=unit=>ev.checks.filter(x=>x.unit===unit).map(x=>x.title+': '+(x.actual==null?'nicht qualifiziert':Number(x.actual).toLocaleString('de-DE',{maximumFractionDigits:3})+' '+unit+(x.conflict?' · widersprüchlich':'')));
+  f.rateEvidence.textContent=age+' · '+stamp+'\n'+lines('Mbit/s').join('\n');
+  f.widthEvidence.textContent=age+' · '+stamp+'\n'+lines('MHz').join('\n');
+ }
+ function refreshManualModal(){
+  const m=manualModal;if(!m)return;
+  const ls=modalLinks(),values=m.fields.map(readManualFields),dirty=values.some((v,i)=>!sameManualValues(v.values,m.fields[i].baseline)||!v.valid);
+  const stale=manual?.state!=='ready'||manual.revision!==m.revision||p?.master_id!==m.master||ls.some(l=>!l||!qualified(l));
+  const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true)||ls.some(l=>!l||!qualified(l,true));
+  const saving=m.saving||ui.manualSaving?.();
+  m.fields.forEach((f,i)=>{f.rate.disabled=!!saving;f.width.disabled=!!saving;manualObservation(f,ls[i])});
+  get('manual-rule-save').disabled=!!saving||stale||locked||!dirty||values.some(v=>!v.valid);
+  get('manual-rule-close').disabled=!!saving;get('manual-rule-x').disabled=!!saving;
+  const status=saving?'Speicherung läuft …':stale?'Verbindung oder Sollrevision geändert – Entwurf erhalten; schließen und erneut öffnen.':values.some(v=>!v.valid)?'Ungültige Sollwerte.':m.error?'Speicherung nicht bestätigt: '+m.error:locked&&dirty?'Speichern erst an der sicheren Zyklusgrenze möglich. Eingaben bleiben erhalten.':dirty?'Ungespeicherte Änderungen':m.saved?'Alle Sollvorgaben gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.':'Keine ungespeicherten Änderungen';
+  if(get('manual-rule-status').textContent!==status)get('manual-rule-status').textContent=status;
+ }
  function openManualEditor(ls){
-  const keys=ls.filter(l=>linkTarget(l)&&qualified(l)).map(manualDraftKey);
-  if(!keys.length)return;
-  manualScope=new Set(keys);get('manual-rule-host').append(get('manual-target-rows'),get('manual-feedback'));
-  renderEditor(true);get('manual-rule-dialog').showModal();
+  const eligible=ls.filter(l=>linkTarget(l)&&qualified(l)),keys=eligible.map(manualDraftKey);
+  if(manualModal||!keys.length||new Set(keys).size!==keys.length||manual?.state!=='ready')return;
+  const root=get('manual-target-rows'),q=logicalPairs(eligible)[0];
+  if(!q||logicalPairs(eligible).length!==1)return;
+  manualScope=new Set(keys);manualModal={master:p.master_id,revision:manual.revision,fields:[],saved:false,error:'',saving:false,returnFocus:document.activeElement};
+  get('manual-rule-host').append(root);
+  root.replaceChildren();
+  const head=element('div',undefined,'rule-endpoints');
+  const endpoint=id=>{const n=element('span'),d=devices().find(x=>x.id===id);n.append(element('strong',dname(id)),element('small',d?.model?' · '+d.model:id===p.master_id?' · Mesh Master':''));return n};
+  head.append(endpoint(q.peers[0]),element('strong','↔'),endpoint(q.peers[1]));root.append(head);
+  for(const l of q.links){
+   const t=linkTarget(l),base=manualValues(configured(l)),row=element('div',undefined,'mesh2-target'),fields=element('div',undefined,'mesh2-target-fields');
+   const rateLabel=element('label','Mindest-PHY-Linkrate je Richtung','managed-field'),rate=element('input'),unit=element('div',undefined,'rule-unit');
+   rate.type='number';rate.min='0.001';rate.max='1000000';rate.step='any';rate.value=base[0]??'';unit.append(rate,element('small','Mbit/s'));rateLabel.append(unit);
+   const widthLabel=element('label','Erwartete Kanalbreite','managed-field'),width=element('select');
+   const options=t.band==='2.4 GHz'?[20,40]:t.band==='5 GHz'?[20,40,80,160]:[20,40,80,160,320];
+   for(const v of ['',...options]){const opt=element('option',v===''?'Nicht festgelegt':v+' MHz');opt.value=String(v);width.append(opt)}
+   width.value=String(base[1]??'');widthLabel.append(width);
+   const rateEvidence=element('p','','rule-observation'),widthEvidence=element('p','','rule-observation');
+   rateLabel.append(rateEvidence);widthLabel.append(widthEvidence);
+   const f={key:manualDraftKey(l),target:t,rate,width,options,baseline:base,rateEvidence,widthEvidence};
+   manualModal.fields.push(f);rate.oninput=width.onchange=()=>{manualModal.saved=false;manualModal.error='';refreshManualModal()};
+   fields.append(rateLabel,widthLabel);row.append(element('h4',instanceLabel(q,l)),fields);root.append(row)
+  }
+  refreshManualModal();get('manual-rule-dialog').showModal();manualModal.fields[0]?.rate.focus?.()
  }
  function closeManualEditor(){
-  if(!manualScope||ui.manualSaving?.())return;
-  for(const k of manualScope)manualDrafts.delete(k);
-  manualScope=null;get('manual-targets').append(get('manual-target-rows'),get('manual-feedback'));
+  if(!manualModal||manualModal.saving||ui.manualSaving?.())return;
+  const focus=manualModal.returnFocus;manualModal=null;manualScope=null;
+  get('manual-targets').append(get('manual-target-rows'));
   if(get('manual-rule-dialog').open)get('manual-rule-dialog').close();
-  renderEditor(true)
+  renderEditor(true);focus?.focus?.({preventScroll:true})
  }
+ function rebaseOwnDrafts(before,after,committed){
+  if(!before||!after||after.state!=='ready')return;
+  for(const [key,d] of manualDrafts){
+   if(d.revision!==before.revision||committed.has(key)||!d.baseline)continue;
+   const ls=links().filter(l=>manualDraftKey(l)===key);if(ls.length!==1||!qualified(ls[0]))continue;
+   const t=linkTarget(ls[0]),old=arr(before.entries).find(x=>targetKey(x)===targetKey(t)),now=arr(after.entries).find(x=>targetKey(x)===targetKey(t));
+   if(sameManualValues(d.baseline,manualValues(old))&&sameManualValues(d.baseline,manualValues(now)))d.revision=after.revision;
+  }
+ }
+ async function saveManualModal(){
+  const m=manualModal;if(!m||m.saving)return;refreshManualModal();if(get('manual-rule-save').disabled)return;
+  const ls=modalLinks(),values=m.fields.map(readManualFields),before=manual;
+  if(ls.some(l=>!l||!qualified(l,true))||values.some(v=>!v.valid)||before.revision!==m.revision)return;
+  const targets=ls.map((l,i)=>({...linkTarget(l),min_rate_mbps:values[i].values[0],peer_width_mhz:values[i].values[1]}));
+  m.saving=true;m.error='';m.saved=false;refreshManualModal();
+  try{
+   const v=await ui.saveManual({confirmed:true,revision:m.revision,snapshot_run_id:p.snapshot_run_id,targets});
+   if(manualModal!==m||v?.state!=='ready'||!v.revision||v.revision===m.revision||
+    targets.some(t=>!sameManualValues(manualValues(t),manualValues(arr(v.entries).find(x=>targetKey(x)===targetKey(t))))))throw Error('Gemeinsamer Readback nicht bestätigt');
+   m.revision=v.revision;m.fields.forEach((f,i)=>{f.baseline=values[i].values});m.saved=true;
+   // Other drafts may follow only our own confirmed transition, never an
+   // unrelated poll. A draft for an edited link remains stale.
+   rebaseOwnDrafts(before,v,new Set(m.fields.map(f=>f.key)));
+  }catch(e){m.error=e.message||'Unbekannter Fehler'}
+  finally{m.saving=false;refreshManualModal()}
+ }
+ get('manual-rule-save').onclick=saveManualModal;
  get('manual-rule-close').onclick=closeManualEditor;
+ get('manual-rule-x').onclick=closeManualEditor;
  get('manual-rule-dialog').oncancel=e=>{e.preventDefault();closeManualEditor()};
  function renderEditor(force=false){
   if(batchDepth){drawPending=true;return}
-  const root=get('manual-target-rows'),key=JSON.stringify([p?.snapshot_run_id,p?.master_id,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.can_edit,r.evidence]),aliasKey,manual?.can_edit,context?.monitor?.active,manualScope?[...manualScope]:null]);
+  if(manualModal){refreshManualModal();return}
+  const root=get('manual-target-rows'),key=JSON.stringify([p?.state,p?.master_id,manual?.state,manual?.revision,logicalPairs().map(q=>[q.level,pairName(q),q.links.map(manualDraftKey)])]);
   const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true);
-  get('manual-rule-close').disabled=!!ui.manualSaving?.();
-  if(!force&&key===editorKey){for(const x of root.querySelectorAll('input,button,select'))x.disabled=locked||x.getAttribute?.('data-fixed-disabled')==='true';return}
-  editorKey=key;root.replaceChildren();
+  if(!force&&key===editorKey){centralRows.forEach(update=>update());return}
+  editorKey=key;centralRows=[];root.replaceChildren();
   if(!p||p.state!=='ready'||manual?.state!=='ready'){root.append(element('p','Sollwertspeicher oder eindeutige Mesh-Topologie nicht verfügbar.','mesh2-note'));return}
   let previous=-1;
   for(const q of logicalPairs()){
@@ -1085,19 +1169,23 @@ function createDashboard2(ui){
    for(const v of ['',...options]){const opt=element('option',v===''?'Nicht festgelegt':v+' MHz');opt.value=String(v);width.append(opt)}
    width.value=String(draft?.width??old?.peer_width_mhz??'');widthLabel.append(width);
    const stale=!!draft&&draft.revision!==manual.revision;
-   const remember=()=>{const d=manualDrafts.get(draftKey);manualDrafts.set(draftKey,{revision:d?.revision??manual.revision,rate:rate.value,width:width.value})};
+   const remember=()=>{const d=manualDrafts.get(draftKey);manualDrafts.set(draftKey,{revision:d?.revision??manual.revision,baseline:d?.baseline??manualValues(old),rate:rate.value,width:width.value})};
    rate.oninput=remember;width.onchange=remember;
    const feedback=element('p',stale?'Sollrevision geändert – Entwurf erhalten. Vor erneutem Speichern verwerfen.':'','mesh2-note'),save=button('Sollwerte speichern',async()=>{
     const same=links().filter(x=>manualDraftKey(x)===draftKey);
     if(!ui.canEditManual?.()||same.length!==1||!qualified(same[0],true)||stale||manualDrafts.get(draftKey)&&manualDrafts.get(draftKey).revision!==manual.revision)return;
     const min=String(rate.value).trim()===''?null:Number(rate.value),mhz=width.value===''?null:Number(width.value);
     if(min!=null&&(!finite(min)||min<=0||min>1000000)||mhz!=null&&!options.includes(mhz)){feedback.textContent='Ungültige Sollwerte.';return}
-    try{await ui.saveManual({confirmed:true,revision:manual.revision,snapshot_run_id:p.snapshot_run_id,target:{...t,min_rate_mbps:min,peer_width_mhz:mhz}});manualDrafts.delete(draftKey);renderEditor(true);get('manual-feedback').textContent='Sollwerte lokal gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.'}
+    try{const before=manual,target={...t,min_rate_mbps:min,peer_width_mhz:mhz};const v=await ui.saveManual({confirmed:true,revision:before.revision,snapshot_run_id:p.snapshot_run_id,target});if(v?.state!=='ready'||!sameManualValues(manualValues(target),manualValues(arr(v.entries).find(x=>targetKey(x)===targetKey(target)))))throw Error('Readback nicht bestätigt');manualDrafts.delete(draftKey);rebaseOwnDrafts(before,v,new Set([draftKey]));renderEditor(true);get('manual-feedback').textContent='Sollwerte lokal gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.'}
     catch(e){feedback.textContent='Nicht gespeichert: '+e.message;get('manual-feedback').textContent=feedback.textContent}
    },'save|'+l.id);
-   for(const x of [rate,width,save]){x.setAttribute('data-fixed-disabled',String(!qualified(l,true)||stale));x.disabled=locked||!qualified(l,true)||stale}
-   const discard=button('Entwurf verwerfen',()=>{manualDrafts.delete(draftKey);renderEditor(true)},'discard|'+l.id);discard.setAttribute('data-fixed-disabled','false');
-   fields.append(rateLabel,widthLabel);row.append(title,fields,save,discard,feedback);if(!qualified(l,true))row.append(element('p','Speichern erst bei eindeutig qualifizierten Endpunkten und sicherer Zyklusgrenze.','mesh2-note'));section.append(row)
+   const discard=button('Entwurf verwerfen',()=>{manualDrafts.delete(draftKey);renderEditor(true)},'discard|'+l.id);
+   const update=()=>{const same=links().filter(x=>manualDraftKey(x)===draftKey),conflict=manualDrafts.has(draftKey)&&manualDrafts.get(draftKey).revision!==manual?.revision,blocked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true)||same.length!==1||!qualified(same[0],true);
+    rate.disabled=width.disabled=!!ui.manualSaving?.()||conflict;save.disabled=blocked||conflict;discard.disabled=!!ui.manualSaving?.();
+    if(conflict)feedback.textContent='Sollrevision geändert – Entwurf erhalten. Vor erneutem Speichern verwerfen.';
+    else if(blocked)feedback.textContent='Speichern erst an sicherer Zyklusgrenze und bei eindeutiger Verbindung möglich.';
+   };centralRows.push(update);update();
+   fields.append(rateLabel,widthLabel);row.append(title,fields,save,discard,feedback);section.append(row)
    }
    root.append(section)
   }
@@ -1106,7 +1194,7 @@ function createDashboard2(ui){
  }
  function setWatch(v){watched=v||null;for(const row of arr(watched?.rows))observeReconnectPresentation(row);if(selection?.type==='client'&&p?.master_id&&!clientEntries().some(e=>e.id===selection.id)){selection=null;resetMetric()}draw()}
  function setTargets(v,a){manual=v||null;identity=a||null;draw();renderEditor()}
- function setContext(v){const paused=reconnectPaused();context=v;exportReady=!!v;get('mesh2-export').disabled=!exportReady;if(paused!==reconnectPaused())draw();else updateReconnectModal()}
+ function setContext(v){const paused=reconnectPaused();context=v;exportReady=!!v;get('mesh2-export').disabled=!exportReady;if(paused!==reconnectPaused())draw();else updateReconnectModal();renderEditor()}
  function evidence(){
   const id=x=>typeof x==='string'&&/^(?:dev-[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/.test(x)?x:null;
   const code=x=>typeof x==='string'&&/^[a-zA-Z0-9_+./ !-]{1,100}$/.test(x)&&!/[\d]{1,3}(?:\.[\d]{1,3}){3}/.test(x)?x:null;

@@ -935,7 +935,7 @@ function watchToggle(){
  const eligible=watchData?.state==='ready'&&(watchSavedChoice?!!saved&&saved.target_id===meshView.devices?.[0]?.id:r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1&&typeof managedActive==='function'&&managedActive()&&clientRevision===meshView.revision);
  const profile=eligible?watchSelectedProfile():null;
  const exactProfile=!profile||profile.target_id===meshView.devices?.[0]?.id||(!monitorActive()&&!profile.target_id);
- const fresh=saved||recentWatchCandidate(r);
+ const fresh=!!saved||recentWatchCandidate(r);
  const scope=eligible?[meshViewSafeRevision(),saved?.master_id||clientSnapshot?.master_id,saved?'saved':clientSnapshot?.acquired_at,saved?.client_id||r?.id].join('|'):'';
  const key=eligible?[watchData.revision,scope].join('|'):'';
  if(watchDraftDirty&&key!==watchDraftKey)watchDraftConflict=true;
@@ -1021,7 +1021,8 @@ async function watchEdit(identity,enabled){
  try{
   const v=await(await request('/api/clients/watch','POST',req)).json();
   if(at!==epoch||stopped)return;
-  if(v.state!=='ready'||(v.rows||[]).some(x=>x.profile.master_id===identity.master_id&&x.profile.client_id===identity.client_id)!==enabled)throw Error('Speicherbestätigung fehlt');
+  const matches=(v.rows||[]).filter(x=>x.profile.master_id===identity.master_id&&x.profile.client_id===identity.client_id),confirmed=matches[0]?.profile;
+  if(v.state!=='ready'||(enabled?matches.length!==1||confirmed.target_id!==meshView.devices?.[0]?.id||confirmed.purpose!==req.purpose||confirmed.band_policy!==req.band_policy||confirmed.ap_policy!==req.ap_policy||(confirmed.preferred_ap||'')!==req.preferred_ap||JSON.stringify((confirmed.bands||[]).slice().sort())!==JSON.stringify(req.bands.slice().sort()):matches.length!==0))throw Error('Speicherbestätigung fehlt');
   resetWatchDraft();renderWatch(v);$('watch-feedback').textContent=enabled?'Überwachungsprofil gespeichert.':'Überwachung deaktiviert.';$('watch-selection-feedback').textContent=$('watch-feedback').textContent;$('watch-dashboard-feedback').textContent=$('watch-feedback').textContent;
   if(watchDialogMode){watchPending=false;closeWatchEditor()}
   return true;
