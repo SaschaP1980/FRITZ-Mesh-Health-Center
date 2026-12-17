@@ -132,3 +132,14 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 button.watch-remove-danger{background:var(--error);border-color:var(--error);color:#fff}
 button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:#942424}
 @media(max-width:400px){.watch-remove-head,.watch-remove-body,.watch-remove-modal .mesh2-reconnect-footer{padding:14px}.watch-remove-head h3{font-size:16px}.watch-remove-icon{flex-basis:36px;height:36px}.watch-remove-modal .mesh2-reconnect-footer button{flex:1}}
+
+/* FMHC-42: orthogonal map; connector geometry is neutral, statuses are per metric. */
+.mesh2-svg[data-layout=horizontal] .mesh2-edge-line,.mesh2-svg[data-layout=horizontal] .mesh2-client-edge{stroke:#94a3b8;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.5;stroke-dasharray:none}
+.mesh2-svg[data-layout=horizontal] [data-medium=WLAN] .mesh2-edge-line,.mesh2-svg[data-layout=horizontal] [data-medium=WLAN] .mesh2-client-edge{stroke-dasharray:7 4}
+.mesh2-svg[data-layout=horizontal] .mesh2-edge-label,.mesh2-svg[data-layout=horizontal] .mesh2-client-label{stroke:#c3cfdb;fill:#fff}
+.mesh2-svg[data-layout=horizontal] .mesh2-pair:focus-visible .mesh2-edge-label,.mesh2-svg[data-layout=horizontal] .mesh2-pair[aria-pressed=true] .mesh2-edge-label{stroke:#245b91;stroke-width:2.5}
+.mesh2-svg[data-layout=horizontal] .mesh2-pair:hover .mesh2-edge-label{stroke:#245b91}
+.mesh2-svg[data-layout=horizontal] .mesh2-pair[data-hierarchy=unbound] .mesh2-edge-label{stroke-dasharray:4 3}
+.mesh2-svg[data-layout=horizontal] .mesh2-metric{fill:var(--mesh-color);font-size:12px;font-weight:650}
+.mesh2-svg[data-layout=horizontal] .mesh2-link-heading{fill:var(--text);font-size:12px;font-weight:750}
+.mesh2-map-legend-note{fill:var(--muted);font-size:11px}
