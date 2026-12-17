@@ -313,9 +313,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientSnapshot===cp53Snapshot&&clientSelected()===cp53Snapshot.rows[1]&&ad01Result===retainedResult,'HOTFIX: stopping monitor retains snapshot without scan');
   const cp7Previous={running,busy,startPending,monitorPending,clientPending,watchPending,token};
   running=busy=startPending=monitorPending=clientPending=watchPending=false;token='fixture';
-  cp53Snapshot.rows[1].watch_eligible=true;cp53Snapshot.watch_aps={[cp53Master]:'Fixture master model',[cp53AP]:'Fixture AP model'};
+  cp53Snapshot.acquired_at=new Date().toISOString();cp53Snapshot.rows[1].watch_eligible=true;cp53Snapshot.watch_aps={[cp53Master]:'Fixture master model',[cp53AP]:'Fixture AP model'};
   renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
-  check(!$('watch-save').disabled&&$('watch-rows').children.length===0,'CP7 default OFF, explicit qualified selection');
+  check(!$('watch-save').disabled&&$('watch-rows').children.length===0,'CP7 default OFF, explicit qualified selection '+JSON.stringify({locked:watchLocked(),conflict:watchDraftConflict,rev:clientRevision,safe:meshViewSafeRevision(),selected:clientSelected()?.id,profile:meshView.revision,ready:managedActive(),stopped,unavailable:credentialUnavailable(),save:$('watch-save').disabled}));
   $('watch-purpose').value='gaming';
   renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
   check($('watch-purpose').value==='gaming','CP7 polling must preserve unsaved profile draft');
@@ -334,6 +334,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   monitorState={active:true,phase:'waiting'};
   renderWatch({state:'ready',revision:'watch-saved',active:true,rows:[wRow]});
   check(!$('watch-save').disabled,'Q24 existing explicit profile editor available during waiting');
+  $('watch-purpose').value='gaming';$('watch-purpose').onchange();
+  monitorState={active:true,phase:'collecting'};watchToggle();check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 draft retained while collecting');
+  monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
+  check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 stale revision never silently retargets draft');resetWatchDraft();watchToggle();
   check($('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 active removal remains locked');
   monitorState={active:false,phase:'stopped'};
   renderWatch(null);
