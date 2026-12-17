@@ -167,12 +167,15 @@ func manualMatches(p dashboardView, aliases aliasView, t manualTarget) bool {
 		return false
 	}
 	qualified := map[string]int{}
+	seen := map[string]int{}
 	for _, r := range aliases.Rows {
+		seen[r.ID]++
 		if r.Qualified && r.Present && r.CanEdit {
 			qualified[r.ID]++
 		}
 	}
-	if qualified[t.MasterID] != 1 || qualified[t.Peers[0]] != 1 || qualified[t.Peers[1]] != 1 {
+	if seen[t.MasterID] != 1 || seen[t.Peers[0]] != 1 || seen[t.Peers[1]] != 1 ||
+		qualified[t.MasterID] != 1 || qualified[t.Peers[0]] != 1 || qualified[t.Peers[1]] != 1 {
 		return false
 	}
 	count := 0
@@ -246,11 +249,20 @@ func (s *Server) manualRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "manual_scope_or_revision_changed", 409)
 		return
 	}
+	found := false
 	for _, old := range s.manualBook.Entries {
-		if manualKey(old) == manualKey(req.Target) && equalManualValue(old.MinRate, req.Target.MinRate) && equalManualValue(old.Width, req.Target.Width) {
+		if manualKey(old) != manualKey(req.Target) {
+			continue
+		}
+		found = true
+		if equalManualValue(old.MinRate, req.Target.MinRate) && equalManualValue(old.Width, req.Target.Width) {
 			writeJSON(w, s.manualViewLocked())
 			return
 		}
+	}
+	if !found && req.Target.MinRate == nil && req.Target.Width == nil {
+		writeJSON(w, s.manualViewLocked())
+		return
 	}
 	if req.Target.MinRate != nil || req.Target.Width != nil {
 		at := time.Now().UTC()

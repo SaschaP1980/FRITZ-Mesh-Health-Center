@@ -87,3 +87,7 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 .mesh2-reconnect-history-body>.mesh2-reconnect-result{margin:10px 0 0;padding:10px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
 .mesh2-reconnect-history-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .mesh2-reconnect-history-actions [data-reconnect-dismiss=true]{padding:4px 10px;font-size:20px;line-height:1.2}
+
+/* FMHC-24: shared scoped editors, no duplicated form controls. */
+#watch-add-dialog,#watch-rule-dialog,#manual-rule-dialog{padding:20px;box-sizing:border-box}
+#manual-rule-dialog{width:min(850px,calc(100vw - 32px))}

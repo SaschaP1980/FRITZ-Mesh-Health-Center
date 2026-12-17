@@ -23,7 +23,7 @@ func (s *Server) liveWatchScopeLocked(p managedProfile, id discovery.WatchIdenti
 	m := s.monitor.status
 	return len(p.Devices) > 0 && p.Revision == m.ProfileRevision && s.watchLatest != nil &&
 		s.watchLatest.MasterID == id.MasterID && s.watchTargetID == p.Devices[0].ID &&
-		s.watchLatestRunID == m.LastRunID && recentRuleEvidence(s.watchLatest.AcquiredAt, time.Duration(m.IntervalSeconds+75)*time.Second)
+		managedIDValid(m.LastRunID) && s.watchLatestRunID == m.LastRunID && recentRuleEvidence(s.watchLatest.AcquiredAt, time.Duration(m.IntervalSeconds+75)*time.Second)
 }
 
 // Unlike alias editing, this read-only qualification does not unlock the
@@ -31,7 +31,7 @@ func (s *Server) liveWatchScopeLocked(p managedProfile, id discovery.WatchIdenti
 func (s *Server) liveRuleAliasesLocked(revision, master string) (aliasView, bool) {
 	v := s.aliasViewLocked()
 	m, d, o := s.monitor.status, s.dashboard, s.aliasObservation
-	if !m.Active || !s.ruleEditBoundaryLocked() || revision != m.ProfileRevision || v.State != "ready" ||
+	if !m.Active || !managedIDValid(m.LastRunID) || !s.ruleEditBoundaryLocked() || revision != m.ProfileRevision || v.State != "ready" ||
 		d.State != "ready" || d.MasterID != master || d.RunID != d.SnapshotRunID || d.SnapshotRunID != m.LastRunID ||
 		d.AcquiredAt == nil || !recentRuleEvidence(*d.AcquiredAt, time.Duration(m.IntervalSeconds+75)*time.Second) ||
 		o.MasterID != master || o.RunID != d.SnapshotRunID || o.ProfileRevision != revision || v.ProfileRevision != revision {
@@ -41,9 +41,13 @@ func (s *Server) liveRuleAliasesLocked(revision, master string) (aliasView, bool
 	if err != nil || len(p.Devices) == 0 || p.Revision != revision {
 		return v, false
 	}
+	counts := map[string]int{}
+	for _, row := range v.Rows {
+		counts[row.ID]++
+	}
 	for i := range v.Rows {
 		row := &v.Rows[i]
-		row.CanEdit = row.Qualified && row.Present && row.Evidence == "reported_mac" && o.Devices[row.ID].ID == row.ID
+		row.CanEdit = counts[row.ID] == 1 && row.Qualified && row.Present && row.Evidence == "reported_mac" && o.Devices[row.ID].ID == row.ID
 	}
 	return v, true
 }

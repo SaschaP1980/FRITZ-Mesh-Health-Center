@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-24 – Dashboard-Geräteverwaltung (Entwicklung)
+
+- Direkte Aufnahme und Entfernung expliziter Endgeräte-Opt-ins im Dashboard; vorhandene geschützte Profilverwaltung bleibt gemeinsam. Aufnahme/Entfernung nur bei gestopptem Monitoring. Sollregeln vorhandener Profile und exakter WLAN-Linkinstanzen an der sicheren Wartegrenze ohne Stop/Restart speichern. Unveränderte Regelrevisionen und Abweichungsperioden bleiben erhalten, geänderte Regeln benötigen neue qualifizierte Evidenz. Kein Reconnect, keine Geräteänderung und keine neue Quellenfreigabe. Native Abnahme offen.
+
 ## FMHC-29 – DATA-07 MLD-Uplinks (Entwicklung)
 
 - Q7-only MLD-Forschungsblock: per-Link-Snapshot-Multiplizität, Affiliation/Link-ID-Form, pseudonymisierte Schnittstellen, Rollen, Stations-Link-ID-Gleichheitsbeobachtung, getrennte lokale und reziproke Kanalbreiten mit Zeitgrenzen. Keine Ableitung gemeinsamer Breite, keine zusätzliche IO, keine Quellenpromotion, keine Änderung der vier Sollkriterien oder PHY-Richtungen. Native Gegenprobe offen.

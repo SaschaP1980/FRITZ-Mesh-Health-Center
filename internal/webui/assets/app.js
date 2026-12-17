@@ -462,6 +462,7 @@ const dashboard2=createDashboard2({
  dismissReconnect:async q=>{const v=await(await request('/api/clients/reconnect/dismiss','POST',q)).json();if(v.dismissed!==true||v.operation_id!==q.operation_id)throw Error('Ausblendung nicht bestätigt');return v},
  expertRange:()=>history2Result,
  canEditManual:()=>!ruleUILocked()&&!manualPending,
+ manualSaving:()=>manualPending,
  canEditWatch:p=>canEditWatchProfile(p),
  canRemoveWatch:p=>canRemoveWatchProfile(p),
  editWatch:p=>openWatchEditor(p,true),

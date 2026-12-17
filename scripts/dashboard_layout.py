@@ -19,7 +19,7 @@ class DashboardLayout(unittest.TestCase):
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-let dismissCount=0,allowDismiss=false,dismissRequest=null;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
+let dismissCount=0,allowDismiss=false,dismissRequest=null;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>true});
 const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -31,6 +31,21 @@ const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new 
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
 const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const basePass=pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const q24Identity=run=>({master_id:'a',snapshot_run_id:run,rows:['a','b'].map(id=>({id,qualified:true,present:true,can_edit:true,evidence:'reported_mac'}))});
+const q24Book={state:'ready',revision:'q24-old',entries:[],can_edit:true};
+ui.setTargets(q24Book,q24Identity('r'));
+const q24Edit=document.querySelector('[data-mesh-focus="manual-edit-pair"]');q24Edit?.click();
+const q24Open=get('manual-rule-dialog').open&&get('manual-rule-host').querySelectorAll('.mesh2-target').length===2;
+const q24Input=get('manual-target-rows').querySelector('input');if(q24Input){q24Input.value='321';q24Input.dispatchEvent(new Event('input'))}
+ui.render({...p,run_id:'r2',snapshot_run_id:'r2'},{run_id:'r2',mode:'active_session',freshness:'recent_acquisition'});ui.setTargets(q24Book,q24Identity('r2'));
+const q24Draft=get('manual-target-rows').querySelector('input')?.value==='321';
+ui.setTargets({...q24Book,revision:'q24-other'},q24Identity('r2'));
+const q24Stale=get('manual-target-rows').querySelector('input')?.value==='321'&&get('manual-target-rows').querySelector('[data-mesh-focus="save|l0"]')?.disabled;
+get('manual-rule-close').click();
+const q24Close=!get('manual-rule-dialog').open&&get('manual-targets').contains(get('manual-target-rows'))&&get('manual-target-rows').querySelector('input')?.value==='';
+const q24Pass=q24Open&&q24Draft&&q24Stale&&q24Close;
+document.body.setAttribute('data-q24',[q24Open,q24Draft,q24Stale,q24Close].join(','));
+ui.setTargets(null,null);
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
 ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -70,7 +85,7 @@ async function checkCP11(){
  ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
  const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
- const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+ const pass=q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
  document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
  document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
@@ -84,7 +99,7 @@ checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
             markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)
             markup += "".join('<button id="' + x + '"></button>' for x in buttons)
-            markup += '<input type="checkbox" id="mesh2-show-clients" checked>'
+            markup += '<input type="checkbox" id="mesh2-show-clients" checked><div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><button id="manual-rule-close">Close</button></dialog>'
             html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",

@@ -1053,7 +1053,7 @@ function createDashboard2(ui){
   renderEditor(true);get('manual-rule-dialog').showModal();
  }
  function closeManualEditor(){
-  if(!manualScope)return;
+  if(!manualScope||ui.manualSaving?.())return;
   for(const k of manualScope)manualDrafts.delete(k);
   manualScope=null;get('manual-targets').append(get('manual-target-rows'),get('manual-feedback'));
   if(get('manual-rule-dialog').open)get('manual-rule-dialog').close();
@@ -1065,6 +1065,7 @@ function createDashboard2(ui){
   if(batchDepth){drawPending=true;return}
   const root=get('manual-target-rows'),key=JSON.stringify([p?.snapshot_run_id,p?.master_id,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.can_edit,r.evidence]),aliasKey,manual?.can_edit,context?.monitor?.active,manualScope?[...manualScope]:null]);
   const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true);
+  get('manual-rule-close').disabled=!!ui.manualSaving?.();
   if(!force&&key===editorKey){for(const x of root.querySelectorAll('input,button,select'))x.disabled=locked||x.getAttribute?.('data-fixed-disabled')==='true';return}
   editorKey=key;root.replaceChildren();
   if(!p||p.state!=='ready'||manual?.state!=='ready'){root.append(element('p','Sollwertspeicher oder eindeutige Mesh-Topologie nicht verfügbar.','mesh2-note'));return}
@@ -1092,7 +1093,7 @@ function createDashboard2(ui){
     const min=String(rate.value).trim()===''?null:Number(rate.value),mhz=width.value===''?null:Number(width.value);
     if(min!=null&&(!finite(min)||min<=0||min>1000000)||mhz!=null&&!options.includes(mhz)){feedback.textContent='Ungültige Sollwerte.';return}
     try{await ui.saveManual({confirmed:true,revision:manual.revision,snapshot_run_id:p.snapshot_run_id,target:{...t,min_rate_mbps:min,peer_width_mhz:mhz}});manualDrafts.delete(draftKey);renderEditor(true);get('manual-feedback').textContent='Sollwerte lokal gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.'}
-    catch(e){feedback.textContent='Nicht gespeichert: '+e.message}
+    catch(e){feedback.textContent='Nicht gespeichert: '+e.message;get('manual-feedback').textContent=feedback.textContent}
    },'save|'+l.id);
    for(const x of [rate,width,save]){x.setAttribute('data-fixed-disabled',String(!qualified(l,true)||stale));x.disabled=locked||!qualified(l,true)||stale}
    const discard=button('Entwurf verwerfen',()=>{manualDrafts.delete(draftKey);renderEditor(true)},'discard|'+l.id);discard.setAttribute('data-fixed-disabled','false');
