@@ -204,9 +204,33 @@ async function checkCP11(){
  const sumExpanded=metricStates(sumPair(),'rate-forward');
  const q42SumExpanded=sumExpanded.length===2&&sumExpanded[0][0].includes('172 Mbit/s')&&sumExpanded[1][0].includes('576 Mbit/s')&&metricStates(sumPair(),'rate-reverse').length===0;
  sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
- ui.render({...p4,truncated:true},h3,'truncated');
- const q42NoFalseSum=sumText().includes('—')&&!sumText().includes('748');
- const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ // CP10: history-window truncation is not missing snapshot evidence.
+ const latest={...p4.frames[0],values:{...p4.frames[0].values,'dual2-rate0':309700,'dual5-rate0':288200}};
+ const old={...latest,run_id:'r2',at:'2026-12-17T11:00:00Z',values:{...latest.values,'dual2-rate0':999000,'dual5-rate0':888000}};
+ const native={...p4,truncated:true,series_limited:false,frames:[old,latest]};
+ const sumRule={state:'ready',revision:'native-sum',entries:[dual,target].map(l=>({master_id:master,link_id:l.id,band:l.id===dual.id?'2.4 GHz':'5 GHz',peers:[master,ap].sort(),min_rate_mbps:l.id===dual.id?1:270}))};
+ ui.render(native,h3,'native-history-window');ui.setTargets(sumRule,ident);
+ const exactSum=()=>ui.evidence().logical_pairs[0].rates[0].sum_mbps;
+ const q42NativeSum=sumText().includes('598 Mbit/s')&&metricStates(sumPair(),'rate-forward')[0][1]==='ok'&&exactSum()===597.9;
+ ui.render({...native,truncated:false},h3,'same-frame-unlimited');
+ const q42WindowInvariant=sumText().includes('598 Mbit/s')&&exactSum()===597.9;
+ sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const nativeExpanded=metricStates(sumPair(),'rate-forward');
+ const q42NativeExpanded=nativeExpanded.length===2&&nativeExpanded[0][0].includes('309,7 Mbit/s')&&nativeExpanded[1][0].includes('288,2 Mbit/s');
+ sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const roundFrame={...latest,values:{...latest.values,'dual2-rate0':309400,'dual5-rate0':288400}};
+ ui.render({...native,frames:[old,roundFrame]},h3,'round-after-addition');
+ const q42RoundAfterSum=sumText().includes('598 Mbit/s')&&exactSum()===597.8;
+ const missing={...latest,values:{...latest.values}};delete missing.values['dual5-rate0'];
+ ui.render({...native,frames:[old,missing]},h3,'missing-latest');
+ const q42NoBackfill=sumText().includes('—')&&exactSum()===null;
+ ui.render({...native,frames:[old,latest,latest]},h3,'duplicate-frame');
+ const q42DuplicateFrame=sumText().includes('—')&&exactSum()===null;
+ ui.render({...native,series_limited:true},h3,'series-limited');
+ const q42NoFalseSum=sumText().includes('—')&&exactSum()===null;
+ ui.render(native,{...h3,mode:'historical',freshness:'stale'},'historical-snapshot');
+ const q42HistoricalSum=sumText().includes('598 Mbit/s')&&metricStates(sumPair(),'rate-forward')[0][1]==='unknown'&&sumText().endsWith('H');
+ const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));

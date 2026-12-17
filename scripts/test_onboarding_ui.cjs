@@ -678,6 +678,17 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(pairEvidence[0].endpoints[1]===z&&pairEvidence[1].endpoints[0]===a&&pairEvidence[1].endpoints[1]===b&&pairEvidence[2].endpoints[0]===b,'same-level alphabetic and master-nearest first');
   check(pairEvidence[1].links.length===2&&pairEvidence[1].bands.join(',')==='2.4 GHz,5 GHz','ascending bands and exact members');
   check(pairEvidence[1].rates[0].sum_mbps===604.5&&pairEvidence[1].rates[1].sum_mbps===577,'same-direction sum only');
+  const latest42={...pf.frames[0],values:{...pv,z2f:309700,z5f:288200}};
+  const old42={...latest42,run_id:'old',values:{...latest42.values,z2f:999000,z5f:888000}};
+  const native42={...pf,truncated:true,series_limited:false,frames:[old42,latest42]};
+  const rate42=()=>dashboard2.evidence().logical_pairs[1].rates[0];
+  renderDashboardTopology(native42,{...activeHealth,reason:'q42-truncated'});
+  check(rate42().sum_mbps===597.9,'FMHC-42 CP10 history-window truncation must not suppress the complete latest-frame sum');
+  const incomplete42={...latest42,values:{...latest42.values}};delete incomplete42.values.z5f;
+  for(const [fixture,reason] of [[{...native42,frames:[old42,incomplete42]},'missing latest'],[{...native42,frames:[old42,latest42,latest42]},'duplicate latest frame'],[{...native42,series_limited:true},'series limited']]){
+   renderDashboardTopology(fixture,{...activeHealth,reason});check(rate42().sum_mbps===null,'FMHC-42 CP10 no false sum: '+reason);
+  }
+  renderDashboardTopology(pf,activeHealth);
   check(pairEvidence[0].rates[1].sum_mbps===null&&pairEvidence[3].rates.length===0,'missing direction or unknown orientation never invents sum');
   const targetGroups=$('manual-target-rows').querySelectorAll('section');
   check(targetGroups.length===4&&targetGroups[1].querySelectorAll('input').length===2,'one editor group per device pair with two actual bands');
