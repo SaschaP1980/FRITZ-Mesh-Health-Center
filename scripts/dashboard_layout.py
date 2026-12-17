@@ -150,6 +150,14 @@ async function checkCP11(){
  const criteria=forward.length===4&&reverse.length===4&&forward[0][0].includes('0 Mbit/s')&&forward[0][1]==='unknown'&&forward[1][0].includes('500 Mbit/s')&&forward[1][1]==='ok'&&reverse[1][0].includes('100 Mbit/s')&&reverse[1][1]==='watch'&&reverse[0][0].includes('—')&&leftWidth[1][1]==='ok'&&rightWidth[1][1]==='unknown'&&primaryPair.textContent.includes('6 GHz')&&!primaryPair.textContent.includes('Σ');
  primary().dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const q42Collapse=primary().getAttribute('aria-expanded')==='false'&&metricStates(primary(),'width-left').length===0&&Number(primary().querySelector('.mesh2-edge-label').getAttribute('height'))===compactHeight;
+ ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[{...widthLeft,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
+ const warning=primary().querySelector('.mesh2-hidden-detail-warning'),heading=warning?.previousElementSibling?.previousElementSibling?.previousElementSibling;
+ const q42HiddenWarning=warning?.getAttribute('data-state')==='watch'&&heading?.classList.contains('mesh2-link-heading')&&heading.getBoundingClientRect().right<=warning.getBoundingClientRect().left+.1&&metricStates(primary(),'width-left').length===0;
+ primary().focus();primary().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+ const q42Keyboard=primary().getAttribute('aria-expanded')==='true'&&metricStates(primary(),'width-left')[1][1]==='watch'&&document.activeElement===primary();
+ primary().dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));
+ const q42KeyboardCollapse=primary().getAttribute('aria-expanded')==='false'&&document.activeElement===primary();
+ ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[widthLeft]},{run_kind:'mesh_telemetry',run_id:'r3'});
  const nonparent=[...g().querySelectorAll('.mesh2-pair[data-hierarchy=unbound]')],rooted=[...g().querySelectorAll('.mesh2-pair[data-hierarchy=rooted]')];
  const hierarchy=nonparent.length===2&&nonparent.every(e=>!e.querySelector('.mesh2-edge-line'))&&rooted.length===4&&g().querySelectorAll('.mesh2-client').length===25&&g().querySelectorAll('.mesh2-client-connection').length===22;
  const orthogonal=[...g().querySelectorAll('.mesh2-edge-line,.mesh2-client-edge')].every(e=>/^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/.test(e.getAttribute('d')));
@@ -181,7 +189,7 @@ async function checkCP11(){
  const narrow=map.scrollWidth>map.clientWidth&&size()/Number(g().getAttribute('viewBox').split(' ')[2])>=.649;
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
  const hidden=g().querySelectorAll('.mesh2-client').length===0&&g().querySelectorAll('.mesh2-device').length===devs.length;
- const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,!g().querySelector('.mesh2-unbound-column')];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column')];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));

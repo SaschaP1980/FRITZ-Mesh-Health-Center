@@ -435,13 +435,14 @@ function createDashboard2(ui){
      descriptions.push(mapMetric(g,right,yy+32,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3]),'mesh2-edge-text',138));
     }
    }else{
-    g.append(svgText(left,yy,compactBand(q,l),'mesh2-edge-text mesh2-link-heading',{'data-max-width':84}));
+    const hiddenWidthDeviation=l.medium==='WLAN'&&checks.slice(2).some(c=>mapCheck(ev,c).state==='watch');
+    g.append(svgText(left,yy,compactBand(q,l),'mesh2-edge-text mesh2-link-heading',{'data-max-width':hiddenWidthDeviation?68:84}));
     descriptions.push(mapMetric(g,left+88,yy,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0]),'mesh2-edge-text',100));
     descriptions.push(mapMetric(g,left+192,yy,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1]),'mesh2-edge-text',100));
     // Hidden width deviations remain discoverable without merging status of
     // either PHY direction or claiming that the link is healthy.
-    if(l.medium==='WLAN'&&checks.slice(2).some(c=>mapCheck(ev,c).state==='watch')){
-     g.append(svgText(left+80,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Peer-Kanalbreite: Sollabweichung in Details'}));
+    if(hiddenWidthDeviation){
+     g.append(svgText(left+83,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Peer-Kanalbreite: Sollabweichung in Details'}));
      descriptions.push('Peer-Kanalbreite: Sollabweichung in Details');
     }
    }
