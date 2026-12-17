@@ -373,7 +373,9 @@ function createDashboard2(ui){
  const mapNeutral=(reason,symbol='?')=>({state:'unknown',reason,symbol});
  const mapStatus=(state,reason)=>({state,reason,symbol:{ok:'✓',watch:'!',alert:'×'}[state]||'?'});
  function mapIsCurrent(){return isCurrent()&&!reconnectPaused()}
- function mapDisplayTag(tag){return !mapIsCurrent()&&tag[0]!=='unknown'?['unknown','Letzter Abruf · kein Live-Status']:tag}
+ // Preserve CP3's last-completed aggregate status during a reconnect.
+ // Per-metric presentation independently labels retained values historical.
+ function mapDisplayTag(tag){return !hasSollSnapshot()&&tag[0]!=='unknown'?['unknown','Letzter Abruf · kein Live-Status']:tag}
  function mapCheck(ev,x){
   if(!mapIsCurrent())return mapNeutral('Historischer oder pausierter Abruf','H');
   if(x.conflict)return mapNeutral('Widersprüchliche Peer-Kanalbreiten');
@@ -851,7 +853,7 @@ function createDashboard2(ui){
  function issueList(ls){
   const root=get('mesh2-issues'),items=logicalPairs(ls).flatMap(q=>q.links.filter(l=>assess(l).observation[0]==='watch'));
   root.replaceChildren(element('h3','Soll/Ist – aktuelle Beobachtungen (kein Healthalarm)'));
-  if(reconnectPaused())root.append(element('p','Reconnect läuft – die Detailbefunde beziehen sich auf den letzten abgeschlossenen Abruf; Kennzahlen der Netzkarte sind historisch gekennzeichnet.','mesh2-note'));
+  if(reconnectPaused())root.append(element('p','Reconnect läuft – Geräte-Sollfarben und Detailbefunde entsprechen dem letzten abgeschlossenen Abruf; einzelne Kennzahlen der Netzkarte sind historisch gekennzeichnet.','mesh2-note'));
   else if(!isCurrent())root.append(element('p','Keine aktuelle Bewertung. Die Karte zeigt den letzten gespeicherten Abruf.','mesh2-note'));
   if(!items.length)root.append(element('p',hasSollSnapshot()?'Keine belegte Sollwertabweichung. Unbekannte Links sind keine Entwarnung.':'Keine aktuelle Sollwertbewertung.','mesh2-note'));
   for(const l of items){
