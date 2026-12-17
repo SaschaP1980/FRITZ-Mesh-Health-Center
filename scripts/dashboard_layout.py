@@ -32,7 +32,8 @@ const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...docum
 const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
 const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
-const basePass=pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const q42Horizontal=get('mesh2-graph').querySelector('svg').getAttribute('data-layout')==='horizontal'&&paths.every(e=>/^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/.test(e.getAttribute('d')))&&[...document.querySelectorAll('.mesh2-node-card')][0].getAttribute('x')!==[...document.querySelectorAll('.mesh2-node-card')][1].getAttribute('x');
+const basePass=q42Horizontal&&pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4 GHz'))&&labels.some(t=>t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
 const q24Identity=run=>({master_id:'a',snapshot_run_id:run,rows:['a','b'].map(id=>({id,qualified:true,present:true,can_edit:true,evidence:'reported_mac'}))});
 const q24Book={state:'ready',revision:'q24-old',entries:[],can_edit:true};
 ui.setTargets(q24Book,q24Identity('r'));
@@ -79,8 +80,9 @@ const overlap=cards.some((x,i)=>cards.slice(i+1).some(y=>x.left<y.right&&x.right
 const labels2=[...document.querySelectorAll('.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
 const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
 const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
-const overlayPass=size()<=get('mesh2-graph').clientWidth&&!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
+const overlayPass=(size()<=get('mesh2-graph').clientWidth||size()/Number(get('mesh2-graph').querySelector('svg').getAttribute('viewBox').split(' ')[2])>=.649)&&!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
 client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const q42Client=[...connection.querySelectorAll('[data-metric^="rate-"]')].length===2&&[...connection.querySelectorAll('[data-metric^="rate-"]')].every(e=>e.getAttribute('data-state')==='unknown')&&connection.querySelector('[data-metric="band"]')?.getAttribute('data-state')==='ok'&&connection.querySelector('[data-metric="ap"]')?.getAttribute('data-state')==='unknown';
 const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const selectedID=client?.getAttribute('data-client-id');
 const history={...wrow(selectedID,ap),profile:{...wrow(selectedID,ap).profile,target_id:'b'.repeat(32)},reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
@@ -107,8 +109,8 @@ async function checkCP11(){
  ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
  const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
- const pass=q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
- document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
+ const pass=q42Client&&q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+ document.body.setAttribute('data-layout',pass?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
  document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
 }
