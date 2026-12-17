@@ -33,7 +33,7 @@ const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new 
 const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
 const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const q42Horizontal=get('mesh2-graph').querySelector('svg').getAttribute('data-layout')==='horizontal'&&paths.every(e=>/^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/.test(e.getAttribute('d')))&&[...document.querySelectorAll('.mesh2-node-card')][0].getAttribute('x')!==[...document.querySelectorAll('.mesh2-node-card')][1].getAttribute('x');
-const basePass=q42Horizontal&&pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4 GHz'))&&labels.some(t=>t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const basePass=q42Horizontal&&pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4 / 5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
 const q24Identity=run=>({master_id:'a',snapshot_run_id:run,rows:['a','b'].map(id=>({id,qualified:true,present:true,can_edit:true,evidence:'reported_mac'}))});
 const q24Book={state:'ready',revision:'q24-old',entries:[],can_edit:true};
 ui.setTargets(q24Book,q24Identity('r'));
@@ -82,7 +82,7 @@ const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right
 const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
 const overlayPass=(size()<=get('mesh2-graph').clientWidth||size()/Number(get('mesh2-graph').querySelector('svg').getAttribute('viewBox').split(' ')[2])>=.649)&&!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
 client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
-const q42Client=[...connection.querySelectorAll('[data-metric^="rate-"]')].length===2&&[...connection.querySelectorAll('[data-metric^="rate-"]')].every(e=>e.getAttribute('data-state')==='unknown')&&connection.querySelector('[data-metric="band"]')?.getAttribute('data-state')==='ok'&&connection.querySelector('[data-metric="ap"]')?.getAttribute('data-state')==='unknown';
+const q42Client=[...connection.querySelectorAll('[data-metric^="rate-"]')].length===1&&[...connection.querySelectorAll('[data-metric^="rate-"]')].every(e=>e.getAttribute('data-state')==='unknown')&&connection.querySelector('[data-metric="band"]')?.getAttribute('data-state')==='ok'&&connection.querySelector('[data-metric="ap"]')?.getAttribute('data-state')==='unknown';
 const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
 const selectedID=client?.getAttribute('data-client-id');
 const history={...wrow(selectedID,ap),profile:{...wrow(selectedID,ap).profile,target_id:'b'.repeat(32)},reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
@@ -141,17 +141,17 @@ async function checkCP11(){
  const primary=()=>[...g().querySelectorAll('.mesh2-pair')].find(e=>e.getAttribute('aria-label').includes('Instanz 2'));
  const metricStates=(pair,key)=>[...pair.querySelectorAll('[data-metric="'+key+'"]')].map(e=>[e.textContent,e.getAttribute('data-state')]);
  const compactPair=primary(),compactHeight=Number(compactPair.querySelector('.mesh2-edge-label').getAttribute('height'));
- const q42Compact=compactPair.getAttribute('aria-expanded')==='false'&&metricStates(compactPair,'width-left').length===0&&metricStates(compactPair,'rate-forward').length===4&&compactHeight<=100;
+ const q42Compact=compactPair.getAttribute('aria-expanded')==='false'&&metricStates(compactPair,'width-left').length===0&&metricStates(compactPair,'rate-forward').length===1&&metricStates(compactPair,'rate-forward')[0][0].includes('—')&&metricStates(compactPair,'rate-reverse').length===0&&compactHeight<=34;
  compactPair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const primaryPair=primary(),forward=metricStates(primaryPair,'rate-forward'),reverse=metricStates(primaryPair,'rate-reverse'),leftWidth=metricStates(primaryPair,'width-left'),rightWidth=metricStates(primaryPair,'width-right');
  const q42Expanded=primaryPair.getAttribute('aria-expanded')==='true'&&Number(primaryPair.querySelector('.mesh2-edge-label').getAttribute('height'))>compactHeight&&document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1;
  ui.setTargets({...rule,revision:'q42-poll'},ident);
  const q42Persist=primary().getAttribute('aria-expanded')==='true'&&metricStates(primary(),'width-left').length===4;
- const criteria=forward.length===4&&reverse.length===4&&forward[0][0].includes('0 Mbit/s')&&forward[0][1]==='unknown'&&forward[1][0].includes('500 Mbit/s')&&forward[1][1]==='ok'&&reverse[1][0].includes('100 Mbit/s')&&reverse[1][1]==='watch'&&reverse[0][0].includes('—')&&leftWidth[1][1]==='ok'&&rightWidth[1][1]==='unknown'&&primaryPair.textContent.includes('6 GHz')&&!primaryPair.textContent.includes('Σ');
+ const criteria=forward.length===4&&reverse.length===0&&forward[0][0].includes('0 Mbit/s')&&forward[0][1]==='unknown'&&forward[1][0].includes('500 Mbit/s')&&forward[1][1]==='ok'&&leftWidth[1][1]==='ok'&&rightWidth[1][1]==='unknown'&&primaryPair.textContent.includes('6 GHz')&&!primaryPair.textContent.includes('Σ');
  primary().dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const q42Collapse=primary().getAttribute('aria-expanded')==='false'&&metricStates(primary(),'width-left').length===0&&Number(primary().querySelector('.mesh2-edge-label').getAttribute('height'))===compactHeight;
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[{...widthLeft,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
- const warning=primary().querySelector('.mesh2-hidden-detail-warning'),heading=warning?.previousElementSibling?.previousElementSibling?.previousElementSibling;
+ const warning=primary().querySelector('.mesh2-hidden-detail-warning'),heading=primary().querySelector('.mesh2-link-heading');
  const q42HiddenWarning=warning?.getAttribute('data-state')==='watch'&&heading?.classList.contains('mesh2-link-heading')&&heading.getBoundingClientRect().right<=warning.getBoundingClientRect().left+.1&&metricStates(primary(),'width-left').length===0;
  primary().focus();primary().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  const q42Keyboard=primary().getAttribute('aria-expanded')==='true'&&metricStates(primary(),'width-left')[1][1]==='watch'&&document.activeElement===primary();
@@ -189,7 +189,20 @@ async function checkCP11(){
  const narrow=map.scrollWidth>map.clientWidth&&size()/Number(g().getAttribute('viewBox').split(' ')[2])>=.649;
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
  const hidden=g().querySelectorAll('.mesh2-client').length===0&&g().querySelectorAll('.mesh2-device').length===devs.length;
- const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column')];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ // Qualified two-band sum only; reverse is deliberately different.
+ const p4={...p3,links:[dual,target],series:[...series,{id:'dual2-rate1',scope:'directed_link',scope_id:dual.id,metric:'link_rate',unit:'kbit/s',from_device_id:ap,to_device_id:master,master_id:master}],frames:[{run_id:'r3',available:true,master_id:master,values:{...values,'dual2-rate0':172000,'dual2-rate1':999000,'dual5-rate0':576000},at:now}]};
+ ui.render(p4,h3);ui.setTargets({state:'ready',revision:'sum',entries:[],can_edit:true},ident);
+ const sumPair=()=>g().querySelector('.mesh2-pair');
+ const sumText=()=>metricStates(sumPair(),'rate-forward')[0]?.[0]||'';
+ const q42Sum=sumText().includes('748 Mbit/s')&&!sumText().includes('1.099')&&metricStates(sumPair(),'rate-reverse').length===0&&sumPair().textContent.includes('2,4 / 5 GHz');
+ const q42NoSummary=get('mesh2-summary').children.length===0;
+ sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const sumExpanded=metricStates(sumPair(),'rate-forward');
+ const q42SumExpanded=sumExpanded.length===2&&sumExpanded[0][0].includes('172 Mbit/s')&&sumExpanded[1][0].includes('576 Mbit/s')&&metricStates(sumPair(),'rate-reverse').length===0;
+ sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ ui.render({...p4,truncated:true},h3,'truncated');
+ const q42NoFalseSum=sumText().includes('—')&&!sumText().includes('748');
+ const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
