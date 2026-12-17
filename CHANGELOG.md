@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-28 – DATA-07 reguläre Uplinks (Entwicklung)
+
+- Separater Q7-Forschungsblock für reguläre Uplink-Seiten: exakte pseudonymisierte lokale und Peer-Schnittstelle aus dem Mesh-Snapshot, gemeldete Rolle/is_upstream, abgeleitete Parent-Zuordnung, Kanal und Radio-Kontext getrennt von Stations- und reziproker Referenzbreite. Lokale Abrufreihenfolge und Zeitdifferenz, fehlende/mehrdeutige Daten, Konflikte, MLD-Ausschluss und Service-4-Inventar explizit. Keine unabhängige lokale Bindung aus fehlender BSSID, keine Hersteller-Freshness-Behauptung, keine Übernahme der Gegenseite, keine zusätzliche IO oder Quellenpromotion. Native wiederholte Gegenproben offen.
+
 ## FMHC-27 – Q7.3 (Entwicklung)
 
 - Manuelle Q7-Quellendiagnose nutzt die bereits ausdrücklich aktivierte automatische Trust-Policy für zuvor gepinnte, gespeicherte HTTPS-Ziele. Zusätzliche Peer-Beobachtungen ausschließlich für im aktuellen Master-Snapshot eindeutig qualifizierte private IPv4-Literalziele, vor der Verbindung; manuelle Policy und ungepinnte/mehrdeutige Ziele unverändert fail-closed. Credential-freie Beobachtung, geschützte revisions-/run-/zielgebundene Persistenz vor exakt gepinntem Transport, keine Wiederholung bei erneutem Pin-/Auth-Fehler. Q7 publiziert nur vorhandene lokale Trust-Statusänderungen; keine Geräteänderung, Collector-/History-/Health-/Recovery-Promotion oder neue Zeitbudgets. Native Q7.3-Abnahme offen.

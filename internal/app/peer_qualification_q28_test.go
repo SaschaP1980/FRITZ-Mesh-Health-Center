@@ -85,13 +85,13 @@ func TestQ28RegularUplinkResearchExport(t *testing.T) {
 				SourceAuthority       string `json:"source_authority"`
 				ManufacturerFreshness string `json:"manufacturer_freshness"`
 				Sides                 []struct {
-					State                   string `json:"state"`
-					StationBinding          string `json:"station_binding"`
-					StationWidthMHz         int    `json:"station_width_mhz"`
-					ReciprocalReferenceMHz  int    `json:"reciprocal_reference_mhz"`
-					Timing                  string `json:"timing"`
-					Service4                string `json:"service_4"`
-					Local                   struct {
+					State                  string `json:"state"`
+					StationBinding         string `json:"station_binding"`
+					StationWidthMHz        int    `json:"station_width_mhz"`
+					ReciprocalReferenceMHz int    `json:"reciprocal_reference_mhz"`
+					Timing                 string `json:"timing"`
+					Service4               string `json:"service_4"`
+					Local                  struct {
 						InterfaceID string `json:"interface_id"`
 						Mode        string `json:"mode"`
 						Upstream    string `json:"upstream"`

@@ -127,6 +127,7 @@ func (r *ExtendedReport) recordPeerMLDAliasContext(p ExtendedPeer, s peerMLDShap
 // Raw addresses never appear in the audit result or any JSON field.
 type peerAuditInterface struct {
 	deviceID, mac, channel, mode string
+	interfaceID, upstream        string
 }
 
 func (r *ExtendedReport) EnablePeerAudit() {

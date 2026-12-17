@@ -24,6 +24,8 @@ type PeerQualificationReport struct {
 	ReferencePrefilters     []discovery.PeerPrefilterAudit `json:"reference_prefilters,omitempty"`
 	ReferenceAuditTruncated bool                           `json:"reference_audit_truncated"`
 	ReferenceBudgetStop     string                         `json:"reference_budget_stop"`
+
+	RegularUplinkResearch *RegularUplinkResearch `json:"regular_uplink_research,omitempty"`
 }
 
 type PeerQualificationDevice struct {
@@ -318,5 +320,6 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 	}
 	ext.Finalize()
 	r.compareSources(ext)
+	r.RegularUplinkResearch = r.regularUplinkResearch(ext, mesh, stable, time.Now().UTC())
 	return r
 }
