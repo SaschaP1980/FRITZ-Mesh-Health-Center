@@ -201,7 +201,7 @@ func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
 	switch {
 	case s.stopping || !m.Active:
 		v.Reason = "monitor_inactive"
-	case s.reconnectPending != nil || s.reconnectActive != nil || m.Phase != "waiting" || s.state.Running:
+	case s.reconnectPending != nil || s.reconnectActive != nil || m.Phase != "waiting" || s.state.Running || s.observing:
 		v.Reason = "busy"
 	case o == nil || row.AcquiredAt == nil || o.State != "observed" || o.Medium != "WLAN":
 		v.Reason = "wlan_required"

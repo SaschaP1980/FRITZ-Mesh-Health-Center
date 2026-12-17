@@ -91,3 +91,22 @@ body:not(.show-diagnostics) #results,body:not(.show-diagnostics) #exports{displa
 /* FMHC-24: shared scoped editors, no duplicated form controls. */
 #watch-add-dialog,#watch-rule-dialog,#manual-rule-dialog{padding:20px;box-sizing:border-box}
 #manual-rule-dialog{width:min(850px,calc(100vw - 32px))}
+
+/* FMHC-24 shared dialog conventions. Modal fields stay mounted across polls. */
+.rule-dialog{position:relative;max-height:calc(100vh - 32px);overflow:auto}
+.rule-dialog h3{padding-right:36px;margin-top:0}
+.rule-x{position:absolute;right:14px;top:12px;padding:3px 11px;font-size:1.35rem;line-height:1.4}
+.rule-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--border,#d9dee4);padding-top:12px}
+.rule-footer span[role=status]{flex:1;min-width:160px;font-size:.85rem}
+.rule-group{border-top:1px solid var(--border,#d9dee4);padding-top:10px;margin-top:12px}
+.rule-group h4{margin:0 0 8px}
+.rule-band-field{border:0;margin:0;padding:0;min-width:0}
+.rule-band-field legend{font-weight:600;font-size:.85rem}
+.rule-help{font-size:.82rem;margin:6px 0}
+.rule-endpoints{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#f2f5f8;border-radius:8px;flex-wrap:wrap}
+.rule-endpoints span{flex:1;min-width:100px}
+.rule-observation{font-size:.8rem;margin:5px 0 0;white-space:pre-line;color:#526174}
+.rule-unit{display:flex;align-items:center;gap:8px}
+.rule-unit input{min-width:0;flex:1}
+#manual-rule-dialog .mesh2-target{border:0;padding:12px 0;border-bottom:1px solid #d9dee4}
+#watch-rule-dialog #watch-profile-actions{display:none}

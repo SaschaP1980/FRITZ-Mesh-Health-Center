@@ -9,6 +9,7 @@ let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
 let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
 let watchDraftRevision='',watchDraftScope='',watchDraftDirty=false,watchDraftConflict=false,watchDialogMode=false;
+let watchNewChoice=null,watchAddState='idle',watchAddError='',watchAddKey='',watchReturnFocus=null;
 let monitorPreferences=null,monitorPreferencesPending=false;
 let ad01ID='',ad01Result=null,ad01Pending=false,ad01CancelPending=false;
 const monitorActive=()=>monitorState?.active===true;
@@ -471,7 +472,7 @@ const dashboard2=createDashboard2({
  saveManual:async q=>{
   if(ruleUILocked()||manualPending)throw Error('Sollwertänderung erst an der sicheren Zyklusgrenze möglich.');
   manualPending=true;epoch++;setBusy(true);
-  try{const v=await(await request('/api/manual-targets/edit','POST',q)).json();if(v.state!=='ready')throw Error('Speicherbestätigung fehlt');dashboard2.setTargets(v,aliasData)}
+  try{const v=await(await request('/api/manual-targets/edit','POST',q)).json();if(v.state!=='ready')throw Error('Speicherbestätigung fehlt');dashboard2.setTargets(v,aliasData);return v}
   finally{manualPending=false;setBusy(false)}
  }
 });
@@ -664,7 +665,9 @@ function clientUpdateNames(v){
   if(a.qualified&&a.present&&!a.conflict&&a.name)names[a.id]=a.name;
   else if(a.conflict||a.qualified&&a.present)delete names[a.id];
  }
- clientRender({...clientSnapshot,ap_names:names},clientRevision,choice);
+ if(JSON.stringify(names)!==JSON.stringify(clientSnapshot.ap_names||{})){
+  clientSnapshot={...clientSnapshot,ap_names:names};clientRenderOptions(clientSnapshot,choice);clientDetail();clientToggle()
+ }
 }
 function clientLabel(r){const name=r.name||'Endgerät';return !r.name||clientSnapshot?.rows?.filter(x=>x.name===r.name).length>1?name+' · '+r.id.slice(-6):name}
 function clientSelected(){return clientSnapshot?.rows?.find((r,i)=>String(i)===$('client-select').value)||null}
@@ -783,19 +786,19 @@ function clientRenderOptions(v,choice){
  }
  s.value=selected;
 }
-async function clientLoad(selected){
- if(clientPending||running||busy||startPending||monitorPending||monitorActive()||stopped||!token||typeof managedActive!=='function'||!managedActive())return;
+async function clientLoad(selected,enrollment=false){
+ if(enrollment?watchOpenLocked():clientPending||running||busy||startPending||monitorPending||monitorActive()||stopped||!token||typeof managedActive!=='function'||!managedActive())return false;
  const r=clientSelected();
  if(selected&&!clientReadReady(r))return;
  const choice=selected?{id:r.id,master_id:clientSnapshot.master_id,ap_id:r.ap_id,band:r.band,association_id:r.association_id}:null;
  const rev=meshView.revision,at=++epoch;
  clientPending=true;setBusy(true);$('client-status').textContent='Lesender Abruf läuft …';$('client-detail').replaceChildren();
  try{
-  const v=await(await request('/api/clients/snapshot','POST',{confirmed:true,revision:rev,selection:choice})).json();
-  if(stopped||at!==epoch||meshView.revision!==rev)return;
+  const v=await(await request('/api/clients/snapshot','POST',{confirmed:true,revision:rev,selection:choice,...(enrollment?{enrollment:true}:{})})).json();
+  if(stopped||at!==epoch||meshView.revision!==rev)return false;
   if(v.profile_revision&&v.profile_revision!==rev){await meshLoad();if(stopped||at!==epoch||meshView.revision!==v.profile_revision)throw Error('Profilrevision nicht bestätigt. Bitte erneut erkennen.');}
-  clientRender(v,v.profile_revision||rev,choice);
- }catch(e){if(!stopped&&at===epoch){clientClear();if(e.httpStatus===409)try{await meshLoad()}catch{}$('client-status').textContent='Endgeräteabruf nicht verfügbar: '+e.message}}
+  clientRender(v,v.profile_revision||rev,choice);return true;
+ }catch(e){if(!stopped&&at===epoch){clientClear();if(e.httpStatus===409)try{await meshLoad()}catch{}$('client-status').textContent='Endgeräteabruf nicht verfügbar: '+e.message;if(enrollment)watchAddError=e.message}return false}
  finally{clientPending=false;setBusy(false)}
 }
 $('client-refresh').onclick=()=>clientLoad(false);
@@ -818,65 +821,94 @@ const watchBands=[['watch-band-24','2.4 GHz'],['watch-band-5','5 GHz'],['watch-b
 const watchPurpose={streaming:'Streaming',gaming:'Gaming',custom:'Individuell'};
 const watchMatch={not_configured:'Keine Vorgabe',unknown:'Unbekannt',match:'Entspricht Vorgabe',preference_deviation:'Präferenzabweichung',requirement_deviation:'Anforderungsabweichung'};
 const ruleUILocked=()=>running||busy||startPending||monitorPending||clientPending||watchPending||stopped||!token||(monitorActive()&&monitorState.phase!=='waiting');
-const watchLocked=()=>ruleUILocked()||monitorActive();
+const watchLocked=()=>ruleUILocked();
+const watchOpenLocked=()=>busy||startPending||monitorPending||clientPending||watchPending||stopped||!token||credentialUnavailable()||typeof managedActive!=='function'||!managedActive()||
+ (monitorActive()? !['waiting','starting','collecting','probing'].includes(monitorState.phase):running);
+const watchCandidateKey=r=>JSON.stringify([clientRevision,clientSnapshot?.master_id,clientSnapshot?.acquired_at,r.id,r.ap_id,r.band,r.association_id]);
+function watchCandidateRow(){
+ if(!watchDialogMode||!watchNewChoice)return clientSelected();
+ const rows=(clientSnapshot?.rows||[]).filter(r=>watchCandidateKey(r)===watchNewChoice);
+ return rows.length===1?rows[0]:null
+}
 const meshViewSafeRevision=()=>typeof managedActive==='function'&&managedActive()?meshView.revision||'':'';
 function canEditWatchProfile(p){
  return !!p&&watchData?.state==='ready'&&!ruleUILocked()&&typeof managedActive==='function'&&managedActive()&&p.target_id===meshView.devices?.[0]?.id&&
  (watchData.rows||[]).filter(r=>r.profile.master_id===p.master_id&&r.profile.client_id===p.client_id&&r.profile.target_id===p.target_id).length===1
 }
-function canRemoveWatchProfile(p){return !monitorActive()&&canEditWatchProfile(p)}
+function canRemoveWatchProfile(p){return canEditWatchProfile(p)}
 function resetWatchDraft(){watchDraftKey='';watchDraftRevision='';watchDraftScope='';watchDraftDirty=false;watchDraftConflict=false}
 function currentWatchCandidates(){
  if(watchData?.state!=='ready'||!clientSnapshot||clientRevision!==meshViewSafeRevision())return [];
  const age=Date.now()-Date.parse(clientSnapshot.acquired_at);
  if(!Number.isFinite(age)||age<0||age>135000)return [];
  return (clientSnapshot.rows||[]).flatMap((r,i)=>r.watch_eligible===true&&
-  clientSnapshot.rows.filter(x=>x.id===r.id).length===1&&!(watchData.rows||[]).some(x=>x.profile.master_id===clientSnapshot.master_id&&x.profile.client_id===r.id)?[{r,i,key:JSON.stringify([clientRevision,clientSnapshot.master_id,clientSnapshot.acquired_at,r.id,r.ap_id,r.association_id])}]:[])
+  clientSnapshot.rows.filter(x=>x.id===r.id).length===1&&!(watchData.rows||[]).some(x=>x.profile.master_id===clientSnapshot.master_id&&x.profile.client_id===r.id)?[{r,i,key:watchCandidateKey(r)}]:[])
+  .sort((a,b)=>(a.r.name||'Endgerät').localeCompare(b.r.name||'Endgerät','de',{sensitivity:'base'})||clientAP(a.r).localeCompare(clientAP(b.r),'de')||String(a.r.band).localeCompare(String(b.r.band),'de')||a.r.id.localeCompare(b.r.id))
 }
 function renderWatchAdd(){
- const root=$('watch-add-select'),old=root.value,rows=currentWatchCandidates();root.replaceChildren();
- const empty=node('option','Endgerät auswählen');empty.value='';root.append(empty);
- for(const {r,key} of rows){const o=node('option',clientLabel(r)+' · '+clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band)+' · '+r.id.slice(-6));o.value=key;root.append(o)}
- root.value=rows.some(x=>x.key===old)?old:'';
- const locked=watchLocked()||typeof managedActive!=='function'||!managedActive()||watchData?.state!=='ready';
- $('watch-add').disabled=locked;$('watch-add').title=locked?'Aufnahme nur bei gestopptem Monitoring und verfügbarer Einrichtung.':'Endgerät ausdrücklich für lokale Überwachung auswählen';
- $('watch-add-scan').disabled=locked;$('watch-add-continue').disabled=locked||!rows.some(x=>x.key===root.value);
- $('watch-add-status').textContent=locked?'Aufnahme derzeit gesperrt. Monitoring manuell stoppen und andere Vorgänge abschließen.':rows.length?rows.length+' eindeutig zugeordnete, noch nicht überwachte Endgeräte.':'Keine aktuellen zulässigen Endgeräte. Endgeräte neu erkennen oder vorhandene Opt-ins im Mesh-Management prüfen.';
+ const root=$('watch-add-select'),old=root.value,rows=watchAddState==='ready'?currentWatchCandidates():[];
+ const key=JSON.stringify(rows.map(({r,key})=>[key,clientLabel(r),clientAP(r)]));
+ if(key!==watchAddKey){
+  watchAddKey=key;root.replaceChildren();
+  const empty=node('option','Endgerät auswählen');empty.value='';root.append(empty);
+  for(const {r,key} of rows){const o=node('option',clientLabel(r)+' · '+clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band)+' · '+r.id.slice(-6));o.value=key;root.append(o)}
+  root.value=rows.some(x=>x.key===old)?old:'';
+ }
+ const locked=watchOpenLocked()||watchData?.state!=='ready';
+ $('watch-add').disabled=locked;$('watch-add').title=locked?'Aufnahme derzeit nicht verfügbar; anderen Vorgang abschließen.':'Endgerät ausdrücklich für lokale Überwachung auswählen';
+ $('watch-add-scan').disabled=locked||watchAddState==='loading';
+ root.disabled=watchAddState!=='ready'||!rows.length;
+ $('watch-add-continue').disabled=locked||watchAddState!=='ready'||!rows.some(x=>x.key===root.value);
+ $('watch-add-status').textContent=watchAddState==='loading'?'Endgeräte werden aktualisiert … ggf. Abschluss des laufenden Monitoringzyklus abwarten.':watchAddState==='error'?'Endgeräteabruf fehlgeschlagen: '+(watchAddError||'Kein bestätigter aktueller Abruf.'):rows.length?rows.length+' eindeutig zugeordnete, noch nicht überwachte Endgeräte.':'Keine aktuellen zulässigen Endgeräte.';
+}
+async function refreshWatchCandidates(){
+ if(watchOpenLocked()||watchData?.state!=='ready')return;
+ watchAddState='loading';watchAddError='';renderWatchAdd();
+ const ok=await clientLoad(false,true);
+ watchAddState=ok?'ready':'error';renderWatchAdd();
 }
 function openWatchEditor(p,dialog=false){
  if(p&&!canEditWatchProfile(p))return;
- if(!p&&watchLocked())return;
- watchSavedChoice=p?{master_id:p.master_id,client_id:p.client_id,target_id:p.target_id}:null;resetWatchDraft();
- $('client-telemetry-panel').open=true;watchToggle();
+ if(!p&&watchOpenLocked())return;
+ watchSavedChoice=p?{master_id:p.master_id,client_id:p.client_id,target_id:p.target_id}:null;
+ watchNewChoice=!p&&dialog&&clientSelected()?watchCandidateKey(clientSelected()):null;
+ resetWatchDraft();
+ $('client-telemetry-panel').open=true;
  if(dialog){
-  watchDialogMode=true;
+  watchReturnFocus=document.activeElement;watchDialogMode=true;
   $('watch-rule-host').append($('watch-profile-editor'));
-  $('watch-rule-dialog').showModal();
- }else $('watch-selection-status').scrollIntoView({block:'start'});
+  $('watch-rule-footer').append($('watch-save'));
+  $('watch-reset-draft').hidden=true;
+  watchToggle();$('watch-rule-dialog').showModal();
+  $('watch-purpose').focus?.();
+ }else{watchToggle();$('watch-selection-status').scrollIntoView({block:'start'})}
 }
 function closeWatchEditor(){
  if(watchPending)return;
  if(watchDialogMode){
   watchDialogMode=false;$('watch-profile-anchor').append($('watch-profile-editor'));
+  $('watch-profile-actions').append($('watch-save'));$('watch-reset-draft').hidden=false;
   if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
+  watchReturnFocus?.focus?.({preventScroll:true});watchReturnFocus=null;
  }
- watchSavedChoice=null;resetWatchDraft();watchToggle()
+ watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
 }
 async function removeWatchProfile(p){
  if(!canRemoveWatchProfile(p))return false;
  if(!confirm(p.name+' aus Monitoring entfernen? Nur das lokale Überwachungsprofil wird deaktiviert. Kein WLAN-Disconnect, kein Löschen oder Sperren in FRITZ!OS.'))return false;
  return watchEdit({master_id:p.master_id,client_id:p.client_id},false)
 }
-$('watch-add').onclick=()=>{if(watchLocked()||$('watch-add').disabled)return;renderWatchAdd();$('watch-add-dialog').showModal()};
-$('watch-add-select').onchange=()=>{$('watch-add-continue').disabled=watchLocked()||!currentWatchCandidates().some(x=>x.key===$('watch-add-select').value)};
-$('watch-add-scan').onclick=async()=>{if(!watchLocked()){await clientLoad(false);renderWatchAdd()}};
+$('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-dialog').showModal();refreshWatchCandidates()};
+$('watch-add-select').onchange=renderWatchAdd;
+$('watch-add-scan').onclick=refreshWatchCandidates;
 $('watch-add-cancel').onclick=()=>$('watch-add-dialog').close();
 $('watch-add-continue').onclick=()=>{
- const x=currentWatchCandidates().find(x=>x.key===$('watch-add-select').value);
- if(watchLocked()||!x)return;
+ const x=watchAddState==='ready'&&currentWatchCandidates().find(x=>x.key===$('watch-add-select').value);
+ if(watchOpenLocked()||!x)return;
  $('client-select').value=String(x.i);clientDetail();$('watch-add-dialog').close();openWatchEditor(null,true)
 };
 $('watch-rule-close').onclick=closeWatchEditor;
+$('watch-rule-x').onclick=closeWatchEditor;
 $('watch-rule-dialog').oncancel=e=>{e.preventDefault();closeWatchEditor()};
 $('watch-reset-draft').onclick=()=>{resetWatchDraft();watchToggle();$('watch-selection-feedback').textContent='Entwurf verworfen; gespeicherte Vorgaben geladen.'};
 for(const id of ['watch-purpose','watch-band-policy','watch-ap','watch-ap-policy',...watchBands.map(x=>x[0])]){
@@ -884,7 +916,7 @@ for(const id of ['watch-purpose','watch-band-policy','watch-ap','watch-ap-policy
 }
 function watchSelectedProfile(){
  if(watchSavedChoice)return (watchData?.rows||[]).find(x=>x.profile.master_id===watchSavedChoice.master_id&&x.profile.client_id===watchSavedChoice.client_id&&x.profile.target_id===watchSavedChoice.target_id)?.profile||null;
- const row=clientSelected();
+ const row=watchCandidateRow();
  return row&&clientSnapshot?(watchData?.rows||[]).find(x=>x.profile.master_id===clientSnapshot.master_id&&x.profile.client_id===row.id)?.profile:null;
 }
 function watchAPName(master,id){
@@ -894,10 +926,16 @@ function watchAPName(master,id){
  const local=clientSnapshot?.master_id===master&&(clientSnapshot.ap_names?.[id]||clientSnapshot.watch_aps?.[id]);
  return (local?local+' · ':'AP · ')+id.slice(-6);
 }
+function recentWatchCandidate(r){
+ const age=Date.now()-Date.parse(clientSnapshot?.acquired_at);
+ return !!r&&r.watch_eligible===true&&clientRevision===meshViewSafeRevision()&&Number.isFinite(age)&&age>=0&&age<=135000
+}
 function watchToggle(){
- const r=clientSelected(),saved=watchSavedChoice?watchSelectedProfile():null;
+ const r=watchCandidateRow(),saved=watchSavedChoice?watchSelectedProfile():null;
  const eligible=watchData?.state==='ready'&&(watchSavedChoice?!!saved&&saved.target_id===meshView.devices?.[0]?.id:r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1&&typeof managedActive==='function'&&managedActive()&&clientRevision===meshView.revision);
  const profile=eligible?watchSelectedProfile():null;
+ const exactProfile=!profile||profile.target_id===meshView.devices?.[0]?.id||(!monitorActive()&&!profile.target_id);
+ const fresh=saved||recentWatchCandidate(r);
  const scope=eligible?[meshViewSafeRevision(),saved?.master_id||clientSnapshot?.master_id,saved?'saved':clientSnapshot?.acquired_at,saved?.client_id||r?.id].join('|'):'';
  const key=eligible?[watchData.revision,scope].join('|'):'';
  if(watchDraftDirty&&key!==watchDraftKey)watchDraftConflict=true;
@@ -910,7 +948,7 @@ function watchToggle(){
   const aps=$('watch-ap');aps.replaceChildren();
   const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
   const seen=new Set();
-  const matching=!monitorActive()&&(!saved||saved.master_id===clientSnapshot?.master_id);
+  const matching=(!saved||saved.master_id===clientSnapshot?.master_id)&&recentWatchCandidate(r);
   for(const id of Object.keys(matching?clientSnapshot?.watch_aps||{}:{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
   for(const row of matching?clientSnapshot?.rows||[]:[]){
    if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;
@@ -926,15 +964,26 @@ function watchToggle(){
   aps.value=profile?.preferred_ap||'';
  }
  $('watch-selection-status').textContent=!eligible?'Gespeichertes Profil bearbeiten oder eindeutig zugeordnetes Endgerät aus manueller Erkennung auswählen.':(saved?saved.name+' · gespeichertes Profil (kein neuer Scan)':clientLabel(r))+' · '+(profile?'Überwachung aktiviert':'Überwachung aus');
- const locked=saved?!canEditWatchProfile(saved):watchLocked()||credentialUnavailable()||typeof managedActive!=='function'||!managedActive();
- for(const id of ['watch-purpose','watch-band-policy','watch-ap','watch-ap-policy','watch-save',...watchBands.map(x=>x[0])])$(id).disabled=locked||!eligible||watchDraftConflict;
- if(watchDraftConflict)$('watch-selection-feedback').textContent='Profilrevision hat sich geändert. Entwurf blieb erhalten; zum erneuten Bearbeiten erst verwerfen.';
- else if(monitorActive()&&saved&&locked)$('watch-selection-feedback').textContent='Speichern erst in der Wartephase zwischen Monitoringzyklen; Entwurf bleibt erhalten.';
+ $('watch-profile-title').textContent=profile?'Sollvorgaben bearbeiten':'Endgerät überwachen';
+ $('watch-save-hint').textContent=profile?'Änderungen werden nur lokal bewertet.':'Mit dem Speichern wird das Endgerät ins Monitoring aufgenommen.';
+ const locked=ruleUILocked()||credentialUnavailable()||typeof managedActive!=='function'||!managedActive();
+ const fieldsLocked=!eligible||!exactProfile||watchDraftConflict||watchPending||(!watchDialogMode&&locked);
+ for(const id of ['watch-purpose','watch-ap',...watchBands.map(x=>x[0])])$(id).disabled=fieldsLocked;
+ $('watch-band-policy').disabled=fieldsLocked||!watchBands.some(x=>$(x[0]).checked);
+ $('watch-ap-policy').disabled=fieldsLocked||!$('watch-ap').value;
+ const unchanged=!!profile&&profile.purpose===$('watch-purpose').value&&JSON.stringify((profile.bands||[]).slice().sort())===JSON.stringify(watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]).sort())&&profile.band_policy===$('watch-band-policy').value&&(profile.preferred_ap||'')===$('watch-ap').value&&profile.ap_policy===$('watch-ap-policy').value;
+ $('watch-save').disabled=locked||fieldsLocked||!fresh||(watchDialogMode&&unchanged);
+ const feedback=$('watch-selection-feedback');
+ if(watchDraftConflict)feedback.textContent='Profilrevision oder Auswahl geändert. Entwurf erhalten; schließen und erneut öffnen.';
+ else if(watchPending)feedback.textContent='Speicherung läuft …';
+ else if(!fresh&&watchDialogMode)feedback.textContent='Erkennung nicht mehr aktuell. Dialog schließen und erneut erkennen.';
+ else if(monitorActive()&&locked&&watchDialogMode)feedback.textContent='Speichern erst in der Wartephase zwischen Monitoringzyklen; Entwurf bleibt erhalten.';
+ else if(watchDialogMode&&!feedback.textContent.startsWith('Profiländerung nicht bestätigt:'))feedback.textContent=unchanged?'Keine ungespeicherten Änderungen':watchDraftDirty?'Ungespeicherte Änderungen':'Bereit zum Speichern';
  for(const el of $('watch-rows').querySelectorAll('button')){
   const p=(watchData?.rows||[]).find(x=>x.profile.client_id===el.watchClient&&x.profile.master_id===el.watchMaster)?.profile;
   el.disabled=el.watchAction==='edit'?!canEditWatchProfile(p):!canRemoveWatchProfile(p)
  }
- $('watch-rule-close').disabled=watchPending;
+ $('watch-rule-close').disabled=watchPending;$('watch-rule-x').disabled=watchPending;
  renderWatchAdd();
  dashboard2.refreshActions?.();
 }
@@ -961,12 +1010,13 @@ function renderWatch(v){
 }
 async function watchEdit(identity,enabled){
  if(watchData?.state!=='ready')return false;
- const r=clientSelected(),saved=watchSavedChoice&&watchSelectedProfile();
+ const r=watchCandidateRow(),saved=watchSavedChoice&&watchSelectedProfile();
  const editing=saved&&saved.master_id===identity.master_id&&saved.client_id===identity.client_id&&saved.target_id===meshView.devices?.[0]?.id;
- if(enabled?(editing?!canEditWatchProfile(saved):watchLocked()):watchLocked())return false;
+ if(ruleUILocked()||!meshViewSafeRevision()||enabled&&editing&&!canEditWatchProfile(saved))return false;
+ if(!enabled&&!canRemoveWatchProfile((watchData.rows||[]).find(x=>x.profile.master_id===identity.master_id&&x.profile.client_id===identity.client_id)?.profile))return false;
  if(enabled&&(watchDraftConflict||watchDraftRevision!==watchData.revision))return false;
- if(enabled&&!editing&&(!r?.watch_eligible||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id||clientRevision!==meshView.revision))return false;
- const req={confirmed:true,revision:enabled?watchDraftRevision:watchData.revision,profile_revision:enabled?(editing?meshView.revision:clientRevision):'',identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
+ if(enabled&&!editing&&(!recentWatchCandidate(r)||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id))return false;
+ const req={confirmed:true,revision:enabled?watchDraftRevision:watchData.revision,profile_revision:meshView.revision,...(enabled&&!editing?{enrollment_at:clientSnapshot.acquired_at}:{}),identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
  watchPending=true;const at=++epoch;setBusy(true);
  try{
   const v=await(await request('/api/clients/watch','POST',req)).json();
@@ -978,7 +1028,7 @@ async function watchEdit(identity,enabled){
  }catch(e){if(at===epoch&&!stopped){$('watch-feedback').textContent='Profiländerung nicht bestätigt: '+e.message;$('watch-selection-feedback').textContent=$('watch-feedback').textContent;$('watch-dashboard-feedback').textContent=$('watch-feedback').textContent}return false}
  finally{watchPending=false;setBusy(false)}
 }
-$('watch-save').onclick=()=>{if(watchSavedChoice){return watchEdit({master_id:watchSavedChoice.master_id,client_id:watchSavedChoice.client_id},true)}const r=clientSelected();if(r&&clientSnapshot)watchEdit({master_id:clientSnapshot.master_id,client_id:r.id},true)};
+$('watch-save').onclick=()=>{if($('watch-save').disabled)return;if(watchSavedChoice){return watchEdit({master_id:watchSavedChoice.master_id,client_id:watchSavedChoice.client_id},true)}const r=watchCandidateRow();if(r&&clientSnapshot)watchEdit({master_id:clientSnapshot.master_id,client_id:r.id},true)};
 
 function ad01Ready(r){return r?.query_ready===true&&r.test_ready===true&&r.medium==='WLAN'}
 function ad01Toggle(locked){
@@ -1121,7 +1171,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(activeRow)activeRow.setRunFeedback('Der bestätigte Lauf ist nicht mehr der aktuelle Serverlauf.');
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
-  dashboard2.setContext(null);
+  // Keep the last coherent context until the new projection is published.
   currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
   const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
   if(published)renderHealth(s.health,dashboardData);
