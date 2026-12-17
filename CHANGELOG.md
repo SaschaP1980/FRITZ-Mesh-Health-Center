@@ -1,5 +1,137 @@
 # Changelog
 
+## FMHC-17 – DATA-07 Q7.2 (Entwicklung)
+
+- Manueller Q7-Quellenexport: sichere TR-064-Ausschlussgründe je Link-Seite, getrennte gemeldete Uplink-/Downlink-/MLD-Kontexte, exakte BSSID-/Kanal-Korrelation der bereits ausgeführten GetInfo-Aufrufe und lokale Abrufzeit. Kandidaten bleiben diagnostisch; keine zusätzlichen Geräteabfragen, Trust-, Collector-, History- oder Bewertungsfreigabe. Native Quellenqualifikation offen.
+
+## FMHC-17 CP7.2 DATA-07 Q6 – Budget, Stufendiagnose und Quellenqualifikation
+
+- Eindeutige, stabil gebundene Mesh-Elternkette: 700 ms für direkte/unbekannte Pfade, 1500 ms bei mindestens zwei WLAN-Hops. Kein Modellsonderfall und keine Änderung der globalen 8 s/48 Operationen/16 Peer-Queries. Primärabfragen zuerst, 150 ms Restreserve. Sitzungsgebundene Planung anhand ältester tatsächlicher Versuche und erfolgreicher Listen; positive Referenzen erhalten eine Gelegenheit, ohne Messwerte über Zyklen zu übernehmen.
+- Transiente Q6-Diagnose mit Topologie-Hops, Restbudget, SOAP-/Download-/Parse-/Gesamtdauer, Antwortgröße und Timeoutphase. Präzise Skip-Gründe nach optionalem Timeout bzw. terminalem Fehler. Keine neuen Zugriffspfade, keine Rohdaten.
+- Pro Linkseite explizite Quellenentscheidung: Referenzübereinstimmung, Konflikt, fehlender Kandidat, unbewiesene Link- oder MLD-Identität. Herstellervertrag WLANConfiguration §2.23/2.38: geräteweite AP-Liste und anfragender Client statt beliebiger Uplink; keine neue Messwertfreigabe ohne unabhängigen Nachweis. C/D bleiben hinsichtlich bilateraler Messwertfreigabe offen. History, Metrik-IDs, CP12 und Trust-Gates unverändert.
+
+## FMHC-17 CP7.2 DATA-07 Q5 – Aktive Qualifikation der WLAN-Geräteliste
+
+- Neue dedizierte, lesende TR-064-Gerätelistenprüfung nach allen bestehenden Peer-Abfragen, nur bei Peer-Opt-in und auf bereits gebundenen HTTPS-Geräten. Fester Action-Vertrag, origin- und pfadgebundener Listenabruf ohne Authentifizierungsretry, maximal fünf Geräte, zwei logische Operationen je Liste, 700 ms je Probe und 150 ms Restreserve innerhalb der unveränderten Gesamtbudgets (8 s, 48 Operationen, 16 bestehende Peer-Abfragen). Fehler/Skip explizit, Auth-/Trust-Fehler stoppen weitere optionale Reads.
+- Geräteweite Liste (Herstellervertrag §2.23): begrenzte XML-Auswertung, Zähl-/Feld-/Mehrdeutigkeitsprüfung, nur pseudonymisierte Linkseiten-Kandidaten nach MAC/Kanal, bestehende MLD-Alias-Kandidaten ausschließlich diagnostisch. Keine Rohlisten, Adressen, SID, fremden Clientdetails, Band-/BSSID-Inferenz oder neue Messwertfreigabe. Kandidatenbreite und Vergleich zur vorhandenen Messung im optionalen transienten Audit `wlan_list_probes`; History, Sollwerte, CP12 und bestehende Peer-Gates unverändert. By-IP/Index und Caller-MLO bleiben ohne neue Aufrufe; unabhängige MLD-/bilaterale Qualifikation offen. Native Q5-Evidenz erforderlich.
+
+## FMHC-17 CP7.2 DATA-07 Q4 – Alternative Quellen und expliziter MLD-Kontext
+
+- Die bereits gelesenen SCPD-Beschreibungen werden zusätzlich auf feste Argumentverträge der Assoziationszählung, der Index-/IP-basierten Assoziationsabfrage, des WLAN-Gerätelistenpfads und der anfragenden Client-Verbindung (einschließlich MLO-Liste) untersucht. Nur kategoriale Ergebnisse, keine Ausführung der alternativen Actions. Advertisiert bzw. strukturell passend bedeutet nicht als Repeater-Uplink-Quelle qualifiziert.
+- Für bestehende gesperrte MLD-Alias-Kandidaten getrennte begrenzte Zähler zur expliziten MLD-MAC-Zugehörigkeit, Link-ID-Form (0–15, keine Eindeutigkeitsbehauptung) und Zahl ungebundener Aggregate. Gleicher Snapshot, kein unabhängiger Hardwarebeleg; keine Rohadresse oder rohe Link-ID. Remote-MAC-Sperren, Q3-Abfrageoptimierung/Budgets, vier Sollprüfungen, CP12, Metrik-IDs und History-Schemata unverändert. Bereinigter Dashboard-Export validiert die additiven optionalen Felder. Neue Messquelle und native Q4-Qualifikation offen. Herstellerverträge: [WLANConfiguration §§2.19–2.23, 2.38](https://fritz.support/resources/TR-064_WLAN_Configuration.pdf), [Mesh-JSON v8.7](https://fritz.support/resources/Mesh-Topology_Schema_v8.7.json).
+
+## FMHC-17 CP7.2 DATA-07 Q3 – Collector-Effizienz und Budgetdiagnose auf CP12
+
+- Identische, erfolgreich gelesene SCPD-Beschreibungen werden nur innerhalb desselben gebundenen Gerätescans wiederverwendet; jedes servicebezogene GetInfo und alle bestehenden Prüfungen bleiben frisch. Keine Wiederverwendung fehlgeschlagener Abrufe oder geräte-/zyklusübergreifende Zwischenspeicherung. Unveränderte Zeit-, Operations- und Peer-Abfragelimits.
+- Vollständig untersuchte Geräte behalten bei einem späteren globalen Budgetabbruch den belegten Grund einer fehlenden Service-Zuordnung für tatsächlich unmatched Kandidaten. Unvollständige Scans oder noch nicht ausgeführte qualifizierte Abfragen erhalten keine solche Entlastung. Bestehende History-Gründe, vier Sollprüfungen, MLD-/Identitäts-/Trust-Gates und CP12 unverändert. Q3-A/B bleiben ohne neue freigegebene Messquelle; native Q3-Qualifikation offen.
+
+## FMHC-17 CP7.2 DATA-07 Q2 – Zuordnungsdiagnose auf CP12
+
+- Bestehender Peer-Service-Audit um begrenzte kategoriale BSSID-/Kanalzustände, Kandidaten-/Identitätsübereinstimmungen und beobachtete Schnittstellenrollen erweitert. Gerätebezogene Vorfilterzählung unterscheidet Identitäts- und Kanalkontext-Ablehnungen sowie mögliche MLD-Aliasse (Teilmenge der Identitätsablehnungen). Nur bereits eingelesene Daten bei aktiviertem Peer-Opt-in; keine zusätzlichen Anfragen, kein erweitertes Abfrageziel, kein verändertes Budget. Rollen sind Diagnosekontext, kein neuer Gate oder Aliasnachweis. Keine Roh-MAC/BSSID/SSID/IP oder Serviceantwort im Audit, keine History-Schema-Änderung. Vorhandene vier Sollprüfungen und alle CP12-Reconnect-/Historienregeln unverändert. Q2-Nativqualifikation offen.
+
+## FMHC-21 CP12 – Historiengrenze beim Reconnect
+
+- Nach dauerhaft bestätigter Reconnect-Reservierung, vor möglichem Dispatch, werden die bisherigen Abweichungsperioden ausschließlich des gewählten Endgeräts (Master-/Client-/Target-Identität) am letzten tatsächlich beobachteten Zeitpunkt abgeschlossen. Der nächste qualifizierte Monitoringabruf beginnt eine neue Periode mit Untergrenze, auch innerhalb des normalen Messlückenfensters und bei unveränderter Sollabweichung. Lesende Diagnose und vor Reservierung abgebrochene Prüfung bleiben ohne diese explizite Historienunterbrechung. Andere Endgeräte bleiben unverändert. Speicher-/Readback-Fehler sperren die Dauerprojektion, ohne Reconnect-Audit, Cooldown oder Dispatch-Regeln zu ändern. Keine neuen Abfragen oder Dateiformate. Native Historienabnahme offen.
+
+## FMHC-21 CP11 – Reconnect-Meldungen dauerhaft ausblenden
+
+- X entfernt die gesamte abgeschlossene, sichere Ergebniskarte. Pro Vorgangs-ID separat geschützte lokale Anzeigepräferenz, unabhängig von wechselndem Loopback-Port und Browser. Neuer Vorgang wieder sichtbar. Aktive, reservierte oder ungeklärte Ergebnisse nicht ausblendbar. Keine Änderung des Aktionsprotokolls, der Sperren, des Cooldowns oder der Dashboard-Evidenz; bei Speicherfehler bleibt die Karte sichtbar. Historischer Gesamtverlauf separat geplant. Native UX-Abnahme offen.
+
+## FMHC-21 CP10 – kompakte Reconnect-Ergebnisanzeige
+
+- Erfolgreiche Reconnects und lesende Diagnosen nach 60 Sekunden kompakt; Live-Abschluss startet den UI-Countdown, bereits ältere gespeicherte Ergebnisse sind sofort kompakt. Vorprüfungsfehler manuell einklappbar; Details und Diagnoseexport wieder aufrufbar. Aktive und ungeklärte/reservierte Vorgänge dauerhaft vollständig sichtbar. Manuelle Auswahl gilt für den aktuellen UI-Aufenthalt und bleibt bei Monitoring-Redraw und Navigation erhalten. Erfolgsdetails ohne Fehlerbezeichnung. Keine Änderung an Sicherheitsprotokoll, Cooldown, Sperren, Geräteoperationen oder Backend. Native UX-Abnahme offen.
+
+## FMHC-21 CP9 – eindeutige AP-Multi-MAC-Korrelation
+
+- Parent-Identität verwendet die expliziten Geräte-/Schnittstellen-MACs desselben qualifizierten Mesh-Knotens aus dem authentifizierten Snapshot. Geräteübergreifende MAC-Konflikte und konkurrierende Host-Claims sperren; keine aus IP, Name, Suffix oder Adressarithmetik abgeleiteten MACs. Host-MAC-Liste nur Diagnose/Konfliktbeleg, keine alleinige Freigabe. IP-/Aktiv-/Mesh-UID-/Link-/Topologiepfad-, Trust-, Stations- und Dispatch-Gates bleiben erhalten. Anonymisierte Zähler, keine weiteren Geräteabfragen. Native CP9-Abnahme offen.
+
+## FMHC-21 CP8 – spezifische Parent-Diagnose
+
+- Erste abgelehnte Parent-Bedingung und begrenzte anonymisierte Teilzählungen in AP- und Master-Recheck-Prüfspur. Native CP8-Diagnose identifizierte die fehlende MAC-Übereinstimmung bei passender aktiver IPv4-Adresse; keine WLAN-Trennung.
+
+## FMHC-21 CP7 – Remote-Master LAN/WLAN-UID-Korrelation
+
+- Korrigiert die nativ beobachtete Kardinalitätsblockade nur für Remote-Master-Qualifikation: eine eindeutige aktive UID und ausschließlich unabhängig qualifizierte inaktive Referenzen desselben frischen Stationsabrufs zulässig. Keine unbekannten, fehlenden, doppelten oder fremden Referenzen. Lokale/direkte Ausführung unverändert strikt. Anonymisierte WLAN-UID-Zähler im Diagnoseexport. Native Referenzstruktur und weitere Vorprüfungen bleiben zu bestätigen.
+
+## FMHC-21 CP6 – lesende Reconnect-Diagnose und Prüfspur
+
+- Bisher generische Ablehnungen von Listen-/Host-Korrelationen getrennt diagnostiziert. Begrenzte, anonymisierte Prüfspur mit erfolgreichen und abgelehnten Schritten, HTTP-Status und Stationszählern. Expliziter lesender Diagnosemodus im Reconnect-Dialog bis einschließlich finaler lokaler Vorprüfung; keine Reservierung, keine WLAN-Trennung. Bestehende Sicherheitsbedingungen unverändert. Ältere Prüfspuren können zum Schutz des begrenzten lokalen Speichers entfallen.
+
+## FMHC-21 CP5 – aktive Remote-Station eindeutig auswählen
+
+- Remote-Master-Vorprüfung wertet alle identitätsbezogenen Stationseinträge unabhängig von ihrer Reihenfolge aus. Nur exakt qualifizierte state-0-Einträge werden von der aktiven Auswahl getrennt; genau eine aktive Remote-Station erforderlich. Direkte/lokale Ausführung und alle unabhängigen UID-/LAN-/Parent-/Association-/Trust-/Dispatch-Gates bleiben strikt. Anonymisierte Zähler im Fehlerdialog und Export; native Koexistenz und Wiederverbindung noch nicht nachgewiesen.
+
+## FMHC-21 CP4 – Null-MAC-Platzhalter bei Reconnect
+
+- Korrigiert den nativ nachgewiesenen Stationsqualifikationsfehler: ausschließlich der exakte optionale MLD-Null-MAC-String `00:00:00:00:00:00` wird wie ein fehlender MLD-Wert behandelt. Echte MLD-Adressen, andere ungültige Darstellungen, aktives MLO und alle übrigen Identitäts-/Trust-/Dispatch-Gates bleiben unverändert. RED/GREEN-Regression für lokale und entfernte Stationen; native Reconnect-Abnahme ausstehend.
+
+## FMHC-21 CP3 – Reconnect UX und Diagnostik
+
+- Eigener Bestätigungsdialog mit expliziter Risikoakzeptanz, serverbasierte Status-/Ergebnisanzeige und anonymisierter Diagnoseexport. Detailübersicht mit qualifizierter lokaler IPv4, verbesserter Dauerformatierung. Während Reconnect bleiben die zuletzt belegten Sollfarben anderer Geräte erhalten; keine zusätzliche Messung oder neue Recovery-Berechtigung. Stationsprüfung mit redigierten konkreten Ablehnungsgründen, Vorprüfungsdiagnosen getrennt von Dispatch-Reservierungen geschützt gespeichert.
+
+## FMHC-21 CP1 – Endgeräte-Sollabweichungsdauer
+
+- Eigenständige geschützte lokale Abweichungsperioden für explizit überwachte Endgeräte, ohne zusätzliche Abfragen oder Änderung der Infrastruktur-Historie. Belegte Dauer je Band/AP und aggregiert; Messlücken, neue Sessions und Sollrevisionen trennen Perioden. 30 Tage/128 abgeschlossene Perioden/96 KiB als begrenzter CP1-Speicher; keine Rückdatierung, keine Uhrzeitfortschreibung. Separates lokales Profilfile, nicht Teil des bestehenden V1/V2-History-Backups. Reconnect-Ausführung noch nicht integriert.
+- Separater Web-HTTPS-Sessionadapter auf derselben TLS-/Adress-/Pin-Implementierung, fest auf Port 443 des vorhandenen freigegebenen Geräts begrenzt. PBKDF2-v2-Login, begrenzte WLAN-/LAN-Leseaufrufe und Logout; kein Schreibpfad, kein HTTP-Fallback, keine automatische Änderung eines abweichenden Web-Zertifikats.
+
+## FMHC-17 CP7.2 DATA-07 Q1 – WLAN-Service- und Budgetdiagnostik
+
+- Additive, flüchtige Diagnose im Dashboard-Evidenzexport: angebotene WLAN-Service-Version und konkrete Control-Instanz, Prüf-/Zuordnungsstufe, pseudonymisierte Link-Kandidaten, Zeitbudget-Scope und erster Budget-Abbruchgrund. Keine zusätzliche Geräteabfrage, keine Änderung der bisherigen vier Sollkriterien oder History-Schemata. Native Qualifikation offen.
+
+## FMHC-17 CP7.2 – UI-Konsolidierung
+
+- Dashboard auf Monitoring, Topologie, Export und kompakte grafische Objektansichten fokussiert; allgemeine Übersichten und technische Evidenz eingeklappt. Aufnahme und Verwaltung der Endgeräte im Mesh-Management; globale Messparameter und bestehende V2-Aufbewahrung in Einstellungen. Geschützte persistente Monitoring-Einstellungen und Bearbeitung bestehender Opt-ins ohne erneuten Scan im gleichen Zielkontext; neuer AP benötigt belegte Erkennung. Native Abnahme offen.
+
+## FMHC-17 CP7.1 – Endgeräte in der Mesh-Topologie
+
+- Separate sichtbare Endgeräte-Knoten für ausgewählte Profile, belegte AP-Kanten nur bei exakt passender Run-/Master-Zuordnung, Roaming, gerichtete Linkraten, Band-/AP-Sollvergleich, Drill-down und Sichtbarkeitsschalter. Unbekannte Zuordnung ohne Kante; historische Evidenz neutral. Infrastruktur-Zähler, Health, History und Geräteabfragen unverändert. Native Abnahme offen.
+
+## FMHC-17 CP7 – Selektive passive Endgeräteüberwachung und Snapshot-Hotfix
+
+- Manuelle Endgeräteliste, Auswahl und AD01-Ergebnis bleiben beim Monitoring-Start/-Stopp erhalten, solange Profilrevision und Sicherheitskontext unverändert sind. Keine Lockerung der wechselseitigen Startsperren; historische Momentaufnahme bleibt gekennzeichnet.
+- Explizites Opt-in pro eindeutig zugeordnetem WLAN-/LAN-Endgerät, geschützt gespeicherte lokale Profile (maximal 64), Nutzungszweck und optionale Band-/AP-Regeln. Default OFF, Deaktivierung entfernt das lokale Profil. Keine automatische Vollinventur.
+- Separate passive Client-Projektion aus vorhandenem authentifiziertem Master-Abruf, ausschließlich ausgewählte Identitäten; Sollvergleich von Health getrennt, Datenlücken und Mehrdeutigkeit unbekannt. Keine zusätzlichen Endgeräte-Pings oder AP-Abfragen, keine Client-Historisierung, Recovery oder Infrastruktur-Health-Änderung. Native CP7-Abnahme offen.
+
+## FMHC-17 CP6 – Korrektur der PHY-Verlaufsbewertung
+
+- Ergänzt die gepaarte Medianstatistik um den passiven Vor-/Nachlaufvergleich, erste beobachtete Überschreitung und abschließende Folge erhöhter Abrufwerte je Richtung. Regression: ein dauerhafter Anstieg kann trotz gepaarter Median-Differenz 0 auftreten. Fehlende/unvollständige Evidenz bleibt nicht eindeutig bewertbar. Keine zusätzliche Geräteabfrage, kein geändertes Rohformat oder Health-/Recovery-Eingriff. Native UI-Nachabnahme offen.
+
+## FMHC-17 CP6 – aktiver AD01-Endgerätetest
+
+- Separater begrenzter Testkern, eindeutige private Zielbindung aus frischen Master-Snapshots, native Windows-Echo-Klassifikation, UI mit Fortschritt, Abbruch, getrennten PHY-Richtungen und anonymisiertem Export. Keine passive History-/Health- oder Recovery-Änderung. Native Abnahme offen.
+
+## FMHC-17 CP6 – Vorbereitung der AD01-Zeitqualifikation
+
+- Additive lokale monotone Zeitdiagnostik für bestehende manuelle Endgeräte-Snapshots und ausgewählte TR-064-Abfragen. Keine zusätzlichen Geräteoperationen oder Änderung bestehender Sicherheitsgrenzen; tatsächliche Schnittstellenlatenz und Messfrische vor Umsetzung der aktiven zehn Messpaare noch zu qualifizieren.
+
+## FMHC-17 CP5.3 – Sichtbare Gerätetests und konsistente Endgerätediagnostik
+
+- Geräteaktionen direkt im Mesh-Management; AP-/Band-Gruppierung und frische lokale Namensprojektion. Gemeinsamer, explizit policy-gebundener Trust-Lifecycle mit ausgewählter AP-Vorbereitung; keine neue Vertrauenspolitik. Feinere MLO/MAC-Rollenevidenz ohne Lockerung der ursprünglichen Assoziationsgates; native Qualifikation offen.
+
+## FMHC-17 CP5.2 – gezielte Endgeräte-Diagnose
+
+- Konkrete sichere Stufen-/Fehlercodes für die ausgewählte TR-064-Abfrage und Einzelprüfungen der Assoziation. Unveränderte Lesepfade, Vertrauensgrenzen und Zusatzbudgets. Repeater-Uplink-Nullwerte ausdrücklich als ungeklärte Rohwerte statt qualifizierter Kapazität. Reale Ursache/semantische Qualifikation weiterhin offen; Master-Parität und Repeater-Fehlerpfade durch Regressionen abgesichert.
+
+## FMHC-17 CP5.1 – Endgeräte-Abfragekorrekturen
+
+- Vorprüfung und genaue Blockierungsgründe aus geschütztem Inventar/Identitätsevidenz statt Dashboard-Abhängigkeit, begrenzte Neubindung eines vorhandenen gepinnten IP-Endpunkts nur für den aktuellen Abruf. Kein Trust-Enrollment oder persistierte Bindungsänderung. Pseudonymisierter Anfrage-/Auswahl-Scope im Export; fehlende vs. mehrdeutige Assoziation und LAN-Anwendbarkeit getrennt. Native AP-Read-Abnahme offen.
+
+## FMHC-17 CP5 – Endgeräte-Erkennung und Telemetrie
+
+- Separater manueller temporärer Master-Snapshot für Endgeräte, AP/Band-Zuordnung und gerichtete PHY-/Signal-Evidenz. Ausgewählte Assoziation über bereits gebundenen vertrauenswürdigen AP lesend prüfen, mit Zeit-/Operationsbudget und genau einem Peer-Aufruf. Ungeklärte Felder bleiben unbekannt; keine Pings, dauerhafte Client-Historisierung, Health-/Sollprofil- oder Recovery-Aktion. Native Feld-/Freshness-Qualifikation offen.
+
+## FMHC-17 CP4 – Dashboard-Korrekturen D01–D03
+
+- Healthstatus von manuellen Sollbeobachtungen und Abdeckung getrennt; unbekannte Aktivität bleibt explizit. Logische Gerätepaarungen mit Band-/Link-Drilldown, qualifizierte gerichtete PHY-Summen, nach belegter Kaskadentiefe/Alias und Band gruppierte Sollwertübersicht. Keine Änderung gespeicherter Sollwerte oder Messidentitäten; keine neue Health Engine oder Geräteabfragen. Native Abnahme offen.
+
+## FMHC-17 CP2 – Sollwert- und UI-Nacharbeit
+
+- Manuelle per Link/Band geschützte Sollwerte, unmittelbare Soll/Ist-Erklärung, Geräteaggregation einschließlich Master, getrennte Bandlabels und wirksamer SVG-Zoom, begrenzter pseudonymisierter Dashboard-Evidenzexport. Keine Lernphase für Ampel; Rot mangels freigegebener Regel inaktiv. Native Abnahme offen.
+
+## FMHC-17 – Dashboard 2.0 (Entwicklung)
+
+- Dynamische grafische Mesh-Startansicht mit separatem Geräte-/Link-Drilldown, Messkennzahlen, selektiven Verläufen und eingeklappter Expertenevidenz. Bestehende Health-, History-, Identity- und Sicherheitsverträge bleiben unverändert. Standardpause 60 Sekunden nach Zyklusende; native UI-Abnahme offen.
+
 ## FMHC-13 – Extended Capability Discovery (Entwicklung)
 
 - Separater lesender Capability-Lauf mit Feldkatalog, begrenzter gezielter Peer-Breitenabfrage und separatem Export; keine Health-/History-/Scheduler-Änderung. Reale Gerätequalifikation ausstehend.
@@ -63,3 +195,14 @@
 - Entwicklungsstand im Work-Path; Ziel v0.1.0, kein veröffentlichtes Release.
 - Keine gerätespezifischen Fähigkeiten praktisch nachgewiesen.
 - Keine Geräte- oder Repository-Konfiguration geändert; keine Recovery aktiviert.
+
+### FMHC-17 / CP7.2 UX follow-up (development, qualification pending)
+- Routine monitoring, end-device reads, extended discovery and local alias/reference/profile saves no longer repeat the explicit button confirmation. Active diagnostic/throughput, certificate, destructive/profile and private export confirmations remain.
+- Per-requirement Soll status, independent Health, informative four-level dBm indicators with interactive legend; compact topology labels, rates and summary. No new device IO, persistence or Health/Recovery semantics. Manufacturer-assigned device icons remain open: documented DeviceClassUser candidate, no qualified live mapping and manufacturer graphics excluded by published guidance.
+
+### FMHC-17 / CP7.2 UX stabilization (development)
+- UX-10 keeps the last completed, same-session, freshness-bounded observation during collection; next projection and supporting evidence published together, no transient clearing while fetching; failures and session changes remain fail-closed. UX-11 automatic map fit, 5-percentage-point manual zoom, reset to Auto; resize and topology changes recompute fit, manual zoom retained. No device I/O, history or Health policy changes. Qualification pending.
+
+- UX-12–14: band graphics show concrete configured deviations and per-side missing evidence, coverage counts and qualified reason explanations. Both expected peer query sides counted independently even if a row is absent. No Health verdict derived from manual targets.
+
+- DATA-01/02 diagnostic-only: distinguish same-node MLD alias candidate and no verified eligible service match in the live evidence export, bound to existing skipped collector rows. No remote MAC gate relaxation, new queries, stored reason vocabulary or history schema changes. Native proof of actual availability remains open.

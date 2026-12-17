@@ -61,6 +61,14 @@ type ExtendedReport struct {
 	peers         []ExtendedPeer
 	queried       map[string]bool
 	peerReasons   map[string]string
+
+	peerAuditEnabled           bool
+	peerAuditInterfaces        []peerAuditInterface
+	peerAuditInventoryLimited  bool
+	peerAuditPrefilters        map[string]*PeerPrefilterAudit
+	peerAuditPrefiltersLimited bool
+	peerListAliasCandidates    []ExtendedPeer
+	peerListAliasLimited       bool
 }
 
 type ExtendedPeer struct {
@@ -267,7 +275,10 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		r.AddDevice(d.ID, d.Model, d.Firmware)
 	}
 	nodes := map[string]string{}
-	type iface struct{ id, mac, band, node, key, mode, channel string }
+	type iface struct {
+		id, mac, band, node, key, mode, channel string
+		mld                                     peerMLDShape
+	}
 	interfaces := map[string]iface{}
 	interfaceCount := map[string]int{}
 	macOwners := map[string][]iface{}
@@ -342,7 +353,11 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			if ctx.ChannelContext == "valid" {
 				channelNumber, _ = integer(i["current_channel"], 1, 233)
 			}
-			interfaces[ik] = iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
+			observed := iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
+			if r.peerAuditEnabled {
+				observed.mld = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
+			}
+			interfaces[ik] = observed
 			f := ExtendedField{DeviceID: id, Scope: "interface", ScopeID: iid, Band: ctx.Band, Source: "mesh_json", ObservedAt: at, DurationMS: duration.Milliseconds()}
 			channel := rawMap(i["current_channel_info"])
 			var width, ch, freq json.RawMessage
@@ -368,6 +383,17 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			r.captureStreamProfile(f, "rx", i["supported_streams_rx"])
 			r.captureInterfaceProperties(f, i, channel, ctx.ChannelContext == "valid")
 			r.captureCandidateShapes(f, "interface", i)
+		}
+	}
+	if r.peerAuditEnabled {
+		if len(interfaces) > peerAuditMaxCount {
+			r.peerAuditInventoryLimited = true
+		} else {
+			for k, i := range interfaces {
+				if interfaceCount[k] == 1 {
+					r.peerAuditInterfaces = append(r.peerAuditInterfaces, peerAuditInterface{deviceID: nodes[i.node], mac: i.mac, channel: i.channel, mode: i.mode})
+				}
+			}
 		}
 	}
 	type edge struct{ a, b, ia, ib, state, medium string }
@@ -460,6 +486,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			}
 			p := ExtendedPeer{DeviceID: deviceID, PeerID: peerID, LinkID: lid, InterfaceID: local.id, Band: local.band, BSSID: local.mac, MAC: remote.mac, Channel: local.channel}
 			reason := ""
+			mldAlias := false
 			switch {
 			case local.id == "":
 				reason = "local_endpoint_interface_missing"
@@ -483,6 +510,24 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				reason = "local_mac_ambiguous"
 			case len(macOwners[remote.mac]) != 1:
 				reason = "peer_mac_ambiguous"
+				// Classify a same-node, unlinked MLD aggregate as a candidate
+				// explanation only. The remote MAC gate remains strict; no read
+				// or inferred width is permitted on this evidence alone.
+				if localMACUnique(remote) {
+					mldAlias = true
+					r.Add(ExtendedField{DeviceID: p.DeviceID, PeerID: p.PeerID, Scope: "peer", ScopeID: p.LinkID, Band: p.Band, Source: "mesh_json", Field: "peer_identity_diagnostic", State: "not_tested", Limit: "remote_mld_alias_candidate", ObservedAt: at})
+				}
+			}
+			r.recordPeerAuditSide(p, reason, mldAlias)
+			if mldAlias {
+				r.recordPeerMLDAliasContext(p, remote.mld, len(macOwners[remote.mac])-1)
+				if r.peerAuditEnabled {
+					if len(r.peerListAliasCandidates) < extendedLimit {
+						r.peerListAliasCandidates = append(r.peerListAliasCandidates, p)
+					} else {
+						r.peerListAliasLimited = true
+					}
+				}
 			}
 			if reason != "" {
 				r.PeerResult(p, "not_tested", reason, "", at, 0)
@@ -568,4 +613,42 @@ func (r *ExtendedReport) Finalize() {
 		a, b := r.Fields[i], r.Fields[j]
 		return fmt.Sprint(a.DeviceID, a.Scope, a.ScopeID, a.Source, a.Field, a.Direction) < fmt.Sprint(b.DeviceID, b.Scope, b.ScopeID, b.Source, b.Field, b.Direction)
 	})
+}
+
+// HasCollectorPeer uses only the already verified per-snapshot candidate
+// gates. The caller additionally requires MAC-based identity of both devices.
+func (r *ExtendedReport) HasCollectorPeer(id string, stable map[string]bool) bool {
+	for _, p := range r.peers {
+		if p.DeviceID == id && stable[p.DeviceID] && stable[p.PeerID] {
+			return true
+		}
+	}
+	return false
+}
+
+// SkipCollectorPeer annotates an unqueried candidate without inventing a read.
+func (r *ExtendedReport) SkipCollectorPeer(p ExtendedPeer, reason string) {
+	r.peerReasons[peerKey(p)] = reason
+}
+
+// CompletedServiceScanNoMatch is transient diagnostic evidence, not a new
+// persisted reason or permission to query a different peer or service.
+const CompletedServiceScanNoMatch = "completed_service_scan_no_match"
+
+// MarkCollectorServiceScanComplete preserves a negative result only for
+// stable, unmatched candidates on this fully examined device.
+func (r *ExtendedReport) MarkCollectorServiceScanComplete(id string, stable map[string]bool, matched []ExtendedPeer) {
+	if !stable[id] {
+		return
+	}
+	seen := map[string]bool{}
+	for _, p := range matched {
+		seen[peerKey(p)] = true
+	}
+	for _, p := range r.peers {
+		k := peerKey(p)
+		if p.DeviceID == id && stable[p.PeerID] && !seen[k] && !r.queried[k] && r.peerReasons[k] == "" {
+			r.peerReasons[k] = CompletedServiceScanNoMatch
+		}
+	}
 }

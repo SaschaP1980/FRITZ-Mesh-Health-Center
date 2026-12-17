@@ -380,6 +380,12 @@ func managedConfig(p managedProfile, req managedRun) (app.Config, error) {
 			return cfg, bad
 		}
 		cfg.MeshOnly = true
+	case "peer_qualification":
+		if req.DeviceID != "" || len(p.Devices) == 0 || p.Devices[0].origin() == "pending_manual" || (p.policy() == "automatic" && p.Devices[0].Fingerprint == "") {
+			return cfg, bad
+		}
+		cfg.MeshOnly, cfg.PeerQualification = true, true
+		cfg.PeerTargets = collectorProfileTargets(p)
 	case "latency":
 		cfg.LatencyOnly, cfg.Probe = true, true
 	case "auth":

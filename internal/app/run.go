@@ -15,10 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/adaptive"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/probe"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -52,16 +54,26 @@ func (e *Engine) connect(ctx context.Context, t Target) (Transport, error) {
 }
 
 type Config struct {
-	Targets             []Target                 `json:"targets"`
-	Confirmed           bool                     `json:"confirmed"`
-	Probe               bool                     `json:"probe"`
-	MeshOnly            bool                     `json:"mesh_only,omitempty"`
-	ExtendedOnly        bool                     `json:"-"`
-	AuthOnly            bool                     `json:"auth_only,omitempty"`
-	LatencyOnly         bool                     `json:"latency_only,omitempty"`
-	ThroughputOnly      bool                     `json:"throughput_only,omitempty"`
-	ThroughputConfirmed bool                     `json:"throughput_confirmed,omitempty"`
-	Vantage             model.MeasurementContext `json:"measurement_context"`
+	Targets             []Target                   `json:"targets"`
+	Confirmed           bool                       `json:"confirmed"`
+	Probe               bool                       `json:"probe"`
+	MeshOnly            bool                       `json:"mesh_only,omitempty"`
+	ExtendedOnly        bool                       `json:"-"`
+	PeerQualification   bool                       `json:"-"`
+	CollectPeers        bool                       `json:"-"`
+	PeerTargets         []Target                   `json:"-"`
+	CollectClients      bool                       `json:"-"`
+	ClientSelection     *discovery.ClientSelection `json:"-"`
+	ClientPlan          *ClientAPPlan              `json:"-"`
+	ClientTest          bool                       `json:"-"`
+	ClientReconnect     *ReconnectPlan             `json:"-"`
+	AuthOnly            bool                       `json:"auth_only,omitempty"`
+	LatencyOnly         bool                       `json:"latency_only,omitempty"`
+	ThroughputOnly      bool                       `json:"throughput_only,omitempty"`
+	ThroughputConfirmed bool                       `json:"throughput_confirmed,omitempty"`
+	Vantage             model.MeasurementContext   `json:"measurement_context"`
+
+	ClientWatch []discovery.WatchIdentity `json:"-"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -85,6 +97,17 @@ type Result struct {
 	Local      LocalEvidence              `json:"-"`
 	Extended   *discovery.ExtendedReport  `json:"extended,omitempty"`
 	Identities []discovery.DeviceIdentity `json:"-"`
+	Collector  *telemetry.CollectorCycle  `json:"collector,omitempty"`
+	Clients    *discovery.ClientSnapshot  `json:"-"`
+	AD01       *adaptive.Result           `json:"-"`
+
+	WatchedClients  *discovery.WatchSnapshot `json:"-"`
+	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
+
+	PeerQualification *PeerQualificationReport `json:"peer_qualification,omitempty"`
+
+	PeerServiceAudit *PeerReadAudit   `json:"peer_service_audit,omitempty"`
+	Reconnect        *ReconnectResult `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -108,18 +131,77 @@ type Engine struct {
 	SourceCommit   string
 	Factory        Factory
 	Echo           probe.Echo
+	AD01Echo       probe.AD01Echo
 	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 
 func NewEngine(key []byte, version, commit string) *Engine {
 	return &Engine{Key: key, Version: version, SourceCommit: commit, Factory: func(ctx context.Context, t Target) (Transport, error) {
 		return tr064.New(ctx, t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint)
-	}, Echo: probe.NativeProvider().Echo, ThroughputSend: sendBoundedTCP}
+	}, Echo: probe.NativeProvider().Echo, AD01Echo: probe.NativeAD01Echo, ThroughputSend: sendBoundedTCP}
 }
 
 func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
+	}
+	if len(cfg.ClientWatch) != 0 && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || !discovery.ValidWatchScope(cfg.ClientWatch)) {
+		return errors.New("client_watch_scope_invalid")
+	}
+	if cfg.ClientReconnect != nil && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientTest || cfg.ClientReconnect.Reserve == nil || len(cfg.ClientWatch) != 0) {
+		return errors.New("client_scope_invalid")
+	}
+	if cfg.ClientTest && (!cfg.CollectClients || cfg.ClientSelection == nil || cfg.ClientPlan != nil) {
+		return errors.New("client_scope_invalid")
+	}
+	if cfg.CollectClients || cfg.ClientSelection != nil || cfg.ClientPlan != nil {
+		if !cfg.MeshOnly || !cfg.CollectClients || cfg.CollectPeers || len(cfg.PeerTargets) != 0 || (cfg.ClientSelection != nil && !cfg.ClientSelection.Valid()) {
+			return errors.New("client_scope_invalid")
+		}
+		if cfg.ClientPlan != nil {
+			if len(cfg.ClientPlan.Targets) > 15 {
+				return errors.New("client_scope_invalid")
+			}
+			seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
+			for _, t := range cfg.ClientPlan.Targets {
+				key := strings.ToLower(t.Endpoint)
+				if key == "" || seen[key] || len(key) > 256 || t.Preparation != nil {
+					return errors.New("client_scope_invalid")
+				}
+				seen[key] = true
+				if t.Prepare != nil && (cfg.ClientSelection == nil || t.Gate != "eligible" || t.Prepare.Pin == nil || t.Fingerprint == "" || !clientLiteralAddress(t.Endpoint).IsValid()) {
+					return errors.New("client_scope_invalid")
+				}
+				switch t.Gate {
+				case "eligible":
+					if !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+						return errors.New("client_scope_invalid")
+					}
+				case "ap_https_required", "ap_trust_pending", "ap_pin_missing", "ap_credentials_missing":
+					if t.Username != "" || t.Password != "" || t.Fingerprint != "" {
+						return errors.New("client_scope_invalid")
+					}
+				default:
+					return errors.New("client_scope_invalid")
+				}
+			}
+		}
+	}
+	if cfg.PeerQualification && (!cfg.MeshOnly || cfg.CollectPeers || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || cfg.ClientReconnect != nil || len(cfg.ClientWatch) != 0 || cfg.Targets[0].Preparation != nil) {
+		return errors.New("peer_qualification_scope_invalid")
+	}
+	if cfg.CollectPeers || cfg.PeerQualification || len(cfg.PeerTargets) != 0 {
+		if !cfg.MeshOnly || (!cfg.CollectPeers && !cfg.PeerQualification) || len(cfg.PeerTargets) > 15 {
+			return errors.New("collector_scope_invalid")
+		}
+		seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
+		for _, t := range cfg.PeerTargets {
+			key := strings.ToLower(t.Endpoint)
+			if seen[key] || t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+				return errors.New("collector_scope_invalid")
+			}
+			seen[key] = true
+		}
 	}
 	if cfg.ExtendedOnly {
 		if cfg.MeshOnly || cfg.AuthOnly || cfg.LatencyOnly || cfg.ThroughputOnly || cfg.ThroughputConfirmed || cfg.Probe || cfg.Vantage.SourceTarget != 0 {
@@ -180,6 +262,12 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 	}
 	if cfg.MeshOnly {
 		r.Report.RunKind = "mesh_telemetry"
+		if cfg.PeerQualification {
+			r.Report.RunKind = "peer_qualification"
+		}
+	}
+	if cfg.ClientTest {
+		r.Report.RunKind = "client_ad01"
 	}
 	if cfg.AuthOnly {
 		r.Report.RunKind = "authentication_test"
@@ -199,6 +287,18 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 			cfg.Targets[i].Username = ""
 			cfg.Targets[i].Fingerprint = ""
 		}
+		if cfg.ClientPlan != nil {
+			for i := range cfg.ClientPlan.Targets {
+				cfg.ClientPlan.Targets[i].Username = ""
+				cfg.ClientPlan.Targets[i].Password = ""
+				cfg.ClientPlan.Targets[i].Fingerprint = ""
+			}
+		}
+		for i := range cfg.PeerTargets {
+			cfg.PeerTargets[i].Password = ""
+			cfg.PeerTargets[i].Username = ""
+			cfg.PeerTargets[i].Fingerprint = ""
+		}
 	}()
 	runID := make([]byte, 16)
 	if _, err := rand.Read(runID); err == nil {
@@ -216,7 +316,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch, cfg.ClientReconnect)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

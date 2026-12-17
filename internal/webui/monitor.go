@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
@@ -12,27 +13,30 @@ import (
 // One session owns the existing global run boundary, including the idle
 // interval. The browser only observes it. No session is restored on startup.
 type monitorStatus struct {
-	Active          bool          `json:"active"`
-	SessionID       string        `json:"session_id,omitempty"`
-	ProfileRevision string        `json:"profile_revision,omitempty"`
-	Phase           string        `json:"phase"`
-	IntervalSeconds int           `json:"interval_seconds"`
-	ProbeEnabled    bool          `json:"probe_enabled"`
-	Cycles          int           `json:"cycles"`
-	Available       int           `json:"available"`
-	Unavailable     int           `json:"unavailable"`
-	LastRunID       string        `json:"last_run_id,omitempty"`
-	LastStartedAt   *time.Time    `json:"last_started_at,omitempty"`
-	LastFinishedAt  *time.Time    `json:"last_finished_at,omitempty"`
-	NextAt          *time.Time    `json:"next_at,omitempty"`
-	LastDurationMS  int64         `json:"last_duration_ms"`
-	Reason          string        `json:"reason,omitempty"`
-	LastErrorClass  string        `json:"last_error_class,omitempty"`
-	LastProbe       *monitorProbe `json:"last_probe,omitempty"`
+	Active           bool          `json:"active"`
+	SessionID        string        `json:"session_id,omitempty"`
+	ProfileRevision  string        `json:"profile_revision,omitempty"`
+	Phase            string        `json:"phase"`
+	IntervalSeconds  int           `json:"interval_seconds"`
+	ProbeEnabled     bool          `json:"probe_enabled"`
+	PeerReadsEnabled bool          `json:"peer_reads_enabled"`
+	PeerReadsBlocked bool          `json:"peer_reads_blocked"`
+	Cycles           int           `json:"cycles"`
+	Available        int           `json:"available"`
+	Unavailable      int           `json:"unavailable"`
+	LastRunID        string        `json:"last_run_id,omitempty"`
+	LastStartedAt    *time.Time    `json:"last_started_at,omitempty"`
+	LastFinishedAt   *time.Time    `json:"last_finished_at,omitempty"`
+	NextAt           *time.Time    `json:"next_at,omitempty"`
+	LastDurationMS   int64         `json:"last_duration_ms"`
+	Reason           string        `json:"reason,omitempty"`
+	LastErrorClass   string        `json:"last_error_class,omitempty"`
+	LastProbe        *monitorProbe `json:"last_probe,omitempty"`
 }
 
 type monitorProbe struct {
 	TargetPosition int       `json:"target_position"`
+	TargetID       string    `json:"-"`
 	At             time.Time `json:"at"`
 	Status         string    `json:"status"`
 	RunStatus      string    `json:"run_status"`
@@ -48,6 +52,7 @@ type monitorSession struct {
 	status monitorStatus
 	cancel context.CancelFunc
 	done   chan struct{}
+	wake   chan struct{}
 }
 
 type monitorStart struct {
@@ -55,6 +60,7 @@ type monitorStart struct {
 	Revision        string `json:"revision"`
 	IntervalSeconds int    `json:"interval_seconds"`
 	Probe           bool   `json:"probe"`
+	PeerReads       bool   `json:"peer_reads"`
 }
 
 func validMonitorStart(req monitorStart) bool {
@@ -140,10 +146,12 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	s.monitor = monitorSession{
-		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe},
+		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads},
 		cancel: cancel,
 		done:   done,
+		wake:   make(chan struct{}, 1),
 	}
+	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 	// A new explicitly started session does not compare across the stopped gap.
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
@@ -160,6 +168,10 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if v.Phase != "blocked" {
 			v.Phase = "stopped"
 		}
+		if s.reconnectPending != nil {
+			s.reconnectLast.Stage = "cancelled"
+			s.reconnectPending = nil
+		}
 		s.monitor.cancel = nil
 		// No observation is inferred across stopped or blocked sessions.
 		s.previousTelemetry = nil
@@ -167,6 +179,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		close(done)
 	}()
 	rotation := 0
+	listSchedule := app.NewWLANListSchedule()
 	for {
 		s.mu.Lock()
 		v := &s.monitor.status
@@ -189,6 +202,17 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
+		if job := s.reconnectPending; job != nil {
+			s.reconnectPending, s.reconnectActive = nil, job
+			v.Phase, v.NextAt = "reconnecting", nil
+			select {
+			case <-s.monitor.wake:
+			default:
+			}
+			s.mu.Unlock()
+			s.runReconnect(ctx, job)
+			continue
+		}
 		cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"})
 		if err != nil {
 			block("master_invalid")
@@ -206,6 +230,11 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.Phase, v.Reason, v.NextAt = "collecting", "", nil
 		v.LastErrorClass = ""
 		v.LastRunID, v.LastStartedAt = id, &at
+		cfg.ClientWatch = s.watchScopeLocked(p)
+		cfg.CollectPeers = req.PeerReads && !v.PeerReadsBlocked
+		if cfg.CollectPeers {
+			cfg.PeerTargets = collectorProfileTargets(p)
+		}
 		before := req.Revision
 		s.attachManagedTrust(&cfg, p, &req.Revision)
 		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
@@ -213,22 +242,36 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 
 		// Reuse exactly the M01 collector and M02/M03 write path.
 		runCtx, runCancel := context.WithTimeout(ctx, 35*time.Second)
-		result := s.run(runCtx, cfg, func(progress app.Progress) {
+		result := s.run(app.WithWLANListSchedule(runCtx, listSchedule), cfg, func(progress app.Progress) {
 			s.mu.Lock()
 			s.state.Progress = progress
 			s.mu.Unlock()
 		})
 		runCancel()
 		result.Report.RunID = id
+		if result.Collector != nil {
+			result.Collector.RunID = id
+		}
+		if result.PeerServiceAudit != nil {
+			result.PeerServiceAudit.RunID = id
+		}
 		result.Report.TargetScope.Authorization = "explicit_monitoring_session"
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
+		if result.Collector != nil && result.Collector.PeerState == "blocked" {
+			v.PeerReadsBlocked = true
+		}
 		s.recordTelemetry(req.Revision, result.Report)
 		s.observeAliasesLocked(req.Revision, result)
 		v.ProfileRevision = req.Revision
 		s.publishTrustView(before, req.Revision)
 		s.publishDiagnostics(req.Revision, cfg, result.Report)
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
+		s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
+		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && validWatchSnapshot(result.WatchedClients, cfg.ClientWatch) {
+			s.watchLatest, s.watchTargetID, s.watchLatestRunID = result.WatchedClients, p.Devices[0].ID, id
+		}
+		result.WatchedClients = nil
 		for _, attempt := range result.Report.TargetAttempts {
 			if attempt.ErrorClass != "" {
 				v.LastErrorClass = attempt.ErrorClass
@@ -246,6 +289,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		status := s.history.Status()
 		stored := status.State == "ready" && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
+		if stored && s.watchLatest != nil {
+			s.recordWatchHistoryLocked(*v)
+		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
 		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
 		if doProbe {
@@ -267,6 +313,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if probe != nil {
 			v.LastProbe = probe
 		}
+		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
 		end := time.Now()
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
@@ -293,6 +340,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-s.monitor.wake:
+			timer.Stop()
 		case <-timer.C:
 		}
 	}
@@ -323,11 +372,33 @@ func (s *Server) monitorICMP(ctx context.Context, p managedProfile, pos int) *mo
 	r := report.Sanitize(s.run(probeCtx, cfg, func(app.Progress) {}).Report)
 	out.At = time.Now().UTC()
 	out.RunStatus = r.CompletionStatus
+	if len(r.TargetAttempts) == 1 {
+		out.TargetID = r.TargetAttempts[0].DeviceID
+	}
 	if len(r.Measurements) == 1 && r.Measurements[0].Metric == "icmp_rtt" {
 		m := r.Measurements[0]
 		out.Status = string(m.Status)
 		out.Sent, out.Received, out.Timeouts, out.Errors = m.Sent, m.Received, m.Timeouts, m.Errors
 		out.MeanRTT, out.LossPercent = m.MeanRTT, m.LossPercent
+	}
+	return out
+}
+
+// Supplemental targets are existing stored HTTPS targets only. Do not enroll
+// a new certificate or override a pending manual trust decision during this
+// optional collector. The transport still enforces the stored pin or PKI.
+func collectorProfileTargets(p managedProfile) []app.Target {
+	var out []app.Target
+	for i, d := range p.Devices {
+		if i == 0 || !strings.HasPrefix(d.Endpoint, "https://") || d.origin() == "pending_manual" ||
+			(p.policy() == "automatic" && d.Fingerprint == "") {
+			continue
+		}
+		c := p.credentials(d)
+		if d.Mode != "none" && !c.configured() {
+			continue
+		}
+		out = append(out, app.Target{Endpoint: d.Endpoint, Fingerprint: d.Fingerprint, Username: c.Username, Password: c.Password})
 	}
 	return out
 }

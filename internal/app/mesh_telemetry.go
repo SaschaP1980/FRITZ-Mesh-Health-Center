@@ -4,20 +4,41 @@ import (
 	"context"
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/adaptive"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
 const meshTelemetryBudget = 30 * time.Second
 
-// One explicitly requested master snapshot. No full discovery, probing,
-// secondary target calls, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress)) (out Result) {
-	ctx, cancel := context.WithTimeout(parent, meshTelemetryBudget)
+// One explicitly requested master snapshot. The independent, explicitly
+// enabled peer collector may add bounded read-only requests; no full discovery,
+// probing, scheduler, profile mutation or throughput experiment.
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, plans ...*ReconnectPlan) (out Result) {
+	var reconnect *ReconnectPlan
+	if len(plans) == 1 {
+		reconnect = plans[0]
+	}
+	budget := meshTelemetryBudget
+	if clientTest {
+		budget = adaptive.Budget
+	}
+	if reconnect != nil {
+		budget = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	out = r
+	var clientStarted time.Time
+	if collectClients {
+		clientStarted = time.Now()
+	}
+	var extended *discovery.ExtendedReport
+	var peerAudit *PeerReadAudit
+	peerState, peerOps := "disabled", 0
 	id := discovery.Pseudonym(e.Key, "unverified_target", t.Endpoint)
 	d := model.Device{ID: id, Model: "unknown", Firmware: "unknown", Role: "manual", Reachability: model.Unknown, Uplink: "unknown", ParentEvidence: "unknown"}
 	attempt := model.TargetAttempt{Index: 1, DeviceID: id, IdentityEvidence: "unverified", TR064Status: model.NotTested, ProbeStatus: model.NotTested}
@@ -37,6 +58,10 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Report.MeshSchemaCompatibility = ""
 			out.Candidates = nil
 			out.Identities = nil
+			out.Clients = nil
+			out.WatchedClients = nil
+			out.PeerQualification = nil
+			extended = nil
 			out.Local.Mesh = nil
 			attempt.CandidateID = ""
 			attempt.IdentityEvidence = "unverified"
@@ -52,6 +77,21 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		out.Local.Inventory = []LocalInventory{inv}
 		out.Report.EndedAt = time.Now().UTC()
 		out.Report = report.Sanitize(out.Report)
+		if extended != nil {
+			out.Collector = telemetry.ProjectCollector(telemetry.Normalize(out.Report), extended, out.Identities, peerState, peerOps)
+			out.PeerDiagnostics = telemetry.PeerDiagnostics(out.Collector, extended)
+			if peerAudit != nil && out.Collector != nil && out.Collector.AcquiredAt != nil && out.Collector.State == "available" {
+				peerAudit.RunID = out.Collector.RunID
+				peerAudit.MasterID = out.Collector.MasterID
+				peerAudit.SourceCommit = out.Collector.SourceCommit
+				peerAudit.AcquiredAt = *out.Collector.AcquiredAt
+				bindWLANListAudit(peerAudit, out.Collector, out.PeerDiagnostics)
+				out.PeerServiceAudit = peerAudit
+			}
+		}
+		if out.Clients != nil && out.Clients.Timing != nil {
+			out.Clients.Timing.EngineElapsedUS = time.Since(clientStarted).Microseconds()
+		}
 		progress(Progress{1, 1, "mesh_telemetry_complete"})
 	}()
 	fail := func(field string, st model.Status, code string) {
@@ -141,13 +181,22 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if ctx.Err() != nil {
 		return
 	}
+	if clientTest {
+		out.AD01 = e.runAD01(ctx, c, service, d.Model, *selection, progress)
+		if out.AD01.State == "complete" {
+			out.Report.CompletionStatus = "complete"
+		}
+		return
+	}
+	readStarted := time.Now()
 	raw, err := c.ReadMesh(ctx, service)
 	d.AuthPreflight = lastAuthentication(c, err)
 	if err != nil {
 		fail("mesh_topology", errorStatus(err), errClass(err))
 		return
 	}
-	acquired := time.Now().UTC()
+	readFinished := time.Now()
+	acquired := readFinished.UTC()
 	mesh, err := discovery.ParseMesh(raw, e.Key, acquired)
 	if err != nil {
 		fail("mesh_topology", model.Error, "mesh_schema_invalid")
@@ -207,6 +256,50 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if mesh.Compatibility != "unverified_subset" {
 		out.Report.CompletionStatus = "complete"
 		out.Identities = mesh.Identities
+		if collectClients {
+			out.Clients, _ = discovery.ParseClients(raw, e.Key, mesh, d.ID, acquired)
+			if out.Clients != nil {
+				prepareClientReadiness(out.Clients, mesh, clientPlan)
+				out.Clients.Timing = &discovery.ClientTiming{
+					EngineStartedAt:          clientStarted.UTC(),
+					MasterReadStartedAt:      readStarted.UTC(),
+					MasterReadDurationUS:     readFinished.Sub(readStarted).Microseconds(),
+					MasterAcquiredElapsedUS:  readFinished.Sub(clientStarted).Microseconds(),
+					ProjectionReadyElapsedUS: time.Since(clientStarted).Microseconds(),
+				}
+				if selection != nil {
+					selectedStarted := time.Now()
+					if reconnect != nil {
+						v := e.runClientReconnect(ctx, out.Clients, *selection, mesh, raw, c, desc, service, clientPlan, reconnect)
+						out.Reconnect = &v
+					} else {
+						e.readClientAssociation(ctx, out.Clients, *selection, mesh, c, desc, clientPlan)
+					}
+					duration := time.Since(selectedStarted).Microseconds()
+					out.Clients.Timing.SelectedReadDurationUS = &duration
+				}
+			}
+			// Dedicated read: do not produce collector/history evidence.
+			return
+		}
+		if len(watch) != 0 {
+			out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
+		}
+		extended = discovery.NewExtendedReport()
+		if collectPeers || r.Report.RunKind == "peer_qualification" {
+			extended.EnablePeerAudit()
+		}
+		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
+		if r.Report.RunKind == "peer_qualification" {
+			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, desc, d.ID, peerTargets, acquired)
+			out.PeerQualification.RunID = out.Report.RunID
+			extended = nil
+			return
+		}
+		if collectPeers {
+			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
+		}
+		extended.Finalize()
 	}
 	return
 }

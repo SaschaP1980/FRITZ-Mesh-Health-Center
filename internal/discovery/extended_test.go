@@ -95,6 +95,15 @@ func TestExtendedLocalMLDAliasRequiresConcreteServiceChannel(t *testing.T) {
 		t.Fatal("ambiguous remote MLD MAC accepted")
 	}
 	r.Finalize()
+	candidate := false
+	for _, f := range r.Fields {
+		if f.Field == "peer_identity_diagnostic" && f.Limit == "remote_mld_alias_candidate" && f.State == "not_tested" && f.Value == "" {
+			candidate = true
+		}
+	}
+	if !candidate {
+		t.Fatal("missing diagnostic-only MLD alias classification")
+	}
 	for _, f := range r.Fields {
 		if f.Field == "peer_channel_width" && f.State == "not_tested" && f.DeviceID == r.BoundDevice("10.123.0.2", "FRITZ!Repeater 6000") && f.Limit == "peer_mac_ambiguous" {
 			return

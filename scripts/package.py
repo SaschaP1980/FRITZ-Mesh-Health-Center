@@ -30,6 +30,38 @@ def zip_bytes(entries):
         assert z.namelist() == sorted(entries)
     return result
 
+def portable_readme():
+    return ("FRITZ!Mesh Health Center - Windows x64\n\n"
+            "Extract this ZIP; start FRITZ-Mesh-Health-Center.exe. The local browser UI opens on loopback. "
+            "Use only your own confirmed LAN devices; no configuration writes, service activation or reboot. "
+            "Mesh-Telemetrie reads the confirmed master snapshot; explicitly started monitoring repeats the read. "
+            "Additional peer channel-width reads require explicit opt-in and remain bounded. "
+            "Health evaluation is experimental, not a confirmed health or recovery verdict. "
+            "Dashboard 2.0: select a device or observed link in the topology, then drill down to metrics and history. Expert evidence is expandable. Default monitoring pause: 1 minute after each completed cycle; explicit start only. "
+            "Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
+            "HTTPS with validated certificate or exact SHA-256 pin; automatic pin acceptance only after explicit risk consent, not independent identity verification. HTTP only without credentials. "
+            "The private local evidence export may contain IP/MAC addresses and must not be shared. The sanitized report is separate. "
+            "Close the application via its Beenden control. A browser tab alone does not stop the process. "
+            "The tool is independent of the FRITZ! manufacturer; device support is not guaranteed. "
+            "Private personal use only; see PRIVATE-USE.txt and THIRD-PARTY-NOTICES.txt.\n\n"
+            "History Engine 2.0 - Offline-Sicherung und Aufbewahrung\n\n"
+            "Anwendung vollständig beenden. Im entpackten Programmordner PowerShell öffnen. "
+            "Beispiel: Beide Zielordner dürfen noch nicht existieren; den Namen bei Wiederholung ändern.\n\n"
+            r'.\FRITZ-Mesh-Health-Center.exe --history-backup "$env:USERPROFILE\FMHC-Backup-Test"' "\n"
+            r'.\FRITZ-Mesh-Health-Center.exe --history-restore "$env:USERPROFILE\FMHC-Backup-Test" --history-restore-to "$env:USERPROFILE\FMHC-Restore-Test"' "\n\n"
+            "Standardquelle: vorhandener lokaler Benutzer-Datenordner; optional --data-dir für eine andere absolute bestehende Backup-Quelle. "
+            "Das Backup enthält V1, V2, Langzeitarchiv und optionale V2-Policy; Integrität wird geprüft. "
+            "Nur neue Zielordner, kein Überschreiben, keine Retention während Backup/Restore. "
+            "Restore ist eine isolierte Kopie, keine Übernahme in die laufende Anwendung. "
+            "Kein Backup des Identitätsschlüssels, Profils, der Zugangsdaten, Trust-Konfiguration oder Aliasse. "
+            "Ursprüngliches Profil separat geschützt erhalten; Backup enthält pseudonymisierte, nicht verschlüsselte Messdaten. "
+            "Nur erfolgreicher Abschluss (FMHC_HISTORY_MAINTENANCE=PASS) qualifiziert die Sicherung. "
+            "Bei Fehler unvollständiges Ziel nicht verwenden.\n\n"
+            "Dashboard > Expertenansicht > Messverlauf > History Engine 2.0 > Aufbewahrung der V2-Rohdaten: bei gestopptem Monitoring laden und für den nächsten Start speichern. "
+            "Aktive Grenzen ändern sich dabei nicht; kleinere Grenzen können nach Neustart Rohdaten erst nach verifizierter Archivierung entfernen. Vor Reduktion offline sichern. "
+            "Kein automatisches Löschen von Archivdaten. Keine garantierte 365-Tage-Abdeckung. "
+            "Automatische Backups, produktiver Restore, Archivrotation und Live-Abfragen sind noch nicht implementiert.\n").encode("utf-8")
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: package.py OUTPUT_DIRECTORY")
@@ -54,15 +86,7 @@ def main():
         assert {"go.mod", "PRIVATE-USE.txt", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
     build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
     metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "private_personal_use_only"}, indent=2, sort_keys=True).encode()+b"\n"
-    readme = ("FMHC Capability Explorer - Windows x64\n\n"
-              "Extract this ZIP; start FRITZ-Mesh-Health-Center.exe. The local browser UI opens on loopback. "
-              "Use only your own confirmed LAN devices; no configuration writes, service activation or reboot. The Mesh-Telemetrie action reads only the confirmed master snapshot; explicitly started monitoring repeats the read. M06 evaluates saved observations locally; experimental, no confirmed health or recovery verdict. Discovery generates no throughput load; a separate explicitly confirmed bounded TCP experiment is available only for an already enabled local endpoint. "
-              "HTTPS with validated certificate or exact SHA-256 pin; automatic pin acceptance only after explicit risk consent, not independent identity verification. HTTP only without credentials. "
-              "The private local evidence export may contain IP/MAC addresses and must not be shared. "
-              "The sanitized report is separate. Close the application via its Beenden control. "
-              "A browser tab alone does not stop the process. A local pseudonym key is retained in the user config directory. "
-              "The tool is independent of the FRITZ! manufacturer; device support is not guaranteed. "
-              "Private personal use only; see PRIVATE-USE.txt and THIRD-PARTY-NOTICES.txt.\n").encode()
+    readme = portable_readme()
     builds = []
     with tempfile.TemporaryDirectory() as temp:
         for i in range(2):

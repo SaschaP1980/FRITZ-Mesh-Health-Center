@@ -43,22 +43,25 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	State       string     `json:"state"`
-	Error       string     `json:"error,omitempty"`
-	LastWrite   string     `json:"last_write,omitempty"`
-	Records     int        `json:"records"`
-	Bytes       int64      `json:"bytes"`
-	Oldest      *time.Time `json:"oldest_stored_at,omitempty"`
-	Newest      *time.Time `json:"newest_stored_at,omitempty"`
-	Pruned      int        `json:"pruned_this_process"`
-	Limits      Limits     `json:"limits"`
-	ExportLimit int        `json:"export_limit"`
+	State       string         `json:"state"`
+	Error       string         `json:"error,omitempty"`
+	LastWrite   string         `json:"last_write,omitempty"`
+	Records     int            `json:"records"`
+	Bytes       int64          `json:"bytes"`
+	Oldest      *time.Time     `json:"oldest_stored_at,omitempty"`
+	Newest      *time.Time     `json:"newest_stored_at,omitempty"`
+	Pruned      int            `json:"pruned_this_process"`
+	Limits      Limits         `json:"limits"`
+	ExportLimit int            `json:"export_limit"`
+	Archive     *ArchiveStatus `json:"archive,omitempty"`
 }
 
 type Record struct {
-	Version  int             `json:"version"`
-	StoredAt time.Time       `json:"stored_at"`
-	Batch    telemetry.Batch `json:"batch"`
+	Version   int                       `json:"version"`
+	StoredAt  time.Time                 `json:"stored_at"`
+	Batch     telemetry.Batch           `json:"batch"`
+	Collector *telemetry.CollectorCycle `json:"collector,omitempty"`
+	Path      *PathObservation          `json:"path,omitempty"`
 }
 
 type envelope struct {
@@ -69,6 +72,7 @@ type envelope struct {
 type entry struct {
 	id, digest string
 	at         time.Time
+	observed   time.Time
 	size       int64
 }
 
@@ -77,6 +81,7 @@ type Store struct {
 	dir       string
 	lock      *os.File
 	limits    Limits
+	schema    int
 	now       func() time.Time
 	entries   []entry
 	state     string
@@ -84,6 +89,7 @@ type Store struct {
 	lastWrite string
 	pruned    int
 	total     int64
+	archive   *rollupStore
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
@@ -91,12 +97,32 @@ type Store struct {
 func Open(dir string) *Store { return open(dir, DefaultLimits(), time.Now) }
 
 func open(dir string, limits Limits, now func() time.Time) *Store {
-	s := &Store{dir: dir, limits: limits, now: now, state: "blocked"}
+	return openVersion(dir, limits, now, SchemaVersion)
+}
+
+// OpenExtended owns an independent directory and does not migrate V1.
+func OpenExtended(dir string) *Store {
+	limits, err := loadRawPolicy(filepath.Join(filepath.Dir(dir), policyName))
+	if err != nil {
+		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_policy_invalid", limits: DefaultLimits(), now: time.Now}
+	}
+	return openWithArchive(dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
+}
+
+func openVersion(dir string, limits Limits, now func() time.Time, schema int) *Store {
+	return openWithArchive(dir, limits, now, schema, "")
+}
+
+func openWithArchive(dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
+	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema}
 	fail := func(code string) *Store {
 		s.state, s.code = "blocked", code
 		if s.lock != nil {
 			s.lock.Close()
 			s.lock = nil
+		}
+		if s.archive != nil {
+			s.archive.close()
 		}
 		return s
 	}
@@ -120,9 +146,13 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 	}
 	// A crash can leave at most one extra completed record and one pending
 	// file. Do not iterate an unbounded directory or erase unknown files.
-	list, err := f.ReadDir(limits.Records + 5)
+	readLimits := limits
+	if archiveDir != "" {
+		readLimits = DefaultLimits() // allow a validated reduction of policy
+	}
+	list, err := f.ReadDir(readLimits.Records + 5)
 	f.Close()
-	if err != nil && err != io.EOF || len(list) > limits.Records+3 {
+	if err != nil && err != io.EOF || len(list) > readLimits.Records+3 {
 		return fail("history_directory_limit")
 	}
 	var pendingExists bool
@@ -144,14 +174,14 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 			return fail("history_unrecognized_file")
 		}
 		s.total += info.Size()
-		if s.total > limits.Bytes+maxCompressed || info.Size() > maxCompressed {
+		if s.total > readLimits.Bytes+maxCompressed || info.Size() > maxCompressed {
 			return fail("history_size_limit")
 		}
-		rec, digest, err := readRecord(filepath.Join(dir, name), id)
+		rec, digest, err := readRecordVersion(filepath.Join(dir, name), id, schema)
 		if err != nil {
 			return fail(err.Error())
 		}
-		s.entries = append(s.entries, entry{id: id, digest: digest, at: rec.StoredAt, size: info.Size()})
+		s.entries = append(s.entries, entry{id: id, digest: digest, at: rec.StoredAt, observed: observedAt(rec), size: info.Size()})
 	}
 	s.sort()
 	if pendingExists {
@@ -160,6 +190,9 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 		if err := os.Remove(filepath.Join(dir, pending)); err != nil {
 			return fail("history_pending_cleanup_failed")
 		}
+	}
+	if archiveDir != "" {
+		s.archive = openRollup(archiveDir)
 	}
 	s.state = "ready"
 	if err := s.prune(now().UTC()); err != nil {
@@ -185,6 +218,10 @@ func (s *Store) statusLocked() Status {
 		a, b := s.entries[0].at, s.entries[len(s.entries)-1].at
 		v.Oldest, v.Newest = &a, &b
 	}
+	if s.archive != nil {
+		status := s.archive.status()
+		v.Archive = &status
+	}
 	return v
 }
 
@@ -200,6 +237,9 @@ func (s *Store) Close() {
 	if s.lock != nil {
 		s.lock.Close()
 		s.lock = nil
+	}
+	if s.archive != nil {
+		s.archive.close()
 	}
 	s.state = "closed"
 }
@@ -241,6 +281,10 @@ func strictDecode(raw []byte, dst any) error {
 }
 
 func readRecord(path, id string) (Record, string, error) {
+	return readRecordVersion(path, id, SchemaVersion)
+}
+
+func readRecordVersion(path, id string, schema int) (Record, string, error) {
 	var r Record
 	bad := errors.New("history_record_corrupt")
 	info, err := os.Lstat(path)
@@ -271,18 +315,18 @@ func readRecord(path, id string) (Record, string, error) {
 	if json.Unmarshal(env.Payload, &version) != nil {
 		return r, "", bad
 	}
-	if version.Version != SchemaVersion {
+	if version.Version != schema {
 		return r, "", errors.New("history_schema_unsupported")
 	}
-	if strictDecode(env.Payload, &r) != nil || r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validBatch(r.Batch) {
+	if strictDecode(env.Payload, &r) != nil || r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validRecord(r, schema) {
 		return r, "", bad
 	}
-	return r, batchDigest(r.Batch), nil
+	return r, recordDigest(r), nil
 }
 
 func (s *Store) verify(e entry) (Record, error) {
 	path := filepath.Join(s.dir, e.id+suffix)
-	r, digest, err := readRecord(path, e.id)
+	r, digest, err := readRecordVersion(path, e.id, s.schema)
 	info, statErr := os.Lstat(path)
 	if err != nil || statErr != nil || info.Size() != e.size || digest != e.digest || !r.StoredAt.Equal(e.at) {
 		return Record{}, errors.New("history_record_corrupt")
@@ -314,6 +358,14 @@ func encodeRecord(r Record) ([]byte, error) {
 // Append is idempotent for identical run IDs and batch content. Conflicting
 // duplicate IDs block subsequent writes; never overwrite committed records.
 func (s *Store) Append(b telemetry.Batch) error {
+	return s.appendRecord(Record{Version: SchemaVersion, Batch: b})
+}
+
+func (s *Store) AppendExtended(b telemetry.Batch, c *telemetry.CollectorCycle, p *PathObservation) error {
+	return s.appendRecord(Record{Version: ExtendedSchemaVersion, Batch: b, Collector: c, Path: p})
+}
+
+func (s *Store) appendRecord(record Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state != "ready" {
@@ -327,10 +379,10 @@ func (s *Store) Append(b telemetry.Batch) error {
 		}
 		return errors.New(code)
 	}
-	if !validBatch(b) {
+	if !validRecord(record, s.schema) {
 		return fail("history_record_invalid", false)
 	}
-	id, digest := b.Snapshot.RunID, batchDigest(b)
+	id, digest := record.Batch.Snapshot.RunID, recordDigest(record)
 	for _, e := range s.entries {
 		if e.id != id {
 			continue
@@ -345,8 +397,19 @@ func (s *Store) Append(b telemetry.Batch) error {
 		s.code, s.lastWrite = "", "duplicate"
 		return nil
 	}
+	if s.archive != nil {
+		found, err := s.archive.has(id, digest)
+		if err != nil {
+			return fail("history_archive_integrity_failed", true)
+		}
+		if found {
+			s.code, s.lastWrite = "", "duplicate"
+			return nil
+		}
+	}
 	now := s.now().UTC()
-	compressed, err := encodeRecord(Record{Version: SchemaVersion, StoredAt: now, Batch: b})
+	record.StoredAt = now
+	compressed, err := encodeRecord(record)
 	if err != nil {
 		return fail(err.Error(), false)
 	}
@@ -376,7 +439,7 @@ func (s *Store) Append(b telemetry.Batch) error {
 	if err := os.Rename(tmp, dst); err != nil {
 		return fail("history_commit_failed", true)
 	}
-	s.entries = append(s.entries, entry{id: id, digest: digest, at: now, size: int64(len(compressed))})
+	s.entries = append(s.entries, entry{id: id, digest: digest, at: now, observed: observedAt(record), size: int64(len(compressed))})
 	s.total += int64(len(compressed))
 	s.sort()
 	s.code, s.lastWrite = "", "saved"
@@ -401,6 +464,11 @@ func (s *Store) prune(now time.Time) error {
 		_, err := s.verify(e)
 		if err != nil {
 			return errors.New("history_retention_integrity_failed")
+		}
+		if s.archive != nil {
+			if err := s.archiveHour(e); err != nil {
+				return err // never prune a raw record without durable rollup
+			}
 		}
 		if err := os.Remove(filepath.Join(s.dir, e.id+suffix)); err != nil {
 			return errors.New("history_retention_failed")
@@ -431,7 +499,7 @@ func (s *Store) ExportRecent() ([]byte, error) {
 	if s.state != "ready" {
 		return nil, errors.New("history_not_ready")
 	}
-	out := Export{SchemaVersion: SchemaVersion, Status: s.statusLocked(), Records: []json.RawMessage{}}
+	out := Export{SchemaVersion: s.schema, Status: s.statusLocked(), Records: []json.RawMessage{}}
 	used := 4096 // conservative allowance for fixed status metadata
 	for i := len(s.entries) - 1; i >= 0 && len(out.Records) < exportLimit; i-- {
 		e := s.entries[i]

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
@@ -38,10 +39,15 @@ type state struct {
 	InventoryUpdate string             `json:"inventory_update,omitempty"`
 	ManagedView     *managedView       `json:"managed_view,omitempty"`
 	History         *history.Status    `json:"history,omitempty"`
+	HistoryExtended *history.Status    `json:"history_extended,omitempty"`
 	Health          *health.Report     `json:"health,omitempty"`
 	Monitor         *monitorStatus     `json:"monitor,omitempty"`
 	Diagnostics     []targetDiagnostic `json:"target_diagnostics,omitempty"`
 	Aliases         *aliasView         `json:"aliases,omitempty"`
+	ManualTargets   *manualView        `json:"manual_targets,omitempty"`
+
+	ClientWatch        *watchView         `json:"client_watch,omitempty"`
+	MonitorPreferences *monitorPreference `json:"monitor_preferences,omitempty"`
 
 	normalized *telemetry.Batch
 }
@@ -58,11 +64,13 @@ type Server struct {
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
+	ad01               clientAD01View
 	observeCertificate certificateObserver
 
 	previousTelemetry         *telemetry.Snapshot
 	previousTelemetryRevision string
 	history                   *history.Store
+	historyExtended           *history.Store
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -70,6 +78,28 @@ type Server struct {
 	aliasState                string
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
+
+	watchBook         watchBook
+	watchState        string
+	watchEnrollment   watchEnrollment
+	watchLatest       *discovery.WatchSnapshot
+	watchTargetID     string
+	watchLatestRunID  string
+	watchHistory      watchHistoryBook
+	watchHistoryState string
+	monitorPreference monitorPreference
+
+	reconnectBook       reconnectBook
+	reconnectBlocked    bool
+	reconnectPending    *reconnectJob
+	reconnectActive     *reconnectJob
+	reconnectLast       reconnectView
+	reconnectDismissals reconnectDismissalBook
+
+	manualBook   manualBook
+	manualState  string
+	buildVersion string
+	buildCommit  string
 }
 
 func New(host string, run RunFunc, exit func()) (*Server, error) {
@@ -99,6 +129,17 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.history = store
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
+	s.initManualLocked()
+	s.initWatchLocked()
+	s.initWatchHistoryLocked()
+	s.initReconnectLocked()
+	s.initReconnectDismissalsLocked()
+	s.initMonitorPreferenceLocked()
+}
+
+// SetBuildIdentity is called before the server starts serving.
+func (s *Server) SetBuildIdentity(version, commit string) {
+	s.buildVersion, s.buildCommit = version, commit
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +169,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			s.asset(w, "app.js", "text/javascript; charset=utf-8")
 			return
+		case "/dashboard2.js":
+			s.asset(w, "dashboard2.js", "text/javascript; charset=utf-8")
+			return
 		case "/managed.js":
 			s.asset(w, "managed.js", "text/javascript; charset=utf-8")
 			return
@@ -141,7 +185,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				info = s.profile.protector.Info()
 			}
 			s.mu.Unlock()
-			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info})
+			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit})
 			return
 		}
 	}
@@ -156,10 +200,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget", "POST /api/managed/trust-policy":
 		s.managedRequest(w, r)
+	case "POST /api/monitor/preferences":
+		s.monitorPreferenceRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
+	case "POST /api/history/range":
+		s.historyRangeRequest(w, r)
+	case "POST /api/history/archive":
+		s.historyArchiveRequest(w, r)
+	case "GET /api/history/policy", "POST /api/history/policy":
+		s.historyPolicyRequest(w, r)
 	case "GET /api/dashboard":
 		s.dashboardRequest(w)
+	case "POST /api/clients/reconnect":
+		s.reconnectRequest(w, r)
+	case "POST /api/clients/reconnect/dismiss":
+		s.reconnectDismissRequest(w, r)
+	case "POST /api/clients/watch":
+		s.watchRequest(w, r)
+	case "POST /api/clients/snapshot":
+		s.clientRequest(w, r)
+	case "POST /api/clients/test":
+		s.startAD01(w, r)
+	case "GET /api/clients/test-status", "POST /api/clients/test-cancel":
+		s.ad01Request(w, r)
+	case "POST /api/manual-targets/edit":
+		s.manualRequest(w, r)
 	case "POST /api/aliases/edit":
 		s.aliasRequest(w, r)
 	case "GET /api/status":
@@ -171,10 +237,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status := s.history.Status()
 			v.History = &status
 		}
+		if s.historyExtended != nil {
+			status := s.historyExtended.Status()
+			v.HistoryExtended = &status
+		}
 		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
 		v.Health = &healthView
 		aliases := s.aliasViewLocked()
 		v.Aliases = &aliases
+		manual := s.manualViewLocked()
+		v.ManualTargets = &manual
+		watch := s.watchViewLocked()
+		v.ClientWatch = &watch
+		prefs := s.monitorPreference
+		v.MonitorPreferences = &prefs
 		s.mu.Unlock()
 		writeJSON(w, v)
 	case "POST /api/observe-certificate":
@@ -308,6 +384,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		download(w, "fmhc-telemetry.json", "application/json", b)
+	case "GET /api/export/peer-qualification":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil || res.PeerQualification == nil || res.Report.RunKind != "peer_qualification" || res.PeerQualification.RunID != res.Report.RunID {
+			http.Error(w, "Keine aktuelle Q7-Quellendiagnose vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(res.PeerQualification)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-peer-qualification.json", "application/json", b)
+	case "GET /api/export/collector":
+		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
+		if res == nil || res.Collector == nil || res.Report.RunKind != "mesh_telemetry" || res.Collector.RunID != res.Report.RunID {
+			http.Error(w, "Keine aktuelle Collector-Telemetrie vorhanden", 409)
+			return
+		}
+		b, e := json.Marshal(res.Collector)
+		if e != nil {
+			http.Error(w, "Export fehlgeschlagen", 500)
+			return
+		}
+		download(w, "fmhc-collector.json", "application/json", b)
 	case "GET /api/export/extended":
 		res := s.result(r.Header.Get("X-FMHC-Run-ID"))
 		if res == nil || res.Extended == nil || res.Report.RunKind != "extended_discovery" {
@@ -421,7 +521,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if err != nil || p.Revision != revision {
 			return false
 		}
-		s.attachManagedTrust(&cfg, p, &revision)
+		if !cfg.PeerQualification {
+			s.attachManagedTrust(&cfg, p, &revision)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
@@ -431,17 +533,29 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		defer cancel()
 		r := s.run(ctx, cfg, func(p app.Progress) { s.mu.Lock(); s.state.Progress = p; s.mu.Unlock() })
 		r.Report.RunID = id
+		if r.Collector != nil {
+			r.Collector.RunID = id
+		}
+		if r.PeerQualification != nil {
+			r.PeerQualification.RunID = id
+		}
+		if r.PeerServiceAudit != nil {
+			r.PeerServiceAudit.RunID = id
+		}
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
-		if cfg.MeshOnly {
+		if cfg.MeshOnly && !cfg.PeerQualification {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
+			s.recordExtendedLocked(revision, r, nil, "")
 		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}
-		s.publishTrustView(before, revision)
-		s.publishDiagnostics(revision, cfg, r.Report)
+		if !cfg.PeerQualification {
+			s.publishTrustView(before, revision)
+			s.publishDiagnostics(revision, cfg, r.Report)
+		}
 		s.state.Running = false
 		s.state.Result = &r
 		s.cancel = nil

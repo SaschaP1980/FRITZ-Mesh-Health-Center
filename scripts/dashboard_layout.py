@@ -1,0 +1,96 @@
+"""Real Chromium dashboard zoom and parallel-band layout contract."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "internal/webui/assets"
+
+
+class DashboardLayout(unittest.TestCase):
+    def test_zoom_dimensions(self):
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "dashboard2.js").read_text()
+        fixture = r"""
+const get=id=>document.getElementById(id);
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
+let dismissCount=0,allowDismiss=false,dismissRequest=null;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>false});
+const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
+for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
+ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
+const size=()=>get('mesh2-graph').querySelector('svg').getBoundingClientRect().width;
+const baseWidth=Number(get('mesh2-graph').querySelector('svg').getAttribute('viewBox').split(' ')[2]);const a=size();get('mesh2-zoom-out').click();get('mesh2-zoom-out').click();const b=size();for(let i=0;i<6;i++)get('mesh2-zoom-in').click();const c=size();
+get('mesh2-zoom-reset').click();const r=size();
+const paths=[...document.querySelectorAll('.mesh2-edge-line')], labels=[...document.querySelectorAll('.mesh2-edge-text')].map(e=>e.textContent);
+const pair=document.querySelector('.mesh2-pair');if(pair)pair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const bands=[...document.querySelectorAll('#mesh2-detail [data-mesh-focus]')].filter(e=>e.getAttribute('data-mesh-focus').startsWith('band|'));
+const pairGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
+const basePass=pairGraphicPass&&a<=get('mesh2-graph').clientWidth&&Math.abs((a-b)/baseWidth-.10)<.005&&Math.abs((c-a)/baseWidth-.20)<.005&&Math.abs(r-a)<=1&&paths.length===1&&labels.some(t=>t.includes('2,4')&&t.includes('5 GHz'))&&bands.length===2&&bands[0].textContent.includes('2,4 GHz')&&bands[1].textContent.includes('5 GHz');
+const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
+const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
+ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
+const wrow=(id,parent)=>({profile:{master_id:master,client_id:id,name:'Fixture TV '+id.slice(-2),purpose:'streaming'},run_id:'r',band_match:'match',ap_match:'not_configured',observation:{client_id:id,state:'observed',ap_id:parent,medium:'WLAN',band:'5 GHz',fields:[{field:'cur_data_rate_tx',unit:'kbit/s',direction:'ap_to_client',source:'mesh_json',state:'reported',value:'1201000'},{field:'cur_data_rate_rx',unit:'kbit/s',direction:'client_to_ap',source:'mesh_json',state:'reported',value:'650000'}]}});
+ui.setWatch({state:'ready',active:true,rows:[wrow(cid,ap),wrow('dev-'+'2'.repeat(24),ap),wrow('dev-'+'3'.repeat(24),ap),wrow('dev-'+'4'.repeat(24),master)]});
+const client=document.querySelector('.mesh2-client'),connection=document.querySelector('.mesh2-client-connection');
+const cards=[...document.querySelectorAll('.mesh2-node-card,.mesh2-client-card')].map(e=>e.getBoundingClientRect());
+const overlap=cards.some((x,i)=>cards.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const labels2=[...document.querySelectorAll('.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
+const labelOverlap=labels2.some((x,i)=>labels2.slice(i+1).some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const labelCardOverlap=labels2.some(x=>cards.some(y=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top));
+const overlayPass=size()<=get('mesh2-graph').clientWidth&&!!client&&!!connection&&!overlap&&!labelOverlap&&!labelCardOverlap&&document.querySelectorAll('.mesh2-client-connection').length===4&&connection.getAttribute('data-ap-id')===ap;
+client?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const clientGraphicPass=document.querySelectorAll('#mesh2-detail .mesh2-connection-detail').length===1&&[...document.querySelectorAll('#mesh2-detail details')].every(e=>!e.open);
+const selectedID=client?.getAttribute('data-client-id');
+const history={...wrow(selectedID,ap),profile:{...wrow(selectedID,ap).profile,target_id:'b'.repeat(32)},reconnect:{operation_id:'a'.repeat(32),active:false,stage:'verified',at:new Date(Date.now()-120000).toISOString(),before_band:'2.4 GHz',result:{state:'reconnect_loss_return_observed',attempted:true,http_status:200,loss:true,return:true,settings_unchanged:true,after_band:'5 GHz',after_ap:ap}}};
+ui.setWatch({state:'ready',active:true,rows:[history]});
+const historyBody=document.querySelector('.mesh2-reconnect-history-body'),historyToggle=document.querySelector('[data-reconnect-toggle=true]');
+const compactPass=!!historyBody&&!!historyToggle&&historyBody.hidden&&getComputedStyle(historyBody).display==='none'&&historyToggle.getAttribute('aria-expanded')==='false';
+historyToggle?.click();
+const expandedPass=!!historyBody&&!historyBody.hidden&&getComputedStyle(historyBody).display!=='none'&&historyToggle.getAttribute('aria-expanded')==='true'&&historyBody.textContent.includes('Technische Ausführungsdetails');
+historyToggle?.click();
+const collapsePass=!!historyBody&&historyBody.hidden&&getComputedStyle(historyBody).display==='none';
+async function checkCP11(){
+ const dismiss=document.querySelector('[data-reconnect-dismiss=true]');
+ const dismissPass=!!dismiss&&dismiss.getAttribute('aria-label')==='Reconnect-Meldung ausblenden';
+ dismiss?.click();await Promise.resolve();await Promise.resolve();
+ const failedPass=dismissCount===1&&!!document.querySelector('.mesh2-reconnect-history')&&get('mesh2-detail').textContent.includes('konnte nicht dauerhaft ausgeblendet');
+ allowDismiss=true;document.querySelector('[data-reconnect-dismiss=true]')?.click();await Promise.resolve();await Promise.resolve();
+ const clickPass=dismissCount===2&&dismissRequest?.operation_id===history.reconnect.operation_id&&dismissRequest?.identity?.client_id===selectedID&&dismissRequest?.identity?.master_id===master&&dismissRequest?.target_id===history.profile.target_id&&!document.querySelector('.mesh2-reconnect-history');
+ const hiddenPass=ui.evidence().client_overlay.rows[0].reconnect.operation_id===history.reconnect.operation_id;
+ const newResult={...history,reconnect:{...history.reconnect,operation_id:'c'.repeat(32)}};
+ ui.setWatch({state:'ready',active:true,rows:[newResult]});
+ const newPass=!!document.querySelector('.mesh2-reconnect-history');
+ ui.setWatch({state:'ready',active:true,rows:[{...newResult,reconnect_dismissed:true}]});
+ const persistedPass=!document.querySelector('.mesh2-reconnect-history')&&ui.evidence().client_overlay.rows[0].reconnect.operation_id===newResult.reconnect.operation_id;
+ ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:false,reason:'previous_outcome_uncertain'}}]});
+ const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
+ get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
+ const pass=basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+ document.body.setAttribute('data-layout',pass?'PASS':'FAIL');
+ document.body.setAttribute('data-widths',[a,b,c,r].join(','));
+ document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
+}
+checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            html = pathlib.Path(d) / "layout.html"
+            ids = ("mesh2-summary", "mesh2-caption", "mesh2-link-list", "mesh2-issues", "mesh2-detail", "mesh2-zoom-label", "manual-target-rows", "mesh2-export-feedback")
+            buttons = ("mesh2-zoom-in", "mesh2-zoom-out", "mesh2-zoom-reset", "mesh2-export")
+            markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
+            markup += "".join('<div id="' + x + '"></div>' for x in ids)
+            markup += "".join('<button id="' + x + '"></button>' for x in buttons)
+            markup += '<input type="checkbox" id="mesh2-show-clients" checked>'
+            html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
+            output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
+                "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
+            self.assertIn('data-layout="PASS"', output)
+
+
+if __name__ == "__main__":
+    unittest.main()

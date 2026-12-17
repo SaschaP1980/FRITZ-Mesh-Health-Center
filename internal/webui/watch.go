@@ -1,0 +1,361 @@
+package webui
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
+)
+
+// Only explicitly selected profiles reach this protected local store. The
+// discovery proof is transient and never stored with unselected devices.
+type watchProfile struct {
+	discovery.WatchIdentity
+	TargetID    string   `json:"target_id"`
+	Name        string   `json:"name"`
+	Purpose     string   `json:"purpose"`
+	Bands       []string `json:"bands"`
+	BandPolicy  string   `json:"band_policy"`
+	PreferredAP string   `json:"preferred_ap,omitempty"`
+	APPolicy    string   `json:"ap_policy"`
+}
+
+type watchBook struct {
+	Version  int            `json:"version"`
+	Revision string         `json:"revision"`
+	Entries  []watchProfile `json:"entries"`
+}
+
+type watchEnrollment struct {
+	Revision string
+	TargetID string
+	MasterID string
+	Names    map[string]string
+	APs      map[string]bool
+}
+
+type watchEdit struct {
+	Confirmed       bool                    `json:"confirmed"`
+	Revision        string                  `json:"revision"`
+	ProfileRevision string                  `json:"profile_revision"`
+	Identity        discovery.WatchIdentity `json:"identity"`
+	Enabled         bool                    `json:"enabled"`
+	Purpose         string                  `json:"purpose"`
+	Bands           []string                `json:"bands"`
+	BandPolicy      string                  `json:"band_policy"`
+	PreferredAP     string                  `json:"preferred_ap"`
+	APPolicy        string                  `json:"ap_policy"`
+}
+
+type watchView struct {
+	State                string     `json:"state"`
+	Revision             string     `json:"revision,omitempty"`
+	Active               bool       `json:"active"`
+	Rows                 []watchRow `json:"rows"`
+	DurationHistoryState string     `json:"duration_history_state"`
+}
+
+type watchRow struct {
+	Profile            watchProfile                `json:"profile"`
+	Observation        *discovery.WatchObservation `json:"observation,omitempty"`
+	AcquiredAt         *time.Time                  `json:"acquired_at,omitempty"`
+	RunID              string                      `json:"run_id,omitempty"`
+	BandMatch          string                      `json:"band_match"`
+	APMatch            string                      `json:"ap_match"`
+	Durations          map[string]watchDuration    `json:"durations,omitempty"`
+	Reconnect          reconnectView               `json:"reconnect"`
+	ReconnectDismissed bool                        `json:"reconnect_dismissed,omitempty"`
+	IPv4               string                      `json:"ipv4,omitempty"`
+}
+
+func validWatchProfile(p watchProfile) bool {
+	if !p.WatchIdentity.Valid() || !managedIDValid(p.TargetID) || !discovery.ValidAliasName(p.Name) ||
+		(p.Purpose != "streaming" && p.Purpose != "gaming" && p.Purpose != "custom") ||
+		(p.BandPolicy != "preferred" && p.BandPolicy != "required") ||
+		(p.APPolicy != "preferred" && p.APPolicy != "required") ||
+		(p.PreferredAP != "" && !aliasID.MatchString(p.PreferredAP)) || len(p.Bands) > 4 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, band := range p.Bands {
+		if seen[band] || (band != "2.4 GHz" && band != "5 GHz" && band != "6 GHz" && band != "LAN") {
+			return false
+		}
+		seen[band] = true
+	}
+	return true
+}
+
+func validWatchBook(b watchBook) bool {
+	if b.Version != 1 || !managedIDValid(b.Revision) || len(b.Entries) > discovery.MaxWatchProfiles {
+		return false
+	}
+	seen := map[discovery.WatchIdentity]bool{}
+	for _, p := range b.Entries {
+		if !validWatchProfile(p) || seen[p.WatchIdentity] {
+			return false
+		}
+		seen[p.WatchIdentity] = true
+	}
+	return true
+}
+
+func (s *Server) watchStore() *profileStore {
+	if s.profile == nil || !s.profile.available() {
+		return nil
+	}
+	return &profileStore{path: filepath.Join(filepath.Dir(s.profile.path), "client-watch-v1"+s.profile.protector.Info().Extension), protector: s.profile.protector}
+}
+
+func loadWatch(store *profileStore) (watchBook, error) {
+	if store == nil {
+		return watchBook{}, errors.New("watch_store_unavailable")
+	}
+	raw, err := store.readProtected()
+	if os.IsNotExist(err) {
+		rev, err := newManagedID()
+		return watchBook{Version: 1, Revision: rev, Entries: []watchProfile{}}, err
+	}
+	if err != nil {
+		return watchBook{}, err
+	}
+	defer clear(raw)
+	var b watchBook
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&b) != nil || d.Decode(new(any)) != io.EOF || !validWatchBook(b) {
+		return watchBook{}, errors.New("watch_store_invalid")
+	}
+	return b, nil
+}
+
+func (s *Server) initWatchLocked() {
+	s.watchState, s.watchBook = "unavailable", watchBook{}
+	if s.watchStore() == nil {
+		return
+	}
+	b, err := loadWatch(s.watchStore())
+	if err != nil {
+		s.watchState = "blocked"
+		return
+	}
+	s.watchState, s.watchBook = "ready", b
+}
+
+func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.ClientSnapshot, ids []discovery.DeviceIdentity) map[string]string {
+	s.watchEnrollment = watchEnrollment{}
+	if snap == nil || snap.State != "ready" || !aliasID.MatchString(snap.MasterID) || len(p.Devices) == 0 {
+		return nil
+	}
+	e := watchEnrollment{Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}}
+	aps := map[string]string{}
+	idCounts := map[string]int{}
+	for _, id := range ids {
+		idCounts[id.ID]++
+	}
+	for _, id := range ids {
+		if idCounts[id.ID] == 1 && aliasID.MatchString(id.ID) && id.Model != "unknown" && discovery.Product(id.Model) == id.Model {
+			e.APs[id.ID], aps[id.ID] = true, id.Model
+		}
+	}
+	counts := map[string]int{}
+	for _, r := range snap.Rows {
+		counts[r.ID]++
+	}
+	for _, r := range snap.Rows {
+		id := discovery.WatchIdentity{MasterID: snap.MasterID, ClientID: r.ID}
+		if counts[r.ID] != 1 || !r.WatchEligible || !id.Valid() || !aliasID.MatchString(r.APID) {
+			continue
+		}
+		name := r.Name
+		if !discovery.ValidAliasName(name) {
+			name = "Endgerät " + r.ID[len(r.ID)-6:]
+		}
+		e.Names[r.ID], e.APs[r.APID] = name, true
+		if aps[r.APID] == "" {
+			aps[r.APID] = "AP"
+		}
+	}
+	s.watchEnrollment = e
+	return aps
+}
+
+// Profiles are additionally bound to the local managed target. A replaced
+// target or a different authenticated master never inherits prior opt-ins.
+func (s *Server) watchScopeLocked(p managedProfile) []discovery.WatchIdentity {
+	if s.watchState != "ready" || len(p.Devices) == 0 {
+		return nil
+	}
+	var out []discovery.WatchIdentity
+	for _, entry := range s.watchBook.Entries {
+		if entry.TargetID == p.Devices[0].ID {
+			out = append(out, entry.WatchIdentity)
+		}
+	}
+	return out
+}
+
+func validWatchSnapshot(s *discovery.WatchSnapshot, scope []discovery.WatchIdentity) bool {
+	if s == nil || s.AcquiredAt.IsZero() {
+		return false
+	}
+	expected := map[string]bool{}
+	for _, id := range scope {
+		if id.MasterID == s.MasterID {
+			expected[id.ClientID] = true
+		}
+	}
+	if len(expected) == 0 || len(s.Rows) != len(expected) {
+		return false
+	}
+	for _, r := range s.Rows {
+		if !expected[r.ClientID] || (r.State != "observed" && r.State != "unknown") {
+			return false
+		}
+		delete(expected, r.ClientID)
+	}
+	return true
+}
+
+func watchComparison(configured, known, matches bool, policy string) string {
+	switch {
+	case !configured:
+		return "not_configured"
+	case !known:
+		return "unknown"
+	case matches:
+		return "match"
+	case policy == "required":
+		return "requirement_deviation"
+	default:
+		return "preference_deviation"
+	}
+}
+
+func (s *Server) watchViewLocked() watchView {
+	state := s.watchState
+	if state == "" {
+		state = "unavailable"
+	}
+	v := watchView{State: state, Revision: s.watchBook.Revision, Active: s.monitor.status.Active, Rows: []watchRow{}, DurationHistoryState: s.watchHistoryState}
+	if state != "ready" {
+		return v
+	}
+	for _, p := range s.watchBook.Entries {
+		row := watchRow{Profile: p}
+		if s.watchLatest != nil && s.watchLatest.MasterID == p.MasterID && s.watchTargetID == p.TargetID {
+			for i := range s.watchLatest.Rows {
+				if s.watchLatest.Rows[i].ClientID == p.ClientID {
+					row.Observation = &s.watchLatest.Rows[i]
+					row.IPv4 = row.Observation.IPv4
+					at := s.watchLatest.AcquiredAt
+					row.AcquiredAt = &at
+					row.RunID = s.watchLatestRunID
+				}
+			}
+		}
+		known, band, ap := false, "", ""
+		if row.Observation != nil && row.Observation.State == "observed" {
+			known, band, ap = true, row.Observation.Band, row.Observation.APID
+			if row.Observation.Medium == "LAN" {
+				band = "LAN"
+			}
+		}
+		match := false
+		for _, b := range p.Bands {
+			match = match || b == band
+		}
+		row.BandMatch = watchComparison(len(p.Bands) > 0, known && band != "" && band != "unknown", match, p.BandPolicy)
+		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
+		row.Durations = s.watchDurationsLocked(row)
+		row.Reconnect = s.reconnectRowLocked(row)
+		row.ReconnectDismissed = s.reconnectDismissedLocked(row.Reconnect)
+		v.Rows = append(v.Rows, row)
+	}
+	return v
+}
+
+func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
+	var req watchEdit
+	if decode(w, r, &req) != nil || !req.Confirmed || !req.Identity.Valid() {
+		http.Error(w, "watch_invalid", 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watchState == "" {
+		s.initWatchLocked()
+	}
+	if s.watchState != "ready" || s.state.Running || s.monitor.status.Active || s.stopping || s.observing || req.Revision != s.watchBook.Revision {
+		http.Error(w, "watch_scope_or_revision_changed", 409)
+		return
+	}
+	next := watchBook{Version: 1, Entries: []watchProfile{}}
+	found := false
+	var previous watchProfile
+	for _, p := range s.watchBook.Entries {
+		if p.WatchIdentity != req.Identity {
+			next.Entries = append(next.Entries, p)
+		} else {
+			found = true
+			previous = p
+		}
+	}
+	if req.Enabled {
+		p, err := loadManaged(s.managedStore())
+		if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision {
+			http.Error(w, "watch_identity_unqualified", 409)
+			return
+		}
+		e := s.watchEnrollment
+		enrolled := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID && e.Names[req.Identity.ClientID] != ""
+		// Editing local preferences of an existing opt-in never enrolls a new identity
+		// or retargets its authenticated master. A different AP requires fresh proof.
+		if (!found || previous.TargetID != p.Devices[0].ID) && !enrolled ||
+			req.PreferredAP != "" && !(found && previous.TargetID == p.Devices[0].ID && previous.PreferredAP == req.PreferredAP) && !(enrolled && e.APs[req.PreferredAP]) {
+			http.Error(w, "watch_identity_unqualified", 409)
+			return
+		}
+		name := e.Names[req.Identity.ClientID]
+		if found && previous.TargetID == p.Devices[0].ID {
+			name = previous.Name
+		}
+		entry := watchProfile{WatchIdentity: req.Identity, TargetID: p.Devices[0].ID, Name: name, Purpose: req.Purpose,
+			Bands: append([]string{}, req.Bands...), BandPolicy: req.BandPolicy, PreferredAP: req.PreferredAP, APPolicy: req.APPolicy}
+		if !validWatchProfile(entry) {
+			http.Error(w, "watch_invalid", 400)
+			return
+		}
+		next.Entries = append(next.Entries, entry)
+	} else if !found {
+		http.Error(w, "watch_not_selected", 409)
+		return
+	}
+	var err error
+	next.Revision, err = newManagedID()
+	if err != nil || !validWatchBook(next) {
+		http.Error(w, "watch_invalid", 400)
+		return
+	}
+	raw, err := json.Marshal(next)
+	store := s.watchStore()
+	if err != nil || store == nil || store.writeProtected(raw) != nil {
+		http.Error(w, "watch_save_failed", 500)
+		return
+	}
+	readback, err := loadWatch(store)
+	if err != nil || readback.Revision != next.Revision {
+		s.watchState, s.watchLatest, s.watchLatestRunID = "blocked", nil, ""
+		http.Error(w, "watch_readback_failed", 500)
+		return
+	}
+	s.watchBook, s.watchLatest, s.watchTargetID, s.watchLatestRunID = readback, nil, "", ""
+	s.pruneWatchHistoryLocked()
+	writeJSON(w, s.watchViewLocked())
+}

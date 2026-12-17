@@ -54,6 +54,9 @@ jobs:
       - name: Onboarding UI state contract (synthetic DOM)
         if: always()
         run: node scripts/test_onboarding_ui.cjs
+      - name: Dashboard layout contract (real Chromium)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 scripts/dashboard_layout.py
   package:
     needs: test
     runs-on: ubuntu-latest
