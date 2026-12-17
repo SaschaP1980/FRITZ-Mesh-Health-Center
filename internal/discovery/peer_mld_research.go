@@ -4,23 +4,27 @@ package discovery
 // established association. Link occurrences count reported IDs only within
 // the same node and reported affiliation. Zero does not establish uniqueness.
 type MLDTopologyEndpoint struct {
-	InterfaceID     string `json:"interface_id,omitempty"`
-	Mode            string `json:"mode,omitempty"`
-	Upstream        string `json:"upstream,omitempty"`
-	Channel         string `json:"channel,omitempty"`
-	MACOccurrences  int    `json:"mac_occurrences"`
-	AggregateCount  int    `json:"aggregate_count"`
-	Affiliation     string `json:"affiliation,omitempty"`
-	LinkIDState     string `json:"link_id_state,omitempty"`
-	LinkOccurrences int    `json:"link_id_occurrences"`
+	InterfaceID       string `json:"interface_id,omitempty"`
+	Mode              string `json:"mode,omitempty"`
+	Upstream          string `json:"upstream,omitempty"`
+	Channel           string `json:"channel,omitempty"`
+	MACOccurrences    int    `json:"mac_occurrences"`
+	AggregateCount    int    `json:"aggregate_count"`
+	APAggregates      int    `json:"ap_aggregates"`
+	StationAggregates int    `json:"station_aggregates"`
+	OtherAggregates   int    `json:"other_aggregates"`
+	Affiliation       string `json:"affiliation,omitempty"`
+	LinkIDState       string `json:"link_id_state,omitempty"`
+	LinkOccurrences   int    `json:"link_id_occurrences"`
 }
 
 type MLDTopologyContext struct {
-	State     string              `json:"state"`
-	Local     MLDTopologyEndpoint `json:"local"`
-	Peer      MLDTopologyEndpoint `json:"peer"`
+	State string              `json:"state"`
+	Local MLDTopologyEndpoint `json:"local"`
+	Peer  MLDTopologyEndpoint `json:"peer"`
 	localLink string
 	peerLink  string
+	scopePeer ExtendedPeer
 }
 
 // MLDTopology returns only the exact existing blocked diagnostic alias.
@@ -31,7 +35,7 @@ func (r *ExtendedReport) MLDTopology(s PeerStationScope) MLDTopologyContext {
 		return MLDTopologyContext{State: "unavailable"}
 	}
 	x, ok := r.mldResearch[peerKey(s.Peer)]
-	if !ok || !stationPseudonym(x.Local.InterfaceID) || !stationPseudonym(x.Peer.InterfaceID) {
+	if !ok || x.scopePeer != s.Peer || !stationPseudonym(x.Local.InterfaceID) || !stationPseudonym(x.Peer.InterfaceID) {
 		return MLDTopologyContext{State: "unavailable"}
 	}
 	return x

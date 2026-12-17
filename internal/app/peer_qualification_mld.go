@@ -20,27 +20,31 @@ type MLDUplinkResearch struct {
 }
 
 type MLDUplinkSide struct {
-	DeviceID               string                       `json:"device_id"`
-	PeerID                 string                       `json:"peer_id"`
-	LinkID                 string                       `json:"link_id"`
-	Band                   string                       `json:"band"`
-	Model                  string                       `json:"model"`
-	Firmware               string                       `json:"firmware"`
-	ParentRelation         string                       `json:"parent_relation"`
-	Topology               discovery.MLDTopologyContext `json:"topology"`
-	RoleState              string                       `json:"role_state"`
-	StationBinding         string                       `json:"station_binding"`
-	StationLinkComparison  string                       `json:"station_link_comparison"`
-	StationWidthMHz        int                          `json:"station_width_mhz,omitempty"`
-	PeerStationWidthMHz    int                          `json:"peer_station_width_mhz,omitempty"`
-	LocalReferenceMHz      int                          `json:"local_reference_mhz,omitempty"`
-	ReciprocalReferenceMHz int                          `json:"reciprocal_reference_mhz,omitempty"`
-	StationCompletedAt     *time.Time                   `json:"station_completed_at,omitempty"`
-	PeerStationCompletedAt *time.Time                   `json:"peer_station_completed_at,omitempty"`
-	ReciprocalReferenceAt  *time.Time                   `json:"reciprocal_reference_at,omitempty"`
-	Timing                 string                       `json:"timing"`
-	StationToReferenceMS   *int64                       `json:"station_to_reference_ms,omitempty"`
-	State                  string                       `json:"state"`
+	DeviceID               string                        `json:"device_id"`
+	PeerID                 string                        `json:"peer_id"`
+	LinkID                 string                        `json:"link_id"`
+	Band                   string                        `json:"band"`
+	Model                  string                        `json:"model"`
+	Firmware               string                        `json:"firmware"`
+	ParentRelation         string                        `json:"parent_relation"`
+	Topology               discovery.MLDTopologyContext  `json:"topology"`
+	RoleState              string                        `json:"role_state"`
+	StationBinding         string                        `json:"station_binding"`
+	StationLinkComparison  string                        `json:"station_link_comparison"`
+	LocalServiceScope      PeerQualificationServiceScope `json:"local_service_scope"`
+	PeerServiceScope       PeerQualificationServiceScope `json:"peer_service_scope"`
+	LocalReferenceState    string                        `json:"local_reference_state"`
+	PeerReferenceState     string                        `json:"peer_reference_state"`
+	StationWidthMHz        int                           `json:"station_width_mhz,omitempty"`
+	PeerStationWidthMHz    int                           `json:"peer_station_width_mhz,omitempty"`
+	LocalReferenceMHz      int                           `json:"local_reference_mhz,omitempty"`
+	ReciprocalReferenceMHz int                           `json:"reciprocal_reference_mhz,omitempty"`
+	StationCompletedAt     *time.Time                    `json:"station_completed_at,omitempty"`
+	PeerStationCompletedAt *time.Time                    `json:"peer_station_completed_at,omitempty"`
+	ReciprocalReferenceAt  *time.Time                    `json:"reciprocal_reference_at,omitempty"`
+	Timing                 string                        `json:"timing"`
+	StationToReferenceMS   *int64                        `json:"station_to_reference_ms,omitempty"`
+	State                  string                        `json:"state"`
 }
 
 func mldSafeLinkComparison(v string) string {
@@ -54,7 +58,8 @@ func mldSafeLinkComparison(v string) string {
 
 func mldRole(x MLDUplinkSide, s, reverse PeerQualificationSide) string {
 	if x.ParentRelation == "different_parent" || x.Topology.Local.Upstream == "reported_false" || x.Topology.Peer.Upstream == "reported_true" ||
-		s.Evidence.APState == "0" || s.Evidence.RepeaterState == "1" || reverse.Evidence.APState == "1" || reverse.Evidence.RepeaterState == "0" {
+		s.Evidence.APState == "0" || s.Evidence.RepeaterState == "1" || reverse.Evidence.APState == "1" || reverse.Evidence.RepeaterState == "0" ||
+		x.Topology.Peer.StationAggregates > 0 || x.Topology.Local.APAggregates > 0 {
 		return "conflict"
 	}
 	if x.ParentRelation != "inferred_wlan_parent" || s.Evidence.APState != "1" || s.Evidence.RepeaterState != "0" ||
@@ -103,6 +108,7 @@ func (r *PeerQualificationReport) mldUplinkResearch(ext *discovery.ExtendedRepor
 				ParentRelation: parent, Topology: discovery.MLDTopologyContext{State: "unavailable"},
 				StationBinding: researchStationBinding(s), StationLinkComparison: mldSafeLinkComparison(s.Evidence.MLDLinkComparison),
 				StationWidthMHz: s.Comparison.CandidateWidthMHz, StationCompletedAt: d.StationReadCompletedAt,
+				LocalServiceScope: s.ReferenceServiceScope, LocalReferenceState: s.Comparison.ReferenceState, PeerReferenceState: "not_available",
 			}
 			var scope discovery.PeerStationScope
 			scopeCount := 0
@@ -134,6 +140,7 @@ func (r *PeerQualificationReport) mldUplinkResearch(ext *discovery.ExtendedRepor
 			}
 			if count == 1 {
 				x.PeerStationWidthMHz = reverse.Comparison.CandidateWidthMHz
+				x.PeerServiceScope, x.PeerReferenceState = reverse.ReferenceServiceScope, reverse.Comparison.ReferenceState
 				if reverse.Comparison.ReferenceState == "verified_read" && reverse.ReferenceServiceScope.ExactMatches == 1 &&
 					reverse.ReferenceServiceScope.State == "scan_complete" {
 					x.ReciprocalReferenceMHz = reverse.Comparison.ReferenceWidthMHz
@@ -149,7 +156,7 @@ func (r *PeerQualificationReport) mldUplinkResearch(ext *discovery.ExtendedRepor
 			switch {
 			case scopeCount != 1 || count != 1 || x.Topology.State != "snapshot_only":
 				x.State = "scope_unproven"
-			case x.RoleState == "conflict" || x.StationBinding == "conflict":
+			case x.RoleState == "conflict" || x.StationBinding == "conflict" || reverse.Evidence.BSSIDState == "mismatch":
 				x.State = "role_or_binding_conflict"
 			case s.Comparison.Qualification == "candidate_conflict":
 				x.State = "width_conflict"
@@ -159,9 +166,11 @@ func (r *PeerQualificationReport) mldUplinkResearch(ext *discovery.ExtendedRepor
 				x.State = "partial_run"
 			case x.RoleState != "consistent_candidate":
 				x.State = "role_unproven"
-			case x.Topology.Peer.AggregateCount != 1 || x.Topology.Peer.Affiliation != "match" ||
+			case x.Topology.Peer.AggregateCount != 1 || x.Topology.Peer.APAggregates != 1 || x.Topology.Peer.Affiliation != "match" ||
 				x.Topology.Peer.LinkIDState != "reported" || x.Topology.Peer.LinkOccurrences != 1:
 				x.State = "topology_multiplicity_unproven"
+			case x.StationLinkComparison == "different" || x.StationLinkComparison == "invalid":
+				x.State = "link_id_value_unproven"
 			case x.ReciprocalReferenceMHz == 0:
 				x.State = "reference_unavailable"
 			case x.Timing != "ordered_local_acquisition":

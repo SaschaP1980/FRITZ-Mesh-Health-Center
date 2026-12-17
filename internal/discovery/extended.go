@@ -46,16 +46,16 @@ type ExtendedDevice struct {
 }
 
 type ExtendedReport struct {
-	SchemaVersion int               `json:"schema_version"`
-	MeshSchema    string            `json:"mesh_schema"`
-	MeshState     string            `json:"mesh_state"`
-	ObservedAt    time.Time         `json:"observed_at"`
-	DurationMS    int64             `json:"duration_ms"`
-	Devices       []ExtendedDevice  `json:"devices"`
-	Fields        []ExtendedField   `json:"fields"`
-	Truncated     bool              `json:"truncated"`
-	PeerQueries   int               `json:"peer_queries"`
-	PrivateNames  []ExtendedName    `json:"-"`
+	SchemaVersion int              `json:"schema_version"`
+	MeshSchema    string           `json:"mesh_schema"`
+	MeshState     string           `json:"mesh_state"`
+	ObservedAt    time.Time        `json:"observed_at"`
+	DurationMS    int64            `json:"duration_ms"`
+	Devices       []ExtendedDevice `json:"devices"`
+	Fields        []ExtendedField  `json:"fields"`
+	Truncated     bool             `json:"truncated"`
+	PeerQueries   int              `json:"peer_queries"`
+	PrivateNames  []ExtendedName   `json:"-"`
 	index         map[string]int
 	candidates    []Candidate
 	peers         []ExtendedPeer
@@ -74,7 +74,7 @@ type ExtendedReport struct {
 
 type ExtendedPeer struct {
 	DeviceID, PeerID, LinkID, InterfaceID, Band, MAC, BSSID string
-	Channel string
+	Channel                                                 string
 }
 
 type rawObject map[string]json.RawMessage
@@ -488,6 +488,19 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		if x.AggregateCount < 0 {
 			x.AggregateCount = 0
 		}
+		for _, owner := range macOwners[i.mac] {
+			if owner.key == i.key {
+				continue
+			}
+			switch interfaces[owner.key].mode {
+			case "AP_MLD", "AP_UNSPECIFIED_MLD", "AP_GUEST_MLD", "AP_HOTSPOT_MLD":
+				x.APAggregates++
+			case "STATION_MLD", "REPEATER_MLD":
+				x.StationAggregates++
+			default:
+				x.OtherAggregates++
+			}
+		}
 		return x
 	}
 	for k, e := range edges {
@@ -559,7 +572,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 						}
 						r.mldResearch[k] = MLDTopologyContext{
 							State: "snapshot_only", Local: mldEndpoint(local), Peer: mldEndpoint(remote),
-							localLink: local.mld.linkNumber, peerLink: remote.mld.linkNumber,
+							localLink: local.mld.linkNumber, peerLink: remote.mld.linkNumber, scopePeer: p,
 						}
 					} else {
 						r.peerListAliasLimited = true
