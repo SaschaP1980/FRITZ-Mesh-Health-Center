@@ -463,16 +463,29 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    }
    check(path==='/api/status','monitor UI status reads only');return reply({running:false,run_id:'',history,monitor:currentMonitor});
   };
-  await poll();check(!$('monitor-start').disabled&&$('monitor-stop').disabled&&monitorPosts===0,'monitor starts only explicitly');
+  await poll();check(!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&monitorPosts===0,'FMHC-42 CP12 single alternating monitor action, no autostart');
   renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='5'&&$('monitor-probe').checked&&$('monitor-peer-reads').checked,'CP7.2 restore protected monitoring settings');
   $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
   renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
-  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-start').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
-  check(monitorPosts===1&&$('monitor-start').disabled&&!$('monitor-stop').disabled&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
-  await $('monitor-stop').onclick();
-  check(monitorPosts===2&&!$('monitor-start').disabled&&$('monitor-stop').disabled&&!$('managed-telemetry').disabled,'stop releases controls');
+  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
+  check(monitorPosts===1&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='stop'&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
+  await $('monitor-action').onclick();
+  check(monitorPosts===2&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&!$('managed-telemetry').disabled,'stop releases controls');
+  // Timing uses the published snapshot, never monitor.last_finished_at.
+  const now42=Date.parse('2026-12-17T15:00:00Z');
+  mapAcquiredAt=now42-12000;monitorState={active:true,phase:'waiting',next_at:new Date(now42+48000).toISOString(),last_finished_at:new Date(now42).toISOString()};
+  updateMapTiming(now42);
+  check($('mesh2-last-read').textContent==='Letzter Abruf: vor 12 Sek.'&&$('mesh2-next-read').textContent==='Nächster Abruf: in 48 Sek.','CP12 snapshot age and authoritative next_at');
+  const graph42=$('mesh2-graph').children[0];updateMapTiming(now42+1000);
+  check($('mesh2-last-read').textContent.endsWith('13 Sek.')&&$('mesh2-next-read').textContent.endsWith('47 Sek.')&&$('mesh2-graph').children[0]===graph42,'CP12 local tick without graph replacement');
+  monitorState={...monitorState,phase:'collecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent.endsWith('Läuft …'),'CP12 collecting');
+  monitorState={...monitorState,phase:'reconnecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent.endsWith('Pausiert'),'CP12 reconnect');
+  monitorState={...monitorState,phase:'stopping'};monitorToggle();check($('monitor-action').disabled,'CP12 stop pending disabled');
+  monitorState={active:false,phase:'stopped'};mapAcquiredAt=null;updateMapTiming(now42);
+  check($('mesh2-last-read').textContent.endsWith('Noch kein Abruf')&&$('mesh2-next-read').textContent.endsWith('—'),'CP12 no fabricated time');
+  monitorToggle();
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});

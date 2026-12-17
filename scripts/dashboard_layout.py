@@ -197,7 +197,7 @@ async function checkCP11(){
  const q42Sum=sumText().includes('748 Mbit/s')&&!sumText().includes('1.099')&&metricStates(sumPair(),'rate-reverse').length===0&&sumPair().textContent.includes('2,4 / 5 GHz');
  const q42NoSummary=get('mesh2-summary').children.length===0&&getComputedStyle(get('mesh2-summary')).display==='none';
  const sw=get('mesh2-show-clients'),track=document.querySelector('.mesh2-switch-track'),toggleLabel=sw.closest('label');
- const q42Toolbar=sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-actionbar #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
+ const q42Toolbar=!!document.querySelector('.mesh2-actions #monitor-action')&&!document.querySelector('.mesh2-actions #managed-telemetry')&&!!document.querySelector('.mesh2-map-meta .mesh2-map-timing #mesh2-last-read')&&!!document.querySelector('.mesh2-map-meta .mesh2-map-timing #mesh2-next-read')&&sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-actionbar #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
  toggleLabel.click();const q42SwitchOn=sw.checked&&getComputedStyle(track).backgroundColor!=='';
  toggleLabel.click();const q42SwitchOff=!sw.checked;
  sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
@@ -230,7 +230,8 @@ async function checkCP11(){
  const q42NoFalseSum=sumText().includes('—')&&exactSum()===null;
  ui.render(native,{...h3,mode:'historical',freshness:'stale'},'historical-snapshot');
  const q42HistoricalSum=sumText().includes('598 Mbit/s')&&metricStates(sumPair(),'rate-forward')[0][1]==='unknown'&&sumText().endsWith('H');
- const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ const q42Chevron=[...g().querySelectorAll('.mesh2-map-chevron')].length>0&&[...g().querySelectorAll('.mesh2-map-chevron')].every(e=>e.tagName.toLowerCase()==='path'&&e.getAttribute('d')&&e.getAttribute('aria-hidden')==='true');
+ const q42Scale=[q42Chevron,criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
