@@ -114,8 +114,8 @@ func TestQ24ManualLiveTransaction(t *testing.T) {
 	s.initManualLocked()
 	s.aliasState = "ready"
 	s.dashboard = dashboardView{State: "ready", MasterID: a, RunID: run, SnapshotRunID: run, AcquiredAt: &now,
-		Devices: []telemetry.Device{{ID: a, Model: "Master"}, {ID: b, Model: "AP"}},
-		Links: []telemetry.Link{{ID: l, Medium: "WLAN", Endpoints: [2]telemetry.Endpoint{{DeviceID: a, InterfaceID: ia}, {DeviceID: b, InterfaceID: ib}}}},
+		Devices:    []telemetry.Device{{ID: a, Model: "Master"}, {ID: b, Model: "AP"}},
+		Links:      []telemetry.Link{{ID: l, Medium: "WLAN", Endpoints: [2]telemetry.Endpoint{{DeviceID: a, InterfaceID: ia}, {DeviceID: b, InterfaceID: ib}}}},
 		Interfaces: []telemetry.Interface{{ID: ia, DeviceID: a, Band: "5 GHz", ChannelContext: "valid"}, {ID: ib, DeviceID: b, Band: "5 GHz", ChannelContext: "valid"}}}
 	s.aliasObservation = aliasObservation{RunID: run, MasterID: a, ProfileRevision: profile.Revision, Devices: map[string]discovery.DeviceIdentity{
 		a: {ID: a, Model: "Master"}, b: {ID: b, Model: "AP"},

@@ -112,7 +112,7 @@ func TestQ24RuleRevisionIsolation(t *testing.T) {
 		}
 	}
 	for _, e := range b.Current {
-		want := 1
+		want := uint64(1)
 		if e.Scope.WatchIdentity == q.WatchIdentity {
 			want = 3
 		}
