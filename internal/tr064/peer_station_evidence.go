@@ -13,6 +13,9 @@ type PeerStationTarget struct {
 	LocalInterfaceMAC string `json:"-"`
 	Band              string `json:"-"`
 	Channel           string `json:"-"`
+	MLDLocalLinkID    string `json:"-"`
+	MLDPeerLinkID     string `json:"-"`
+	MLDResearch       bool   `json:"-"`
 }
 
 type PeerStationWidthShape struct {
@@ -22,18 +25,19 @@ type PeerStationWidthShape struct {
 }
 
 type PeerStationEvidence struct {
-	State          string                  `json:"state"`
-	MACMatches     int                     `json:"mac_matches"`
-	MLDMatches     int                     `json:"mld_matches"`
-	Matching       int                     `json:"matching"`
-	Active         int                     `json:"active"`
-	FrequencyState string                  `json:"frequency_state,omitempty"`
-	RemoteState    string                  `json:"remote_state,omitempty"`
-	RepeaterState  string                  `json:"repeater_state,omitempty"`
-	APState        string                  `json:"ap_state,omitempty"`
-	BSSIDState     string                  `json:"bssid_state,omitempty"`
-	LinkIDState    string                  `json:"link_id_state,omitempty"`
-	WidthFields    []PeerStationWidthShape `json:"width_fields,omitempty"`
+	State             string                  `json:"state"`
+	MACMatches        int                     `json:"mac_matches"`
+	MLDMatches        int                     `json:"mld_matches"`
+	Matching          int                     `json:"matching"`
+	Active            int                     `json:"active"`
+	FrequencyState    string                  `json:"frequency_state,omitempty"`
+	RemoteState       string                  `json:"remote_state,omitempty"`
+	RepeaterState     string                  `json:"repeater_state,omitempty"`
+	APState           string                  `json:"ap_state,omitempty"`
+	BSSIDState        string                  `json:"bssid_state,omitempty"`
+	LinkIDState       string                  `json:"link_id_state,omitempty"`
+	WidthFields       []PeerStationWidthShape `json:"width_fields,omitempty"`
+	MLDLinkComparison string                  `json:"mld_link_comparison,omitempty"`
 }
 
 func peerStationFrequency(t PeerStationTarget) int {
@@ -149,6 +153,9 @@ func classifyPeerStationEvidence(raw []byte, targets []PeerStationTarget) ([]Pee
 		if match["link_id"] != nil {
 			e.LinkIDState = "present_unqualified"
 		}
+		if t.MLDResearch {
+			e.MLDLinkComparison = mldStationLinkComparison(match["link_id"], t.MLDLocalLinkID, t.MLDPeerLinkID)
+		}
 		for _, field := range []string{"channel_width", "bandwidth", "bw"} {
 			e.WidthFields = append(e.WidthFields, peerStationWidth(field, match[field]))
 		}
@@ -203,4 +210,29 @@ func (c *Client) ReadPeerStationEvidence(ctx context.Context, targets []PeerStat
 		return nil, err
 	}
 	return readPeerStationEvidence(ctx, s, targets)
+}
+
+// Equality of a reported station value with snapshot link-ID hints is a
+// shape observation only; neither endpoint's link-ID semantics is assumed.
+func mldStationLinkComparison(value any, local, peer string) string {
+	if value == nil {
+		return "missing"
+	}
+	v := reconnectText(value)
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 15 || strconv.Itoa(n) != v {
+		return "invalid"
+	}
+	switch {
+	case local == "" && peer == "":
+		return "topology_unknown"
+	case v == local && v == peer:
+		return "both_equal"
+	case v == local:
+		return "local_equal"
+	case v == peer:
+		return "peer_equal"
+	default:
+		return "different"
+	}
 }
