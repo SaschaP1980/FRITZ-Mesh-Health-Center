@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
+
+- Orthogonale Links-nach-rechts-Netzkarte, getrennte Linkinstanzen und PHY-Richtungen, Peer-Kanalbreite je Abfrageseite sowie unabhängige Statuskennzeichnung der bestehenden Sollkriterien. Nicht qualifizierte und historische Daten bleiben neutral; unbekannte Parent-Pfade und zusätzliche beobachtete Links separat, ohne erfundene Hierarchie. Lesbarer Auto-Zoom und Scrollen bei großen Topologien. Keine Änderungen an Messquellen, Bewertungslogik, Geräteaktionen oder Persistenz. Native UX-Abnahme offen.
+
 ## FMHC-24 – Dashboard-Geräteverwaltung (Entwicklung)
 
 - Native CP6-Korrekturen: Aufnahme/Entfernung und explizite frische, alphabetisch sortierte Endgeräteerkennung während aktiver Session an sicherer Grenze. Gemeinsame, atomare Infrastruktur-Sollwertspeicherung und stabile Modal-Controls über Status-/Snapshotwechsel; konsistente Save-/Abbruch-/ESC-/X-Semantik, verständliche Watch-Felder und bestehende gerichtete Istbeobachtungen. Keine neuen Quellen, Vorlagen oder Geräte-Schreibaktionen. Technische und native Neuqualifikation erforderlich.

@@ -373,9 +373,11 @@ function createDashboard2(ui){
  const mapNeutral=(reason,symbol='?')=>({state:'unknown',reason,symbol});
  const mapStatus=(state,reason)=>({state,reason,symbol:{ok:'✓',watch:'!',alert:'×'}[state]||'?'});
  function mapIsCurrent(){return isCurrent()&&!reconnectPaused()}
+ function mapDisplayTag(tag){return !mapIsCurrent()&&tag[0]!=='unknown'?['unknown','Letzter Abruf · kein Live-Status']:tag}
  function mapCheck(ev,x){
   if(!mapIsCurrent())return mapNeutral('Historischer oder pausierter Abruf','H');
-  if(x.actual==null||x.conflict)return mapNeutral(checkExplanation(ev,x));
+  if(x.conflict)return mapNeutral('Widersprüchliche Peer-Kanalbreiten');
+  if(x.actual==null)return mapNeutral(x.reason||'Kein gültiger Messnachweis');
   if(x.expected==null)return mapNeutral('Keine manuelle Sollvorgabe','—');
   if(!ev.eligible)return mapNeutral(ev.why);
   return x.status==='ok'||x.status==='watch'?mapStatus(x.status,checkExplanation(ev,x)):mapNeutral(checkExplanation(ev,x));
@@ -388,8 +390,8 @@ function createDashboard2(ui){
   return tag[0]==='unknown'?mapNeutral(tag[1]):mapStatus(tag[0],tag[1]);
  }
  function mapMetric(g,x,y,key,label,value,status,cls='mesh2-edge-text'){
-  const description=label+' '+value+' · '+status.reason;
-  g.append(svgText(x,y,label+' '+value+' '+status.symbol,cls+' mesh2-metric',{'data-metric':key,'data-state':status.state,'data-max-width':150,'aria-label':description}));
+  const text=[label,value].filter(Boolean).join(' '),description=text+' · '+status.reason;
+  g.append(svgText(x,y,text+' '+status.symbol,cls+' mesh2-map-metric',{'data-metric':key,'data-state':status.state,'data-max-width':150,'aria-label':description}));
   return description;
  }
  const mapRate=v=>v==null?'—':v.toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s';
@@ -416,16 +418,16 @@ function createDashboard2(ui){
   const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;
  }
  function mapLegend(graph){
-  const legend=svg('g',{class:'mesh2-map-legend','aria-label':'Legende der Kennzahlen'});
+  const legend=svg('g',{class:'mesh2-map-legend','data-state':'unknown','aria-label':'Legende der Kennzahlen'});
   for(const [x,y,text,state] of [[18,22,'✓ Soll erfüllt','ok'],[165,22,'! Sollabweichung','watch'],[330,22,'× Anforderungsabweichung','alert'],[18,41,'— Ohne Soll','unknown'],[165,41,'? Nicht bewertbar','unknown'],[330,41,'H Historisch / pausiert','unknown']]){
-   legend.append(svgText(x,y,text,'mesh2-metric',{'data-state':state}));
+   legend.append(svgText(x,y,text,'mesh2-map-metric',{'data-state':state}));
   }
   legend.append(svgText(18,62,'PHY: → nach rechts / ← nach links · Peer-Kanalbreite: L / R = Abfrageseite','mesh2-map-legend-note',{'data-max-width':750}));
   graph.append(legend);
  }
  function drawClients(graph,entries,pos){
   for(const e of entries){
-   const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=clientTag(e);
+   const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=mapDisplayTag(clientTag(e));
    if(a&&b){
     const {path,x,y}=horizontalRoute(a,b),left=x-mapLabel/2+10,right=x+6,top=y-26;
     const g=svg('g',{class:'mesh2-client-connection','data-state':tag[0],'data-client-id':e.id,'data-ap-id':e.ap,'data-medium':e.observation.medium});
@@ -443,7 +445,7 @@ function createDashboard2(ui){
   }
   for(const e of entries){
    const b=pos.get('client|'+e.id);if(!b)continue;
-   const {x,y}=b,tag=clientTag(e),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
+   const {x,y}=b,tag=mapDisplayTag(clientTag(e)),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
    g.setAttribute('data-client-id',e.id);
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-client-card'}),...nodeName(x-87,y,name,174),svgText(x-87,y+9,'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),'mesh2-node-sub'),svgText(x-87,y+26,tag[1],'mesh2-node-state'));
    graph.append(g);
@@ -794,7 +796,7 @@ function createDashboard2(ui){
   mapLegend(graph);
   for(const section of sections)graph.append(svgText(18,section.y,section.text,'mesh2-client-unbound',{'data-max-width':w-36}));
   for(const q of pairs){
-   const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=aggregateObservations(q.links),unbound=!treeKeys.has(q.key);
+   const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=mapDisplayTag(aggregateObservations(q.links)),unbound=!treeKeys.has(q.key);
    const route=unbound?extraPos.get(q.key):a&&b?horizontalRoute(a,b):null;
    if(!route)continue;
    const bands=pairBandLabels(q).join(' / '),g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>choose('pair',q.key));
@@ -806,7 +808,7 @@ function createDashboard2(ui){
    pairMapLabel(g,q,route.x,route.y,unbound);graph.append(g);
   }
   for(const d of ds){
-   const {x,y}=pos.get(d.id),tag=aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))),name=dname(d.id);
+   const {x,y}=pos.get(d.id),tag=mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id)))),name=dname(d.id);
    const full=label(ds,d.id,p.master_id),g=svgButton('device',d.id,full+' · Soll: '+tag[1]+' · Health nicht qualifiziert',tag,()=>choose('device',d.id));g.setAttribute('data-health-state','unknown');
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-node-card'}));
    g.append(svg('circle',{cx:x-85,cy:y-20,r:6,class:'mesh2-node-dot'}));
@@ -849,7 +851,7 @@ function createDashboard2(ui){
  function issueList(ls){
   const root=get('mesh2-issues'),items=logicalPairs(ls).flatMap(q=>q.links.filter(l=>assess(l).observation[0]==='watch'));
   root.replaceChildren(element('h3','Soll/Ist – aktuelle Beobachtungen (kein Healthalarm)'));
-  if(reconnectPaused())root.append(element('p','Reconnect läuft – Sollfarben der übrigen Geräte entsprechen dem letzten abgeschlossenen Abruf.','mesh2-note'));
+  if(reconnectPaused())root.append(element('p','Reconnect läuft – die Detailbefunde beziehen sich auf den letzten abgeschlossenen Abruf; Kennzahlen der Netzkarte sind historisch gekennzeichnet.','mesh2-note'));
   else if(!isCurrent())root.append(element('p','Keine aktuelle Bewertung. Die Karte zeigt den letzten gespeicherten Abruf.','mesh2-note'));
   if(!items.length)root.append(element('p',hasSollSnapshot()?'Keine belegte Sollwertabweichung. Unbekannte Links sind keine Entwarnung.':'Keine aktuelle Sollwertbewertung.','mesh2-note'));
   for(const l of items){

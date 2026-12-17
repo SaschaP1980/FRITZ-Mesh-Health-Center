@@ -110,7 +110,62 @@ async function checkCP11(){
  const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
  const pass=q42Client&&q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
- document.body.setAttribute('data-layout',pass?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
+ // FMHC-42: four depths, duplicate band instances, LAN, unbound evidence,
+ // direct master clients and 24+ clients; no inferred edge for unknown paths.
+ const ap2='dev-'+'c'.repeat(24),deep='dev-'+'d'.repeat(24),sibling='dev-'+'e'.repeat(24),orphan='dev-'+'f'.repeat(24);
+ const devs=[{id:master,role:'master'},...[[ap,master],[ap2,ap],[deep,ap2],[sibling,master]].map(([id,parent_id])=>({id,role:'slave',parent_id,parent_evidence:'inferred_unique_shortest_path'})),{id:orphan,role:'slave',parent_evidence:'unknown'}];
+ const ifs=[],ls=[],series=[],values={};
+ function addLink(id,a,b,band){
+  const medium=band==='LAN'?'LAN':'WLAN',endpoints=[a,b].map((device_id,i)=>({device_id,interface_id:id+'-'+i}));
+  if(medium==='WLAN')for(const e of endpoints)ifs.push({id:e.interface_id,device_id:e.device_id,band,channel_context:'valid'});
+  ls.push({id,medium,endpoints});
+  return ls[ls.length-1];
+ }
+ const dual=addLink('dual2',master,ap,'2.4 GHz');
+ const target=addLink('dual5',master,ap,'5 GHz');
+ addLink('dual5b',master,ap,'5 GHz');addLink('dual6',master,ap,'6 GHz');
+ addLink('cascadeLAN',ap,ap2,'LAN');addLink('deep5',ap2,deep,'5 GHz');
+ addLink('side',master,sibling,'LAN');addLink('nonparent',ap,sibling,'5 GHz');addLink('unbound',ap2,orphan,'2.4 GHz');
+ function rate(l,dir,value){const id=l.id+'-rate'+dir;series.push({id,scope:'directed_link',scope_id:l.id,metric:'link_rate',unit:'kbit/s',from_device_id:l.endpoints[dir].device_id,to_device_id:l.endpoints[1-dir].device_id,master_id:master});values[id]=value}
+ rate(dual,0,0);rate(target,0,500000);rate(target,1,100000);
+ const now='2026-12-17T12:00:00Z',p3={...p2,run_id:'r3',snapshot_run_id:'r3',acquired_at:now,devices:devs,interfaces:ifs,links:ls,series,frames:[{run_id:'r3',available:true,master_id:master,values,at:now}]},h3={run_id:'r3',mode:'active_session',freshness:'recent_acquisition'};
+ const ident={master_id:master,snapshot_run_id:'r3',rows:devs.map(d=>({id:d.id,qualified:true,present:true,can_edit:true,evidence:'reported_mac'}))};
+ const rule={state:'ready',revision:'q42',entries:[{master_id:master,link_id:target.id,band:'5 GHz',peers:[master,ap].sort(),min_rate_mbps:400,peer_width_mhz:80}],can_edit:true};
+ const rows=Array.from({length:25},(_,i)=>{const id='dev-'+(i+1).toString(16).padStart(24,'0'),r=wrow(id,i===24?'dev-'+'0'.repeat(24):i%3===0?master:i%3===1?ap:deep);return {...r,run_id:'r3',profile:{...r.profile,name:'Fixture Client '+String(i).padStart(2,'0')},band_match:i===0?'requirement_deviation':i===1?'not_configured':'match',ap_match:i===0?'preference_deviation':'not_configured'}});
+ rows[2].observation.fields=[{field:'max_data_rate_tx',unit:'kbit/s',direction:'ap_to_client',source:'mesh_json',state:'reported',value:'999000'}];
+ ui.render(p3,h3);ui.setTargets(rule,ident);ui.setWatch({state:'ready',active:true,rows});
+ const widthLeft={id:'width-q42',metric:'peer_channel_width',scope:'peer',scope_id:target.id,device_id:master,peer_id:ap,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80'};
+ ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[widthLeft]},{run_kind:'mesh_telemetry',run_id:'r3'});
+ get('mesh2-show-clients').checked=true;get('mesh2-show-clients').dispatchEvent(new Event('change'));
+ const map=get('mesh2-graph'),g=()=>map.querySelector('svg');
+ const primary=()=>[...g().querySelectorAll('.mesh2-pair')].find(e=>e.getAttribute('aria-label').includes('Instanz 2'));
+ const metricStates=(pair,key)=>[...pair.querySelectorAll('[data-metric="'+key+'"]')].map(e=>[e.textContent,e.getAttribute('data-state')]);
+ const primaryPair=primary(),forward=metricStates(primaryPair,'rate-forward'),reverse=metricStates(primaryPair,'rate-reverse'),leftWidth=metricStates(primaryPair,'width-left'),rightWidth=metricStates(primaryPair,'width-right');
+ const criteria=forward.length===4&&reverse.length===4&&forward[0][0].includes('0 Mbit/s')&&forward[0][1]==='unknown'&&forward[1][0].includes('500 Mbit/s')&&forward[1][1]==='ok'&&reverse[1][0].includes('100 Mbit/s')&&reverse[1][1]==='watch'&&reverse[0][0].includes('—')&&leftWidth[1][1]==='ok'&&rightWidth[1][1]==='unknown'&&primaryPair.textContent.includes('6 GHz')&&!primaryPair.textContent.includes('Σ');
+ const nonparent=[...g().querySelectorAll('.mesh2-pair[data-hierarchy=unbound]')],rooted=[...g().querySelectorAll('.mesh2-pair[data-hierarchy=rooted]')];
+ const hierarchy=nonparent.length===2&&nonparent.every(e=>!e.querySelector('.mesh2-edge-line'))&&rooted.length===4&&g().querySelectorAll('.mesh2-client').length===25&&g().querySelectorAll('.mesh2-client-connection').length===24;
+ const orthogonal=[...g().querySelectorAll('.mesh2-edge-line,.mesh2-client-edge')].every(e=>/^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/.test(e.getAttribute('d')));
+ const allRects=[...g().querySelectorAll('.mesh2-node-card,.mesh2-client-card,.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
+ const noOverlap=allRects.every((r,i)=>allRects.slice(i+1).every(s=>r.right<=s.left+.1||s.right<=r.left+.1||r.bottom<=s.top+.1||s.bottom<=r.top+.1));
+ const allGeometry=hierarchy&&orthogonal&&noOverlap&&map.scrollHeight>map.clientHeight;
+ const c0=()=>g().querySelector('.mesh2-client-connection[data-client-id="'+rows[0].profile.client_id+'"]');
+ const c2=()=>g().querySelector('.mesh2-client-connection[data-client-id="'+rows[2].profile.client_id+'"]');
+ const clientCriteria=c0().querySelector('[data-metric=band]').getAttribute('data-state')==='alert'&&c0().querySelector('[data-metric=ap]').getAttribute('data-state')==='watch'&&[...c0().querySelectorAll('[data-metric^=rate-]')].every(e=>e.getAttribute('data-state')==='unknown')&&[...c2().querySelectorAll('[data-metric^=rate-]')].every(e=>e.textContent.includes('—')&&!e.textContent.includes('999'));
+ const focusId=rows[0].profile.client_id;g().querySelector('.mesh2-client[data-client-id="'+focusId+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const moved={...rows[0],observation:{...rows[0].observation,ap_id:ap2}};
+ ui.setWatch({state:'ready',active:true,rows:[moved,...rows.slice(1)]});
+ const roam=c0().getAttribute('data-ap-id')===ap2&&ui.evidence().ui.selection.id===focusId;
+ ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'complete',rows:[widthLeft,{...widthLeft,id:'width-q42-r',device_id:ap,peer_id:master,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
+ const conflict=metricStates(primary(),'width-left')[1][1]==='unknown'&&metricStates(primary(),'width-right')[1][1]==='unknown';
+ ui.render(p3,{...h3,mode:'historical',freshness:'stale'});
+ const stale=[...g().querySelectorAll('[data-metric]')].every(e=>e.getAttribute('data-state')==='unknown'&&e.textContent.endsWith('H'))&&ui.evidence().ui.selection.id===focusId;
+ map.style.width='360px';window.dispatchEvent(new Event('resize'));
+ const narrow=map.scrollWidth>map.clientWidth&&size()/Number(g().getAttribute('viewBox').split(' ')[2])>=.649;
+ get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
+ const hidden=g().querySelectorAll('.mesh2-client').length===0&&g().querySelectorAll('.mesh2-device').length===devs.length;
+ const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+
+ document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
  document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
 }
