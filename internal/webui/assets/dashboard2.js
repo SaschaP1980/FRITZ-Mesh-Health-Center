@@ -120,10 +120,12 @@ function createDashboard2(ui){
  }
  // No sum of opposite directions, duplicate bands, shared interfaces,
  // incomplete snapshots, unknown orientations or unqualified link identities.
+ // The history-window truncation flag is not a snapshot-completeness flag.
+ // rateFor reads only the unique matching snapshot/master frame, never older frames.
  function pairRates(q){
   if(q.level===null)return [];
   const bands=q.links.map(bandOf),ifaces=q.links.flatMap(l=>l.endpoints.map(e=>e.interface_id));
-  const disjoint=q.links.length>1&&bands.every(Boolean)&&new Set(bands).size===bands.length&&ifaces.every(Boolean)&&new Set(ifaces).size===ifaces.length&&new Set(q.links.map(l=>l.id)).size===q.links.length&&q.links.every(l=>qualified(l))&&!p?.truncated&&!p?.series_limited;
+  const disjoint=q.links.length>1&&bands.every(Boolean)&&new Set(bands).size===bands.length&&ifaces.every(Boolean)&&new Set(ifaces).size===ifaces.length&&new Set(q.links.map(l=>l.id)).size===q.links.length&&q.links.every(l=>qualified(l))&&!p?.series_limited;
   return [[q.peers[0],q.peers[1]],[q.peers[1],q.peers[0]]].map(([from,to])=>{
    const values=q.links.map(l=>rateFor(l,from,to)),valid=values.filter(x=>x.kbps!==null),complete=valid.length===q.links.length;
    const sum=disjoint&&complete&&new Set(valid.map(x=>x.id)).size===valid.length?valid.reduce((n,x)=>n+x.kbps,0)/1000:null;
@@ -428,7 +430,7 @@ function createDashboard2(ui){
   else if(states.some(x=>x.state==='watch'))status=mapStatus('watch',reason+' Mindestens eine sichtbare PHY-Richtung weicht vom Soll ab.');
   else if(states.length&&states.every(x=>x.state==='ok'))status=mapStatus('ok',reason+' Alle enthaltenen PHY-Richtungen erfüllen ihr Soll.');
   else status=states.every(x=>x.symbol==='—')?mapNeutral(reason+' Keine Sollvorgabe','—'):mapNeutral(reason+' Sollabdeckung unvollständig');
-  return {value,status};
+  return {value,status,aggregate:r?.sum_mbps!=null};
  }
  function pairMapLabel(g,q,x,y,unbound){
   const expanded=mapIsExpanded('pair',q.key),height=pairLabelHeight(q,unbound),left=x-mapLabel/2+10,right=x+6,top=y-height/2,descriptions=[];
@@ -437,11 +439,11 @@ function createDashboard2(ui){
   let yy=top+17;
   if(unbound){g.append(svgText(left,yy,pairName(q),'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));yy+=24}
   if(!expanded){
-   const {value,status}=mapForwardSummary(q,unbound),band=compactPairBand(q);
+   const {value,status,aggregate}=mapForwardSummary(q,unbound),band=compactPairBand(q);
    const hiddenDeviation=q.links.some(l=>{const ev=assess(l);return ev.checks.some((c,i)=>(i>0||value==null)&&mapCheck(ev,c).state==='watch')});
    g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':hiddenDeviation?126:140}));
    descriptions.push(band,...q.links.map(l=>instanceLabel(q,l)));
-   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(value),status,'mesh2-edge-text',138));
+   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(aggregate?Math.round(value):value),status,'mesh2-edge-text',138));
    if(hiddenDeviation){
     g.append(svgText(left+141,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Sollabweichung in weiteren Verbindungsdetails'}));
     descriptions.push('Sollabweichung in weiteren Verbindungsdetails');

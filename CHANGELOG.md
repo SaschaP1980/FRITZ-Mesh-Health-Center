@@ -2,6 +2,8 @@
 
 ## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
 
+- Native CP9-Korrektur: Begrenzung des Historienfensters blockiert nicht länger die PHY-Summe des eindeutig zugeordneten letzten Snapshot-Frames. Keine zeitliche Aggregation oder Rückfüllung; übrige Evidenz-Gates unverändert. Kompakte Summe erst nach Addition auf ganze Mbit/s gerundet, Banddetails und Export exakt. Native Neuabnahme offen.
+
 - Native CP7-Nacharbeit: gerichtete PHY-Bruttoraten ausschließlich links nach rechts in der Karte; kompakte Summe nur bei bereits qualifizierter disjunkter Evidenz, Bandwerte nach Klick. Rückrichtung bleibt in Detailansicht/Export erhalten. Aufgeräumte Aktionsleiste, 0/1-Schalter, keine redundanten Kopfstatistiken. Rechte Spalte unverändert.
 
 - Native CP4-Nacharbeit: kompakte Standardzeilen je Verbindung/Instanz, anklickbare Detailerweiterung mit unverändertem Drilldown; nicht zugeordnete überwachte Endgeräte separat ganz rechts, ohne erfundene Anschlusslinien. Native Neuabnahme offen.
