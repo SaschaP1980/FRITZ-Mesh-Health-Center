@@ -898,7 +898,7 @@ async function removeWatchProfile(p){
  if(!confirm(p.name+' aus Monitoring entfernen? Nur das lokale Überwachungsprofil wird deaktiviert. Kein WLAN-Disconnect, kein Löschen oder Sperren in FRITZ!OS.'))return false;
  return watchEdit({master_id:p.master_id,client_id:p.client_id},false)
 }
-$('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-dialog').showModal();refreshWatchCandidates()};
+$('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-dialog').showModal();return refreshWatchCandidates()};
 $('watch-add-select').onchange=renderWatchAdd;
 $('watch-add-scan').onclick=refreshWatchCandidates;
 $('watch-add-cancel').onclick=()=>$('watch-add-dialog').close();

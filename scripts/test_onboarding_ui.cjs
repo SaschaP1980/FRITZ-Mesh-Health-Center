@@ -23,6 +23,8 @@ class Element {
  addEventListener(name,fn){this.handlers[name]=fn}
  querySelectorAll(selector){const tags=selector.split(',');return this.children.flatMap(n=>[...(tags.includes(n.tagName)?[n]:[]),...n.querySelectorAll(selector)])}
  scrollIntoView(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
  setAttribute(k,v){this[k]=v}
  focus(){}
 }
@@ -339,6 +341,28 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
   check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 stale revision never silently retargets draft');resetWatchDraft();watchToggle();
   check(!$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 live removal must be available at waiting boundary');
+  // Open the actual picker while monitoring. No cached candidates may be
+  // offered while the explicit read is pending; qualified list is sorted
+  // by name and excludes already monitored and duplicate identities.
+  let candidateRequests=0,resolveCandidates;
+  const freshRows=[
+   {...cp53Snapshot.rows[1],id:'z',name:'Zebra',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'a',name:'Alpha',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'r',name:'Already watched',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'duplicate',name:'Duplicate',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'duplicate',name:'Duplicate 2',watch_eligible:true}
+  ];
+  fetch=(path,options)=>{
+   check(path==='/api/clients/snapshot'&&options.method==='POST'&&JSON.parse(options.body).enrollment===true,'Q24 explicit fresh discovery request');
+   candidateRequests++;return new Promise(resolve=>{resolveCandidates=resolve});
+  };
+  const add= $('watch-add').onclick();
+  check(candidateRequests===1&&$('watch-add-dialog').open&&$('watch-add-select').disabled&&$('watch-add-continue').disabled,'Q24 opening live picker starts read, disables stale selection');
+  resolveCandidates(reply({...cp53Snapshot,acquired_at:new Date().toISOString(),rows:freshRows,profile_revision:cp53Rev}));
+  await add;
+  const offered=$('watch-add-select').children.slice(1).map(o=>o.textContent);
+  check(offered.length===2&&offered[0].startsWith('Alpha')&&offered[1].startsWith('Zebra'),'Q24 only unmonitored unique devices sorted: '+offered.join('|'));
+  $('watch-add-cancel').onclick();
   monitorState={active:false,phase:'stopped'};
   renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);

@@ -34,6 +34,7 @@ type watchBook struct {
 }
 
 type watchEnrollment struct {
+	SessionID  string
 	Revision   string
 	TargetID   string
 	MasterID   string
@@ -157,7 +158,7 @@ func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.
 	if snap == nil || snap.State != "ready" || !aliasID.MatchString(snap.MasterID) || len(p.Devices) == 0 {
 		return nil
 	}
-	e := watchEnrollment{Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}, AcquiredAt: snap.AcquiredAt}
+	e := watchEnrollment{SessionID: s.monitor.status.SessionID, Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}, AcquiredAt: snap.AcquiredAt}
 	aps := map[string]string{}
 	idCounts := map[string]int{}
 	for _, id := range ids {
@@ -321,7 +322,8 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	e := s.watchEnrollment
 	enrollmentScope := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID &&
-		recentRuleEvidence(e.AcquiredAt, 135*time.Second)
+		recentRuleEvidence(e.AcquiredAt, 135*time.Second) &&
+		(!s.monitor.status.Active || e.SessionID == s.monitor.status.SessionID)
 	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
 		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))
 	existing := found

@@ -319,3 +319,64 @@ func TestMonitorTerminalAccessFailureStopsWithoutRetry(t *testing.T) {
 		})
 	}
 }
+
+
+// Exercise the real scheduler and HTTP admission boundary, with synthetic
+// reads only. A stop must cancel the enrollment reader but not release the
+// session while that reader still owns the global device-operation boundary.
+func TestQ24LiveEnrollmentExclusiveReader(t *testing.T) {
+	entered, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var cycles, overlap atomic.Int32
+	s, p, h := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if cfg.CollectClients {
+			close(entered)
+			<-ctx.Done()
+			close(cancelled)
+			<-release
+			return syntheticMonitorResult("cancelled")
+		}
+		cycles.Add(1)
+		select {
+		case <-entered:
+			overlap.Add(1)
+		default:
+		}
+		return syntheticMonitorResult("complete")
+	})
+	defer close(release)
+	s.mu.Lock()
+	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60}, strings.Repeat("a", 32), 300*time.Millisecond)
+	s.mu.Unlock()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" })
+	raw, _ := json.Marshal(clientRequest{Confirmed: true, Revision: p.Revision, Enrollment: true})
+	ordinary, _ := json.Marshal(clientRequest{Confirmed: true, Revision: p.Revision})
+	if monitorPost(s, "/api/clients/snapshot", string(ordinary)).Code != 409 {
+		t.Fatal("ordinary discovery bypassed active monitor")
+	}
+	finished := make(chan int, 1)
+	go func() { finished <- monitorPost(s, "/api/clients/snapshot", string(raw)).Code }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("enrollment reader not admitted")
+	}
+	time.Sleep(400 * time.Millisecond)
+	if cycles.Load() != 1 || overlap.Load() != 0 || h.Status().Records != 1 {
+		t.Fatal("monitor cycle overlapped enrollment reader")
+	}
+	if monitorPost(s, "/api/clients/snapshot", string(raw)).Code != 409 {
+		t.Fatal("second reader admitted")
+	}
+	if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+v.SessionID+`"}`).Code != 200 {
+		t.Fatal("stop failed")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop did not cancel enrollment reader")
+	}
+	if !monitorView(s).Active || monitorView(s).Phase != "stopping" {
+		t.Fatal("session released before enrollment returned")
+	}
+	// Deferred release allows the cancelled reader and monitor owner to exit.
+}

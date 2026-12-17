@@ -152,6 +152,10 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if err := json.Unmarshal([]byte(encode(req)), &payload); err != nil {
 		t.Fatal(err)
 	}
+	payload["enrollment_at"] = s.watchEnrollment.AcquiredAt.Add(-time.Second)
+	if monitorPost(s, path, encode(payload)).Code != 409 {
+		t.Fatal("Q24 stale candidate timestamp accepted")
+	}
 	payload["enrollment_at"] = s.watchEnrollment.AcquiredAt
 	if monitorPost(s, path, encode(payload)).Code != 200 || len(view().Rows) != 1 || view().Rows[0].Observation != nil {
 		t.Fatal("Q24 live enrollment failed or inherited stale observation")
