@@ -8,6 +8,7 @@ let monitorState=null,monitorPending=false;
 let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
 let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
+let watchRemoval=null;
 let watchDraftRevision='',watchDraftScope='',watchDraftDirty=false,watchDraftConflict=false,watchDialogMode=false;
 let watchNewChoice=null,watchAddState='idle',watchAddError='',watchAddKey='',watchReturnFocus=null;
 let monitorPreferences=null,monitorPreferencesPending=false;
@@ -893,11 +894,65 @@ function closeWatchEditor(){
  }
  watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
 }
-async function removeWatchProfile(p){
- if(!canRemoveWatchProfile(p))return false;
- if(!confirm(p.name+' aus Monitoring entfernen? Nur das lokale Überwachungsprofil wird deaktiviert. Kein WLAN-Disconnect, kein Löschen oder Sperren in FRITZ!OS.'))return false;
- return watchEdit({master_id:p.master_id,client_id:p.client_id},false)
+function watchRemovalProfile(){
+ const m=watchRemoval;
+ if(!m||watchData?.state!=='ready'||watchData.revision!==m.revision||meshViewSafeRevision()!==m.scope)return null;
+ const matches=(watchData.rows||[]).filter(r=>r.profile.master_id===m.master_id&&r.profile.client_id===m.client_id&&r.profile.target_id===m.target_id&&r.profile.name===m.name);
+ return matches.length===1?matches[0].profile:null
 }
+function refreshWatchRemoval(){
+ const m=watchRemoval;if(!m)return;
+ const submit=$('watch-remove-confirm'),status=$('watch-remove-status');
+ $('watch-remove-cancel').disabled=m.pending;$('watch-remove-x').disabled=m.pending;
+ submit.textContent=m.pending?'Wird entfernt …':'Entfernen';
+ if(m.pending){submit.disabled=true;status.textContent='Überwachung wird deaktiviert …';status.classList.remove('error');return}
+ const p=watchRemovalProfile();
+ if(!p)m.stale=true;
+ const allowed=!m.stale&&canRemoveWatchProfile(p);
+ submit.disabled=!allowed;
+ const reason=m.stale?'Profil oder Einrichtung geändert. Dialog schließen und erneut öffnen.':!allowed?'Entfernen derzeit nicht möglich. Abschluss des laufenden Vorgangs abwarten.':'';
+ status.textContent=[m.error,reason].filter(Boolean).join(' ');
+ status.classList.toggle('error',!!m.error||m.stale)
+}
+function closeWatchRemoval(){
+ const m=watchRemoval;if(!m||m.pending)return;
+ watchRemoval=null;
+ if($('watch-remove-dialog').open)$('watch-remove-dialog').close();
+ const opener=m.opener;
+ (opener?.isConnected&&!opener.disabled?opener:$('watch-add'))?.focus?.({preventScroll:true})
+}
+function removeWatchProfile(p){
+ if(watchRemoval||$('watch-remove-dialog').open||!canRemoveWatchProfile(p)||!watchData.revision||!meshViewSafeRevision())return false;
+ watchRemoval={master_id:p.master_id,client_id:p.client_id,target_id:p.target_id,name:p.name,revision:watchData.revision,scope:meshViewSafeRevision(),opener:document.activeElement,pending:false,stale:false,error:''};
+ $('watch-remove-name').textContent=p.name||'Endgerät';
+ refreshWatchRemoval();
+ $('watch-remove-dialog').showModal();$('watch-remove-cancel').focus();
+ return true
+}
+async function confirmWatchRemoval(){
+ const m=watchRemoval;if(!m||m.pending)return false;
+ refreshWatchRemoval();
+ const p=watchRemovalProfile();
+ if(m.stale||!canRemoveWatchProfile(p))return false;
+ m.pending=true;m.error='';refreshWatchRemoval();
+ let saved=false;
+ try{
+  saved=await watchEdit({master_id:m.master_id,client_id:m.client_id},false)===true;
+  if(!saved){
+   const feedback=$('watch-feedback').textContent;
+   m.error=feedback.startsWith('Profiländerung nicht bestätigt:')?feedback:'Entfernung nicht bestätigt. Aktuellen Stand prüfen.'
+  }
+ }catch(e){m.error='Entfernung nicht bestätigt. '+(e?.message||'Aktuellen Stand prüfen.')}
+ finally{
+  m.pending=false;
+  if(saved)closeWatchRemoval();else refreshWatchRemoval()
+ }
+ return saved
+}
+$('watch-remove-confirm').onclick=confirmWatchRemoval;
+$('watch-remove-cancel').onclick=closeWatchRemoval;
+$('watch-remove-x').onclick=closeWatchRemoval;
+$('watch-remove-dialog').oncancel=e=>{e.preventDefault();closeWatchRemoval()};
 $('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-dialog').showModal();return refreshWatchCandidates()};
 $('watch-add-select').onchange=renderWatchAdd;
 $('watch-add-scan').onclick=refreshWatchCandidates;
@@ -985,6 +1040,7 @@ function watchToggle(){
   el.disabled=el.watchAction==='edit'?!canEditWatchProfile(p):!canRemoveWatchProfile(p)
  }
  $('watch-rule-close').disabled=watchPending;$('watch-rule-x').disabled=watchPending;
+ refreshWatchRemoval();
  renderWatchAdd();
  dashboard2.refreshActions?.();
 }

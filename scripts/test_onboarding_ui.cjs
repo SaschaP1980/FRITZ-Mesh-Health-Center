@@ -366,8 +366,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   ux14Open();const ux14Failed=ux14Submit.onclick();
   check(ux14Posts===1&&ux14Submit.disabled&&$('watch-remove-cancel').disabled&&$('watch-remove-x').disabled&&ux14Dialog.open,'UX-14 pending prevents double submit and misleading cancellation');
   await ux14Submit.onclick();ux14Dialog.oncancel({preventDefault(){}});check(ux14Posts===1&&ux14Dialog.open,'UX-14 pending ESC and second submit blocked');
-  ux14Resolve(reply('fixture removal failed',409));await ux14Failed;
-  check(ux14Dialog.open&&$('watch-remove-status').textContent.includes('fixture removal failed')&&watchData.rows.length===1,'UX-14 failed removal remains visible');
+  ux14Resolve(reply('watch_save_failed',409));await ux14Failed;
+  check(ux14Dialog.open&&$('watch-remove-status').textContent.includes('Geschützter Profilspeicher konnte nicht geschrieben werden.')&&watchData.rows.length===1,'UX-14 failed removal remains visible');
   $('watch-remove-cancel').onclick();ux14Open();const ux14Saved=ux14Submit.onclick();
   ux14Resolve(reply({state:'ready',revision:'watch-removed',active:true,rows:[]}));await ux14Saved;
   check(ux14Posts===2&&!ux14Dialog.open&&watchData.rows.length===0&&monitorState.active,'UX-14 closes after readback and retains active session');
