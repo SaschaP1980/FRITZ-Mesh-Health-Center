@@ -69,6 +69,9 @@ type ExtendedReport struct {
 	peerAuditPrefiltersLimited bool
 	peerListAliasCandidates    []ExtendedPeer
 	peerListAliasLimited       bool
+	mldResearch                map[string]MLDTopologyContext
+	mldResearchEnabled         bool
+	mldResearchLimited         bool
 }
 
 type ExtendedPeer struct {
@@ -282,6 +285,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 	interfaces := map[string]iface{}
 	interfaceCount := map[string]int{}
 	macOwners := map[string][]iface{}
+	mldLinkCounts := map[[3]string]int{}
 	for _, n := range root.Nodes {
 		uid := rawText(n["uid"])
 		id := Pseudonym(key, "mesh_uid", uid)
@@ -342,6 +346,13 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			if imac != "" {
 				macOwners[imac] = append(macOwners[imac], iface{node: uid, key: ik})
 			}
+			var shape peerMLDShape
+			if r.peerAuditEnabled {
+				shape = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
+				if r.mldResearchEnabled && shape.affiliationMAC != "" && shape.linkNumber != "" {
+					mldLinkCounts[[3]string{uid, shape.affiliationMAC, shape.linkNumber}]++
+				}
+			}
 			var parsed meshInterface
 			encoded, err := json.Marshal(i)
 			if err != nil || json.Unmarshal(encoded, &parsed) != nil {
@@ -361,9 +372,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				}
 			}
 			observed := iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber, upstream: upstream}
-			if r.peerAuditEnabled {
-				observed.mld = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
-			}
+			observed.mld = shape
 			interfaces[ik] = observed
 			f := ExtendedField{DeviceID: id, Scope: "interface", ScopeID: iid, Band: ctx.Band, Source: "mesh_json", ObservedAt: at, DurationMS: duration.Milliseconds()}
 			channel := rawMap(i["current_channel_info"])
@@ -471,6 +480,31 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		}
 		return len(macOwners[a.mac]) > 0
 	}
+	mldEndpoint := func(i iface) MLDTopologyEndpoint {
+		x := MLDTopologyEndpoint{
+			InterfaceID: i.id, Mode: i.mode, Upstream: i.upstream, Channel: i.channel,
+			MACOccurrences: len(macOwners[i.mac]), AggregateCount: len(macOwners[i.mac]) - 1,
+			Affiliation: i.mld.affiliation, LinkIDState: i.mld.link,
+			LinkOccurrences: mldLinkCounts[[3]string{i.node, i.mld.affiliationMAC, i.mld.linkNumber}],
+		}
+		if x.AggregateCount < 0 {
+			x.AggregateCount = 0
+		}
+		for _, owner := range macOwners[i.mac] {
+			if owner.key == i.key {
+				continue
+			}
+			switch interfaces[owner.key].mode {
+			case "AP_MLD", "AP_UNSPECIFIED_MLD", "AP_GUEST_MLD", "AP_HOTSPOT_MLD":
+				x.APAggregates++
+			case "STATION_MLD", "REPEATER_MLD":
+				x.StationAggregates++
+			default:
+				x.OtherAggregates++
+			}
+		}
+		return x
+	}
 	for k, e := range edges {
 		lid := Pseudonym(key, "link", k)
 		if conflicts[k] {
@@ -531,6 +565,19 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				if r.peerAuditEnabled {
 					if len(r.peerListAliasCandidates) < extendedLimit {
 						r.peerListAliasCandidates = append(r.peerListAliasCandidates, p)
+						if r.mldResearchEnabled && !r.mldResearchLimited {
+							if r.mldResearch == nil {
+								r.mldResearch = map[string]MLDTopologyContext{}
+							}
+							k := peerKey(p)
+							if _, exists := r.mldResearch[k]; exists {
+								r.mldResearchLimited = true
+							}
+							r.mldResearch[k] = MLDTopologyContext{
+								State: "snapshot_only", Local: mldEndpoint(local), Peer: mldEndpoint(remote),
+								localLink: local.mld.linkNumber, peerLink: remote.mld.linkNumber, scopePeer: p,
+							}
+						}
 					} else {
 						r.peerListAliasLimited = true
 					}

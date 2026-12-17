@@ -289,6 +289,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		if collectPeers || r.Report.RunKind == "peer_qualification" {
 			extended.EnablePeerAudit()
 		}
+		if r.Report.RunKind == "peer_qualification" {
+			extended.EnableMLDResearch()
+		}
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
 		if r.Report.RunKind == "peer_qualification" {
 			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, desc, d.ID, peerTargets, acquired)

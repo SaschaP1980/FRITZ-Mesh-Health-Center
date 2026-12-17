@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-29 – DATA-07 MLD-Uplinks (Entwicklung)
+
+- Q7-only MLD-Forschungsblock: per-Link-Snapshot-Multiplizität, Affiliation/Link-ID-Form, pseudonymisierte Schnittstellen, Rollen, Stations-Link-ID-Gleichheitsbeobachtung, getrennte lokale und reziproke Kanalbreiten mit Zeitgrenzen. Keine Ableitung gemeinsamer Breite, keine zusätzliche IO, keine Quellenpromotion, keine Änderung der vier Sollkriterien oder PHY-Richtungen. Native Gegenprobe offen.
+
 ## FMHC-28 – DATA-07 reguläre Uplinks (Entwicklung)
 
 - Separater Q7-Forschungsblock für reguläre Uplink-Seiten: exakte pseudonymisierte lokale und Peer-Schnittstelle aus dem Mesh-Snapshot, gemeldete Rolle/is_upstream, abgeleitete Parent-Zuordnung, Kanal und Radio-Kontext getrennt von Stations- und reziproker Referenzbreite. Lokale Abrufreihenfolge und Zeitdifferenz, fehlende/mehrdeutige Daten, Konflikte, MLD-Ausschluss und Service-4-Inventar explizit. Keine unabhängige lokale Bindung aus fehlender BSSID, keine Hersteller-Freshness-Behauptung, keine Übernahme der Gegenseite, keine zusätzliche IO oder Quellenpromotion. Native wiederholte Gegenproben offen.

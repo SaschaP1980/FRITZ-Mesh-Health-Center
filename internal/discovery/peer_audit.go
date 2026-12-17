@@ -57,13 +57,14 @@ type PeerMLDAliasContext struct {
 	ExplicitSingleWithLinkID int `json:"explicit_single_with_link_id"`
 }
 
-type peerMLDShape struct{ affiliation, link string }
+type peerMLDShape struct{ affiliation, link, affiliationMAC, linkNumber string }
 
 func classifyPeerMLDShape(mac string, affiliation, linkID json.RawMessage) peerMLDShape {
 	s := peerMLDShape{affiliation: "invalid", link: "invalid"}
 	if missing(affiliation) {
 		s.affiliation = "missing"
 	} else if m := extendedMAC(rawText(affiliation)); m != "" {
+		s.affiliationMAC = m
 		s.affiliation = "different"
 		if m == mac {
 			s.affiliation = "match"
@@ -71,8 +72,9 @@ func classifyPeerMLDShape(mac string, affiliation, linkID json.RawMessage) peerM
 	}
 	if missing(linkID) {
 		s.link = "missing"
-	} else if _, ok := integer(linkID, 0, 15); ok {
+	} else if n, ok := integer(linkID, 0, 15); ok {
 		s.link = "reported"
+		s.linkNumber = n
 	}
 	return s
 }

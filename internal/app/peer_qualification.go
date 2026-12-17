@@ -26,6 +26,7 @@ type PeerQualificationReport struct {
 	ReferenceBudgetStop     string                         `json:"reference_budget_stop"`
 
 	RegularUplinkResearch *RegularUplinkResearch `json:"regular_uplink_research,omitempty"`
+	MLDUplinkResearch     *MLDUplinkResearch     `json:"mld_uplink_research,omitempty"`
 }
 
 type PeerQualificationDevice struct {
@@ -76,7 +77,8 @@ func stationQualificationDevice(ctx context.Context, c Transport, scopes []disco
 	var targets []tr064.PeerStationTarget
 	for _, s := range scopes {
 		p := s.Peer
-		targets = append(targets, tr064.PeerStationTarget{MAC: p.MAC, LocalInterfaceMAC: p.BSSID, Band: p.Band, Channel: p.Channel})
+		targets = append(targets, tr064.PeerStationTarget{MAC: p.MAC, LocalInterfaceMAC: p.BSSID, Band: p.Band, Channel: p.Channel,
+			MLDResearch: s.MLDAlias, MLDLocalLinkID: s.MLDLocalLinkID, MLDPeerLinkID: s.MLDPeerLinkID})
 	}
 	evidence, err := reader.ReadPeerStationEvidence(ctx, targets)
 	if err != nil {
@@ -320,6 +322,8 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 	}
 	ext.Finalize()
 	r.compareSources(ext)
-	r.RegularUplinkResearch = r.regularUplinkResearch(ext, mesh, stable, time.Now().UTC())
+	finished := time.Now().UTC()
+	r.RegularUplinkResearch = r.regularUplinkResearch(ext, mesh, stable, finished)
+	r.MLDUplinkResearch = r.mldUplinkResearch(ext, mesh, stable, finished)
 	return r
 }

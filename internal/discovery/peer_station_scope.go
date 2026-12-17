@@ -8,14 +8,18 @@ import (
 // PeerStationScope is private input for a separate diagnostic request.
 // It must not be used to relax PeerTargets or exported as raw addresses.
 type PeerStationScope struct {
-	Peer     ExtendedPeer `json:"-"`
-	MLDAlias bool         `json:"mld_alias"`
+	Peer           ExtendedPeer `json:"-"`
+	MLDAlias       bool         `json:"mld_alias"`
+	MLDLocalLinkID string       `json:"-"`
+	MLDPeerLinkID  string       `json:"-"`
 }
 
 func (r *ExtendedReport) PeerStationScopes(id string, stable map[string]bool) []PeerStationScope {
 	var out []PeerStationScope
 	for _, c := range r.wlanListCandidates(id, stable) {
-		out = append(out, PeerStationScope{Peer: c.peer, MLDAlias: c.alias})
+		s := PeerStationScope{Peer: c.peer, MLDAlias: c.alias}
+		s.MLDLocalLinkID, s.MLDPeerLinkID = r.MLDLinkHints(s)
+		out = append(out, s)
 	}
 	return out
 }
