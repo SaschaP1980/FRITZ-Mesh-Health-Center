@@ -276,8 +276,8 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 	}
 	nodes := map[string]string{}
 	type iface struct {
-		id, mac, band, node, key, mode, channel string
-		mld                                     peerMLDShape
+		id, mac, band, node, key, mode, channel, upstream string
+		mld                                               peerMLDShape
 	}
 	interfaces := map[string]iface{}
 	interfaceCount := map[string]int{}
@@ -353,7 +353,14 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			if ctx.ChannelContext == "valid" {
 				channelNumber, _ = integer(i["current_channel"], 1, 233)
 			}
-			observed := iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber}
+			upstream := "unknown"
+			if parsed.Upstream != nil {
+				upstream = "reported_false"
+				if *parsed.Upstream {
+					upstream = "reported_true"
+				}
+			}
+			observed := iface{id: iid, mac: imac, band: ctx.Band, node: uid, key: ik, mode: ctx.Mode, channel: channelNumber, upstream: upstream}
 			if r.peerAuditEnabled {
 				observed.mld = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
 			}
@@ -391,7 +398,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 		} else {
 			for k, i := range interfaces {
 				if interfaceCount[k] == 1 {
-					r.peerAuditInterfaces = append(r.peerAuditInterfaces, peerAuditInterface{deviceID: nodes[i.node], mac: i.mac, channel: i.channel, mode: i.mode})
+					r.peerAuditInterfaces = append(r.peerAuditInterfaces, peerAuditInterface{deviceID: nodes[i.node], mac: i.mac, channel: i.channel, mode: i.mode, interfaceID: i.id, upstream: i.upstream})
 				}
 			}
 		}
