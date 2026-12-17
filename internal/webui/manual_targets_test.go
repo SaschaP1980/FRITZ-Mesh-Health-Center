@@ -165,11 +165,40 @@ func TestQ24ManualLiveTransaction(t *testing.T) {
 	if again.Revision != v.Revision || !again.Entries[0].EffectiveAfter.Equal(*v.Entries[0].EffectiveAfter) {
 		t.Fatal("unchanged rule created new boundary")
 	}
+	// Atomic pair edit: add a second qualified band; invalid sibling must
+	// leave the first saved target and revision untouched.
+	l2, ia2, ib2 := id("f"), id("1"), id("2")
+	s.mu.Lock()
+	s.dashboard.Links = append(s.dashboard.Links, telemetry.Link{ID: l2, Medium: "WLAN", Endpoints: [2]telemetry.Endpoint{{DeviceID: a, InterfaceID: ia2}, {DeviceID: b, InterfaceID: ib2}}})
+	s.dashboard.Interfaces = append(s.dashboard.Interfaces, telemetry.Interface{ID: ia2, DeviceID: a, Band: "2.4 GHz", ChannelContext: "valid"}, telemetry.Interface{ID: ib2, DeviceID: b, Band: "2.4 GHz", ChannelContext: "valid"})
+	s.mu.Unlock()
+	changed, sibling := req.Target, req.Target
+	newRate, smallWidth := 200.0, 20
+	changed.MinRate = &newRate
+	sibling.LinkID, sibling.Band, sibling.Width = l2, "2.4 GHz", &smallWidth
+	batch := func(targets []manualTarget) int {
+		raw, _ := json.Marshal(map[string]any{"confirmed": true, "revision": v.Revision, "snapshot_run_id": run, "targets": targets})
+		return monitorPost(s, "/api/manual-targets/edit", string(raw)).Code
+	}
+	invalid := sibling
+	invalid.Width = &width
+	if batch([]manualTarget{changed, invalid}) != 400 {
+		t.Fatal("Q24 invalid sibling accepted")
+	}
+	if book, err := loadManual(s.manualStore()); err != nil || book.Revision != v.Revision || *book.Entries[0].MinRate != rate {
+		t.Fatal("Q24 partial transaction")
+	}
+	if batch([]manualTarget{changed, sibling}) != 200 {
+		t.Fatal("Q24 atomic pair save rejected")
+	}
+	if batch([]manualTarget{changed, sibling}) != 409 {
+		t.Fatal("Q24 stale batch accepted")
+	}
 	if m := monitorView(s); !m.Active || m.SessionID != session || m.LastRunID != run || m.Phase != "waiting" {
 		t.Fatal("session changed")
 	}
 	got, err := loadManual(s.manualStore())
-	if err != nil || got.Revision != v.Revision || len(got.Entries) != 1 {
+	if err != nil || got.Revision == v.Revision || len(got.Entries) != 2 || !got.Entries[0].EffectiveAfter.Equal(*got.Entries[1].EffectiveAfter) {
 		t.Fatal("protected readback")
 	}
 }

@@ -137,14 +137,36 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	}
 	req.Revision = edited.Revision
 	req.Enabled = false
+	if monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 || !monitorView(s).Active {
+		t.Fatal("Q24 live removal rejected or interrupted monitor")
+	}
+	req.Enabled = true
+	req.Revision = view().Revision
 	if monitorPost(s, path, encode(req)).Code != 409 {
-		t.Fatal("profile edit accepted while monitor active")
+		t.Fatal("Q24 live enrollment without current proof accepted")
+	}
+	if monitorPost(s, "/api/clients/snapshot", encode(clientRequest{Confirmed: true, Revision: p.Revision})).Code != 200 {
+		t.Fatal("Q24 explicit live candidate discovery rejected")
+	}
+	payload := map[string]any{}
+	if err := json.Unmarshal([]byte(encode(req)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	payload["enrollment_at"] = s.watchEnrollment.AcquiredAt
+	if monitorPost(s, path, encode(payload)).Code != 200 || len(view().Rows) != 1 || view().Rows[0].Observation != nil {
+		t.Fatal("Q24 live enrollment failed or inherited stale observation")
+	}
+	req.Revision = view().Revision
+	req.Enabled = false
+	if monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 || monitorView(s).SessionID != v.SessionID ||
+		h.Status().Records != 1 {
+		t.Fatal("Q24 live changes interrupted session or infrastructure history")
 	}
 	if monitorPost(s, "/api/monitor/stop", encode(map[string]string{"session_id": v.SessionID})).Code != 200 {
 		t.Fatal("stop failed")
 	}
 	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
-	if view().Active || monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 {
+	if view().Active || len(view().Rows) != 0 {
 		t.Fatal("deactivation failed")
 	}
 	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {

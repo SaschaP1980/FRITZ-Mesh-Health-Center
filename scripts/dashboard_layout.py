@@ -36,9 +36,9 @@ const q24Book={state:'ready',revision:'q24-old',entries:[],can_edit:true};
 ui.setTargets(q24Book,q24Identity('r'));
 const q24Edit=document.querySelector('[data-mesh-focus="manual-edit-pair"]');q24Edit?.click();
 const q24Open=get('manual-rule-dialog').open&&get('manual-rule-host').querySelectorAll('.mesh2-target').length===2;
-const q24Input=get('manual-target-rows').querySelector('input');if(q24Input){q24Input.value='321';q24Input.dispatchEvent(new Event('input'))}
+const q24Input=get('manual-target-rows').querySelector('input');if(q24Input){q24Input.focus();q24Input.value='321';q24Input.dispatchEvent(new Event('input'))}
 ui.render({...p,run_id:'r2',snapshot_run_id:'r2'},{run_id:'r2',mode:'active_session',freshness:'recent_acquisition'});ui.setTargets(q24Book,q24Identity('r2'));
-const q24Draft=get('manual-target-rows').querySelector('input')?.value==='321';
+const q24Draft=get('manual-target-rows').querySelector('input')===q24Input&&document.activeElement===q24Input&&q24Input.value==='321';
 ui.setTargets({...q24Book,revision:'q24-other'},q24Identity('r2'));
 const q24Stale=get('manual-target-rows').querySelector('input')?.value==='321'&&get('manual-target-rows').querySelector('[data-mesh-focus="save|l0"]')?.disabled;
 get('manual-rule-close').click();

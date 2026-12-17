@@ -338,7 +338,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   monitorState={active:true,phase:'collecting'};watchToggle();check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 draft retained while collecting');
   monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
   check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 stale revision never silently retargets draft');resetWatchDraft();watchToggle();
-  check($('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 active removal remains locked');
+  check(!$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 live removal must be available at waiting boundary');
   monitorState={active:false,phase:'stopped'};
   renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
