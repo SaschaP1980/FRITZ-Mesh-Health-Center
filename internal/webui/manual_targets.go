@@ -230,46 +230,92 @@ func nextManual(b manualBook, t manualTarget) (manualBook, error) {
 	return next, nil
 }
 
+// The single-target wire contract remains valid for the central editor.
+// A pair modal may submit several exact link instances in one transaction.
+type manualTransaction struct {
+	Confirmed     bool           `json:"confirmed"`
+	Revision      string         `json:"revision"`
+	SnapshotRunID string         `json:"snapshot_run_id"`
+	Target        *manualTarget  `json:"target,omitempty"`
+	Targets       []manualTarget `json:"targets,omitempty"`
+}
+
 func (s *Server) manualRequest(w http.ResponseWriter, r *http.Request) {
-	var req manualEdit
-	if decode(w, r, &req) != nil || !req.Confirmed || req.Target.EffectiveAfter != nil || !validManualTarget(req.Target) {
+	var req manualTransaction
+	if decode(w, r, &req) != nil || !req.Confirmed || (req.Target != nil && req.Targets != nil) {
 		http.Error(w, "manual_invalid", 400)
 		return
+	}
+	targets := req.Targets
+	if req.Target != nil {
+		targets = []manualTarget{*req.Target}
+	}
+	if len(targets) == 0 || len(targets) > maxManualTargets {
+		http.Error(w, "manual_invalid", 400)
+		return
+	}
+	seen := map[[5]string]bool{}
+	first := targets[0]
+	for _, t := range targets {
+		key := manualKey(t)
+		if t.EffectiveAfter != nil || !validManualTarget(t) || seen[key] || t.MasterID != first.MasterID || t.Peers != first.Peers {
+			http.Error(w, "manual_invalid", 400)
+			return
+		}
+		seen[key] = true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	aliases := s.aliasViewLocked()
 	qualified := true
 	if s.monitor.status.Active {
-		aliases, qualified = s.liveRuleAliasesLocked(s.monitor.status.ProfileRevision, req.Target.MasterID)
+		aliases, qualified = s.liveRuleAliasesLocked(s.monitor.status.ProfileRevision, first.MasterID)
 	}
 	if s.manualState != "ready" || !s.ruleEditBoundaryLocked() || !qualified ||
 		req.Revision != s.manualBook.Revision || req.SnapshotRunID != s.dashboard.SnapshotRunID ||
-		s.dashboard.RunID != s.dashboard.SnapshotRunID || !manualMatches(s.dashboard, aliases, req.Target) {
+		s.dashboard.RunID != s.dashboard.SnapshotRunID {
 		http.Error(w, "manual_scope_or_revision_changed", 409)
 		return
 	}
-	found := false
-	for _, old := range s.manualBook.Entries {
-		if manualKey(old) != manualKey(req.Target) {
-			continue
-		}
-		found = true
-		if equalManualValue(old.MinRate, req.Target.MinRate) && equalManualValue(old.Width, req.Target.Width) {
-			writeJSON(w, s.manualViewLocked())
+	for _, t := range targets {
+		if !manualMatches(s.dashboard, aliases, t) {
+			http.Error(w, "manual_scope_or_revision_changed", 409)
 			return
 		}
 	}
-	if !found && req.Target.MinRate == nil && req.Target.Width == nil {
+	// Plan every change against a private copy before one protected commit.
+	next := s.manualBook
+	next.Entries = append([]manualTarget{}, next.Entries...)
+	at := time.Now().UTC()
+	changed := false
+	for _, t := range targets {
+		index := -1
+		for i, old := range next.Entries {
+			if manualKey(old) == manualKey(t) {
+				index = i
+				break
+			}
+		}
+		if index >= 0 && equalManualValue(next.Entries[index].MinRate, t.MinRate) && equalManualValue(next.Entries[index].Width, t.Width) ||
+			index < 0 && t.MinRate == nil && t.Width == nil {
+			continue
+		}
+		changed = true
+		if index >= 0 {
+			next.Entries = append(next.Entries[:index], next.Entries[index+1:]...)
+		}
+		if t.MinRate != nil || t.Width != nil {
+			t.EffectiveAfter = &at
+			next.Entries = append(next.Entries, t)
+		}
+	}
+	if !changed {
 		writeJSON(w, s.manualViewLocked())
 		return
 	}
-	if req.Target.MinRate != nil || req.Target.Width != nil {
-		at := time.Now().UTC()
-		req.Target.EffectiveAfter = &at
-	}
-	next, err := nextManual(s.manualBook, req.Target)
-	if err != nil {
+	var err error
+	next.Revision, err = newManagedID()
+	if err != nil || !validManualBook(next) {
 		http.Error(w, "manual_invalid", 400)
 		return
 	}

@@ -145,7 +145,7 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if monitorPost(s, path, encode(req)).Code != 409 {
 		t.Fatal("Q24 live enrollment without current proof accepted")
 	}
-	if monitorPost(s, "/api/clients/snapshot", encode(clientRequest{Confirmed: true, Revision: p.Revision})).Code != 200 {
+	if monitorPost(s, "/api/clients/snapshot", encode(map[string]any{"confirmed": true, "revision": p.Revision, "enrollment": true})).Code != 200 {
 		t.Fatal("Q24 explicit live candidate discovery rejected")
 	}
 	payload := map[string]any{}

@@ -53,6 +53,7 @@ type watchEdit struct {
 	BandPolicy      string                  `json:"band_policy"`
 	PreferredAP     string                  `json:"preferred_ap"`
 	APPolicy        string                  `json:"ap_policy"`
+	EnrollmentAt    *time.Time              `json:"enrollment_at,omitempty"`
 }
 
 type watchView struct {
@@ -311,28 +312,31 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 			previous = p
 		}
 	}
-	if s.monitor.status.Active && (!req.Enabled || !found) {
-		http.Error(w, "watch_scope_or_revision_changed", 409)
+	p, err := loadManaged(s.managedStore())
+	if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision ||
+		(s.monitor.status.Active && p.Revision != s.monitor.status.ProfileRevision) ||
+		(found && previous.TargetID != p.Devices[0].ID) {
+		http.Error(w, "watch_identity_unqualified", 409)
 		return
+	}
+	e := s.watchEnrollment
+	enrollmentScope := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID &&
+		recentRuleEvidence(e.AcquiredAt, 135*time.Second)
+	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
+		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))
+	existing := found
+	if s.monitor.status.Active {
+		if (!existing && (!req.Enabled || !enrolled || req.EnrollmentAt == nil)) ||
+			(existing && !s.liveWatchScopeLocked(p, req.Identity) && !enrollmentScope) {
+			http.Error(w, "watch_identity_unqualified", 409)
+			return
+		}
 	}
 	ruleChanged := true
 	if req.Enabled {
-		p, err := loadManaged(s.managedStore())
-		if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision {
-			http.Error(w, "watch_identity_unqualified", 409)
-			return
-		}
-		e := s.watchEnrollment
-		enrolled := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID && e.Names[req.Identity.ClientID] != "" &&
-			recentRuleEvidence(e.AcquiredAt, 135*time.Second)
-		existing := found && previous.TargetID == p.Devices[0].ID
-		if s.monitor.status.Active && (!existing || !s.liveWatchScopeLocked(p, req.Identity)) {
-			http.Error(w, "watch_identity_unqualified", 409)
-			return
-		}
 		apQualified := enrolled && e.APs[req.PreferredAP]
-		if s.monitor.status.Active {
-			apQualified = s.liveRuleAPLocked(p.Revision, req.Identity.MasterID, req.PreferredAP)
+		if s.monitor.status.Active && existing {
+			apQualified = s.liveRuleAPLocked(p.Revision, req.Identity.MasterID, req.PreferredAP) || (enrollmentScope && e.APs[req.PreferredAP])
 		}
 		// Editing local preferences of an existing opt-in never enrolls a new identity
 		// or retargets its authenticated master. A different AP requires fresh proof.
@@ -366,7 +370,6 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "watch_not_selected", 409)
 		return
 	}
-	var err error
 	next.Revision, err = newManagedID()
 	if req.Enabled && ruleChanged {
 		next.Entries[len(next.Entries)-1].RuleRevision = next.Revision

@@ -13,24 +13,57 @@ import (
 )
 
 type clientRequest struct {
-	Confirmed bool                       `json:"confirmed"`
-	Revision  string                     `json:"revision"`
-	Selection *discovery.ClientSelection `json:"selection,omitempty"`
+	Confirmed  bool                       `json:"confirmed"`
+	Revision   string                     `json:"revision"`
+	Selection  *discovery.ClientSelection `json:"selection,omitempty"`
+	Enrollment bool                       `json:"enrollment,omitempty"`
 }
 
 // The ordinary run state and all persisted histories are untouched. The
 // request owns the global idle boundary and its response is transient.
 func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 	var req clientRequest
-	if decode(w, r, &req) != nil || !req.Confirmed || !managedIDValid(req.Revision) || (req.Selection != nil && !req.Selection.Valid()) {
+	if decode(w, r, &req) != nil || !req.Confirmed || !managedIDValid(req.Revision) ||
+		(req.Selection != nil && (!req.Selection.Valid() || req.Enrollment)) {
 		http.Error(w, "client_scope_invalid", 400)
 		return
 	}
+	// Only the explicitly requested enrollment scan may share an active
+	// session. Wait at most one bounded collector+probe cycle. Recheck the
+	// captured session/revision under the same mutex on every wake.
+	waitCtx, stopWait := context.WithTimeout(r.Context(), 80*time.Second)
+	defer stopWait()
 	s.mu.Lock()
-	if s.state.Running || s.stopping || s.observing || s.monitor.status.Active {
+	session := ""
+	if s.monitor.status.Active {
+		session = s.monitor.status.SessionID
+	}
+	for {
+		m := s.monitor.status
+		if waitCtx.Err() != nil || s.stopping || s.observing || s.reconnectPending != nil || s.reconnectActive != nil ||
+			(session != "" && (!req.Enrollment || !m.Active || m.SessionID != session || m.ProfileRevision != req.Revision ||
+				(m.Phase != "waiting" && m.Phase != "collecting" && m.Phase != "probing" && m.Phase != "starting"))) ||
+			(session == "" && m.Active) {
+			s.mu.Unlock()
+			http.Error(w, "run_busy", 409)
+			return
+		}
+		if s.ruleEditBoundaryLocked() {
+			break
+		}
+		if session == "" {
+			s.mu.Unlock()
+			http.Error(w, "run_busy", 409)
+			return
+		}
 		s.mu.Unlock()
-		http.Error(w, "run_busy", 409)
-		return
+		select {
+		case <-waitCtx.Done():
+			http.Error(w, "run_busy", 409)
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+		s.mu.Lock()
 	}
 	p, err := loadManaged(s.managedStore())
 	if err != nil || p.Revision != req.Revision {
@@ -48,7 +81,11 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 	cfg.ClientPlan = s.clientPlanLocked(p)
 	done := make(chan struct{})
 	revision := p.Revision
-	s.attachClientTrust(&cfg, p, &revision, done)
+	// Active monitoring remains the sole owner of automatic pin revision
+	// changes. An enrollment scan uses existing pinned/PKI transport only.
+	if session == "" {
+		s.attachClientTrust(&cfg, p, &revision, done)
+	}
 	if app.ValidateConfig(cfg) != nil {
 		s.mu.Unlock()
 		http.Error(w, "client_scope_invalid", 400)
@@ -73,7 +110,9 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	current, err := loadManaged(s.managedStore())
 	names := s.clientDisplayNamesLocked(result.Clients, result.Identities)
-	stopping := s.stopping || err != nil || current.Revision != revision
+	stopping := s.stopping || ctx.Err() != nil || err != nil || current.Revision != revision ||
+		(session != "" && (!s.monitor.status.Active || s.monitor.status.SessionID != session ||
+			s.monitor.status.ProfileRevision != revision || s.monitor.status.Phase != "waiting"))
 	var watchAPs map[string]string
 	if !stopping {
 		watchAPs = s.observeWatchEnrollmentLocked(current, result.Clients, result.Identities)
