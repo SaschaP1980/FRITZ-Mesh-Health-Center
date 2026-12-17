@@ -126,16 +126,16 @@ func (b *watchHistoryBook) close(scope watchHistoryScope, criterion int, p watch
 // retain removes histories for clients that are no longer opted in. A policy
 // revision change closes the old period, never transfers it to the new policy.
 func (b *watchHistoryBook) retain(profiles []watchProfile, revision string, now time.Time) {
-	allowed := map[discovery.WatchIdentity]string{}
+	allowed := map[discovery.WatchIdentity]watchProfile{}
 	for _, p := range profiles {
-		allowed[p.WatchIdentity] = p.TargetID
+		allowed[p.WatchIdentity] = p
 	}
 	var current []watchHistoryEntry
 	for _, e := range b.Current {
-		if allowed[e.Scope.WatchIdentity] != e.Scope.TargetID {
+		if allowed[e.Scope.WatchIdentity].TargetID != e.Scope.TargetID {
 			continue
 		}
-		if e.Scope.Revision != revision || now.Sub(e.At) > watchHistoryMaxAge {
+		if e.Scope.Revision != watchRuleRevision(allowed[e.Scope.WatchIdentity], revision) || now.Sub(e.At) > watchHistoryMaxAge {
 			for i, p := range e.Periods {
 				b.close(e.Scope, i, p)
 			}
@@ -146,7 +146,7 @@ func (b *watchHistoryBook) retain(profiles []watchProfile, revision string, now 
 	b.Current = current
 	var closed []watchHistoryClosed
 	for _, e := range b.Closed {
-		if allowed[e.Scope.WatchIdentity] == e.Scope.TargetID && !e.Period.Last.After(now) && now.Sub(e.Period.Last) <= watchHistoryMaxAge {
+		if allowed[e.Scope.WatchIdentity].TargetID == e.Scope.TargetID && !e.Period.Last.After(now) && now.Sub(e.Period.Last) <= watchHistoryMaxAge {
 			closed = append(closed, e)
 		}
 	}
@@ -321,7 +321,7 @@ func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
 		if row.Observation == nil || row.RunID != v.LastRunID || row.AcquiredAt == nil || !row.AcquiredAt.Equal(at) {
 			continue
 		}
-		scope := watchHistoryScope{WatchIdentity: row.Profile.WatchIdentity, TargetID: row.Profile.TargetID, Revision: s.watchBook.Revision}
+		scope := watchHistoryScope{WatchIdentity: row.Profile.WatchIdentity, TargetID: row.Profile.TargetID, Revision: watchRuleRevision(row.Profile, s.watchBook.Revision)}
 		if b.observe(scope, v.SessionID, row.RunID, v.Cycles, at, time.Duration(v.IntervalSeconds+75)*time.Second, row.BandMatch, row.APMatch) != nil {
 			s.watchHistoryState = "blocked"
 			return
@@ -357,7 +357,7 @@ func (s *Server) watchDurationsLocked(row watchRow) map[string]watchDuration {
 	if s.watchHistoryState != "ready" || !s.monitor.status.Active || row.AcquiredAt == nil || row.RunID == "" {
 		return nil
 	}
-	scope := watchHistoryScope{WatchIdentity: row.Profile.WatchIdentity, TargetID: row.Profile.TargetID, Revision: s.watchBook.Revision}
+	scope := watchHistoryScope{WatchIdentity: row.Profile.WatchIdentity, TargetID: row.Profile.TargetID, Revision: watchRuleRevision(row.Profile, s.watchBook.Revision)}
 	for _, e := range s.watchHistory.Current {
 		if e.Scope != scope || e.RunID != row.RunID || !e.At.Equal(*row.AcquiredAt) || e.Session != s.monitor.status.SessionID ||
 			e.Periods[0].State != row.BandMatch || e.Periods[1].State != row.APMatch {
