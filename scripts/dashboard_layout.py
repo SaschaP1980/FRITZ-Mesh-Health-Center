@@ -195,14 +195,18 @@ async function checkCP11(){
  const sumPair=()=>g().querySelector('.mesh2-pair');
  const sumText=()=>metricStates(sumPair(),'rate-forward')[0]?.[0]||'';
  const q42Sum=sumText().includes('748 Mbit/s')&&!sumText().includes('1.099')&&metricStates(sumPair(),'rate-reverse').length===0&&sumPair().textContent.includes('2,4 / 5 GHz');
- const q42NoSummary=get('mesh2-summary').children.length===0;
+ const q42NoSummary=get('mesh2-summary').children.length===0&&getComputedStyle(get('mesh2-summary')).display==='none';
+ const sw=get('mesh2-show-clients'),track=document.querySelector('.mesh2-switch-track'),toggleLabel=sw.closest('label');
+ const q42Toolbar=sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-actionbar #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
+ toggleLabel.click();const q42SwitchOn=sw.checked&&getComputedStyle(track).backgroundColor!=='';
+ toggleLabel.click();const q42SwitchOff=!sw.checked;
  sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const sumExpanded=metricStates(sumPair(),'rate-forward');
  const q42SumExpanded=sumExpanded.length===2&&sumExpanded[0][0].includes('172 Mbit/s')&&sumExpanded[1][0].includes('576 Mbit/s')&&metricStates(sumPair(),'rate-reverse').length===0;
  sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
  ui.render({...p4,truncated:true},h3,'truncated');
  const q42NoFalseSum=sumText().includes('—')&&!sumText().includes('748');
- const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ const q42Scale=[criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
@@ -213,12 +217,15 @@ await checkCP11();
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
-            ids = ("mesh2-summary", "mesh2-caption", "mesh2-link-list", "mesh2-issues", "mesh2-detail", "mesh2-zoom-label", "manual-target-rows", "mesh2-export-feedback")
-            buttons = ("mesh2-zoom-in", "mesh2-zoom-out", "mesh2-zoom-reset", "mesh2-export")
-            markup = '<meta charset="utf-8"><style>' + css + '</style><body><div id="mesh2-graph" class="mesh2-map" style="width:700px"></div>'
+            ids = ("mesh2-caption", "mesh2-link-list", "mesh2-issues", "mesh2-detail", "manual-target-rows")
+            buttons = ()
+            index = (ASSETS / "index.html").read_text(encoding="utf-8")
+            start = index.index('<div class="mesh2-map-heading">')
+            end = index.index('<div id="mesh2-graph"', start)
+            markup = '<meta charset="utf-8"><style>' + css + '</style><body><section id="mesh2-overview">' + index[start:end] + '<div id="mesh2-graph" class="mesh2-map" style="width:700px"></div></section>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)
             markup += "".join('<button id="' + x + '"></button>' for x in buttons)
-            markup += '<input type="checkbox" id="mesh2-show-clients" checked><div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><span id="manual-rule-status"></span><button id="manual-rule-x">X</button><button id="manual-rule-save">Save</button><button id="manual-rule-close">Close</button></dialog>'
+            markup += '<div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><span id="manual-rule-status"></span><button id="manual-rule-x">X</button><button id="manual-rule-save">Save</button><button id="manual-rule-close">Close</button></dialog>'
             html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",

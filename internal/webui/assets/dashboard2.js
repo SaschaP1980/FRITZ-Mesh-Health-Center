@@ -317,9 +317,9 @@ function createDashboard2(ui){
  // proof as rootedDepth; non-parent links remain selectable evidence, not paths.
  const mapColumn=580,mapCard=212,mapLabel=320,mapRootX=124;
  const mapIsExpanded=(type,id)=>mapExpanded===type+'|'+id;
- const mapLinkRows=(l,expanded)=>expanded?(l.medium==='WLAN'?50:34):22;
+ const mapLinkRows=l=>l.medium==='WLAN'?36:20;
  function pairLabelHeight(q,unbound=false){
-  return 8+q.links.reduce((sum,l)=>sum+mapLinkRows(l,mapIsExpanded('pair',q.key)),0)+(unbound?24:0);
+  return 8+(mapIsExpanded('pair',q.key)?q.links.reduce((sum,l)=>sum+mapLinkRows(l),0):22)+(unbound?24:0);
  }
  function horizontalLayout(ds,entries,pairs){
   const depth=rootedDepth(),byID=new Map(ds.map(d=>[d.id,d])),children=new Map(),incoming=new Map(),treeKeys=new Set(),pos=new Map(),sections=[],extraPos=new Map();
@@ -409,13 +409,26 @@ function createDashboard2(ui){
  }
  const mapRate=v=>v==null?'—':v.toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s';
  const mapWidth=v=>v==null?'—':v+' MHz';
- function compactBand(q,l){
-  if(l.medium!=='WLAN')return instanceLabel(q,l);
-  const band=bandLabel(l),same=q.links.filter(x=>bandLabel(x)===band);
-  return 'WLAN '+band+(same.length>1?' #'+(same.findIndex(x=>x.id===l.id)+1):'');
+ function compactPairBand(q){
+  const bands=pairBandLabels(q),known=bands.filter(b=>['2,4 GHz','5 GHz','6 GHz'].includes(b));
+  return [...(known.length?['WLAN '+known.map(b=>b.replace(' GHz','')).join(' / ')+' GHz']:[]),...bands.filter(b=>!known.includes(b))].join(' · ');
  }
  function mapChevron(g,x,y,expanded){
   g.append(svgText(x,y,expanded?'⌃':'⌄','mesh2-map-chevron',{'text-anchor':'middle','aria-hidden':'true'}));
+ }
+ // Presentation only: use the already qualified same-direction aggregation
+ // contract, never combine opposite directions, incomplete or ambiguous links.
+ function mapForwardSummary(q,unbound){
+  const r=unbound?null:pairRates(q)[0],value=r?.sum_mbps??r?.single_mbps??null;
+  const states=q.links.map(l=>{const ev=assess(l);return mapCheck(ev,ev.checks[0])});
+  const reason=value==null?'Keine qualifizierte PHY-Summe bzw. kein eindeutiger Wert für diese Richtung.':r.sum_mbps!=null?'Summe belegter disjunkter PHY-Raten derselben Richtung; kein Nutzdatendurchsatz.':'Belegte PHY-Rate von links nach rechts.';
+  let status;
+  if(!mapIsCurrent())status=mapNeutral(reason+' Historischer oder pausierter Abruf','H');
+  else if(value==null)status=mapNeutral(reason);
+  else if(states.some(x=>x.state==='watch'))status=mapStatus('watch',reason+' Mindestens eine sichtbare PHY-Richtung weicht vom Soll ab.');
+  else if(states.length&&states.every(x=>x.state==='ok'))status=mapStatus('ok',reason+' Alle enthaltenen PHY-Richtungen erfüllen ihr Soll.');
+  else status=states.every(x=>x.symbol==='—')?mapNeutral(reason+' Keine Sollvorgabe','—'):mapNeutral(reason+' Sollabdeckung unvollständig');
+  return {value,status};
  }
  function pairMapLabel(g,q,x,y,unbound){
   const expanded=mapIsExpanded('pair',q.key),height=pairLabelHeight(q,unbound),left=x-mapLabel/2+10,right=x+6,top=y-height/2,descriptions=[];
@@ -423,33 +436,29 @@ function createDashboard2(ui){
   g.append(svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height,rx:9,class:'mesh2-edge-label'}));
   let yy=top+17;
   if(unbound){g.append(svgText(left,yy,pairName(q),'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));yy+=24}
-  for(const l of q.links){
-   const ev=assess(l),checks=ev.checks,band=(l.medium==='WLAN'?'WLAN · ':'')+instanceLabel(q,l);
-   descriptions.push(band);
-   if(expanded){
-    g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));
-    descriptions.push(mapMetric(g,left,yy+16,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0])));
-    descriptions.push(mapMetric(g,right,yy+16,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1]),'mesh2-edge-text',138));
-    if(l.medium==='WLAN'){
-     descriptions.push(mapMetric(g,left,yy+32,'width-left','L:',mapWidth(checks[2].actual),mapCheck(ev,checks[2])));
-     descriptions.push(mapMetric(g,right,yy+32,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3]),'mesh2-edge-text',138));
-    }
-   }else{
-    const hiddenWidthDeviation=l.medium==='WLAN'&&checks.slice(2).some(c=>mapCheck(ev,c).state==='watch');
-    g.append(svgText(left,yy,compactBand(q,l),'mesh2-edge-text mesh2-link-heading',{'data-max-width':hiddenWidthDeviation?68:84}));
-    descriptions.push(mapMetric(g,left+88,yy,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0]),'mesh2-edge-text',100));
-    descriptions.push(mapMetric(g,left+192,yy,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1]),'mesh2-edge-text',100));
-    // Hidden width deviations remain discoverable without merging status of
-    // either PHY direction or claiming that the link is healthy.
-    if(hiddenWidthDeviation){
-     g.append(svgText(left+83,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Peer-Kanalbreite: Sollabweichung in Details'}));
-     descriptions.push('Peer-Kanalbreite: Sollabweichung in Details');
-    }
+  if(!expanded){
+   const {value,status}=mapForwardSummary(q,unbound),band=compactPairBand(q);
+   const hiddenDeviation=q.links.some(l=>{const ev=assess(l);return ev.checks.some((c,i)=>(i>0||value==null)&&mapCheck(ev,c).state==='watch')});
+   g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':hiddenDeviation?126:140}));
+   descriptions.push(band,...q.links.map(l=>instanceLabel(q,l)));
+   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(value),status,'mesh2-edge-text',138));
+   if(hiddenDeviation){
+    g.append(svgText(left+141,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Sollabweichung in weiteren Verbindungsdetails'}));
+    descriptions.push('Sollabweichung in weiteren Verbindungsdetails');
    }
-   yy+=mapLinkRows(l,expanded);
+  }else for(const l of q.links){
+   const ev=assess(l),checks=ev.checks,band=(l.medium==='WLAN'?'WLAN · ':'')+instanceLabel(q,l);
+   g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':140}));
+   descriptions.push(band);
+   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0]),'mesh2-edge-text',138));
+   if(l.medium==='WLAN'){
+    descriptions.push(mapMetric(g,left,yy+16,'width-left','L:',mapWidth(checks[2].actual),mapCheck(ev,checks[2])));
+    descriptions.push(mapMetric(g,right,yy+16,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3]),'mesh2-edge-text',138));
+   }
+   yy+=mapLinkRows(l);
   }
   mapChevron(g,x+151,top+16,expanded);
-  const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt':'')+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
+  const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt; keine Summe':'')+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
   g.setAttribute('aria-label',description);
   const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;
  }
@@ -458,7 +467,7 @@ function createDashboard2(ui){
   for(const [x,y,text,state] of [[18,22,'✓ Soll erfüllt','ok'],[165,22,'! Sollabweichung','watch'],[330,22,'× Anforderungsabweichung','alert'],[18,41,'— Ohne Soll','unknown'],[165,41,'? Nicht bewertbar','unknown'],[330,41,'H Historisch / pausiert','unknown']]){
    legend.append(svgText(x,y,text,'mesh2-map-metric',{'data-state':state}));
   }
-  legend.append(svgText(18,62,'PHY: → nach rechts / ← nach links · Verbindung anklicken für Details (L / R = Abfrageseite)','mesh2-map-legend-note',{'data-max-width':750}));
+  legend.append(svgText(18,62,'PHY: → links nach rechts · Summe nur bei belegten getrennten Bändern · Klick für Details','mesh2-map-legend-note',{'data-max-width':750}));
   graph.append(legend);
  }
  function drawClients(graph,entries,pos){
@@ -473,10 +482,8 @@ function createDashboard2(ui){
     const descriptions=[],band=(e.observation.medium==='WLAN'?'WLAN · ':'')+clientBand(e);
     descriptions.push(mapMetric(g,left,top+(expanded?17:13),'band',band,'',mapClientCheck(e,'band_match'),'mesh2-client-edge-text',expanded?150:84));
     descriptions.push(mapMetric(g,expanded?right:left,top+(expanded?17:26),'ap','AP','',mapClientCheck(e,'ap_match'),'mesh2-client-edge-text',expanded?138:84));
-    for(const [dir,key,xx,arrow] of [['ap_to_client','rate-forward',expanded?left:left+88,'→'],['client_to_ap','rate-reverse',expanded?right:left+192,'←']]){
-     const v=clientRate(e,dir),status=!mapIsCurrent()||!watched.active?mapNeutral('Historischer oder pausierter Abruf','H'):v==='—'?mapNeutral('Keine aktuelle PHY-Messung'):mapNeutral('Keine PHY-Sollvorgabe für Endgeräte','—');
-     descriptions.push(mapMetric(g,xx,top+(expanded?35:22),key,arrow,v==='—'?v:v+' Mbit/s',status,'mesh2-client-edge-text',expanded?(key==='rate-forward'?150:138):100));
-    }
+    const v=clientRate(e,'ap_to_client'),status=!mapIsCurrent()||!watched.active?mapNeutral('Historischer oder pausierter Abruf','H'):v==='—'?mapNeutral('Keine aktuelle PHY-Messung'):mapNeutral('Keine PHY-Sollvorgabe für Endgeräte','—');
+    descriptions.push(mapMetric(g,expanded?left:left+150,top+(expanded?35:22),'rate-forward','→',v==='—'?v:v+' Mbit/s',status,'mesh2-client-edge-text',138));
     mapChevron(g,x+151,top+16,expanded);
     const description=dname(e.ap)+' ↔ '+clientName(e)+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
     const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;g.setAttribute('aria-label',description);
@@ -1123,8 +1130,9 @@ function createDashboard2(ui){
   zoomLabel();
   get('mesh2-show-clients').checked=showClients;
   if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte einen Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
-  const ds=devices(),ls=links(),attention=ls.filter(l=>assess(l).observation[0]==='watch').length,unknown=ls.filter(l=>assess(l).coverage!=='complete').length;
-  status.replaceChildren();facts(status,[['Infrastrukturgeräte',String(ds.length)],['Gerätepaare / Links',logicalPairs(ls).length+' / '+ls.length],[isCurrent()?'Links mit Sollabweichung':'Aktuelle Sollbeobachtung',isCurrent()?String(attention):'Nicht beurteilbar'],['Unvollständige Sollabdeckung',String(unknown)],['Healthstatus','Nicht qualifiziert']]);
+  const ds=devices(),ls=links();
+  // Keep the empty-state message, not the redundant overview statistic tiles.
+  status.replaceChildren();
   caption.textContent=(reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status')+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis.';
   if(showClients&&clientEntries().length)caption.textContent+=' · '+clientEntries().length+' überwachte Endgeräte separat; nur zu diesem Abruf belegte AP-Verbindungen.';
   drawGraph(ds,ls);linkOverview(ls);issueList(ls);drilldown();renderEditor();

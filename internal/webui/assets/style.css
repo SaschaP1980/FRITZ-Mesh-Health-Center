@@ -151,3 +151,28 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 .mesh2-svg[data-layout=horizontal] .mesh2-client-connection{cursor:pointer;outline:none}
 .mesh2-svg[data-layout=horizontal] .mesh2-client-connection:focus-visible .mesh2-client-label,.mesh2-svg[data-layout=horizontal] .mesh2-client-connection[aria-pressed=true] .mesh2-client-label{stroke:#245b91;stroke-width:2.5}
 .mesh2-svg[data-layout=horizontal] .mesh2-client-connection:hover .mesh2-client-label{stroke:#245b91}
+
+/* FMHC-42: compact action-only map header, native accessible 0/1 switch. */
+#mesh2-overview .mesh2-map-heading{gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#mesh2-overview .mesh2-client-toggle{position:relative;display:inline-flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;color:var(--muted)}
+.mesh2-client-toggle input{position:absolute;width:1px;height:1px;opacity:0;margin:0}
+.mesh2-switch-track{display:flex;align-items:center;justify-content:space-between;gap:2px;width:56px;height:28px;padding:3px;border-radius:20px;background:#64748b;color:#fff;flex:none}
+.mesh2-switch-track span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:12px;line-height:1;font-weight:700}
+.mesh2-switch-track span:first-child{background:#fff;color:#475569}
+.mesh2-client-toggle input:checked+.mesh2-switch-track{background:var(--blue)}
+.mesh2-client-toggle input:checked+.mesh2-switch-track span:first-child{background:transparent;color:#fff}
+.mesh2-client-toggle input:checked+.mesh2-switch-track span:last-child{background:#fff;color:var(--blue)}
+.mesh2-client-toggle input:focus-visible+.mesh2-switch-track{outline:2px solid #1e6bd0;outline-offset:3px}
+.mesh2-actionbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:12px 0 6px}
+.mesh2-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.mesh2-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;font-size:13px;padding:8px 11px}
+.mesh2-action svg{width:16px;height:16px;flex:none}
+.mesh2-action.mesh2-action-export{border-color:transparent;background:transparent;color:var(--muted)}
+.mesh2-action.mesh2-action-export:not(:disabled):hover{background:#edf3fa;color:var(--blue)}
+.mesh2-actionbar .mesh2-zoom{gap:0;align-items:stretch;border:1px solid var(--line);border-radius:8px;flex:none}
+.mesh2-actionbar .mesh2-zoom button{border:0;border-radius:0;min-height:34px;padding:6px 10px}
+.mesh2-actionbar .mesh2-zoom button:first-child{border-radius:7px 0 0 7px}
+.mesh2-actionbar .mesh2-zoom button:last-child{border-radius:0 7px 7px 0}
+.mesh2-actionbar .mesh2-zoom button+button{border-left:1px solid var(--line)}
+#mesh2-summary:empty,#watch-dashboard-feedback:empty,#mesh2-export-feedback:empty,#mesh2-refresh-status:empty{display:none}
+@media(max-width:540px){.mesh2-actions{gap:6px}.mesh2-actionbar .mesh2-zoom{margin-left:auto}.mesh2-action{font-size:12px;padding:7px 9px}}
