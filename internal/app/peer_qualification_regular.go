@@ -207,18 +207,20 @@ func (r *PeerQualificationReport) regularUplinkResearch(ext *discovery.ExtendedR
 				x.State = "scope_unproven"
 			case x.RoleState == "conflict":
 				x.State = "role_conflict"
+			case side.Comparison.CandidateState == "width_conflict":
+				x.State = "conflicting_candidate"
 			case x.StationWidthMHz == 0:
 				x.State = "station_unavailable"
 			case x.RoleState != "consistent_candidate":
 				x.State = "role_unproven"
-			case x.Timing != "ordered_local_acquisition":
-				x.State = "timing_unproven"
-			case side.Comparison.Qualification == "candidate_conflict":
-				x.State = "conflicting_candidate"
 			case out.State != "diagnostic_only":
 				x.State = "partial_run"
 			case x.ReciprocalReferenceMHz == 0:
 				x.State = "reference_unavailable"
+			case x.Timing != "ordered_local_acquisition":
+				x.State = "timing_unproven"
+			case side.Comparison.Qualification == "candidate_conflict":
+				x.State = "conflicting_candidate"
 			case side.Comparison.ReciprocalCandidateCompare == "match" && x.StationWidthMHz == x.ReciprocalReferenceMHz:
 				x.State = "corroborated_candidate"
 			default:

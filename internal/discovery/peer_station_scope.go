@@ -55,15 +55,18 @@ func (r *ExtendedReport) PeerStationInterface(s PeerStationScope) PeerStationInt
 	if s.MLDAlias || r.Truncated || r.peerAuditInventoryLimited || !stationPseudonym(p.InterfaceID) {
 		return out
 	}
-	count := 0
+	count, macCount := 0, 0
 	var matched peerAuditInterface
 	for _, i := range r.peerAuditInterfaces {
+		if i.mac == p.BSSID {
+			macCount++
+		}
 		if i.deviceID == p.DeviceID && i.interfaceID == p.InterfaceID {
 			count++
 			matched = i
 		}
 	}
-	if count != 1 || matched.mac != p.BSSID || matched.channel == "" || matched.channel != p.Channel {
+	if count != 1 || macCount != 1 || matched.mac != p.BSSID || matched.channel == "" || matched.channel != p.Channel {
 		return out
 	}
 	out.State, out.InterfaceID, out.Mode, out.Upstream, out.Channel = "snapshot_bound", p.InterfaceID, matched.mode, matched.upstream, matched.channel
