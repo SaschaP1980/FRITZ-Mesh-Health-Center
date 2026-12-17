@@ -475,17 +475,32 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(monitorPosts===2&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&!$('managed-telemetry').disabled,'stop releases controls');
   // Timing uses the published snapshot, never monitor.last_finished_at.
   const now42=Date.parse('2026-12-17T15:00:00Z');
-  mapAcquiredAt=now42-12000;monitorState={active:true,phase:'waiting',next_at:new Date(now42+48000).toISOString(),last_finished_at:new Date(now42).toISOString()};
+  mapAcquiredAt=now42-12000;monitorState={active:true,phase:'waiting',next_at:new Date(now42+48000).toISOString(),last_finished_at:new Date(now42-12000).toISOString()};
   updateMapTiming(now42);
-  check($('mesh2-last-read').textContent==='Letzter Abruf: vor 12 Sek.'&&$('mesh2-next-read').textContent==='Nächster Abruf: in 48 Sek.','CP12 snapshot age and authoritative next_at');
+  check($('mesh2-last-read').textContent==='< 1 Min.'&&$('mesh2-next-read').textContent==='in 48 Sek.'&&Number($('mesh2-cycle-progress').value)===20,'FMHC-42 CP14 calm snapshot age, exact countdown and real waiting progress');
   const graph42=$('mesh2-graph').children[0];updateMapTiming(now42+1000);
-  check($('mesh2-last-read').textContent.endsWith('13 Sek.')&&$('mesh2-next-read').textContent.endsWith('47 Sek.')&&$('mesh2-graph').children[0]===graph42,'CP12 local tick without graph replacement');
-  monitorState={...monitorState,phase:'collecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent.endsWith('Läuft …'),'CP12 collecting');
+  check($('mesh2-last-read').textContent==='< 1 Min.'&&$('mesh2-next-read').textContent==='in 47 Sek.'&&$('mesh2-graph').children[0]===graph42,'CP12 local tick without graph replacement');
+  for(const [seconds,expected] of [[0,'gerade eben'],[9,'gerade eben'],[10,'< 1 Min.'],[59,'< 1 Min.'],[60,'vor 1 Minute'],[119,'vor 1 Minute'],[120,'vor 2 Minuten'],[3600,'vor 60 Minuten']]){
+   mapAcquiredAt=now42-seconds*1000;updateMapTiming(now42);check($('mesh2-last-read').textContent===expected,'CP14 age boundary '+seconds);
+  }
+  mapAcquiredAt=now42+1000;updateMapTiming(now42);check($('mesh2-last-read').textContent==='Zeit nicht verifizierbar','CP14 future acquisition neutral');
+  monitorState={...monitorState,phase:'collecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent==='Läuft …'&&$('mesh2-cycle-progress').hidden===true,'CP14 collecting no fabricated progress');
   monitorState={...monitorState,phase:'reconnecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent.endsWith('Pausiert'),'CP12 reconnect');
   monitorState={...monitorState,phase:'stopping'};monitorToggle();check($('monitor-action').disabled,'CP12 stop pending disabled');
   monitorState={active:false,phase:'stopped'};mapAcquiredAt=null;updateMapTiming(now42);
   check($('mesh2-last-read').textContent.endsWith('Noch kein Abruf')&&$('mesh2-next-read').textContent.endsWith('—'),'CP12 no fabricated time');
   monitorToggle();
+  const msg42='watch-dashboard-feedback';
+  setUIFeedback(msg42,'Überwachungsprofil gespeichert.','success');
+  const stale42=[...testTimeouts.entries()].find(([id,t])=>id===feedbackTimers.get(msg42)&&t.delay===5000);
+  check(stale42&&$('watch-dashboard-feedback').textContent==='Überwachungsprofil gespeichert.','CP14 success schedules five second dismissal');
+  setUIFeedback(msg42,'Speichern fehlgeschlagen','persistent');stale42[1].fn();
+  check(!feedbackTimers.has(msg42)&&$('watch-dashboard-feedback').textContent==='Speichern fehlgeschlagen','CP14 stale timer never clears newer error');
+  setUIFeedback(msg42,'Überwachung deaktiviert.','success');
+  const fresh42=feedbackTimers.get(msg42),timer42=testTimeouts.get(fresh42);testTimeouts.delete(fresh42);timer42.fn();
+  check($('watch-dashboard-feedback').textContent===''&&!feedbackTimers.has(msg42),'CP14 success expires without stale timer');
+  meshMsg('Lokale Einrichtung wird geladen …');meshRender();check($('managed-message').textContent==='','CP14 no routine ready banner');
+  meshMsg('Geschützte Einrichtung nicht verfügbar.');meshRender();check($('managed-message').textContent==='Geschützte Einrichtung nicht verfügbar.','CP14 routine render preserves warning');meshMsg('');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
