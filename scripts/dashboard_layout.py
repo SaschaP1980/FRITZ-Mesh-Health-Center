@@ -19,7 +19,9 @@ class DashboardLayout(unittest.TestCase):
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-let dismissCount=0,allowDismiss=false,dismissRequest=null;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>true});
+window.addEventListener('error',e=>document.body.setAttribute('data-error',e.message));
+(async()=>{
+let dismissCount=0,allowDismiss=false,dismissRequest=null,manualCalls=[],manualFail=true;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>true,saveManual:async q=>{manualCalls.push(q);if(manualFail)throw Error('fixture write failure');const v={state:'ready',revision:'q24-saved',entries:q.targets,can_edit:true};ui.setTargets(v,q24Identity(q.snapshot_run_id));return v}});
 const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -54,8 +56,17 @@ document.querySelector('[data-mesh-focus="manual-edit-pair"]')?.click();
 get('manual-rule-dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
 const q24ESC=!get('manual-rule-dialog').open;
 ui.setContext(null);
-const q24Pass=q24Open&&q24Draft&&q24Stale&&q24Close&&q24Focus&&q24X&&q24ESC&&q24Fields.length===2;
-document.body.setAttribute('data-q24',[q24Open,q24Draft,q24Stale,q24Close].join(','));
+document.querySelector('[data-mesh-focus="manual-edit-pair"]')?.click();
+const q24SaveFields=[...get('manual-rule-host').querySelectorAll('input')];
+q24SaveFields.forEach((f,i)=>{f.value=String(111+i*111);f.dispatchEvent(new Event('input'))});
+const q24Button=get('manual-rule-save'),q24Enabled=!q24Button.disabled;
+await q24Button.onclick();
+const q24Failed=manualCalls.length===1&&get('manual-rule-dialog').open&&get('manual-rule-status').textContent.includes('fixture write failure')&&q24SaveFields.every((f,i)=>f.value===String(111+i*111));
+manualFail=false;await q24Button.onclick();
+const q24Saved=manualCalls.length===2&&manualCalls[1].revision==='q24-other'&&manualCalls[1].targets.length===2&&manualCalls[1].targets[0].min_rate_mbps===111&&manualCalls[1].targets[1].min_rate_mbps===222&&get('manual-rule-dialog').open&&q24Button.disabled&&get('manual-rule-status').textContent.includes('Alle Sollvorgaben gespeichert')&&q24SaveFields.every((f,i)=>get('manual-rule-host').querySelectorAll('input')[i]===f);
+get('manual-rule-close').click();
+const q24Pass=q24Open&&q24Draft&&q24Stale&&q24Close&&q24Focus&&q24X&&q24ESC&&q24Fields.length===2&&q24Enabled&&q24Failed&&q24Saved&&manualCalls.length===2;
+document.body.setAttribute('data-q24',[q24Open,q24Draft,q24Stale,q24Close,q24Focus,q24X,q24ESC,q24Enabled,q24Failed,q24Saved].join(','));
 ui.setTargets(null,null);
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
@@ -101,7 +112,8 @@ async function checkCP11(){
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
  document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
 }
-checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
+await checkCP11();
+})().catch(e=>{document.body.setAttribute('data-error',String(e));document.body.setAttribute('data-layout','FAIL')});
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
@@ -115,7 +127,8 @@ checkCP11().catch(()=>document.body.setAttribute('data-layout','FAIL'));
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
                 "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
-            self.assertIn('data-layout="PASS"', output)
+            import re
+            self.assertTrue('data-layout="PASS"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
 
 if __name__ == "__main__":

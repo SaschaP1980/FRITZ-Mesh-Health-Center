@@ -832,10 +832,10 @@ function watchCandidateRow(){
 }
 const meshViewSafeRevision=()=>typeof managedActive==='function'&&managedActive()?meshView.revision||'':'';
 function canEditWatchProfile(p){
- return !!p&&watchData?.state==='ready'&&!ruleUILocked()&&typeof managedActive==='function'&&managedActive()&&p.target_id===meshView.devices?.[0]?.id&&
+ return !!p&&watchData?.state==='ready'&&!watchOpenLocked()&&typeof managedActive==='function'&&managedActive()&&p.target_id===meshView.devices?.[0]?.id&&
  (watchData.rows||[]).filter(r=>r.profile.master_id===p.master_id&&r.profile.client_id===p.client_id&&r.profile.target_id===p.target_id).length===1
 }
-function canRemoveWatchProfile(p){return canEditWatchProfile(p)}
+function canRemoveWatchProfile(p){return !ruleUILocked()&&canEditWatchProfile(p)}
 function resetWatchDraft(){watchDraftKey='';watchDraftRevision='';watchDraftScope='';watchDraftDirty=false;watchDraftConflict=false}
 function currentWatchCandidates(){
  if(watchData?.state!=='ready'||!clientSnapshot||clientRevision!==meshViewSafeRevision())return [];
@@ -889,7 +889,7 @@ function closeWatchEditor(){
   watchDialogMode=false;$('watch-profile-anchor').append($('watch-profile-editor'));
   $('watch-profile-actions').append($('watch-save'));$('watch-reset-draft').hidden=false;
   if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
-  watchReturnFocus?.focus?.({preventScroll:true});watchReturnFocus=null;
+  (watchReturnFocus?.isConnected?watchReturnFocus:$('watch-add'))?.focus?.({preventScroll:true});watchReturnFocus=null;
  }
  watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
 }
@@ -926,10 +926,11 @@ function watchAPName(master,id){
  const local=clientSnapshot?.master_id===master&&(clientSnapshot.ap_names?.[id]||clientSnapshot.watch_aps?.[id]);
  return (local?local+' · ':'AP · ')+id.slice(-6);
 }
-function recentWatchCandidate(r){
+function watchSnapshotFresh(){
  const age=Date.now()-Date.parse(clientSnapshot?.acquired_at);
- return !!r&&r.watch_eligible===true&&clientRevision===meshViewSafeRevision()&&Number.isFinite(age)&&age>=0&&age<=135000
+ return !!clientSnapshot&&clientRevision===meshViewSafeRevision()&&Number.isFinite(age)&&age>=0&&age<=135000
 }
+function recentWatchCandidate(r){return !!r&&r.watch_eligible===true&&watchSnapshotFresh()}
 function watchToggle(){
  const r=watchCandidateRow(),saved=watchSavedChoice?watchSelectedProfile():null;
  const eligible=watchData?.state==='ready'&&(watchSavedChoice?!!saved&&saved.target_id===meshView.devices?.[0]?.id:r?.watch_eligible===true&&clientSnapshot?.rows?.filter(x=>x.id===r.id).length===1&&typeof managedActive==='function'&&managedActive()&&clientRevision===meshView.revision);
@@ -948,7 +949,7 @@ function watchToggle(){
   const aps=$('watch-ap');aps.replaceChildren();
   const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
   const seen=new Set();
-  const matching=(!saved||saved.master_id===clientSnapshot?.master_id)&&recentWatchCandidate(r);
+  const matching=(!saved||saved.master_id===clientSnapshot?.master_id)&&watchSnapshotFresh();
   for(const id of Object.keys(matching?clientSnapshot?.watch_aps||{}:{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
   for(const row of matching?clientSnapshot?.rows||[]:[]){
    if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;

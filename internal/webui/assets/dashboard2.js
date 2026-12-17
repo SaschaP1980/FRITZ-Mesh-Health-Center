@@ -58,8 +58,8 @@ function createDashboard2(ui){
  const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
- let watched=null,showClients=true,batchDepth=0,drawPending=false,autoZoom=true,graphSize=null;
- function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth&&drawPending){drawPending=false;draw()}}}
+ let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null;
+ function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth){if(drawPending){drawPending=false;draw()}if(editorPending){editorPending=false;renderEditor()}}}}
  function isCurrent(){
   return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
  }
@@ -1113,7 +1113,7 @@ function createDashboard2(ui){
   const focus=manualModal.returnFocus;manualModal=null;manualScope=null;
   get('manual-targets').append(get('manual-target-rows'));
   if(get('manual-rule-dialog').open)get('manual-rule-dialog').close();
-  renderEditor(true);focus?.focus?.({preventScroll:true})
+  renderEditor(true);(focus?.isConnected?focus:focusTargets.get('manual-edit-pair'))?.focus?.({preventScroll:true})
  }
  function rebaseOwnDrafts(before,after,committed){
   if(!before||!after||after.state!=='ready')return;
@@ -1146,7 +1146,7 @@ function createDashboard2(ui){
  get('manual-rule-x').onclick=closeManualEditor;
  get('manual-rule-dialog').oncancel=e=>{e.preventDefault();closeManualEditor()};
  function renderEditor(force=false){
-  if(batchDepth){drawPending=true;return}
+  if(batchDepth){editorPending=true;return}
   if(manualModal){refreshManualModal();return}
   const root=get('manual-target-rows'),key=JSON.stringify([p?.state,p?.master_id,manual?.state,manual?.revision,logicalPairs().map(q=>[q.level,pairName(q),q.links.map(manualDraftKey)])]);
   const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true);
