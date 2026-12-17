@@ -58,7 +58,7 @@ function createDashboard2(ui){
  const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
- let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null;
+ let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null,mapExpanded=null;
  function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth){if(drawPending){drawPending=false;draw()}if(editorPending){editorPending=false;renderEditor()}}}}
  function isCurrent(){
   return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
@@ -244,8 +244,9 @@ function createDashboard2(ui){
   return activate(b,key,title,action)
  }
  function resetMetric(){group='';metric='';range=null;rangeMessage='';generation++}
- function choose(type,id){selection={type,id};detailOpen.clear();resetMetric();draw(true)}
- function backMesh(){selection=null;detailOpen.clear();resetMetric();draw(true)}
+ function choose(type,id){if(mapExpanded!==type+'|'+id)mapExpanded=null;selection={type,id};detailOpen.clear();resetMetric();draw(true)}
+ function toggleMapDetails(type,id){const key=type+'|'+id;mapExpanded=mapExpanded===key?null:key;choose(type,id)}
+ function backMesh(){selection=null;mapExpanded=null;detailOpen.clear();resetMetric();draw(true)}
  function chooseGroup(id){group=id;metric='';range=null;rangeMessage='';generation++;draw(true)}
  function chooseMetric(id){metric=id;range=null;rangeMessage='';generation++;draw(true)}
  function svgText(x,y,text,cls,attrs={}){
@@ -315,9 +316,10 @@ function createDashboard2(ui){
  // FMHC-42: presentation only. A rooted tree uses the same observed parent
  // proof as rootedDepth; non-parent links remain selectable evidence, not paths.
  const mapColumn=580,mapCard=212,mapLabel=320,mapRootX=124;
- const mapLinkRows=l=>l.medium==='WLAN'?50:34;
+ const mapIsExpanded=(type,id)=>mapExpanded===type+'|'+id;
+ const mapLinkRows=(l,expanded)=>expanded?(l.medium==='WLAN'?50:34):22;
  function pairLabelHeight(q,unbound=false){
-  return 8+q.links.reduce((sum,l)=>sum+mapLinkRows(l),0)+(unbound?24:0);
+  return 8+q.links.reduce((sum,l)=>sum+mapLinkRows(l,mapIsExpanded('pair',q.key)),0)+(unbound?24:0);
  }
  function horizontalLayout(ds,entries,pairs){
   const depth=rootedDepth(),byID=new Map(ds.map(d=>[d.id,d])),children=new Map(),incoming=new Map(),treeKeys=new Set(),pos=new Map(),sections=[],extraPos=new Map();
@@ -358,13 +360,22 @@ function createDashboard2(ui){
   const unbound=ds.filter(d=>!depth.has(d.id)).sort((a,b)=>nameOrder(a.id,b.id));
   if(unbound.length){heading('Infrastruktur ohne belegten Master-Pfad');forest(unbound.map(d=>d.id))}
   const unknown=entries.filter(e=>!e.ap);
-  if(unknown.length){heading('Überwachte Endgeräte ohne belegte Zuordnung');forest(unknown.map(e=>'client|'+e.id))}
   const extras=pairs.filter(q=>!treeKeys.has(q.key));
   if(extras.length){
    heading('Beobachtete Verbindungen ohne eindeutigen hierarchischen Pfad');
    for(const q of extras){const height=pairLabelHeight(q,true);extraPos.set(q.key,{x:18+mapLabel/2,y:cursor+height/2});cursor+=height+18}
   }
-  return {w:Math.max(790,mapRootX*2+maxLevel*mapColumn),height:Math.max(160,cursor+8),pos,sections,extraPos,treeKeys};
+  // Unknown clients are deliberately not roots of the connected tree. Give
+  // them an independent, rightmost column beginning at the top of the map.
+  const baseWidth=Math.max(790,mapRootX*2+maxLevel*mapColumn);
+  let w=baseWidth,unknownColumn=null;
+  if(unknown.length){
+   const x=baseWidth+112,y=88;
+   unknownColumn={x,y};
+   unknown.forEach((e,i)=>pos.set('client|'+e.id,{x,y:y+72+i*104}));
+   w=baseWidth+236;cursor=Math.max(cursor,y+72+(unknown.length-1)*104+61);
+  }
+  return {w,height:Math.max(160,cursor+8),pos,sections,extraPos,treeKeys,unknownColumn};
  }
  function horizontalRoute(parent,child){
   const start=parent.x+mapCard/2,trunk=start+20,end=child.x-mapCard/2;
@@ -391,31 +402,53 @@ function createDashboard2(ui){
   const tag=clientCheck(e,key);
   return tag[0]==='unknown'?mapNeutral(tag[1]):mapStatus(tag[0],tag[1]);
  }
- function mapMetric(g,x,y,key,label,value,status,cls='mesh2-edge-text'){
+ function mapMetric(g,x,y,key,label,value,status,cls='mesh2-edge-text',limit=150){
   const text=[label,value].filter(Boolean).join(' '),description=text+' · '+status.reason;
-  g.append(svgText(x,y,text+' '+status.symbol,cls+' mesh2-map-metric',{'data-metric':key,'data-state':status.state,'data-max-width':150,'aria-label':description}));
+  g.append(svgText(x,y,text+' '+status.symbol,cls+' mesh2-map-metric',{'data-metric':key,'data-state':status.state,'data-max-width':limit,'aria-label':description}));
   return description;
  }
  const mapRate=v=>v==null?'—':v.toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s';
  const mapWidth=v=>v==null?'—':v+' MHz';
+ function compactBand(q,l){
+  if(l.medium!=='WLAN')return instanceLabel(q,l);
+  const band=bandLabel(l),same=q.links.filter(x=>bandLabel(x)===band);
+  return 'WLAN '+band+(same.length>1?' #'+(same.findIndex(x=>x.id===l.id)+1):'');
+ }
+ function mapChevron(g,x,y,expanded){
+  g.append(svgText(x,y,expanded?'⌃':'⌄','mesh2-map-chevron',{'text-anchor':'middle','aria-hidden':'true'}));
+ }
  function pairMapLabel(g,q,x,y,unbound){
-  const height=pairLabelHeight(q,unbound),left=x-mapLabel/2+10,right=x+6,top=y-height/2,descriptions=[];
+  const expanded=mapIsExpanded('pair',q.key),height=pairLabelHeight(q,unbound),left=x-mapLabel/2+10,right=x+6,top=y-height/2,descriptions=[];
+  g.setAttribute('aria-expanded',String(expanded));
   g.append(svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height,rx:9,class:'mesh2-edge-label'}));
-  let yy=top+15;
-  if(unbound){g.append(svgText(left,yy,pairName(q),'mesh2-edge-text mesh2-link-heading',{'data-max-width':300}));yy+=24}
+  let yy=top+17;
+  if(unbound){g.append(svgText(left,yy,pairName(q),'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));yy+=24}
   for(const l of q.links){
    const ev=assess(l),checks=ev.checks,band=(l.medium==='WLAN'?'WLAN · ':'')+instanceLabel(q,l);
-   g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':300}));
    descriptions.push(band);
-   descriptions.push(mapMetric(g,left,yy+16,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0])));
-   descriptions.push(mapMetric(g,right,yy+16,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1])));
-   if(l.medium==='WLAN'){
-    descriptions.push(mapMetric(g,left,yy+32,'width-left','L:',mapWidth(checks[2].actual),mapCheck(ev,checks[2])));
-    descriptions.push(mapMetric(g,right,yy+32,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3])));
+   if(expanded){
+    g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));
+    descriptions.push(mapMetric(g,left,yy+16,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0])));
+    descriptions.push(mapMetric(g,right,yy+16,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1]),'mesh2-edge-text',138));
+    if(l.medium==='WLAN'){
+     descriptions.push(mapMetric(g,left,yy+32,'width-left','L:',mapWidth(checks[2].actual),mapCheck(ev,checks[2])));
+     descriptions.push(mapMetric(g,right,yy+32,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3]),'mesh2-edge-text',138));
+    }
+   }else{
+    g.append(svgText(left,yy,compactBand(q,l),'mesh2-edge-text mesh2-link-heading',{'data-max-width':84}));
+    descriptions.push(mapMetric(g,left+88,yy,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0]),'mesh2-edge-text',100));
+    descriptions.push(mapMetric(g,left+192,yy,'rate-reverse','←',mapRate(checks[1].actual),mapCheck(ev,checks[1]),'mesh2-edge-text',100));
+    // Hidden width deviations remain discoverable without merging status of
+    // either PHY direction or claiming that the link is healthy.
+    if(l.medium==='WLAN'&&checks.slice(2).some(c=>mapCheck(ev,c).state==='watch')){
+     g.append(svgText(left+80,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Peer-Kanalbreite: Sollabweichung in Details'}));
+     descriptions.push('Peer-Kanalbreite: Sollabweichung in Details');
+    }
    }
-   yy+=mapLinkRows(l);
+   yy+=mapLinkRows(l,expanded);
   }
-  const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt':'')+' · '+descriptions.join(' · ');
+  mapChevron(g,x+151,top+16,expanded);
+  const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt':'')+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
   g.setAttribute('aria-label',description);
   const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;
  }
@@ -424,31 +457,35 @@ function createDashboard2(ui){
   for(const [x,y,text,state] of [[18,22,'✓ Soll erfüllt','ok'],[165,22,'! Sollabweichung','watch'],[330,22,'× Anforderungsabweichung','alert'],[18,41,'— Ohne Soll','unknown'],[165,41,'? Nicht bewertbar','unknown'],[330,41,'H Historisch / pausiert','unknown']]){
    legend.append(svgText(x,y,text,'mesh2-map-metric',{'data-state':state}));
   }
-  legend.append(svgText(18,62,'PHY: → nach rechts / ← nach links · Peer-Kanalbreite: L / R = Abfrageseite','mesh2-map-legend-note',{'data-max-width':750}));
+  legend.append(svgText(18,62,'PHY: → nach rechts / ← nach links · Verbindung anklicken für Details (L / R = Abfrageseite)','mesh2-map-legend-note',{'data-max-width':750}));
   graph.append(legend);
  }
  function drawClients(graph,entries,pos){
   for(const e of entries){
    const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=mapDisplayTag(clientTag(e));
    if(a&&b){
-    const {path,x,y}=horizontalRoute(a,b),left=x-mapLabel/2+10,right=x+6,top=y-26;
-    const g=svg('g',{class:'mesh2-client-connection','data-state':tag[0],'data-client-id':e.id,'data-ap-id':e.ap,'data-medium':e.observation.medium});
-    g.append(svg('path',{d:path,class:'mesh2-client-edge'}),svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height:52,rx:9,class:'mesh2-client-label'}));
+    const {path,x,y}=horizontalRoute(a,b),left=x-mapLabel/2+10,right=x+6,expanded=mapIsExpanded('client',e.id),height=expanded?52:34,top=y-height/2;
+    const g=svgButton('client-connection',e.id,dname(e.ap)+' ↔ '+clientName(e),tag,()=>toggleMapDetails('client',e.id));
+    g.setAttribute('data-client-id',e.id);g.setAttribute('data-ap-id',e.ap);g.setAttribute('data-medium',e.observation.medium);
+    g.setAttribute('aria-expanded',String(expanded));g.setAttribute('aria-pressed',String(selection?.type==='client'&&selection.id===e.id));
+    g.append(svg('path',{d:path,class:'mesh2-client-edge'}),svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height,rx:9,class:'mesh2-client-label'}));
     const descriptions=[],band=(e.observation.medium==='WLAN'?'WLAN · ':'')+clientBand(e);
-    descriptions.push(mapMetric(g,left,top+17,'band',band,'',mapClientCheck(e,'band_match'),'mesh2-client-edge-text'));
-    descriptions.push(mapMetric(g,right,top+17,'ap','AP','',mapClientCheck(e,'ap_match'),'mesh2-client-edge-text'));
-    for(const [dir,key,xx,arrow] of [['ap_to_client','rate-forward',left,'→'],['client_to_ap','rate-reverse',right,'←']]){
+    descriptions.push(mapMetric(g,left,top+(expanded?17:13),'band',band,'',mapClientCheck(e,'band_match'),'mesh2-client-edge-text',expanded?150:84));
+    descriptions.push(mapMetric(g,expanded?right:left,top+(expanded?17:26),'ap','AP','',mapClientCheck(e,'ap_match'),'mesh2-client-edge-text',expanded?138:84));
+    for(const [dir,key,xx,arrow] of [['ap_to_client','rate-forward',expanded?left:left+88,'→'],['client_to_ap','rate-reverse',expanded?right:left+192,'←']]){
      const v=clientRate(e,dir),status=!mapIsCurrent()||!watched.active?mapNeutral('Historischer oder pausierter Abruf','H'):v==='—'?mapNeutral('Keine aktuelle PHY-Messung'):mapNeutral('Keine PHY-Sollvorgabe für Endgeräte','—');
-     descriptions.push(mapMetric(g,xx,top+35,key,arrow,v==='—'?v:v+' Mbit/s',status,'mesh2-client-edge-text'));
+     descriptions.push(mapMetric(g,xx,top+(expanded?35:22),key,arrow,v==='—'?v:v+' Mbit/s',status,'mesh2-client-edge-text',expanded?(key==='rate-forward'?150:138):100));
     }
-    const title=svg('title',{});title.textContent=dname(e.ap)+' ↔ '+clientName(e)+' · '+descriptions.join(' · ');g.append(title);g.setAttribute('aria-label',title.textContent);
+    mapChevron(g,x+151,top+16,expanded);
+    const description=dname(e.ap)+' ↔ '+clientName(e)+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
+    const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;g.setAttribute('aria-label',description);
     graph.append(g);
    }
   }
   for(const e of entries){
    const b=pos.get('client|'+e.id);if(!b)continue;
    const {x,y}=b,tag=mapDisplayTag(clientTag(e)),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
-   g.setAttribute('data-client-id',e.id);
+   g.setAttribute('data-client-id',e.id);g.setAttribute('data-assignment',e.ap?'observed':'unknown');
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-client-card'}),...nodeName(x-87,y,name,174),svgText(x-87,y+9,'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),'mesh2-node-sub'),svgText(x-87,y+26,tag[1],'mesh2-node-state'));
    graph.append(g);
   }
@@ -793,15 +830,16 @@ function createDashboard2(ui){
  }
  function drawGraph(ds,ls){
   const entries=showClients?clientEntries():[],pairs=logicalPairs(ls);
-  const {w,height,pos,sections,extraPos,treeKeys}=horizontalLayout(ds,entries,pairs);
+  const {w,height,pos,sections,extraPos,treeKeys,unknownColumn}=horizontalLayout(ds,entries,pairs);
   const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive horizontale Mesh-Topologie','data-layout':'horizontal'});
   mapLegend(graph);
   for(const section of sections)graph.append(svgText(18,section.y,section.text,'mesh2-client-unbound',{'data-max-width':w-36}));
+  if(unknownColumn){const {x,y}=unknownColumn;graph.append(svgText(x-106,y,'Überwachte Endgeräte','mesh2-client-unbound mesh2-unbound-column',{'data-max-width':212}),svgText(x-106,y+16,'Ohne belegte Zuordnung','mesh2-map-legend-note',{'data-max-width':212}))}
   for(const q of pairs){
    const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=mapDisplayTag(aggregateObservations(q.links)),unbound=!treeKeys.has(q.key);
    const route=unbound?extraPos.get(q.key):a&&b?horizontalRoute(a,b):null;
    if(!route)continue;
-   const bands=pairBandLabels(q).join(' / '),g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>choose('pair',q.key));
+   const bands=pairBandLabels(q).join(' / '),g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>toggleMapDetails('pair',q.key));
    g.setAttribute('data-health-state','unknown');g.setAttribute('data-band',q.links.length===1?bandOf(q.links[0])||'unknown':'multiple');
    g.setAttribute('data-medium',q.links.every(l=>l.medium==='LAN')?'LAN':q.links.every(l=>l.medium==='WLAN')?'WLAN':'mixed');
    g.setAttribute('data-hierarchy',unbound?'unbound':'rooted');
@@ -1075,7 +1113,7 @@ function createDashboard2(ui){
  }
  function draw(force=false){
   if(batchDepth){drawPending=true;return}
-  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,selection,group,metric,window,canRange('legacy'),canRange('collector'),ui.ruleActionsKey?.(),manual?.can_edit,context?.monitor?.phase]);
+  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,mapExpanded,selection,group,metric,window,canRange('legacy'),canRange('collector'),ui.ruleActionsKey?.(),manual?.can_edit,context?.monitor?.phase]);
   if(!force&&key===renderKey){updateReconnectModal();return}renderKey=key;clearReconnectCollapseTimer();
   const focused=document.activeElement?.getAttribute?.('data-mesh-focus');focusTargets=new Map();
   const status=get('mesh2-summary'),caption=get('mesh2-caption');
@@ -1094,7 +1132,7 @@ function createDashboard2(ui){
  }
  function render(data,health,key=''){
   p=data;h=health;aliasKey=key;
-  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;resetMetric();c=null}
+  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;mapExpanded=null;resetMetric();c=null}
   if(p?.master_id)scope=p.master_id;
   // Do not discard selection during the transient fetch of the next snapshot.
   // Never draw cached data while the authoritative projection is absent.
@@ -1392,6 +1430,6 @@ function createDashboard2(ui){
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{if(autoZoom)applyZoom()});observer.observe(get('mesh2-graph'))}
  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
  get('mesh2-show-clients').checked=true;
- get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients&&selection?.type==='client'){selection=null;resetMetric()}draw(true)};
+ get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;if(selection?.type==='client'){selection=null;resetMetric()}}draw(true)};
  return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,refreshActions:()=>draw()};
 }

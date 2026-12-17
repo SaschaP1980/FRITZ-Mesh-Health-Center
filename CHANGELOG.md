@@ -2,6 +2,8 @@
 
 ## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
 
+- Native CP4-Nacharbeit: kompakte Standardzeilen je Verbindung/Instanz, anklickbare Detailerweiterung mit unverändertem Drilldown; nicht zugeordnete überwachte Endgeräte separat ganz rechts, ohne erfundene Anschlusslinien. Native Neuabnahme offen.
+
 - Orthogonale Links-nach-rechts-Netzkarte, getrennte Linkinstanzen und PHY-Richtungen, Peer-Kanalbreite je Abfrageseite sowie unabhängige Statuskennzeichnung der bestehenden Sollkriterien. Nicht qualifizierte und historische Daten bleiben neutral; unbekannte Parent-Pfade und zusätzliche beobachtete Links separat, ohne erfundene Hierarchie. Lesbarer Auto-Zoom und Scrollen bei großen Topologien. Keine Änderungen an Messquellen, Bewertungslogik, Geräteaktionen oder Persistenz. Native UX-Abnahme offen.
 
 ## FMHC-24 – Dashboard-Geräteverwaltung (Entwicklung)

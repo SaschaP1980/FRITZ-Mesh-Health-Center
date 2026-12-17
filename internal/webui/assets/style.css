@@ -143,3 +143,11 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 .mesh2-svg[data-layout=horizontal] .mesh2-map-metric{fill:var(--mesh-color);font-size:12px;font-weight:650}
 .mesh2-svg[data-layout=horizontal] .mesh2-link-heading{fill:var(--text);font-size:12px;font-weight:750}
 .mesh2-map-legend-note{fill:var(--muted);font-size:11px}
+
+/* FMHC-42 CP6: compact disclosure, separate unknown-client column. */
+.mesh2-svg[data-layout=horizontal] [aria-expanded=false] .mesh2-map-metric,.mesh2-svg[data-layout=horizontal] [aria-expanded=false] .mesh2-link-heading{font-size:11.5px}
+.mesh2-svg[data-layout=horizontal] .mesh2-map-chevron{fill:var(--muted);font-size:14px;font-weight:700}
+.mesh2-svg[data-layout=horizontal] .mesh2-hidden-detail-warning{font-size:11px;font-weight:800}
+.mesh2-svg[data-layout=horizontal] .mesh2-client-connection{cursor:pointer;outline:none}
+.mesh2-svg[data-layout=horizontal] .mesh2-client-connection:focus-visible .mesh2-client-label,.mesh2-svg[data-layout=horizontal] .mesh2-client-connection[aria-pressed=true] .mesh2-client-label{stroke:#245b91;stroke-width:2.5}
+.mesh2-svg[data-layout=horizontal] .mesh2-client-connection:hover .mesh2-client-label{stroke:#245b91}
