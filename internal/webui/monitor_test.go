@@ -320,7 +320,6 @@ func TestMonitorTerminalAccessFailureStopsWithoutRetry(t *testing.T) {
 	}
 }
 
-
 // Exercise the real scheduler and HTTP admission boundary, with synthetic
 // reads only. A stop must cancel the enrollment reader but not release the
 // session while that reader still owns the global device-operation boundary.
@@ -343,7 +342,9 @@ func TestQ24LiveEnrollmentExclusiveReader(t *testing.T) {
 		}
 		return syntheticMonitorResult("complete")
 	})
-	defer close(release)
+	var releaseOnce sync.Once
+	finishRead := func() { releaseOnce.Do(func() { close(release) }) }
+	defer finishRead()
 	s.mu.Lock()
 	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60}, strings.Repeat("a", 32), 300*time.Millisecond)
 	s.mu.Unlock()
@@ -378,5 +379,17 @@ func TestQ24LiveEnrollmentExclusiveReader(t *testing.T) {
 	if !monitorView(s).Active || monitorView(s).Phase != "stopping" {
 		t.Fatal("session released before enrollment returned")
 	}
-	// Deferred release allows the cancelled reader and monitor owner to exit.
+	finishRead()
+	select {
+	case code := <-finished:
+		if code != 409 {
+			t.Fatalf("cancelled reader response: %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled reader did not finish")
+	}
+	end := waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	if end.SessionID != v.SessionID || end.Cycles != 1 || h.Status().Records != 1 {
+		t.Fatal("enrollment changed monitor history or session")
+	}
 }
