@@ -170,13 +170,21 @@ func (s *Server) trustRunActive(clientDone chan struct{}) bool {
 }
 
 func (s *Server) prepareManagedPinScoped(ctx context.Context, revision *string, id, endpoint string, clientDone chan struct{}) (string, error) {
+	return s.prepareManagedPinGuarded(ctx, revision, id, endpoint, func() bool {
+		return s.trustRunActive(clientDone)
+	})
+}
+
+// active is a server-owned lifecycle predicate evaluated only under s.mu,
+// both before the credential-free observation and before committing a pin.
+func (s *Server) prepareManagedPinGuarded(ctx context.Context, revision *string, id, endpoint string, active func() bool) (string, error) {
 	s.mu.Lock()
 	p, err := loadManaged(s.managedStore())
 	selected := false
 	for _, d := range p.Devices {
 		selected = selected || d.ID == id && d.Endpoint == endpoint
 	}
-	allowed := err == nil && selected && strings.HasPrefix(endpoint, "https://") && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && s.trustRunActive(clientDone)
+	allowed := err == nil && selected && strings.HasPrefix(endpoint, "https://") && p.Revision == *revision && p.policy() == "automatic" && !s.stopping && active()
 	observer := s.observeCertificate
 	if observer == nil {
 		observer = tr064.ObserveCertificate
@@ -202,7 +210,7 @@ func (s *Server) prepareManagedPinScoped(ctx context.Context, revision *string, 
 		return "", ctx.Err()
 	}
 	p, err = loadManaged(s.managedStore())
-	if err != nil || p.Revision != *revision || p.policy() != "automatic" || s.stopping || !s.trustRunActive(clientDone) {
+	if err != nil || p.Revision != *revision || p.policy() != "automatic" || s.stopping || !active() {
 		return "", tr064.ErrPinMismatch
 	}
 	for i := range p.Devices {

@@ -170,12 +170,44 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 		r.Devices = append(r.Devices, PeerQualificationDevice{DeviceID: masterID, TargetIndex: 1, State: "target_not_approved", Sides: stationQualificationSides(ext.PeerStationScopes(masterID, stable))})
 	}
 	seen := map[string]bool{masterID: true}
+	// Count configured literal routes before any additional trust observation.
+	// An address or device ambiguity cannot authorize a replacement pin.
+	literalMatches := map[string]int{}
+	for _, target := range targets {
+		if addr := clientLiteralAddress(target.Endpoint); addr.IsValid() {
+			if candidate := collectorTarget(mesh, addr.String(), stable); candidate.ID != "" {
+				literalMatches[candidate.ID]++
+			}
+		}
+	}
 	for i, target := range targets {
 		if blocked || i >= 4 || ctx.Err() != nil {
 			r.State = "partial_budget"
 			break
 		}
 		index := i + 2
+		expectedAddress := clientLiteralAddress(target.Endpoint)
+		if target.Preparation != nil {
+			// A TLS observation can change protected local trust. Qualify
+			// this selected peer against the authenticated current master
+			// before invoking the hook, not after contacting the peer.
+			candidate := collectorTarget(mesh, expectedAddress.String(), stable)
+			reason := ""
+			switch {
+			case !expectedAddress.IsValid():
+				reason = "target_not_approved"
+			case candidate.ID == "":
+				reason = stationTargetReason(mesh, expectedAddress.String(), stable)
+			case seen[candidate.ID] || literalMatches[candidate.ID] != 1:
+				reason = "duplicate_target"
+			case ext.BoundDevice(expectedAddress.String(), candidate.Model) != candidate.ID:
+				reason = "snapshot_binding_mismatch"
+			}
+			if reason != "" {
+				r.Devices = append(r.Devices, PeerQualificationDevice{TargetIndex: index, State: "target_identity_unverified", Reason: reason})
+				continue
+			}
+		}
 		c, err := e.connect(ctx, target)
 		if err != nil {
 			r.Devices = append(r.Devices, PeerQualificationDevice{TargetIndex: index, State: "target_connection_failed", Reason: tr064.Code(err)})
@@ -189,7 +221,7 @@ func (e *Engine) qualifyPeerStations(parent context.Context, ext *discovery.Exte
 					c.Close()
 				}
 			}()
-			if !collectorTrust(c) {
+			if !collectorTrust(c) || target.Preparation != nil && c.Address() != expectedAddress {
 				blocked = true
 				r.Devices = append(r.Devices, PeerQualificationDevice{TargetIndex: index, State: "target_not_approved", Reason: "transport_trust_not_approved"})
 				return
