@@ -17,13 +17,14 @@ import (
 // discovery proof is transient and never stored with unselected devices.
 type watchProfile struct {
 	discovery.WatchIdentity
-	TargetID    string   `json:"target_id"`
-	Name        string   `json:"name"`
-	Purpose     string   `json:"purpose"`
-	Bands       []string `json:"bands"`
-	BandPolicy  string   `json:"band_policy"`
-	PreferredAP string   `json:"preferred_ap,omitempty"`
-	APPolicy    string   `json:"ap_policy"`
+	TargetID     string   `json:"target_id"`
+	Name         string   `json:"name"`
+	Purpose      string   `json:"purpose"`
+	Bands        []string `json:"bands"`
+	BandPolicy   string   `json:"band_policy"`
+	PreferredAP  string   `json:"preferred_ap,omitempty"`
+	APPolicy     string   `json:"ap_policy"`
+	RuleRevision string   `json:"rule_revision,omitempty"`
 }
 
 type watchBook struct {
@@ -33,11 +34,13 @@ type watchBook struct {
 }
 
 type watchEnrollment struct {
-	Revision string
-	TargetID string
-	MasterID string
-	Names    map[string]string
-	APs      map[string]bool
+	SessionID  string
+	Revision   string
+	TargetID   string
+	MasterID   string
+	Names      map[string]string
+	APs        map[string]bool
+	AcquiredAt time.Time
 }
 
 type watchEdit struct {
@@ -51,6 +54,7 @@ type watchEdit struct {
 	BandPolicy      string                  `json:"band_policy"`
 	PreferredAP     string                  `json:"preferred_ap"`
 	APPolicy        string                  `json:"ap_policy"`
+	EnrollmentAt    *time.Time              `json:"enrollment_at,omitempty"`
 }
 
 type watchView struct {
@@ -76,6 +80,7 @@ type watchRow struct {
 
 func validWatchProfile(p watchProfile) bool {
 	if !p.WatchIdentity.Valid() || !managedIDValid(p.TargetID) || !discovery.ValidAliasName(p.Name) ||
+		(p.RuleRevision != "" && !managedIDValid(p.RuleRevision)) ||
 		(p.Purpose != "streaming" && p.Purpose != "gaming" && p.Purpose != "custom") ||
 		(p.BandPolicy != "preferred" && p.BandPolicy != "required") ||
 		(p.APPolicy != "preferred" && p.APPolicy != "required") ||
@@ -153,7 +158,7 @@ func (s *Server) observeWatchEnrollmentLocked(p managedProfile, snap *discovery.
 	if snap == nil || snap.State != "ready" || !aliasID.MatchString(snap.MasterID) || len(p.Devices) == 0 {
 		return nil
 	}
-	e := watchEnrollment{Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}}
+	e := watchEnrollment{SessionID: s.monitor.status.SessionID, Revision: p.Revision, TargetID: p.Devices[0].ID, MasterID: snap.MasterID, Names: map[string]string{}, APs: map[string]bool{}, AcquiredAt: snap.AcquiredAt}
 	aps := map[string]string{}
 	idCounts := map[string]int{}
 	for _, id := range ids {
@@ -292,7 +297,7 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 	if s.watchState == "" {
 		s.initWatchLocked()
 	}
-	if s.watchState != "ready" || s.state.Running || s.monitor.status.Active || s.stopping || s.observing || req.Revision != s.watchBook.Revision {
+	if s.watchState != "ready" || !s.ruleEditBoundaryLocked() || req.Revision != s.watchBook.Revision {
 		http.Error(w, "watch_scope_or_revision_changed", 409)
 		return
 	}
@@ -301,24 +306,44 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 	var previous watchProfile
 	for _, p := range s.watchBook.Entries {
 		if p.WatchIdentity != req.Identity {
+			p.RuleRevision = watchRuleRevision(p, s.watchBook.Revision)
 			next.Entries = append(next.Entries, p)
 		} else {
 			found = true
 			previous = p
 		}
 	}
-	if req.Enabled {
-		p, err := loadManaged(s.managedStore())
-		if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision {
+	p, err := loadManaged(s.managedStore())
+	if err != nil || len(p.Devices) == 0 || p.Revision != req.ProfileRevision ||
+		(s.monitor.status.Active && p.Revision != s.monitor.status.ProfileRevision) ||
+		(found && previous.TargetID != p.Devices[0].ID) {
+		http.Error(w, "watch_identity_unqualified", 409)
+		return
+	}
+	e := s.watchEnrollment
+	enrollmentScope := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID &&
+		recentRuleEvidence(e.AcquiredAt, 135*time.Second) &&
+		(!s.monitor.status.Active || e.SessionID == s.monitor.status.SessionID)
+	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
+		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))
+	existing := found
+	if s.monitor.status.Active {
+		if (!existing && (!req.Enabled || !enrolled || req.EnrollmentAt == nil)) ||
+			(existing && !s.liveWatchScopeLocked(p, req.Identity) && !enrollmentScope) {
 			http.Error(w, "watch_identity_unqualified", 409)
 			return
 		}
-		e := s.watchEnrollment
-		enrolled := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID && e.Names[req.Identity.ClientID] != ""
+	}
+	ruleChanged := true
+	if req.Enabled {
+		apQualified := enrolled && e.APs[req.PreferredAP]
+		if s.monitor.status.Active && existing {
+			apQualified = s.liveRuleAPLocked(p.Revision, req.Identity.MasterID, req.PreferredAP) || (enrollmentScope && e.APs[req.PreferredAP])
+		}
 		// Editing local preferences of an existing opt-in never enrolls a new identity
 		// or retargets its authenticated master. A different AP requires fresh proof.
-		if (!found || previous.TargetID != p.Devices[0].ID) && !enrolled ||
-			req.PreferredAP != "" && !(found && previous.TargetID == p.Devices[0].ID && previous.PreferredAP == req.PreferredAP) && !(enrolled && e.APs[req.PreferredAP]) {
+		if !existing && !enrolled ||
+			req.PreferredAP != "" && !(existing && previous.PreferredAP == req.PreferredAP) && !apQualified {
 			http.Error(w, "watch_identity_unqualified", 409)
 			return
 		}
@@ -332,13 +357,25 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "watch_invalid", 400)
 			return
 		}
+		if existing {
+			if sameWatchProfile(previous, entry) {
+				writeJSON(w, s.watchViewLocked())
+				return
+			}
+			ruleChanged = !sameWatchRules(previous, entry)
+			if !ruleChanged {
+				entry.RuleRevision = watchRuleRevision(previous, s.watchBook.Revision)
+			}
+		}
 		next.Entries = append(next.Entries, entry)
 	} else if !found {
 		http.Error(w, "watch_not_selected", 409)
 		return
 	}
-	var err error
 	next.Revision, err = newManagedID()
+	if req.Enabled && ruleChanged {
+		next.Entries[len(next.Entries)-1].RuleRevision = next.Revision
+	}
 	if err != nil || !validWatchBook(next) {
 		http.Error(w, "watch_invalid", 400)
 		return
@@ -350,12 +387,23 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	readback, err := loadWatch(store)
-	if err != nil || readback.Revision != next.Revision {
+	verified, verifyErr := json.Marshal(readback)
+	if err != nil || verifyErr != nil || !bytes.Equal(raw, verified) {
 		s.watchState, s.watchLatest, s.watchLatestRunID = "blocked", nil, ""
 		http.Error(w, "watch_readback_failed", 500)
 		return
 	}
-	s.watchBook, s.watchLatest, s.watchTargetID, s.watchLatestRunID = readback, nil, "", ""
+	s.watchBook = readback
+	if ruleChanged && s.watchLatest != nil && s.watchLatest.MasterID == req.Identity.MasterID {
+		snapshot := *s.watchLatest
+		snapshot.Rows = []discovery.WatchObservation{}
+		for _, row := range s.watchLatest.Rows {
+			if row.ClientID != req.Identity.ClientID {
+				snapshot.Rows = append(snapshot.Rows, row)
+			}
+		}
+		s.watchLatest = &snapshot
+	}
 	s.pruneWatchHistoryLocked()
 	writeJSON(w, s.watchViewLocked())
 }

@@ -53,11 +53,13 @@ function createDashboard2(ui){
  const groups={link_rate:'PHY-Linkrate',rcpi:'Empfangssignal',rsni:'Signal-Rausch-Abstand',peer_channel_width:'Peer-Kanalbreite',max_phy:'Maximale PHY-Rate',radio_channel_width:'Radio-Kanalbreite',channel_utilization:'Kanalauslastung',current_channel:'Funkkanal',primary_freq:'Primärfrequenz',streams:'Unterstützte Datenströme'};
  const states={reported:'Gemeldet',verified_read:'Lesend verifiziert',unknown:'Unbekannt',not_tested:'Nicht geprüft',conflicting:'Widersprüchlich',unsupported:'Nicht unterstützt',inaccessible:'Nicht zugänglich',error:'Fehler'};
  let p=null,h=null,c=null,aliasKey='',scope='',selection=null,group='',metric='',zoom=1,window='24h',range=null,rangeMessage='',generation=0,renderKey='',focusTargets=new Map();
- let manual=null,identity=null,context=null,exportReady=false,editorKey='';
+ let manual=null,identity=null,context=null,exportReady=false,editorKey='',manualScope=null,manualModal=null;
+ let centralRows=[];
+ const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
- let watched=null,showClients=true,batchDepth=0,drawPending=false,autoZoom=true,graphSize=null;
- function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth&&drawPending){drawPending=false;draw()}}}
+ let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null;
+ function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth){if(drawPending){drawPending=false;draw()}if(editorPending){editorPending=false;renderEditor()}}}}
  function isCurrent(){
   return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
  }
@@ -152,7 +154,7 @@ function createDashboard2(ui){
   return t&&manual?.state==='ready'?arr(manual.entries).find(x=>targetKey(x)===targetKey(t))||null:null;
  }
  function qualified(l,edit=false){
-  return identity?.master_id===p?.master_id&&identity?.snapshot_run_id===p?.snapshot_run_id&&[p.master_id,...endpoints(l)].every(id=>arr(identity.rows).some(r=>r.id===id&&r.present&&r.qualified&&(!edit||r.can_edit)));
+  return identity?.master_id===p?.master_id&&identity?.snapshot_run_id===p?.snapshot_run_id&&[p.master_id,...endpoints(l)].every(id=>arr(identity.rows).filter(r=>r.id===id&&r.present&&r.qualified&&(!edit||(context?.monitor?.active?manual?.can_edit===true&&r.evidence==='reported_mac':r.can_edit))).length===1);
  }
  function peerReason(m){
   const messages={
@@ -206,11 +208,13 @@ function createDashboard2(ui){
   }
   const widthEvidence=checks.filter(x=>x.unit==='MHz'&&x.actual!=null).map(x=>x.actual);
   if(new Set(widthEvidence).size>1)for(const x of checks.filter(x=>x.unit==='MHz')){x.status='unknown';x.conflict=true}
-  const current=hasSollSnapshot(),eligible=current&&!!band&&qualified(l),missing=checks.some(x=>x.status==='unknown'),deviation=checks.some(x=>x.status==='watch');
+  const boundary=t?.effective_after?Date.parse(t.effective_after):null,acquired=Date.parse(p?.acquired_at),pending=boundary!==null&&(!finite(boundary)||!finite(acquired)||acquired<=boundary);
+  if(pending)for(const x of checks)x.status='unknown';
+  const current=hasSollSnapshot(),eligible=current&&!pending&&!!band&&qualified(l),missing=checks.some(x=>x.status==='unknown'),deviation=checks.some(x=>x.status==='watch');
   const comparable=checks.filter(x=>x.status!=='unknown').length;
   const coverage=!current?'historical':!eligible?'unqualified':!comparable?'missing':missing?'partial':'complete';
   const observation=eligible?(deviation?tags.watch:missing?tags.unknown:tags.ok):tags.unknown;
-  const why=!current?'Kein aktueller abgeschlossener Monitoringzyklus.':!eligible?'Verbindungsidentität oder Frequenzband nicht eindeutig qualifiziert.':!t?'Keine manuellen Sollwerte hinterlegt.':deviation?(missing?'Sollwertabweichung bei unvollständiger Abdeckung.':'Mindestens ein manueller Sollwert weicht ab.'):(missing?'Sollwert oder gültige Messung fehlt.':'Alle erforderlichen manuellen Sollwerte im aktuellen Abruf erfüllt.');
+  const why=pending?'Neue Sollvorgabe gespeichert – nächster qualifizierter Abruf erforderlich.':!current?'Kein aktueller abgeschlossener Monitoringzyklus.':!eligible?'Verbindungsidentität oder Frequenzband nicht eindeutig qualifiziert.':!t?'Keine manuellen Sollwerte hinterlegt.':deviation?(missing?'Sollwertabweichung bei unvollständiger Abdeckung.':'Mindestens ein manueller Sollwert weicht ab.'):(missing?'Sollwert oder gültige Messung fehlt.':'Alle erforderlichen manuellen Sollwerte im aktuellen Abruf erfüllt.');
   // Neither CP3 manual references nor M06 supply qualified health evidence.
   // Activity/actual performance are unknown. Never propagate a PHY-only alarm
   // (or a satisfied manual reference as proof of health).
@@ -423,7 +427,7 @@ function createDashboard2(ui){
  }
  function compactChecks(root,ls){
   const rows=ls.flatMap(l=>{const ev=assess(l);return ev.checks.map(x=>[bandLabel(l)+' · '+x.title,x.expected==null?'Nicht festgelegt':(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,x.actual==null?'Unbekannt':x.actual+' '+x.unit,[...(ev.eligible?tags[x.status]:tags.unknown),checkExplanation(ev,x)]])});
-  if(rows.length)root.append(element('h4','Individuelle Sollvorgaben'),statusTable(['Kennzahl','Soll','Ist','Bewertung'],rows));
+  if(rows.length){const edit=button('Sollvorgaben bearbeiten',()=>openManualEditor(ls),'manual-edit-pair');edit.disabled=!ls.some(l=>linkTarget(l)&&qualified(l));root.append(element('h4','Individuelle Sollvorgaben'),edit,statusTable(['Kennzahl','Soll','Ist','Bewertung'],rows))}
   const tag=aggregateObservations(ls);
   root.append(pill(tag),element('p',ls.length?ls.map(l=>bandLabel(l)+' · '+coverageLine(assess(l))+' · '+assess(l).why).join(' · '):'Keine belegte Verbindung.','mesh2-note'),element('p','Health nicht qualifiziert · Verbindungsaktivität unbekannt · Abruf '+dateText(p.acquired_at),'mesh2-note'));
  }
@@ -665,7 +669,9 @@ function createDashboard2(ui){
   const v=e.row.reconnect||{},head=element('div',undefined,'mesh2-client-heading');
   const eligible=()=>!reconnectPending&&!(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id)&&watched?.active&&isCurrent()&&!reconnectPaused()&&e.observation?.medium==='WLAN'&&e.row.run_id===p.snapshot_run_id&&v.allowed===true&&typeof ui.requestReconnect==='function';
   const action=button('Reconnect',()=>{if(eligible()&&selection?.type==='client'&&selection.id===e.id)openReconnectModal(e,eligible)},'client-reconnect');
-  action.disabled=!eligible();head.append(element('h3',clientName(e)),action);root.append(head);
+  action.disabled=!eligible();head.append(element('h3',clientName(e)),action);
+  const remove=button('Aus Monitoring entfernen',()=>{if(selection?.type==='client'&&selection.id===e.id&&ui.canRemoveWatch?.(e.profile))ui.removeWatch?.(e.profile)},'watch-remove|'+e.id);
+  remove.disabled=!ui.canRemoveWatch?.(e.profile);remove.title=remove.disabled?'Entfernen nur bei gestopptem Monitoring und aktuellem Profil.':'Lokale Überwachung deaktivieren; FRITZ!OS unverändert';head.append(remove);root.append(head);
   if(action.disabled)root.append(element('p',reconnectReasons[v.reason]||'Reconnect nur bei aktueller, qualifizierter WLAN-Beobachtung verfügbar.','mesh2-note'));
   if(v.stage){const card=reconnectHistoryCard(e,v);if(card)root.append(card)}
   if(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id&&!v.stage)root.append(element('p',reconnectMessage.text,'mesh2-note'));
@@ -688,7 +694,8 @@ function createDashboard2(ui){
    comparisonRows[0].append(element('th','Außer Soll seit'));
    ['band_match','ap_match'].forEach((key,i)=>{const cell=element('td');cell.append(clientDuration(e,key,e.row[key]));comparisonRows[i+1].append(cell)});
   }
-  root.append(element('h4','Individuelle Sollvorgaben'),comparisons);
+  const edit=button('Sollvorgaben bearbeiten',()=>{if(selection?.type==='client'&&selection.id===e.id&&ui.canEditWatch?.(profile))ui.editWatch?.(profile)},'watch-edit|'+e.id);
+  edit.disabled=!ui.canEditWatch?.(profile);edit.title=edit.disabled?'Speichern zwischen Monitoringzyklen; aktuellen Profilbezug prüfen.':'Bestehendes lokales Profil bearbeiten';root.append(element('h4','Individuelle Sollvorgaben'),edit,comparisons);
   root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
   fold(root,'client-tech|'+e.id,'Technische Details',body=>{
    if(o&&clientFields(e).length){const fs=clientFields(e).filter(f=>!f.field.endsWith('rcpi')),signals=clientSignals(e),rows=[...fs.map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)]),...signals.map(s=>['Empfangssignal',s.label,s.text])];body.append(fmhcDecorateTable(table(['Kennzahl','Richtung','Wert'],rows),[...fs.map(()=>undefined),...signals.map(s=>s.value)],2,3))}
@@ -1002,7 +1009,7 @@ function createDashboard2(ui){
  }
  function draw(force=false){
   if(batchDepth){drawPending=true;return}
-  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,selection,group,metric,window,canRange('legacy'),canRange('collector')]);
+  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,selection,group,metric,window,canRange('legacy'),canRange('collector'),ui.ruleActionsKey?.(),manual?.can_edit,context?.monitor?.phase]);
   if(!force&&key===renderKey){updateReconnectModal();return}renderKey=key;clearReconnectCollapseTimer();
   const focused=document.activeElement?.getAttribute?.('data-mesh-focus');focusTargets=new Map();
   const status=get('mesh2-summary'),caption=get('mesh2-caption');
@@ -1037,45 +1044,157 @@ function createDashboard2(ui){
   else if(c&&c.run_id!==p?.snapshot_run_id){c=null;draw()}
  }
 
+ function manualDraftKey(l){
+  const t=linkTarget(l);return t?JSON.stringify([targetKey(t),l.endpoints.map(e=>[e.device_id,e.interface_id]).sort()]):''
+ }
+ // The modal owns its original exact link instances and input nodes.
+ // Polls update only the evidence/status text and commit gate; never remount
+ // an open select/input, even while the next snapshot is being published.
+ function manualValues(t){return [t?.min_rate_mbps??null,t?.peer_width_mhz??null]}
+ function sameManualValues(a,b){return a[0]===b[0]&&a[1]===b[1]}
+ function readManualFields(f){
+  const raw=String(f.rate.value).trim(),min=raw===''?null:Number(raw),width=f.width.value===''?null:Number(f.width.value);
+  const valid=!f.rate.validity?.badInput&&(min===null||finite(min)&&min>0&&min<=1000000)&&(width===null||f.options.includes(width));
+  return {valid,values:[min,width]}
+ }
+ function modalLinks(){
+  return manualModal?.fields.map(f=>{const same=links().filter(l=>manualDraftKey(l)===f.key);return same.length===1?same[0]:null})||[]
+ }
+ function manualObservation(f,l){
+  if(!l||!qualified(l)||p?.truncated||p?.series_limited){
+   f.rateEvidence.textContent=f.widthEvidence.textContent='Letzte Beobachtung: nicht eindeutig qualifiziert';return
+  }
+  const ev=assess(l),stamp=dateText(p.acquired_at),age=isCurrent()?'Letzter qualifizierter Abruf':'Historischer Abruf';
+  const lines=unit=>ev.checks.filter(x=>x.unit===unit).map(x=>x.title+': '+(x.actual==null?'nicht qualifiziert':Number(x.actual).toLocaleString('de-DE',{maximumFractionDigits:3})+' '+unit+(x.conflict?' · widersprüchlich':'')));
+  f.rateEvidence.textContent=age+' · '+stamp+'\n'+lines('Mbit/s').join('\n');
+  f.widthEvidence.textContent=age+' · '+stamp+'\n'+lines('MHz').join('\n');
+ }
+ function refreshManualModal(){
+  const m=manualModal;if(!m)return;
+  const ls=modalLinks(),values=m.fields.map(readManualFields),dirty=values.some((v,i)=>!sameManualValues(v.values,m.fields[i].baseline)||!v.valid);
+  const stale=manual?.state!=='ready'||manual.revision!==m.revision||p?.master_id!==m.master||ls.some(l=>!l||!qualified(l));
+  const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true)||ls.some(l=>!l||!qualified(l,true));
+  const saving=m.saving||ui.manualSaving?.();
+  m.fields.forEach((f,i)=>{f.rate.disabled=!!saving;f.width.disabled=!!saving;manualObservation(f,ls[i])});
+  get('manual-rule-save').disabled=!!saving||stale||locked||!dirty||values.some(v=>!v.valid);
+  get('manual-rule-close').disabled=!!saving;get('manual-rule-x').disabled=!!saving;
+  const status=saving?'Speicherung läuft …':stale?'Verbindung oder Sollrevision geändert – Entwurf erhalten; schließen und erneut öffnen.':values.some(v=>!v.valid)?'Ungültige Sollwerte.':m.error?'Speicherung nicht bestätigt: '+m.error:locked&&dirty?'Speichern erst an der sicheren Zyklusgrenze möglich. Eingaben bleiben erhalten.':dirty?'Ungespeicherte Änderungen':m.saved?'Alle Sollvorgaben gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.':'Keine ungespeicherten Änderungen';
+  if(get('manual-rule-status').textContent!==status)get('manual-rule-status').textContent=status;
+ }
+ function openManualEditor(ls){
+  const eligible=ls.filter(l=>linkTarget(l)&&qualified(l)),keys=eligible.map(manualDraftKey);
+  if(manualModal||!keys.length||new Set(keys).size!==keys.length||manual?.state!=='ready')return;
+  const root=get('manual-target-rows'),q=logicalPairs(eligible)[0];
+  if(!q||logicalPairs(eligible).length!==1)return;
+  manualScope=new Set(keys);manualModal={master:p.master_id,revision:manual.revision,fields:[],saved:false,error:'',saving:false,returnFocus:document.activeElement};
+  get('manual-rule-host').append(root);
+  root.replaceChildren();
+  const head=element('div',undefined,'rule-endpoints');
+  const endpoint=id=>{const n=element('span'),d=devices().find(x=>x.id===id);n.append(element('strong',dname(id)),element('small',d?.model?' · '+d.model:id===p.master_id?' · Mesh Master':''));return n};
+  head.append(endpoint(q.peers[0]),element('strong','↔'),endpoint(q.peers[1]));root.append(head);
+  for(const l of q.links){
+   const t=linkTarget(l),base=manualValues(configured(l)),row=element('div',undefined,'mesh2-target'),fields=element('div',undefined,'mesh2-target-fields');
+   const rateLabel=element('label','Mindest-PHY-Linkrate je Richtung','managed-field'),rate=element('input'),unit=element('div',undefined,'rule-unit');
+   rate.type='number';rate.min='0.001';rate.max='1000000';rate.step='any';rate.value=base[0]??'';unit.append(rate,element('small','Mbit/s'));rateLabel.append(unit);
+   const widthLabel=element('label','Erwartete Kanalbreite','managed-field'),width=element('select');
+   const options=t.band==='2.4 GHz'?[20,40]:t.band==='5 GHz'?[20,40,80,160]:[20,40,80,160,320];
+   for(const v of ['',...options]){const opt=element('option',v===''?'Nicht festgelegt':v+' MHz');opt.value=String(v);width.append(opt)}
+   width.value=String(base[1]??'');widthLabel.append(width);
+   const rateEvidence=element('p','','rule-observation'),widthEvidence=element('p','','rule-observation');
+   rateLabel.append(rateEvidence);widthLabel.append(widthEvidence);
+   const f={key:manualDraftKey(l),target:t,rate,width,options,baseline:base,rateEvidence,widthEvidence};
+   manualModal.fields.push(f);rate.oninput=width.onchange=()=>{manualModal.saved=false;manualModal.error='';refreshManualModal()};
+   fields.append(rateLabel,widthLabel);row.append(element('h4',instanceLabel(q,l)),fields);root.append(row)
+  }
+  refreshManualModal();get('manual-rule-dialog').showModal();manualModal.fields[0]?.rate.focus?.()
+ }
+ function closeManualEditor(){
+  if(!manualModal||manualModal.saving||ui.manualSaving?.())return;
+  const focus=manualModal.returnFocus;manualModal=null;manualScope=null;
+  get('manual-targets').append(get('manual-target-rows'));
+  if(get('manual-rule-dialog').open)get('manual-rule-dialog').close();
+  renderEditor(true);(focus?.isConnected?focus:focusTargets.get('manual-edit-pair'))?.focus?.({preventScroll:true})
+ }
+ function rebaseOwnDrafts(before,after,committed){
+  if(!before||!after||after.state!=='ready')return;
+  for(const [key,d] of manualDrafts){
+   if(d.revision!==before.revision||committed.has(key)||!d.baseline)continue;
+   const ls=links().filter(l=>manualDraftKey(l)===key);if(ls.length!==1||!qualified(ls[0]))continue;
+   const t=linkTarget(ls[0]),old=arr(before.entries).find(x=>targetKey(x)===targetKey(t)),now=arr(after.entries).find(x=>targetKey(x)===targetKey(t));
+   if(sameManualValues(d.baseline,manualValues(old))&&sameManualValues(d.baseline,manualValues(now)))d.revision=after.revision;
+  }
+ }
+ async function saveManualModal(){
+  const m=manualModal;if(!m||m.saving)return;refreshManualModal();if(get('manual-rule-save').disabled)return;
+  const ls=modalLinks(),values=m.fields.map(readManualFields),before=manual;
+  if(ls.some(l=>!l||!qualified(l,true))||values.some(v=>!v.valid)||before.revision!==m.revision)return;
+  const targets=ls.map((l,i)=>({...linkTarget(l),min_rate_mbps:values[i].values[0],peer_width_mhz:values[i].values[1]}));
+  m.saving=true;m.error='';m.saved=false;refreshManualModal();
+  try{
+   const v=await ui.saveManual({confirmed:true,revision:m.revision,snapshot_run_id:p.snapshot_run_id,targets});
+   if(manualModal!==m||v?.state!=='ready'||!v.revision||v.revision===m.revision||
+    targets.some(t=>!sameManualValues(manualValues(t),manualValues(arr(v.entries).find(x=>targetKey(x)===targetKey(t))))))throw Error('Gemeinsamer Readback nicht bestätigt');
+   m.revision=v.revision;m.fields.forEach((f,i)=>{f.baseline=values[i].values});m.saved=true;
+   // Other drafts may follow only our own confirmed transition, never an
+   // unrelated poll. A draft for an edited link remains stale.
+   rebaseOwnDrafts(before,v,new Set(m.fields.map(f=>f.key)));
+  }catch(e){m.error=e.message||'Unbekannter Fehler'}
+  finally{m.saving=false;refreshManualModal()}
+ }
+ get('manual-rule-save').onclick=saveManualModal;
+ get('manual-rule-close').onclick=closeManualEditor;
+ get('manual-rule-x').onclick=closeManualEditor;
+ get('manual-rule-dialog').oncancel=e=>{e.preventDefault();closeManualEditor()};
  function renderEditor(force=false){
-  if(batchDepth){drawPending=true;return}
-  const root=get('manual-target-rows'),key=JSON.stringify([p?.snapshot_run_id,p?.master_id,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.can_edit]),aliasKey]);
-  const locked=!ui.canEditManual?.();
-  if(!force&&key===editorKey){for(const x of root.querySelectorAll('input,button,select'))x.disabled=locked||x.getAttribute?.('data-fixed-disabled')==='true';return}
-  editorKey=key;root.replaceChildren();
+  if(batchDepth){editorPending=true;return}
+  if(manualModal){refreshManualModal();return}
+  const root=get('manual-target-rows'),key=JSON.stringify([p?.state,p?.master_id,manual?.state,manual?.revision,logicalPairs().map(q=>[q.level,pairName(q),q.links.map(manualDraftKey)])]);
+  const locked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true);
+  if(!force&&key===editorKey){centralRows.forEach(update=>update());return}
+  editorKey=key;centralRows=[];root.replaceChildren();
   if(!p||p.state!=='ready'||manual?.state!=='ready'){root.append(element('p','Sollwertspeicher oder eindeutige Mesh-Topologie nicht verfügbar.','mesh2-note'));return}
   let previous=-1;
   for(const q of logicalPairs()){
-   const eligible=q.links.filter(l=>linkTarget(l));
+   const eligible=q.links.filter(l=>linkTarget(l)&&(!manualScope||manualScope.has(manualDraftKey(l))));
    if(!eligible.length)continue;
    if(q.level!==previous){levelHeading(root,q.level);previous=q.level}
    const section=element('section',undefined,'mesh2-target-group');
    section.append(element('h4',pairName(q)));
    for(const l of eligible){
-   const t=linkTarget(l);
+   const t=linkTarget(l),draftKey=manualDraftKey(l),draft=manualDrafts.get(draftKey);
    const old=configured(l),row=element('div',undefined,'mesh2-target'),title=element('h5',instanceLabel(q,l)),fields=element('div',undefined,'mesh2-target-fields');
-   const rateLabel=element('label','Mindest-PHY-Linkrate je Richtung (Mbit/s)','managed-field'),rate=element('input');rate.type='number';rate.min='0.001';rate.max='1000000';rate.step='any';rate.value=old?.min_rate_mbps??'';rateLabel.append(rate);
+   const rateLabel=element('label','Mindest-PHY-Linkrate je Richtung (Mbit/s)','managed-field'),rate=element('input');rate.type='number';rate.min='0.001';rate.max='1000000';rate.step='any';rate.value=draft?.rate??old?.min_rate_mbps??'';rateLabel.append(rate);
    const widthLabel=element('label','Erwartete Peer-Kanalbreite','managed-field'),width=element('select');
    const options=t.band==='2.4 GHz'?[20,40]:t.band==='5 GHz'?[20,40,80,160]:[20,40,80,160,320];
    for(const v of ['',...options]){const opt=element('option',v===''?'Nicht festgelegt':v+' MHz');opt.value=String(v);width.append(opt)}
-   width.value=String(old?.peer_width_mhz??'');widthLabel.append(width);
-   const feedback=element('p','','mesh2-note'),save=button('Sollwerte speichern',async()=>{
-    if(!ui.canEditManual?.()||!qualified(l,true))return;
+   width.value=String(draft?.width??old?.peer_width_mhz??'');widthLabel.append(width);
+   const stale=!!draft&&draft.revision!==manual.revision;
+   const remember=()=>{const d=manualDrafts.get(draftKey);manualDrafts.set(draftKey,{revision:d?.revision??manual.revision,baseline:d?.baseline??manualValues(old),rate:rate.value,width:width.value})};
+   rate.oninput=remember;width.onchange=remember;
+   const feedback=element('p',stale?'Sollrevision geändert – Entwurf erhalten. Vor erneutem Speichern verwerfen.':'','mesh2-note'),save=button('Sollwerte speichern',async()=>{
+    const same=links().filter(x=>manualDraftKey(x)===draftKey);
+    if(!ui.canEditManual?.()||same.length!==1||!qualified(same[0],true)||stale||manualDrafts.get(draftKey)&&manualDrafts.get(draftKey).revision!==manual.revision)return;
     const min=String(rate.value).trim()===''?null:Number(rate.value),mhz=width.value===''?null:Number(width.value);
     if(min!=null&&(!finite(min)||min<=0||min>1000000)||mhz!=null&&!options.includes(mhz)){feedback.textContent='Ungültige Sollwerte.';return}
-    try{await ui.saveManual({confirmed:true,revision:manual.revision,snapshot_run_id:p.snapshot_run_id,target:{...t,min_rate_mbps:min,peer_width_mhz:mhz}});get('manual-feedback').textContent='Sollwerte lokal gespeichert.'}
-    catch(e){feedback.textContent='Nicht gespeichert: '+e.message}
+    try{const before=manual,target={...t,min_rate_mbps:min,peer_width_mhz:mhz};const v=await ui.saveManual({confirmed:true,revision:before.revision,snapshot_run_id:p.snapshot_run_id,target});if(v?.state!=='ready'||!sameManualValues(manualValues(target),manualValues(arr(v.entries).find(x=>targetKey(x)===targetKey(target)))))throw Error('Readback nicht bestätigt');manualDrafts.delete(draftKey);rebaseOwnDrafts(before,v,new Set([draftKey]));renderEditor(true);get('manual-feedback').textContent='Sollwerte lokal gespeichert. Neue Bewertung erst mit qualifiziertem Abruf.'}
+    catch(e){feedback.textContent='Nicht gespeichert: '+e.message;get('manual-feedback').textContent=feedback.textContent}
    },'save|'+l.id);
-   for(const x of [rate,width,save]){x.setAttribute('data-fixed-disabled',String(!qualified(l,true)));x.disabled=locked||!qualified(l,true)}
-   fields.append(rateLabel,widthLabel);row.append(title,fields,save,feedback);if(!qualified(l,true))row.append(element('p','Bearbeitung erst bei eindeutig qualifizierten Endpunkten und gestopptem Monitoring.','mesh2-note'));section.append(row)
+   const discard=button('Entwurf verwerfen',()=>{manualDrafts.delete(draftKey);renderEditor(true)},'discard|'+l.id);
+   const update=()=>{const same=links().filter(x=>manualDraftKey(x)===draftKey),conflict=manualDrafts.has(draftKey)&&manualDrafts.get(draftKey).revision!==manual?.revision,blocked=!ui.canEditManual?.()||(context?.monitor?.active&&manual?.can_edit!==true)||same.length!==1||!qualified(same[0],true);
+    rate.disabled=width.disabled=!!ui.manualSaving?.()||conflict;save.disabled=blocked||conflict;discard.disabled=!!ui.manualSaving?.();
+    if(conflict)feedback.textContent='Sollrevision geändert – Entwurf erhalten. Vor erneutem Speichern verwerfen.';
+    else if(blocked)feedback.textContent='Speichern erst an sicherer Zyklusgrenze und bei eindeutiger Verbindung möglich.';
+   };centralRows.push(update);update();
+   fields.append(rateLabel,widthLabel);row.append(title,fields,save,discard,feedback);section.append(row)
    }
    root.append(section)
   }
-  if(!root.children.length)root.append(element('p','Keine eindeutig zugeordneten WLAN-Bänder.','mesh2-note'));
+  if(!root.children.length)root.append(element('p',manualScope?'Ausgewählte Verbindung nicht mehr eindeutig vorhanden. Kein Speichern auf anderen Link möglich.':'Keine eindeutig zugeordneten WLAN-Bänder.','mesh2-note'));
+  else if(manualScope&&[...manualScope].some(k=>!links().some(l=>manualDraftKey(l)===k)))root.append(element('p','Mindestens eine ausgewählte Linkinstanz fehlt im aktuellen Snapshot; dafür ist kein Speichern möglich.','mesh2-note'));
  }
  function setWatch(v){watched=v||null;for(const row of arr(watched?.rows))observeReconnectPresentation(row);if(selection?.type==='client'&&p?.master_id&&!clientEntries().some(e=>e.id===selection.id)){selection=null;resetMetric()}draw()}
  function setTargets(v,a){manual=v||null;identity=a||null;draw();renderEditor()}
- function setContext(v){const paused=reconnectPaused();context=v;exportReady=!!v;get('mesh2-export').disabled=!exportReady;if(paused!==reconnectPaused())draw();else updateReconnectModal()}
+ function setContext(v){const paused=reconnectPaused();context=v;exportReady=!!v;get('mesh2-export').disabled=!exportReady;if(paused!==reconnectPaused())draw();else updateReconnectModal();renderEditor()}
  function evidence(){
   const id=x=>typeof x==='string'&&/^(?:dev-[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/.test(x)?x:null;
   const code=x=>typeof x==='string'&&/^[a-zA-Z0-9_+./ !-]{1,100}$/.test(x)&&!/[\d]{1,3}(?:\.[\d]{1,3}){3}/.test(x)?x:null;
@@ -1208,5 +1327,5 @@ function createDashboard2(ui){
  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients&&selection?.type==='client'){selection=null;resetMetric()}draw(true)};
- return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch};
+ return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,refreshActions:()=>draw()};
 }

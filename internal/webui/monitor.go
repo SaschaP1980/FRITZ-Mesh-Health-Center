@@ -83,6 +83,9 @@ func (s *Server) monitorStopLocked(reason string) {
 		if s.monitor.cancel != nil {
 			s.monitor.cancel()
 		}
+		if s.observing && s.cancel != nil {
+			s.cancel()
+		}
 	}
 }
 
@@ -162,6 +165,14 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 	defer cancel()
 	defer func() {
 		s.mu.Lock()
+		// Stop/shutdown must not release the session owner before the
+		// enrollment reader has actually returned.
+		if s.observing {
+			done := s.done
+			s.mu.Unlock()
+			<-done
+			s.mu.Lock()
+		}
 		defer s.mu.Unlock()
 		v := &s.monitor.status
 		v.Active, v.NextAt = false, nil
@@ -186,6 +197,16 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if ctx.Err() != nil || s.stopping {
 			s.mu.Unlock()
 			return
+		}
+		if s.observing {
+			reader := s.done
+			s.mu.Unlock()
+			select {
+			case <-reader:
+			case <-ctx.Done():
+				return
+			}
+			continue
 		}
 		block := func(reason string) {
 			v.Phase, v.Reason, v.NextAt = "blocked", reason, nil

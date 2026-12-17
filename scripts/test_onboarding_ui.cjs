@@ -23,6 +23,8 @@ class Element {
  addEventListener(name,fn){this.handlers[name]=fn}
  querySelectorAll(selector){const tags=selector.split(',');return this.children.flatMap(n=>[...(tags.includes(n.tagName)?[n]:[]),...n.querySelectorAll(selector)])}
  scrollIntoView(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
  setAttribute(k,v){this[k]=v}
  focus(){}
 }
@@ -313,9 +315,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientSnapshot===cp53Snapshot&&clientSelected()===cp53Snapshot.rows[1]&&ad01Result===retainedResult,'HOTFIX: stopping monitor retains snapshot without scan');
   const cp7Previous={running,busy,startPending,monitorPending,clientPending,watchPending,token};
   running=busy=startPending=monitorPending=clientPending=watchPending=false;token='fixture';
-  cp53Snapshot.rows[1].watch_eligible=true;cp53Snapshot.watch_aps={[cp53Master]:'Fixture master model',[cp53AP]:'Fixture AP model'};
+  cp53Snapshot.acquired_at=new Date().toISOString();cp53Snapshot.rows[1].watch_eligible=true;cp53Snapshot.watch_aps={[cp53Master]:'Fixture master model',[cp53AP]:'Fixture AP model'};
   renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
-  check(!$('watch-save').disabled&&$('watch-rows').children.length===0,'CP7 default OFF, explicit qualified selection');
+  check(!$('watch-save').disabled&&$('watch-rows').children.length===0,'CP7 default OFF, explicit qualified selection '+JSON.stringify({locked:watchLocked(),conflict:watchDraftConflict,rev:clientRevision,safe:meshViewSafeRevision(),selected:clientSelected()?.id,profile:meshView.revision,ready:managedActive(),stopped,unavailable:credentialUnavailable(),save:$('watch-save').disabled}));
   $('watch-purpose').value='gaming';
   renderWatch({state:'ready',revision:'watch-rev',active:false,rows:[]});
   check($('watch-purpose').value==='gaming','CP7 polling must preserve unsaved profile draft');
@@ -331,6 +333,68 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   clientClear();renderWatch({state:'ready',revision:'watch-saved',active:false,rows:[wRow]});
   $('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Profil bearbeiten').onclick();
   check(clientSnapshot===null&&!$('watch-save').disabled&&$('watch-purpose').value==='streaming'&&$('watch-ap').value===cp53AP,'CP7.2 edit stored profile without new scan');
+  monitorState={active:true,phase:'waiting'};
+  renderWatch({state:'ready',revision:'watch-saved',active:true,rows:[wRow]});
+  check(!$('watch-save').disabled,'Q24 existing explicit profile editor available during waiting');
+  $('watch-purpose').value='gaming';$('watch-purpose').onchange();
+  monitorState={active:true,phase:'collecting'};watchToggle();check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 draft retained while collecting');
+  monitorState={active:true,phase:'waiting'};renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
+  check($('watch-save').disabled&&$('watch-purpose').value==='gaming','Q24 stale revision never silently retargets draft');resetWatchDraft();watchToggle();
+  check(!$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').disabled,'Q24 live removal must be available at waiting boundary');
+  // UX-14: real application handler, existing protected watch endpoint, synthetic DOM.
+  const nativeConfirmBefore=confirm;let ux14Native=0,ux14Posts=0,ux14Resolve;
+  confirm=()=>{ux14Native++;return false};
+  fetch=(path,options)=>{
+   check(path==='/api/clients/watch'&&options.method==='POST','UX-14 only existing local watch endpoint');
+   const q=JSON.parse(options.body);check(q.confirmed===true&&q.enabled===false&&q.identity.master_id===wProfile.master_id&&q.identity.client_id===wProfile.client_id&&q.revision==='watch-other'&&q.profile_revision===meshView.revision,'UX-14 exact protected removal scope');
+   ux14Posts++;return new Promise(resolve=>{ux14Resolve=resolve})
+  };
+  const ux14Open=()=>$('watch-rows').querySelectorAll('button').find(n=>n.textContent==='Überwachung deaktivieren').onclick();
+  const ux14Dialog=$('watch-remove-dialog'),ux14Submit=$('watch-remove-confirm');
+  ux14Open();check(ux14Dialog.open&&$('watch-remove-name').textContent===wProfile.name&&ux14Native===0&&ux14Posts===0,'UX-14 app modal before any mutation, not native confirm');
+  $('watch-remove-cancel').onclick();check(!ux14Dialog.open&&ux14Posts===0,'UX-14 cancel no mutation');
+  ux14Open();$('watch-remove-x').onclick();check(!ux14Dialog.open&&ux14Posts===0,'UX-14 X no mutation');
+  ux14Open();let ux14Prevented=false;ux14Dialog.oncancel({preventDefault(){ux14Prevented=true}});check(ux14Prevented&&!ux14Dialog.open&&ux14Posts===0,'UX-14 ESC no mutation');
+  ux14Open();monitorState={active:true,phase:'collecting'};watchToggle();
+  check(ux14Submit.disabled&&ux14Dialog.open,'UX-14 wait during collection without dismissing dialog');
+  await ux14Submit.onclick();check(ux14Posts===0,'UX-14 locked confirmation cannot send');
+  monitorState={active:true,phase:'waiting'};watchToggle();check(!ux14Submit.disabled,'UX-14 waiting phase re-enables valid confirmation');
+  renderWatch({state:'ready',revision:'watch-drift',active:true,rows:[wRow]});
+  check(ux14Submit.disabled&&ux14Dialog.open,'UX-14 stale revision must not silently retarget');
+  await ux14Submit.onclick();check(ux14Posts===0,'UX-14 stale confirmation cannot send');
+  $('watch-remove-cancel').onclick();renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
+  ux14Open();const ux14Failed=ux14Submit.onclick();
+  check(ux14Posts===1&&ux14Submit.disabled&&$('watch-remove-cancel').disabled&&$('watch-remove-x').disabled&&ux14Dialog.open,'UX-14 pending prevents double submit and misleading cancellation');
+  await ux14Submit.onclick();ux14Dialog.oncancel({preventDefault(){}});check(ux14Posts===1&&ux14Dialog.open,'UX-14 pending ESC and second submit blocked');
+  ux14Resolve(reply('watch_save_failed',409));await ux14Failed;
+  check(ux14Dialog.open&&$('watch-remove-status').textContent.includes('Geschützter Profilspeicher konnte nicht geschrieben werden.')&&watchData.rows.length===1,'UX-14 failed removal remains visible');
+  $('watch-remove-cancel').onclick();ux14Open();const ux14Saved=ux14Submit.onclick();
+  ux14Resolve(reply({state:'ready',revision:'watch-removed',active:true,rows:[]}));await ux14Saved;
+  check(ux14Posts===2&&!ux14Dialog.open&&watchData.rows.length===0&&monitorState.active,'UX-14 closes after readback and retains active session');
+  confirm=nativeConfirmBefore;renderWatch({state:'ready',revision:'watch-other',active:true,rows:[wRow]});
+  // Open the actual picker while monitoring. No cached candidates may be
+  // offered while the explicit read is pending; qualified list is sorted
+  // by name and excludes already monitored and duplicate identities.
+  let candidateRequests=0,resolveCandidates;
+  const freshRows=[
+   {...cp53Snapshot.rows[1],id:'z',name:'Zebra',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'a',name:'Alpha',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'r',name:'Already watched',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'duplicate',name:'Duplicate',watch_eligible:true},
+   {...cp53Snapshot.rows[1],id:'duplicate',name:'Duplicate 2',watch_eligible:true}
+  ];
+  fetch=(path,options)=>{
+   check(path==='/api/clients/snapshot'&&options.method==='POST'&&JSON.parse(options.body).enrollment===true,'Q24 explicit fresh discovery request');
+   candidateRequests++;return new Promise(resolve=>{resolveCandidates=resolve});
+  };
+  const add= $('watch-add').onclick();
+  check(candidateRequests===1&&$('watch-add-dialog').open&&$('watch-add-select').disabled&&$('watch-add-continue').disabled,'Q24 opening live picker starts read, disables stale selection');
+  resolveCandidates(reply({...cp53Snapshot,acquired_at:new Date().toISOString(),rows:freshRows,profile_revision:cp53Rev}));
+  await add;
+  const offered=$('watch-add-select').children.slice(1).map(o=>o.textContent);
+  check(offered.length===2&&offered[0].startsWith('Alpha')&&offered[1].startsWith('Zebra'),'Q24 only unmonitored unique devices sorted: '+offered.join('|'));
+  $('watch-add-cancel').onclick();
+  monitorState={active:false,phase:'stopped'};
   renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
   clientRender(cp53Snapshot,'stale-revision');

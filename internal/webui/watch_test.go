@@ -117,15 +117,60 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if got.DurationHistoryState != "ready" || got.Rows[0].Durations["band_match"].State != "requirement_deviation" || !got.Rows[0].Durations["aggregate"].LowerBound {
 		t.Fatal("completed monitoring cycle did not persist deviation history")
 	}
-	req.Enabled = false
+	// FMHC-24: no-op and changed rules may be saved at the waiting
+	// boundary without stopping or extending old deviation evidence.
+	if monitorPost(s, path, encode(req)).Code != 200 || view().Revision != req.Revision {
+		t.Fatal("Q24 active unchanged rule must be accepted without revision churn")
+	}
+	req.Bands = []string{"2.4 GHz"}
+	if monitorPost(s, path, encode(req)).Code != 200 {
+		t.Fatal("Q24 existing rule edit rejected during waiting cycle")
+	}
+	edited := view()
+	if edited.Revision == req.Revision || edited.Rows[0].Observation != nil || len(edited.Rows[0].Durations) != 0 ||
+		edited.Rows[0].BandMatch != "unknown" || monitorView(s).SessionID != v.SessionID || !monitorView(s).Active ||
+		h.Status().Records != 1 {
+		t.Fatal("Q24 rule change retroactively evaluated or interrupted the session")
+	}
 	if monitorPost(s, path, encode(req)).Code != 409 {
-		t.Fatal("profile edit accepted while monitor active")
+		t.Fatal("Q24 stale edit accepted")
+	}
+	req.Revision = edited.Revision
+	req.Enabled = false
+	if monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 || !monitorView(s).Active {
+		t.Fatal("Q24 live removal rejected or interrupted monitor")
+	}
+	req.Enabled = true
+	req.Revision = view().Revision
+	if monitorPost(s, path, encode(req)).Code != 409 {
+		t.Fatal("Q24 live enrollment without current proof accepted")
+	}
+	if monitorPost(s, "/api/clients/snapshot", encode(map[string]any{"confirmed": true, "revision": p.Revision, "enrollment": true})).Code != 200 {
+		t.Fatal("Q24 explicit live candidate discovery rejected")
+	}
+	payload := map[string]any{}
+	if err := json.Unmarshal([]byte(encode(req)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	payload["enrollment_at"] = s.watchEnrollment.AcquiredAt.Add(-time.Second)
+	if monitorPost(s, path, encode(payload)).Code != 409 {
+		t.Fatal("Q24 stale candidate timestamp accepted")
+	}
+	payload["enrollment_at"] = s.watchEnrollment.AcquiredAt
+	if monitorPost(s, path, encode(payload)).Code != 200 || len(view().Rows) != 1 || view().Rows[0].Observation != nil {
+		t.Fatal("Q24 live enrollment failed or inherited stale observation")
+	}
+	req.Revision = view().Revision
+	req.Enabled = false
+	if monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 || monitorView(s).SessionID != v.SessionID ||
+		h.Status().Records != 1 {
+		t.Fatal("Q24 live changes interrupted session or infrastructure history")
 	}
 	if monitorPost(s, "/api/monitor/stop", encode(map[string]string{"session_id": v.SessionID})).Code != 200 {
 		t.Fatal("stop failed")
 	}
 	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
-	if view().Active || monitorPost(s, path, encode(req)).Code != 200 || len(view().Rows) != 0 {
+	if view().Active || len(view().Rows) != 0 {
 		t.Fatal("deactivation failed")
 	}
 	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {

@@ -84,3 +84,43 @@ func TestWatchHistoryProtectedReloadAndScope(t *testing.T) {
 		t.Fatal("stale run history displayed")
 	}
 }
+
+func TestQ24RuleRevisionIsolation(t *testing.T) {
+	id := func(c string) string { return "dev-" + strings.Repeat(c, 24) }
+	token := func(c string) string { return strings.Repeat(c, 32) }
+	old, next := token("a"), token("b")
+	p := watchProfile{WatchIdentity: discovery.WatchIdentity{MasterID: id("a"), ClientID: id("b")}, TargetID: token("c"), RuleRevision: next}
+	q := watchProfile{WatchIdentity: discovery.WatchIdentity{MasterID: id("a"), ClientID: id("c")}, TargetID: token("c"), RuleRevision: old}
+	b := newWatchHistory()
+	at := time.Now().UTC().Add(-2 * time.Minute)
+	for _, profile := range []watchProfile{p, q} {
+		scope := watchHistoryScope{WatchIdentity: profile.WatchIdentity, TargetID: profile.TargetID, Revision: old}
+		for cycle, run := range []string{"1", "2"} {
+			if err := b.observe(scope, token("d"), token(run), cycle+1, at.Add(time.Duration(cycle)*time.Minute), 3*time.Minute, "requirement_deviation", "match"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	b.retain([]watchProfile{p, q}, next, at.Add(2*time.Minute))
+	if len(b.Current) != 1 || b.Current[0].Scope.WatchIdentity != q.WatchIdentity || b.Current[0].Periods[2].Samples != 2 || len(b.Closed) != 2 {
+		t.Fatalf("changed or unrelated periods not isolated: %+v", b)
+	}
+	for _, profile := range []watchProfile{p, q} {
+		scope := watchHistoryScope{WatchIdentity: profile.WatchIdentity, TargetID: profile.TargetID, Revision: profile.RuleRevision}
+		if err := b.observe(scope, token("d"), token("3"), 3, at.Add(2*time.Minute), 3*time.Minute, "requirement_deviation", "match"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range b.Current {
+		want := uint64(1)
+		if e.Scope.WatchIdentity == q.WatchIdentity {
+			want = 3
+		}
+		if e.Periods[2].Samples != want {
+			t.Fatal("old duration crossed changed rule or unchanged period lost")
+		}
+	}
+	if !b.valid() {
+		t.Fatal("invalid history")
+	}
+}
