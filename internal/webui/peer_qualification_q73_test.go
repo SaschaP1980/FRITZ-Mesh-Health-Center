@@ -98,3 +98,91 @@ func TestQ73ManagedTrustRunScope(t *testing.T) {
 		})
 	}
 }
+
+func TestQ73PreparationFailClosed(t *testing.T) {
+	for _, mode := range []string{"stale_before", "stale_during", "target_changed", "cancel_before", "cancel_during", "observer_error", "unchanged"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+				t.Error("scope test must not start a device run")
+				return app.Result{}
+			})
+			p.TrustPolicy = "automatic"
+			if err := saveManaged(s.managedStore(), p); err != nil {
+				t.Fatal(err)
+			}
+			rev := p.Revision
+			cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: rev, Kind: "peer_qualification"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			runID, done := strings.Repeat("a", 32), make(chan struct{})
+			s.mu.Lock()
+			s.state.Running, s.state.RunID, s.done = true, runID, done
+			s.attachPeerQualificationTrust(&cfg, p, &rev, runID, done)
+			s.mu.Unlock()
+			defer func() {
+				s.mu.Lock()
+				s.state.Running = false
+				close(done)
+				s.mu.Unlock()
+			}()
+			hook := cfg.PeerTargets[0].Preparation
+			if hook == nil {
+				t.Fatal("Q7 peer preparation missing")
+			}
+			change := func(target bool) {
+				next := p
+				next.Devices = append([]managedDevice(nil), p.Devices...)
+				next.Revision = strings.Repeat("d", 32)
+				if target {
+					next.Devices[1].Endpoint = "https://10.123.0.8:49443"
+				}
+				if err := saveManaged(s.managedStore(), next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "stale_before" {
+				change(false)
+			}
+			if mode == "cancel_before" {
+				cancel()
+			}
+			calls := 0
+			s.observeCertificate = func(context.Context, string) (tr064.CertificateObservation, error) {
+				calls++
+				switch mode {
+				case "stale_during":
+					change(false)
+				case "target_changed":
+					change(true)
+				case "cancel_during":
+					cancel()
+				case "observer_error":
+					return tr064.CertificateObservation{}, tr064.ErrTLSCertificate
+				case "unchanged":
+					return testTrustObservation(p.Devices[1].Fingerprint), nil
+				}
+				return testTrustObservation(strings.Repeat("c", 64)), nil
+			}
+			got, err := hook.Pin(ctx)
+			saved, loadErr := loadManaged(s.managedStore())
+			if loadErr != nil || saved.Devices[1].Fingerprint != p.Devices[1].Fingerprint || len(saved.TrustEvents) != 0 || rev != p.Revision {
+				t.Fatal("failed or unchanged Q7 preparation mutated protected trust")
+			}
+			if mode == "unchanged" {
+				if err != nil || got != p.Devices[1].Fingerprint || calls != 1 || saved.Revision != p.Revision {
+					t.Fatal("unchanged pin was not reused without revision churn")
+				}
+				return
+			}
+			if got != "" || err == nil {
+				t.Fatal("Q7 preparation failed open")
+			}
+			if (mode == "stale_before" || mode == "cancel_before") && calls != 0 {
+				t.Fatal("stale or cancelled Q7 contacted a peer")
+			}
+		})
+	}
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## FMHC-27 – Q7.3 (Entwicklung)
+
+- Manuelle Q7-Quellendiagnose nutzt die bereits ausdrücklich aktivierte automatische Trust-Policy für zuvor gepinnte, gespeicherte HTTPS-Ziele. Zusätzliche Peer-Beobachtungen ausschließlich für im aktuellen Master-Snapshot eindeutig qualifizierte private IPv4-Literalziele, vor der Verbindung; manuelle Policy und ungepinnte/mehrdeutige Ziele unverändert fail-closed. Credential-freie Beobachtung, geschützte revisions-/run-/zielgebundene Persistenz vor exakt gepinntem Transport, keine Wiederholung bei erneutem Pin-/Auth-Fehler. Q7 publiziert nur vorhandene lokale Trust-Statusänderungen; keine Geräteänderung, Collector-/History-/Health-/Recovery-Promotion oder neue Zeitbudgets. Native Q7.3-Abnahme offen.
+
 ## FMHC-17 – DATA-07 Q7.2 (Entwicklung)
 
 - Manueller Q7-Quellenexport: sichere TR-064-Ausschlussgründe je Link-Seite, getrennte gemeldete Uplink-/Downlink-/MLD-Kontexte, exakte BSSID-/Kanal-Korrelation der bereits ausgeführten GetInfo-Aufrufe und lokale Abrufzeit. Kandidaten bleiben diagnostisch; keine zusätzlichen Geräteabfragen, Trust-, Collector-, History- oder Bewertungsfreigabe. Native Quellenqualifikation offen.

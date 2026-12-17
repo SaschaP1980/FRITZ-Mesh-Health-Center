@@ -198,7 +198,7 @@ async function meshRun(kind,d,feedback){
  if(d&&kind!=='latency'&&!isHTTPS(d.endpoint)){meshMsg('Für diese Aktion ist ein HTTPS-Ziel erforderlich.');return}
  if(kind==='throughput'&&!d.configured){meshMsg('Zugangsdaten für dieses Gerät fehlen.');return}
  if(kind==='throughput'&&!confirm('Aktive TCP-Messung für '+d.endpoint+'? Bis zu 16 MiB / 5 Sekunden, kann laufende Verbindungen belasten. Nur bereits aktivierter lokaler Dienst.'))return;
- if(kind==='peer_qualification'&&!confirm('Einmalige lesende WLAN-Stationsquellen-Diagnose auf gespeicherten HTTPS-Mesh-Geräten starten? Keine Änderungen und keine Übernahme in die Überwachung.'))return;
+ if(kind==='peer_qualification'&&!confirm('Einmalige lesende WLAN-Stationsquellen-Diagnose auf gespeicherten HTTPS-Mesh-Geräten starten? Bei bereits aktivierter automatischer Zertifikatsannahme können lokale Pins qualifizierter Ziele aktualisiert werden. Keine Geräteänderungen und keine Übernahme in die Überwachung.'))return;
  const req={confirmed:true,revision:meshView.revision,kind};
  if(d)req.device_id=d.id;
  if(kind==='throughput')req.throughput_confirmed=true;

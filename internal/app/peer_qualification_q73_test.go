@@ -77,3 +77,40 @@ func TestQ73PreparationDoesNotEnableCollectorHooks(t *testing.T) {
 		t.Fatal("monitoring collector accepted an automatic peer hook")
 	}
 }
+
+func TestQ73PreparationCannotOpenUnpinnedOrNonliteralPeer(t *testing.T) {
+	for _, tc := range []struct {
+		endpoint, pin string
+	}{
+		{"https://10.123.0.2:49443", ""},
+		{"https://fixture.invalid:49443", strings.Repeat("b", 64)},
+		{"https://127.0.0.1:49443", strings.Repeat("b", 64)},
+		{"https://192.0.2.1:49443", strings.Repeat("b", 64)},
+	} {
+		cfg := telemetryConfig()
+		cfg.PeerQualification = true
+		cfg.PeerTargets = []Target{{Endpoint: tc.endpoint, Fingerprint: tc.pin, Preparation: &TargetPreparation{Pin: func(context.Context) (string, error) {
+			t.Fatal("validation performed IO")
+			return "", nil
+		}}}}
+		if ValidateConfig(cfg) == nil {
+			t.Errorf("unsafe Q7 peer hook allowed: %s", tc.endpoint)
+		}
+	}
+}
+
+func TestQ73CancellationBeforeTransport(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := &Engine{Factory: func(context.Context, Target) (Transport, error) {
+		t.Fatal("transport created after cancellation")
+		return nil, nil
+	}}
+	target := Target{Preparation: &TargetPreparation{Pin: func(context.Context) (string, error) {
+		cancel()
+		return strings.Repeat("b", 64), nil
+	}}}
+	if _, err := e.connect(ctx, target); err != context.Canceled {
+		t.Fatal("cancellation during preparation not honored")
+	}
+}

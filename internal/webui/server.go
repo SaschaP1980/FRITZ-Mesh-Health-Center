@@ -516,18 +516,24 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		return false
 	}
 	before := revision
+	done := make(chan struct{})
 	if revision != "" {
 		p, err := loadManaged(s.managedStore())
 		if err != nil || p.Revision != revision {
 			return false
 		}
-		if !cfg.PeerQualification {
+		if cfg.PeerQualification {
+			s.attachPeerQualificationTrust(&cfg, p, &revision, id, done)
+			if app.ValidateConfig(cfg) != nil {
+				return false
+			}
+		} else {
 			s.attachManagedTrust(&cfg, p, &revision)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.done = make(chan struct{})
+	s.done = done
 	s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: len(cfg.Targets), Phase: "starting"}}
 	go func() {
 		defer cancel()
@@ -552,8 +558,8 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)
 		}
+		s.publishTrustView(before, revision)
 		if !cfg.PeerQualification {
-			s.publishTrustView(before, revision)
 			s.publishDiagnostics(revision, cfg, r.Report)
 		}
 		s.state.Running = false

@@ -40,12 +40,18 @@ type TargetPreparation struct {
 
 func (e *Engine) connect(ctx context.Context, t Target) (Transport, error) {
 	if t.Preparation != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		pin, err := t.Preparation.Pin(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if pin == "" {
 			return nil, tr064.ErrPinInvalid
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		t.Fingerprint = pin
 		t.Preparation = nil
@@ -187,8 +193,15 @@ func ValidateConfig(cfg Config) error {
 			}
 		}
 	}
-	if cfg.PeerQualification && (!cfg.MeshOnly || cfg.CollectPeers || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || cfg.ClientReconnect != nil || len(cfg.ClientWatch) != 0 || cfg.Targets[0].Preparation != nil) {
+	if cfg.PeerQualification && (!cfg.MeshOnly || cfg.CollectPeers || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || cfg.ClientReconnect != nil || len(cfg.ClientWatch) != 0) {
 		return errors.New("peer_qualification_scope_invalid")
+	}
+	if cfg.PeerQualification {
+		t := cfg.Targets[0]
+		if t.Preparation != nil && (t.Preparation.Pin == nil || t.Fingerprint == "" ||
+			tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil) {
+			return errors.New("peer_qualification_scope_invalid")
+		}
 	}
 	if cfg.CollectPeers || cfg.PeerQualification || len(cfg.PeerTargets) != 0 {
 		if !cfg.MeshOnly || (!cfg.CollectPeers && !cfg.PeerQualification) || len(cfg.PeerTargets) > 15 {
@@ -197,7 +210,10 @@ func ValidateConfig(cfg Config) error {
 		seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
 		for _, t := range cfg.PeerTargets {
 			key := strings.ToLower(t.Endpoint)
-			if seen[key] || t.Preparation != nil || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
+			if t.Preparation != nil && (!cfg.PeerQualification || t.Preparation.Pin == nil || t.Fingerprint == "" || !clientLiteralAddress(t.Endpoint).IsValid()) {
+				return errors.New("collector_scope_invalid")
+			}
+			if seen[key] || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {
 				return errors.New("collector_scope_invalid")
 			}
 			seen[key] = true
