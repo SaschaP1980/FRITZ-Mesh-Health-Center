@@ -176,3 +176,26 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 .mesh2-actionbar .mesh2-zoom button+button{border-left:1px solid var(--line)}
 #mesh2-summary:empty,#watch-dashboard-feedback:empty,#mesh2-export-feedback:empty,#mesh2-refresh-status:empty{display:none}
 @media(max-width:540px){.mesh2-actions{gap:6px}.mesh2-actionbar .mesh2-zoom{margin-left:auto}.mesh2-action{font-size:12px;padding:7px 9px}}
+
+/* FMHC-42: one monitoring action, non-zoomed compact legend and local data age. */
+#monitor-action{min-width:170px}
+#monitor-action.mesh2-monitor-stop{background:#fff;border-color:#c9d4e2;color:#a52e32}
+#monitor-action.mesh2-monitor-stop:not(:disabled):hover{background:#fff1f1;border-color:#a52e32}
+#monitor-feedback:empty{display:none}
+.mesh2-monitor-feedback{color:var(--error)}
+.mesh2-map-meta{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;background:#f5f8fc;border:1px solid #dce5ef;border-bottom:0;border-radius:12px 12px 0 0;margin:12px 0 0;padding:10px 14px 4px;font-size:12px}
+.mesh2-map-meta+.mesh2-map{margin-top:0;border-top:0;border-radius:0 0 12px 12px}
+.mesh2-map-key{min-width:0;flex:1}
+.mesh2-map-key-grid{display:grid;grid-template-columns:repeat(3,max-content);gap:3px 14px;font-weight:650}
+.mesh2-map-key-grid span[data-state=ok]{color:#176b4d}
+.mesh2-map-key-grid span[data-state=watch]{color:#91600b}
+.mesh2-map-key-grid span[data-state=alert]{color:#a52e32}
+.mesh2-map-key-grid span[data-state=unknown]{color:#64748b}
+.mesh2-map-key small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.mesh2-map-timing{display:grid;gap:3px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:200px}
+.mesh2-svg[data-layout=horizontal] .mesh2-map-chevron-bg{fill:#edf2f7;pointer-events:none}
+.mesh2-svg[data-layout=horizontal] .mesh2-map-chevron{fill:none;stroke:#475569;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.mesh2-svg[data-layout=horizontal] [aria-expanded=true] .mesh2-map-chevron-bg{fill:#e2ebf5}
+.mesh2-svg[data-layout=horizontal] [aria-expanded=true] .mesh2-map-chevron{stroke:#245b91}
+@media(max-width:720px){.mesh2-map-key-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px}.mesh2-map-timing{min-width:0;margin-left:auto}}
+@media(max-width:420px){.mesh2-map-meta{padding:9px;gap:6px}.mesh2-map-key{flex-basis:100%}.mesh2-map-key-grid{font-size:11px}}

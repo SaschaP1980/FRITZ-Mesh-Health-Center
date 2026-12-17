@@ -336,7 +336,7 @@ function createDashboard2(ui){
    }
   }
   for(const e of entries)if(e.ap)add(e.ap,'client|'+e.id);
-  let cursor=88,maxLevel=0;
+  let cursor=12,maxLevel=0;
   function heading(text){sections.push({text,y:cursor+16});cursor+=30}
   function forest(roots){
    for(const root of roots){
@@ -372,7 +372,7 @@ function createDashboard2(ui){
   const baseWidth=Math.max(790,mapRootX*2+maxLevel*mapColumn);
   let w=baseWidth,unknownColumn=null;
   if(unknown.length){
-   const x=baseWidth+112,y=88;
+   const x=baseWidth+112,y=12;
    unknownColumn={x,y};
    unknown.forEach((e,i)=>pos.set('client|'+e.id,{x,y:y+72+i*104}));
    w=baseWidth+236;cursor=Math.max(cursor,y+72+(unknown.length-1)*104+61);
@@ -416,7 +416,7 @@ function createDashboard2(ui){
   return [...(known.length?['WLAN '+known.map(b=>b.replace(' GHz','')).join(' / ')+' GHz']:[]),...bands.filter(b=>!known.includes(b))].join(' · ');
  }
  function mapChevron(g,x,y,expanded){
-  g.append(svgText(x,y,expanded?'⌃':'⌄','mesh2-map-chevron',{'text-anchor':'middle','aria-hidden':'true'}));
+  g.append(svg('rect',{x:x-10,y:y-10,width:18,height:20,rx:5,class:'mesh2-map-chevron-bg','aria-hidden':'true'}),svg('path',{d:expanded?'M '+(x-5)+' '+(y+2)+' L '+(x-1)+' '+(y-2)+' L '+(x+3)+' '+(y+2):'M '+(x-5)+' '+(y-2)+' L '+(x-1)+' '+(y+2)+' L '+(x+3)+' '+(y-2),class:'mesh2-map-chevron','aria-hidden':'true'}));
  }
  // Presentation only: use the already qualified same-direction aggregation
  // contract, never combine opposite directions, incomplete or ambiguous links.
@@ -463,14 +463,6 @@ function createDashboard2(ui){
   const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt; keine Summe':'')+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
   g.setAttribute('aria-label',description);
   const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;
- }
- function mapLegend(graph){
-  const legend=svg('g',{class:'mesh2-map-legend','data-state':'unknown','aria-label':'Legende der Kennzahlen'});
-  for(const [x,y,text,state] of [[18,22,'✓ Soll erfüllt','ok'],[165,22,'! Sollabweichung','watch'],[330,22,'× Anforderungsabweichung','alert'],[18,41,'— Ohne Soll','unknown'],[165,41,'? Nicht bewertbar','unknown'],[330,41,'H Historisch / pausiert','unknown']]){
-   legend.append(svgText(x,y,text,'mesh2-map-metric',{'data-state':state}));
-  }
-  legend.append(svgText(18,62,'PHY: → links nach rechts · Summe nur bei belegten getrennten Bändern · Klick für Details','mesh2-map-legend-note',{'data-max-width':750}));
-  graph.append(legend);
  }
  function drawClients(graph,entries,pos){
   for(const e of entries){
@@ -842,7 +834,6 @@ function createDashboard2(ui){
   const entries=showClients?clientEntries():[],pairs=logicalPairs(ls);
   const {w,height,pos,sections,extraPos,treeKeys,unknownColumn}=horizontalLayout(ds,entries,pairs);
   const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive horizontale Mesh-Topologie','data-layout':'horizontal'});
-  mapLegend(graph);
   for(const section of sections)graph.append(svgText(18,section.y,section.text,'mesh2-client-unbound',{'data-max-width':w-36}));
   if(unknownColumn){const {x,y}=unknownColumn;graph.append(svgText(x-106,y,'Überwachte Endgeräte','mesh2-client-unbound mesh2-unbound-column',{'data-max-width':212}),svgText(x-106,y+16,'Ohne belegte Zuordnung','mesh2-map-legend-note',{'data-max-width':212}))}
   for(const q of pairs){
@@ -1131,7 +1122,7 @@ function createDashboard2(ui){
   for(const id of ['mesh2-zoom-in','mesh2-zoom-out','mesh2-zoom-reset'])get(id).disabled=!valid;
   zoomLabel();
   get('mesh2-show-clients').checked=showClients;
-  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte einen Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
+  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
   const ds=devices(),ls=links();
   // Keep the empty-state message, not the redundant overview statistic tiles.
   status.replaceChildren();
