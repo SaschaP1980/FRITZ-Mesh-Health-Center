@@ -142,6 +142,7 @@ func TestQ29ResearchBoundaries(t *testing.T) {
 			}
 			ext := discovery.NewExtendedReport()
 			ext.EnablePeerAudit()
+			ext.EnableMLDResearch()
 			ext.CaptureMesh([]byte(raw), mesh, key, "10.123.0.1", "FRITZ!Box 5690 Pro", at, 0)
 			stable := map[string]bool{}
 			for _, i := range mesh.Identities {

@@ -19,19 +19,24 @@ type MLDTopologyEndpoint struct {
 }
 
 type MLDTopologyContext struct {
-	State string              `json:"state"`
-	Local MLDTopologyEndpoint `json:"local"`
-	Peer  MLDTopologyEndpoint `json:"peer"`
+	State     string              `json:"state"`
+	Local     MLDTopologyEndpoint `json:"local"`
+	Peer      MLDTopologyEndpoint `json:"peer"`
 	localLink string
 	peerLink  string
 	scopePeer ExtendedPeer
 }
 
+// EnableMLDResearch is only called for the explicit manual Q7 run.
+func (r *ExtendedReport) EnableMLDResearch() {
+	r.mldResearchEnabled = true
+}
+
 // MLDTopology returns only the exact existing blocked diagnostic alias.
 // It never supplies a new PeerTarget or relaxes a MAC gate.
 func (r *ExtendedReport) MLDTopology(s PeerStationScope) MLDTopologyContext {
-	if !s.MLDAlias || !r.peerAuditEnabled || r.Truncated || r.peerAuditInventoryLimited ||
-		r.peerAuditPrefiltersLimited || r.peerListAliasLimited {
+	if !s.MLDAlias || !r.peerAuditEnabled || !r.mldResearchEnabled || r.mldResearchLimited ||
+		r.Truncated || r.peerAuditInventoryLimited || r.peerAuditPrefiltersLimited || r.peerListAliasLimited {
 		return MLDTopologyContext{State: "unavailable"}
 	}
 	x, ok := r.mldResearch[peerKey(s.Peer)]

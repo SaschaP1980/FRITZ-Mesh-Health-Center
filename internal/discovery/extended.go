@@ -70,6 +70,8 @@ type ExtendedReport struct {
 	peerListAliasCandidates    []ExtendedPeer
 	peerListAliasLimited       bool
 	mldResearch                map[string]MLDTopologyContext
+	mldResearchEnabled         bool
+	mldResearchLimited         bool
 }
 
 type ExtendedPeer struct {
@@ -347,7 +349,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 			var shape peerMLDShape
 			if r.peerAuditEnabled {
 				shape = classifyPeerMLDShape(imac, i["mld_mac_address"], i["link_id"])
-				if shape.affiliationMAC != "" && shape.linkNumber != "" {
+				if r.mldResearchEnabled && shape.affiliationMAC != "" && shape.linkNumber != "" {
 					mldLinkCounts[[3]string{uid, shape.affiliationMAC, shape.linkNumber}]++
 				}
 			}
@@ -563,16 +565,18 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				if r.peerAuditEnabled {
 					if len(r.peerListAliasCandidates) < extendedLimit {
 						r.peerListAliasCandidates = append(r.peerListAliasCandidates, p)
-						if r.mldResearch == nil {
-							r.mldResearch = map[string]MLDTopologyContext{}
-						}
-						k := peerKey(p)
-						if _, exists := r.mldResearch[k]; exists {
-							r.peerListAliasLimited = true
-						}
-						r.mldResearch[k] = MLDTopologyContext{
-							State: "snapshot_only", Local: mldEndpoint(local), Peer: mldEndpoint(remote),
-							localLink: local.mld.linkNumber, peerLink: remote.mld.linkNumber, scopePeer: p,
+						if r.mldResearchEnabled && !r.mldResearchLimited {
+							if r.mldResearch == nil {
+								r.mldResearch = map[string]MLDTopologyContext{}
+							}
+							k := peerKey(p)
+							if _, exists := r.mldResearch[k]; exists {
+								r.mldResearchLimited = true
+							}
+							r.mldResearch[k] = MLDTopologyContext{
+								State: "snapshot_only", Local: mldEndpoint(local), Peer: mldEndpoint(remote),
+								localLink: local.mld.linkNumber, peerLink: remote.mld.linkNumber, scopePeer: p,
+							}
 						}
 					} else {
 						r.peerListAliasLimited = true
