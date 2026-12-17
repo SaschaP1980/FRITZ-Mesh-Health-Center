@@ -29,6 +29,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 - [FMHC-16 History](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/16): V1/V2/Archiv, staged Retention, Offline-Backup und isolierter Restore; native echte Daten 1022 Dateien/22868047 Bytes jeweils PASS. [Terminales Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/16#issuecomment-7702688904).
 - [FMHC-17 Dashboard 2.0](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/17): Q7.2, Topology First, Drilldown, 60-s-Standardpause, manuelle Sollwerte, AD01/AD02, Snapshot-/Zoom-/UX-Verträge. Q7.2 14/14 diagnostische Kandidaten, 7/14 qualifizierte Seiten; keine neue Quellenautorität. [Terminales Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/17#issuecomment-7708286615).
 - [FMHC-21 Controlled Client Reconnect](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/21): CP12 im nachgewiesenen Geräte-/Funktionsumfang; historische Sollabweichungsdauer, ausdrückliche Einzelaktion. Kein allgemeiner Firmware-/MLO-Nachweis, keine automatische Recovery. [Terminales Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/21#issuecomment-7749200433).
+- [FMHC-27 Q7.3](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/27): begrenzte Trust-Vorbereitung für zuvor gepinnte, gespeicherte HTTPS-Ziele bei vorhandener ausdrücklich aktivierter Automatikpolicy. Native Q7-Abnahme 5/5 Geräte, 14/14 diagnostische Linkseiten ohne vorausgehende Gesamtauthentifizierung; keine neue Quellenautorität. Eigentümerfreigabe 17.12.2026. [PR #38](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/pull/38) integriert; Produktcommit `45964827dfdebd45067815e01676eacac85b4036`, [Main-CI 49985858848](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49985858848) 4/4 PASS, Work-Branch automatisch gelöscht und rückgeprüft. Tatsächliche Zertifikatsrotation und ursprüngliche Q7.2-Fehlerursache unbewiesen. [Abschluss-Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/27#issuecomment-7795994032). Keine neue Produktversion oder Release. Dieser nachgelagerte Indexcommit verändert keine Produktdatei oder Paketinputs.
 - Kein neuer Feature-Work-Path durch den Abschluss autorisiert. Neue Arbeit vom tatsächlichen aktuellen main nach ausdrücklicher Freigabe; regulär erst laufendes Issue qualifizieren, integrieren und abschließen, bevor ein abhängiger Work-Path begonnen wird. Abweichung nur nach ausdrücklicher Eigentümerentscheidung. Seit 17.12.2026 verbindlicher PR-Abschlussprozess gemäß INITIAL_PROMPT/Development Guidelines/GitHub How-To: Work-Branch von aktuellem main → Qualifikation → erforderliche native Abnahme → PR-Merge → verifizierte automatische Head-Branch-Löschung → exakte Main-CI PASS → Issue schließen. Keine direkte Entwicklungsintegration nach main. Reine Documentation-only-Ausnahme bleibt bestehen.
 
 ## Offener Restumfang (Backlog, keine Implementierungsfreigabe)
@@ -36,7 +37,6 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 | Thema | Zuständiges Folge-Issue |
 |---|---|
 | Baseline, Health Engine 2.0, Handlungsempfehlungen, weitere Adaptive Diagnostics | [#12](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/12) |
-| Q7 Trust-Vorbereitung | [#27](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/27) |
 | Vier reguläre Uplink-Seiten, drei MLD-Seiten und gemeinsame Breiten-Semantik | [#28](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/28), [#29](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/29) |
 | Geräteklassifikation/Icons, Signal-Sollwerte | [#30](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/30), [#31](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/31) |
 | P1 Aktivitäts-/Richtungs-/Freshness-Evidenz, Signalquellen-Korrelation | [#32](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/32), [#23](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/23) |
@@ -55,7 +55,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-Nach Abschluss von FMHC-26 ist keine weitere Implementierung freigegeben. Eigentümer entscheidet das nächste kleine Arbeitspaket aus dem Backlog. Kein erneuter Q7.2-/CP12-Work, keine Wiederholung bestandener Bestandsabnahmen ohne neuen Grund, keine automatische Geräteoperation oder regelmäßige aktive Durchsatzmessung.
+Nach qualifizierter Integration von FMHC-27 ist keine weitere Implementierung freigegeben. Eigentümer entscheidet das nächste kleine Arbeitspaket aus dem Backlog. Kein erneuter Q7.2-/CP12-Work, keine Wiederholung bestandener Bestandsabnahmen ohne neuen Grund, keine automatische Geräteoperation oder regelmäßige aktive Durchsatzmessung.
 
 ## Offene Punkte und Grenzen
 

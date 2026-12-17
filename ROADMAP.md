@@ -17,6 +17,8 @@ Stand 2026-12-17. Phase 0 als PoC abgeschlossen, Monitoring-Bestand technisch un
 
 M01–M07, PAL, #13/#14 und die implementierten Teilstände #15 Collector, #16 History, #17 Dashboard 2.0 und #21 Controlled Client Reconnect sind gemeinsam qualifiziert in main integriert. [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26) bündelt den Abschluss: Produktcommit `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS, native Bestandsabnahme 6/6 PASS; 16/16 Work-Branches integriert, keine neue Produktversion oder Release. Aktuelle Issue-Schließzustände im Abschluss-Ledger; #2 bleibt bis zur Gesamtannahme offen.
 
+FMHC-27 Q7.3: [PR #38](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/pull/38) integriert, Produktcommit `45964827dfdebd45067815e01676eacac85b4036`, [Main-CI 49985858848](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49985858848) 4/4 PASS; native Eigentümerabnahme 5/5 Mesh-Geräte ohne vorherige Gesamtauthentifizierung bei bereits aktivierter automatischer Trust-Policy. Work-Branch-Löschung bestätigt. Keine Quellenpromotion; tatsächliche Rotation nicht nachgewiesen. [FMHC-27 Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/27#issuecomment-7795994032). #28/#29 unverändert offen.
+
 ## Nächster Arbeitsschritt
 
 Keine automatische Fortsetzung. Nächsten Scope einzeln auswählen und ausdrücklich freigeben, von aktuellem main starten. Regulär einen Work-Path qualifizieren, integrieren und abschließen, bevor abhängige Arbeit begonnen wird; Ausnahmen nur auf ausdrückliche Eigentümerentscheidung. Die Restanforderungen wurden getrennt:
@@ -24,7 +26,6 @@ Keine automatische Fortsetzung. Nächsten Scope einzeln auswählen und ausdrück
 | Thema | Zuständiges Folge-Issue |
 |---|---|
 | Baseline, Health Engine 2.0, Handlungsempfehlungen, weitere Adaptive Diagnostics | [#12](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/12) |
-| Q7 Trust-Vorbereitung | [#27](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/27) |
 | Vier reguläre Uplink-Seiten, drei MLD-Seiten und gemeinsame Breiten-Semantik | [#28](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/28), [#29](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/29) |
 | Geräteklassifikation/Icons, Signal-Sollwerte | [#30](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/30), [#31](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/31) |
 | P1 Aktivitäts-/Richtungs-/Freshness-Evidenz, Signalquellen-Korrelation | [#32](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/32), [#23](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/23) |
