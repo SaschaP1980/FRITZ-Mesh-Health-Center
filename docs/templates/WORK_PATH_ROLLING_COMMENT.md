@@ -72,6 +72,8 @@ Nach bekanntem GitHub-Issue und Work-Path-Auswahl, vor substantieller Arbeit, fr
 - Version, run, PR, tag, artifact, status or N/A:
 
 ### Final Release Verification
+- PR number/link, pinned base/head, pre-merge native acceptance and exact PR-CI:
+- merge SHA/main SHA, integration ancestry, delete_branch_on_merge setting, actual head-branch absence, exact main-push CI run and gate:
 - main, merge/commit/tag, artifacts (sizes/SHA-256), actual gates, cleanup:
 - Owner/native/device acceptance: pending/accepted/not required:
 - Issue status:
@@ -106,10 +108,10 @@ Update singleton sections in place; one numbered block per actual attempt/checkp
 - WAITING_FOR_GITHUB: exact independently verified queued/in_progress Actions run ID/link and next check; not a claim of interactive background work.
 - BLOCKED_EXTERNAL: actual observed external outage or inaccessible write path with last verified SHA; if write fails report outside ledger and reconcile on resume.
 - IDLE / STOPPED: no interactive work continuing (pause/end of turn/interruption when known); precise next action.
-- COMPLETED: authorized implementation lifecycle and required technical verification complete; pending separately required owner acceptance remains visible, Issue open until satisfied. No claim of release where none occurred.
+- COMPLETED: authorized implementation lifecycle and required technical verification complete, required pre-merge owner/native acceptance satisfied (or justified N/A), PR merged, integrated Head-Branch deletion verified, exact main-push CI PASS. Issue closure independently verified or immediately pending final readback; missing gate means not COMPLETED. Documentation-only exception per Development Guidelines. No claim of release where none occurred.
 
 ACTIVE older than ca. 3 minutes is missed heartbeat. Older than ca. 5 minutes with no running verified workflow indicates interrupted interactive work; verify current state, resume from persisted GitHub evidence. New chat reads current main, issue/ledger/archive, work head/checkpoint and referenced runs; new visible Work-Chat-ID; immediately ACTIVE update. No auto-resume of unauthorized backlog or device mutation.
 
 ## Completion audit
 
-Before closure verify title/Issue, scope, source history, actual counts, exact SHA/run evidence, archive and readback, status consistency, publication (if required), and owner acceptance if required. Update same active comment to terminal state, do not add redundant final comment. Missing evidence explicitly named, failed/blocked gates never GREEN. For a live FRITZ!-device test distinguish read-only observation, controlled test and actual Recovery; no unapproved intervention.
+Before closure verify title/Issue, scope, source history, actual counts, exact SHA/run evidence, archive and readback, status consistency, required pre-merge owner/native acceptance, PR merge, actual head-branch deletion and exact main-push CI PASS for executable work. For a pure documentation-only issue follow the documented exception. Update same active comment to terminal state, do not add redundant final comment. Missing evidence explicitly named, failed/blocked gates never GREEN. For a live FRITZ!-device test distinguish read-only observation, controlled test and actual Recovery; no unapproved intervention.

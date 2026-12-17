@@ -16,6 +16,10 @@ Geltungsbereich: gesamtes Repository. Initiale Arbeitsregeln vom 2026-12-11; vom
 - Bei Fehlerkorrekturen möglichst zuerst reproduzierbaren Regressionstest erstellen; fehlgeschlagene oder übersprungene Tests nicht als bestanden zählen. Für jede freigegebene Release-Version Versionsstand, Build-/Testnachweis und reproduzierbare Artefakte dokumentieren.
 - Bei längeren Arbeiten sinnvolle Zwischenstände kommunizieren. HANDOVER und CHANGELOG bei relevanten Änderungen aktualisieren; offene Punkte nicht als erledigt darstellen.
 
+## Verbindlicher Integrations- und Abschlussprozess (17.12.2026)
+
+Für sämtliche ausführbaren Entwicklungsänderungen gilt der PR-basierte Ablauf aus [INITIAL_PROMPT](docs/INITIAL_PROMPT.md), [Development Guidelines](docs/DEVELOPMENT_GUIDELINES.md) und [GitHub How-To](docs/GITHUB_HOWTO.md): aktuelles main → Work-Branch → technische Qualifikation → erforderliche native Abnahme → kontrollierter Pull-Request-Merge → verifizierte automatische Löschung des integrierten Head-Branches → exakte Main-CI PASS → Issue-Schließung. Direkte main-Ref-Updates für Entwicklungsintegration sind unzulässig; reine Documentation-only-Änderungen bleiben nach den dortigen engen Kriterien ausgenommen. Bei fehlender Evidenz oder nicht erfolgter Branch-Löschung Issue offen halten. Keine Safety-, Geräte-, Release- oder sonstige Löschfreigabe daraus ableiten.
+
 ## Sicherheitsinvarianten
 
 - Phase 0 ausschließlich read-only im Sinne der Gerätekonfiguration: keine Reboots, keine Schreib-/Set-Actions, keine Aktivierung von Diensten, keine Firmware- oder WLAN-Änderungen. Verifizierte Leseaufrufe und begrenzte, nicht konfigurationsändernde Messungen sind erlaubt; Lasttests erst nach gesonderter Freigabe.
