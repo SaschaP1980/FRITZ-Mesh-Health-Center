@@ -1423,8 +1423,8 @@ function createDashboard2(ui){
   try{
    const json=JSON.stringify(evidence(),null,2),blob=new Blob([json],{type:'application/json'});
    if(blob.size>8*1024*1024)throw Error('Export überschreitet 8 MiB; keine unvollständige Datei erzeugt.');
-   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-dashboard-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);get('mesh2-export-feedback').textContent='Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).';
-  }catch(e){get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
+   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-dashboard-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(ui.feedback)ui.feedback('mesh2-export-feedback','Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).','success');else get('mesh2-export-feedback').textContent='Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).';
+  }catch(e){if(ui.feedback)ui.feedback('mesh2-export-feedback','Export fehlgeschlagen: '+e.message);else get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
  };
 
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};

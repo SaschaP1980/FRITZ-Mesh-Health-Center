@@ -2,6 +2,8 @@
 
 ## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
 
+- CP13-UX-Nacharbeit: einzige Überschrift Mesh-Übersicht, ruhige Minutenstufen für Datenalter, sekundengenauer serverbasierter Countdown mit Wartefortschritt, bündige Zeitspalten. Bestätigte Erfolgs-/erledigte Meldungen nach fünf Sekunden ausblenden; Warnungen/Fehler nicht zeitgesteuert entfernen. Keine Routinebanner für geladene Einrichtung oder erfolgreich aktualisierte Topologie. UI-only.
+
 - CP11-UX-Nacharbeit: alternierender Monitoring-Start-/Stopp-Button in Kartenaktionsleiste, Einmalabruf nur noch als Diagnose im Mesh-Management, detaillierter Monitoringstatus in Einstellungen. Lokale, snapshotbezogene Datenaltersanzeige und serverbasierter Countdown rechts neben der Legende; kein zusätzlicher Geräteabruf. Statischer Beobachtungsmodus entfernt, gezeichnetes SVG-Chevron. Bewertungs- und Sicherheitsverträge unverändert.
 
 - Native CP9-Korrektur: Begrenzung des Historienfensters blockiert nicht länger die PHY-Summe des eindeutig zugeordneten letzten Snapshot-Frames. Keine zeitliche Aggregation oder Rückfüllung; übrige Evidenz-Gates unverändert. Kompakte Summe erst nach Addition auf ganze Mbit/s gerundet, Banddetails und Export exakt. Native Neuabnahme offen.
