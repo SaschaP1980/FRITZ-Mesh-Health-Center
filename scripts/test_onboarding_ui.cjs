@@ -551,6 +551,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const q42Forward=q42Metrics().find(n=>n['data-metric']==='rate-forward');
   const q42Reverse=q42Metrics().find(n=>n['data-metric']==='rate-reverse');
   check(q42Forward?.['data-state']==='watch'&&q42Reverse?.['data-state']==='unknown','FMHC-42 individual direction status and missing reverse');
+  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['aria-expanded']==='false'&&!q42Metrics().some(n=>String(n['data-metric']).startsWith('width-')),'FMHC-42 compact standard hides peer-width details until explicit click');
   check(graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceA)['data-health-state']==='unknown','master not downgraded by idle-candidate PHY alone');
   dashboard2.setContext({build:{version:'0.1.0',source_commit:'a'.repeat(40)},monitor:{active:true,phase:'waiting',token:'PRIVATE_TOKEN',profile_revision:'PRIVATE_REVISION'},history:{records:4,endpoint:'https://192.168.10.2'}});
   const evidence=dashboard2.evidence(),serialized=JSON.stringify(evidence);
