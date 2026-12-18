@@ -155,6 +155,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 		wake:   make(chan struct{}, 1),
 	}
 	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
+	s.clearNetworkLocked()
 	// A new explicitly started session does not compare across the stopped gap.
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
@@ -256,6 +257,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.LastErrorClass = ""
 		v.LastRunID, v.LastStartedAt = id, &at
 		cfg.ClientWatch = s.watchScopeLocked(p)
+		cfg.NetworkClients = true
 		cfg.CollectPeers = req.PeerReads && !v.PeerReadsBlocked
 		if cfg.CollectPeers {
 			cfg.PeerTargets = collectorProfileTargets(p)
@@ -297,6 +299,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.watchLatest, s.watchTargetID, s.watchLatestRunID = result.WatchedClients, p.Devices[0].ID, id
 		}
 		result.WatchedClients = nil
+		s.clearNetworkLocked()
+		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && s.historyReadyLocked() && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
+			p.Revision = req.Revision
+			s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision = result.NetworkClients, id, p.Devices[0].ID, req.Revision
+			s.networkAPs = s.observeWatchEnrollmentLocked(p, result.NetworkClients, result.Identities)
+		}
+		result.NetworkClients = nil
 		for _, attempt := range result.Report.TargetAttempts {
 			if attempt.ErrorClass != "" {
 				v.LastErrorClass = attempt.ErrorClass

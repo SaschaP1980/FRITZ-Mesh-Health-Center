@@ -17,7 +17,7 @@ const meshTelemetryBudget = 30 * time.Second
 // One explicitly requested master snapshot. The independent, explicitly
 // enabled peer collector may add bounded read-only requests; no full discovery,
 // probing, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, plans ...*ReconnectPlan) (out Result) {
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, networkClients bool, plans ...*ReconnectPlan) (out Result) {
 	var reconnect *ReconnectPlan
 	if len(plans) == 1 {
 		reconnect = plans[0]
@@ -60,6 +60,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			out.Identities = nil
 			out.Clients = nil
 			out.WatchedClients = nil
+			out.NetworkClients = nil
 			out.PeerQualification = nil
 			extended = nil
 			out.Local.Mesh = nil
@@ -282,8 +283,15 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			// Dedicated read: do not produce collector/history evidence.
 			return
 		}
+		if networkClients {
+			out.NetworkClients, _ = discovery.ParseClients(raw, e.Key, mesh, d.ID, acquired)
+		}
 		if len(watch) != 0 {
-			out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
+			if out.NetworkClients != nil {
+				out.WatchedClients, _ = discovery.WatchFromClients(out.NetworkClients, watch)
+			} else {
+				out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
+			}
 		}
 		extended = discovery.NewExtendedReport()
 		if collectPeers || r.Report.RunKind == "peer_qualification" {

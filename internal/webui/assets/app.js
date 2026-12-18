@@ -534,6 +534,14 @@ const dashboard2=createDashboard2({
  canRemoveWatch:p=>canRemoveWatchProfile(p),
  editWatch:p=>openWatchEditor(p,true),
  removeWatch:p=>removeWatchProfile(p),
+ addNetworkWatch:(snapshot,id)=>{
+  if(ruleUILocked()||watchDialogMode||snapshot.profile_revision!==meshViewSafeRevision())return;
+  const d=snapshot.rows.find(x=>x.id===id&&x.can_enroll);if(!d)return;
+  const rows=snapshot.rows.flatMap(x=>x.links||[]);
+  const i=rows.findIndex(x=>x.id===id&&x.watch_eligible===true);if(i<0)return;
+  clientRender({schema_version:1,state:"ready",master_id:snapshot.master_id,acquired_at:snapshot.acquired_at,rows,watch_aps:snapshot.watch_aps},snapshot.profile_revision);
+  $("client-select").value=String(i);clientDetail();openWatchEditor(null,true);
+ },
  ruleActionsKey:()=>JSON.stringify([ruleUILocked(),watchLocked(),meshViewSafeRevision()]),
  saveManual:async q=>{
   if(ruleUILocked()||manualPending)throw Error('Sollwertänderung erst an der sicheren Zyklusgrenze möglich.');
@@ -683,12 +691,12 @@ async function syncDashboard(h,at,s=null){
  const m=s?.monitor,d=displayedCycle,p=dashboardData;
  if(m?.active&&['reconnect_queued','reconnecting'].includes(m.phase)&&d&&p&&m.session_id===d.session&&m.profile_revision===d.profile&&m.last_run_id===d.run&&p.snapshot_run_id===d.run&&p.master_id===d.master&&m.last_finished_at===d.lastFinished&&m.cycles===d.cycles&&m.available===d.available&&m.unavailable===d.unavailable&&s.history?.state==='ready'){
   $('mesh2-refresh-status').textContent='Reconnect läuft – Messpause. Anzeige: letzter abgeschlossener Abruf '+dashDate(p.acquired_at)+'.';
-  dashboard2.batch(()=>{renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:m,history:s.history,history_extended:s.history_extended})});
+  dashboard2.batch(()=>{renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:m,history:s.history,history_extended:s.history_extended,network:s.network_devices})});
   return false
  }
  if(retainDashboardDuringCycle(s)){
   $('mesh2-refresh-status').textContent='Messung läuft … Anzeige: letzter abgeschlossener Abruf '+dashDate(dashboardData.acquired_at)+'.';
-  dashboard2.batch(()=>{if(watchData?.rows?.some(r=>r.reconnect?.active===true)&&s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended})});
+  dashboard2.batch(()=>{if(watchData?.rows?.some(r=>r.reconnect?.active===true)&&s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices})});
   return false
  }
  const publish=(p,health)=>{
@@ -701,7 +709,7 @@ async function syncDashboard(h,at,s=null){
    renderDashboardTopology(p,health);
    renderWatch(s.client_watch);dashboard2.setTargets(s.manual_targets,s.aliases);
    dashboard2.collector(s.result?.collector,s.result?.report,s.result?.peer_diagnostics,s.result?.peer_service_audit);
-   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
   });
   else renderDashboardTopology(p,health);
   renderDashboardHistory(p);
@@ -1310,7 +1318,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
-  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
  }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){

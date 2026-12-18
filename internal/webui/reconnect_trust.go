@@ -24,7 +24,7 @@ func (s *Server) attachReconnectTrust(cfg *app.Config, p managedProfile, job *re
 				m := s.monitor.status
 				return beforeReservation() && *revision == job.Managed && s.reconnectActive == job && m.Active &&
 					m.SessionID == job.Session && m.Phase == "reconnecting" && m.ProfileRevision == job.Managed &&
-					m.LastRunID == job.Run && s.watchLatestRunID == job.Run && s.watchBook.Revision == job.Revision &&
+					m.LastRunID == job.Run && s.reconnectRunCurrentLocked(job) && s.watchBook.Revision == job.Revision &&
 					!s.state.Running && !s.observing
 			})
 			if err != nil {

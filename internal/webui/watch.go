@@ -252,6 +252,7 @@ func (s *Server) watchViewLocked() watchView {
 	if state != "ready" {
 		return v
 	}
+	networkRows := s.networkReconnectRowsLocked()
 	for _, p := range s.watchBook.Entries {
 		row := watchRow{Profile: p}
 		if s.watchLatest != nil && s.watchLatest.MasterID == p.MasterID && s.watchTargetID == p.TargetID {
@@ -280,6 +281,14 @@ func (s *Server) watchViewLocked() watchView {
 		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
 		row.Durations = s.watchDurationsLocked(row)
 		row.Reconnect = s.reconnectRowLocked(row)
+		if s.networkRunID == row.RunID && s.networkLatest != nil {
+			for _, candidate := range networkRows {
+				if candidate.Profile.WatchIdentity == p.WatchIdentity && candidate.Profile.TargetID == p.TargetID {
+					row.Reconnect = candidate.Reconnect
+					break
+				}
+			}
+		}
 		row.ReconnectDismissed = s.reconnectDismissedLocked(row.Reconnect)
 		v.Rows = append(v.Rows, row)
 	}
