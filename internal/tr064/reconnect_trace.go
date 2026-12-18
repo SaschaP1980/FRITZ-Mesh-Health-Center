@@ -25,6 +25,7 @@ type ReconnectTraceStep struct {
 	Counts       *StationMatchCounts      `json:"counts,omitempty"`
 	HostUIDs     *HostUIDCounts           `json:"host_uids,omitempty"`
 	ParentCounts *ParentCorrelationCounts `json:"parent_counts,omitempty"`
+	DHCP         *ReconnectDHCPEvidence   `json:"dhcp_evidence,omitempty"`
 }
 
 // HostUIDCounts is anonymous classification of valid host references.
@@ -192,5 +193,50 @@ func traceParentCounts(ctx context.Context, err error, stats *ParentCorrelationC
 	if len(v.trace.Steps) == before+1 && stats != nil && *stats != (ParentCorrelationCounts{}) {
 		c := *stats
 		v.trace.Steps[before].ParentCounts = &c
+	}
+}
+
+type ReconnectDHCPEvidence struct {
+	MasterHost string `json:"master_host"`
+	MasterUI   string `json:"master_ui"`
+	APHost     string `json:"ap_host"`
+	APUI       string `json:"ap_ui"`
+}
+
+func reconnectDHCPState(v any, present bool) string {
+	switch {
+	case !present:
+		return "missing"
+	case reconnectFlag(v, "1"):
+		return "reserved"
+	case reconnectFlag(v, "0"):
+		return "dynamic"
+	default:
+		return "invalid"
+	}
+}
+
+func reconnectDHCPStates(p *ReconnectProof) (string, string) {
+	if p == nil {
+		return "missing", "missing"
+	}
+	host, hostPresent := p.host["static_dhcp"]
+	dhcp, _ := reconnectPath(p.device, "ipv4.dhcp").(reconnectObject)
+	ui, uiPresent := dhcp["alwaysSameIp"]
+	return reconnectDHCPState(host, hostPresent), reconnectDHCPState(ui, uiPresent)
+}
+
+// TraceReconnectDHCPAgreement records only normalized DHCP classifications.
+func TraceReconnectDHCPAgreement(ctx context.Context, master, ap *ReconnectProof, err error) {
+	v, ok := ctx.Value(reconnectTraceKey{}).(reconnectTraceContext)
+	if !ok || v.trace == nil {
+		return
+	}
+	before := len(v.trace.Steps)
+	TraceReconnect(ctx, "dhcp_agreement", err)
+	if len(v.trace.Steps) == before+1 {
+		mh, mu := reconnectDHCPStates(master)
+		ah, au := reconnectDHCPStates(ap)
+		v.trace.Steps[before].DHCP = &ReconnectDHCPEvidence{MasterHost: mh, MasterUI: mu, APHost: ah, APUI: au}
 	}
 }
