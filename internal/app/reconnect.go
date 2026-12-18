@@ -201,9 +201,13 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 	}
-	if remote && !mp.MatchesDHCP(proof) {
-		out.State = "reconnect_dhcp_evidence_conflicting"
-		return
+	if remote {
+		if !mp.MatchesDHCP(proof) {
+			tr064.TraceReconnect(ctx, "dhcp_agreement", errors.New("reconnect_dhcp_evidence_conflicting"))
+			out.State = "reconnect_dhcp_evidence_conflicting"
+			return
+		}
+		tr064.TraceReconnect(ctx, "dhcp_agreement", nil)
 	}
 	stage("association_preflight")
 	if !local.ReconnectAssociationCoverage(ctx, localDesc, row.Query.MAC) {
