@@ -1,0 +1,62 @@
+package tr064
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestReconnectReservedDHCPReadOnly(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const uid = "wlan" + mac
+	ip := netip.MustParseAddr("10.123.0.22")
+	base, _ := url.Parse("https://10.123.0.1:443")
+	station := `{"UID":"wlan02:11:22:33:44:55","mac":"02:11:22:33:44:55","state":"5","is_remote":"0","is_ap":"0","is_repeater":"0"}`
+	host := `{"UID":"landevice1","mac":"02:11:22:33:44:55","ip":"10.123.0.22","wlan_UIDs":["wlan02:11:22:33:44:55"],"active":"1","wlan_station_type":"default","static_dhcp":"1","blocked":"0","forwardrules_UIDs":"","ipv6firewallrules_UIDs":""}`
+	edit := `{"pid":"edit_device","data":{"dev":{"UID":"landevice1","mac":"02:11:22:33:44:55","page":{"own":"0"},"isGuest":"0","devType":"wlan","ipv4":{"dhcp":{"alwaysSameIp":"1"}},"netAccess":{"kisi":{"isDeviceBlocked":"0","profiles":{"selected":"filtprof1"}},"portRules":{"ipv4":{"exposedHost":"0","rules":[],"igd":[]},"ipv6":{"rules":[]}}}}}}`
+	var calls int
+	s := &WebSession{client: &Client{base: base, http: &http.Client{Transport: reconnectFixtureTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method == http.MethodDelete {
+			t.Fatal("diagnosis dispatched DELETE")
+		}
+		var body string
+		switch r.URL.Path {
+		case webLANList:
+			body = `{"landevice":[` + host + `]}`
+		case webWLANList:
+			body = `{"wlanlist":[` + station + `]}`
+		case webWLANList + "/" + uid:
+			body = station
+		case "/data.lua":
+			if r.ParseForm() != nil {
+				t.Fatal("bad fixture form")
+			}
+			switch r.Form.Get("page") {
+			case "edit_device":
+				body = edit
+			case "wSet":
+				body = `{"pid":"wSet","data":{"wlanSettings":{"MACFilter":"0"}}}`
+			default:
+				t.Fatal("unexpected page")
+			}
+		default:
+			t.Fatal("unexpected path")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}}, sid: "0123456789abcdef"}
+	trace := &ReconnectTrace{}
+	ctx := WithReconnectTrace(context.Background(), trace, "master")
+	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, true)
+	if err != nil {
+		t.Fatalf("fixture qualification failed: %v", err)
+	}
+	out := s.CheckReconnect(WithReconnectTrace(ctx, trace, "local_recheck"), p, true)
+	if out.Reason != "reconnect_diagnostic_ready" || out.Attempted || s.reconnectUsed || calls != 12 {
+		t.Fatalf("read-only result: %+v, calls=%d", out, calls)
+	}
+}
