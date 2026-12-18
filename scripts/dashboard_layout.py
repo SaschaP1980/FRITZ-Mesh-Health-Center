@@ -258,13 +258,13 @@ async function checkCP11(){
  const routeExclusive=details().hidden===false&&get('mesh2-overview').hidden&&get('dashboard2-expert').hidden&&get('mesh2-last-read').getClientRects().length>0;
  const nested=details().querySelector('[data-mesh-focus^="related|"]');nested?.click();
  const nestedHash=location.hash,routeNested=nestedHash.includes('/pair/')&&nestedHash!==deviceHash;
- history.replaceState(null,'',deviceHash);window.dispatchEvent(new PopStateEvent('popstate'));
+ window.history.replaceState(null,'',deviceHash);window.dispatchEvent(new PopStateEvent('popstate'));
  const historyBack=ui.evidence().ui.selection.id===ap&&details().hidden===false;
- history.replaceState(null,'',nestedHash);window.dispatchEvent(new PopStateEvent('popstate'));
+ window.history.replaceState(null,'',nestedHash);window.dispatchEvent(new PopStateEvent('popstate'));
  const historyForward=ui.evidence().ui.selection.type==='pair';
  ui.render({...native,links:[]},h3,'missing');const missingEntity=details().textContent.includes('Aktuell nicht beobachtet')&&get('mesh2-overview').hidden;
  ui.render(native,h3,'reappeared');const reappeared=lanes().length===2;
- history.replaceState(null,'','#/dashboard/invalid');window.dispatchEvent(new PopStateEvent('popstate'));
+ window.history.replaceState(null,'','#/dashboard/invalid');window.dispatchEvent(new PopStateEvent('popstate'));
  const badRoute=details().textContent.includes('Ansicht nicht verfügbar');
  ui.backMesh();
  const retained=(!get('mesh2-overview').hidden&&details().hidden&&get('mesh2-network-search').value==='persisted search'&&get('mesh2-network-sort').value==='desc'&&ui.evidence().ui.zoom===savedZoom);
