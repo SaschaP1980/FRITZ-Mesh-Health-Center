@@ -235,3 +235,27 @@ func TestReconnectDHCPAgreementTracePrivacy(t *testing.T) {
 		t.Fatal("private evidence in DHCP trace")
 	}
 }
+
+func TestReconnectDHCPAgreementEvidence(t *testing.T) {
+	trace := &ReconnectTrace{}
+	ctx := WithReconnectTrace(context.Background(), trace, "ap")
+	master := &ReconnectProof{host: reconnectObject{"static_dhcp": "1"}, device: reconnectObject{"ipv4": reconnectObject{"dhcp": reconnectObject{"alwaysSameIp": true}}}}
+	ap := &ReconnectProof{host: reconnectObject{}, device: reconnectObject{"ipv4": reconnectObject{"dhcp": reconnectObject{"alwaysSameIp": "0"}}}}
+	TraceReconnectDHCPAgreement(ctx, master, ap, errors.New("reconnect_dhcp_evidence_conflicting"))
+	data, err := json.Marshal(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"master_host":"reserved"`, `"master_ui":"reserved"`, `"ap_host":"missing"`, `"ap_ui":"dynamic"`} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing normalized evidence %s", want)
+		}
+	}
+	ap.host["static_dhcp"] = nil
+	ap.device = reconnectObject{"ipv4": reconnectObject{"dhcp": reconnectObject{"alwaysSameIp": "synthetic-private"}}}
+	TraceReconnectDHCPAgreement(ctx, master, ap, errors.New("reconnect_dhcp_evidence_conflicting"))
+	data, err = json.Marshal(trace)
+	if err != nil || strings.Contains(string(data), "synthetic-private") || !strings.Contains(string(data), `"ap_host":"invalid"`) || !strings.Contains(string(data), `"ap_ui":"invalid"`) {
+		t.Fatal("invalid evidence classification or privacy failure")
+	}
+}
