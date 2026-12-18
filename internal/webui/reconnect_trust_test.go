@@ -17,10 +17,11 @@ import (
 // pin persistence, reservation guard and immediate next monitoring cycle.
 // The engine's separate fresh AP-identity gate remains independently tested.
 func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
-	for _, mode := range []string{"manual", "unchanged", "master_rotation", "ap_rotation", "diagnostic_master_rotation", "diagnostic_ap_rotation"} {
+	for _, mode := range []string{"manual", "unchanged", "master_rotation", "ap_rotation", "diagnostic_master_rotation", "diagnostic_ap_rotation", "diagnostic_master_rotation_retry_failure", "diagnostic_ap_rotation_retry_failure"} {
 		t.Run(mode, func(t *testing.T) {
 			diagnosticRotation := strings.HasPrefix(mode, "diagnostic_")
-			mode = strings.TrimPrefix(mode, "diagnostic_")
+			retryFailure := strings.HasSuffix(mode, "_retry_failure")
+			mode = strings.TrimSuffix(strings.TrimPrefix(mode, "diagnostic_"), "_retry_failure")
 			master := "dev-1123456789abcdef01234567"
 			ap := "dev-2123456789abcdef01234567"
 			client := "dev-0123456789abcdef01234567"
@@ -58,6 +59,9 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 				if diagnosticRotation && reconnectCalls == 2 {
 					if m != nil || a != nil || cfg.ClientReconnect.Reserve() {
 						t.Error("retry allowed trust preparation or dispatch")
+						return blocked
+					}
+					if retryFailure {
 						return blocked
 					}
 					return ready
@@ -145,7 +149,7 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 				t.Fatal("preflight or diagnostic created a dispatch reservation")
 			}
 			if rotation {
-				if saved.Revision == p.Revision || saved.Revision != after.ProfileRevision || saved.Devices[0].Fingerprint != masterPin || saved.Devices[1].Fingerprint != apPin || len(saved.TrustEvents) != 1 || (!diagnosticRotation && book.Diagnostics[0].Result.State != "reconnect_trust_refreshed" || diagnosticRotation && book.Diagnostics[0].State != "diagnostic_ready") {
+				if saved.Revision == p.Revision || saved.Revision != after.ProfileRevision || saved.Devices[0].Fingerprint != masterPin || saved.Devices[1].Fingerprint != apPin || len(saved.TrustEvents) != 1 || (!diagnosticRotation && book.Diagnostics[0].Result.State != "reconnect_trust_refreshed" || diagnosticRotation && !retryFailure && book.Diagnostics[0].State != "diagnostic_ready" || retryFailure && (book.Diagnostics[0].State != "preflight_blocked" || book.Diagnostics[0].Result.State != "tls_pin_mismatch")) {
 					t.Error("rotation not durably recorded and old confirmation not invalidated")
 				}
 			} else if saved.Revision != p.Revision || len(saved.TrustEvents) != 0 || book.Diagnostics[0].State != "diagnostic_ready" {
