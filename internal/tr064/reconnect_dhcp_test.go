@@ -2,6 +2,8 @@ package tr064
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/netip"
@@ -214,5 +216,22 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 				t.Fatalf("protected settings change not detected: %v", err)
 			}
 		})
+	}
+}
+
+func TestReconnectDHCPAgreementTracePrivacy(t *testing.T) {
+	trace := &ReconnectTrace{}
+	ctx := WithReconnectTrace(context.Background(), trace, "ap")
+	TraceReconnect(ctx, "dhcp_agreement", nil)
+	TraceReconnect(ctx, "dhcp_agreement", errors.New("reconnect_dhcp_evidence_conflicting"))
+	const secret = "synthetic-private-02:11:22:33:44:55-10.123.0.22"
+	TraceReconnect(ctx, "dhcp_agreement", errors.New(secret))
+	TraceReconnect(ctx, secret, nil)
+	if len(trace.Steps) != 3 || trace.Steps[0].Outcome != "pass" || trace.Steps[1].Outcome != "fail" || trace.Steps[1].Reason != "reconnect_dhcp_evidence_conflicting" || trace.Steps[2].Outcome != "fail" {
+		t.Fatal("unexpected DHCP trace classification")
+	}
+	data, err := json.Marshal(trace)
+	if err != nil || strings.Contains(string(data), "synthetic-private") || strings.Contains(string(data), "02:11:22:33:44:55") || strings.Contains(string(data), "10.123.0.22") {
+		t.Fatal("private evidence in DHCP trace")
 	}
 }
