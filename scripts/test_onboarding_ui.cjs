@@ -821,6 +821,13 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(mt[0].parent_counts?.mesh_mac_count===3&&mt[0].parent_counts.host_interface_mac_matches_seen===1&&mt[0].parent_counts.host_primary_mac_matches_seen===0&&mt[0].parent_counts.host_maclist_matches_seen===1&&!Object.hasOwn(mt[0].parent_counts,'private'),'CP9 anonymous multi-MAC evidence retained');
   check(mt[1].reason==='parent_mesh_mac_conflict'&&mt[1].parent_counts?.mesh_mac_conflicts===1&&mt[2].reason==='parent_maclist_conflict'&&mt[2].parent_counts===null&&!JSON.stringify(mt).includes('PRIVATE'),'CP9 conflict reasons and invalid count projection');
   check(adText($('mesh2-detail')).includes('Qualifizierte Mesh-MACs: 3'),'CP9 multi-MAC counts visible');
+  const dhcpFields={master_host:'reserved',master_ui:'reserved',ap_host:'missing',ap_ui:'dynamic'};
+  const dhcpFailure={...parentFailure,result:{...parentFailure.result,state:'reconnect_dhcp_evidence_conflicting',preflight_trace:{steps:[{scope:'ap',step:'dhcp_agreement',outcome:'fail',reason:'reconnect_dhcp_evidence_conflicting',dhcp_evidence:{...dhcpFields,private:'PRIVATE_DHCP'}},{scope:'ap',step:'dhcp_agreement',outcome:'fail',dhcp_evidence:{...dhcpFields,ap_ui:'PRIVATE_DHCP'}},{scope:'master',step:'selection',outcome:'pass',dhcp_evidence:dhcpFields}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:dhcpFailure}]));
+  const dt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(JSON.stringify(dt[0].dhcp_evidence)===JSON.stringify(dhcpFields)&&dt[0].reason==='reconnect_dhcp_evidence_conflicting','FMHC-44 normalized DHCP evidence retained');
+  check(dt[1].dhcp_evidence===null&&dt[2].dhcp_evidence===null&&!JSON.stringify(dt).includes('PRIVATE_DHCP'),'FMHC-44 invalid and unrelated DHCP evidence excluded');
+  check(adText($('mesh2-detail')).includes('master_host: reserved')&&adText($('mesh2-detail')).includes('ap_ui: dynamic'),'FMHC-44 DHCP evidence visible');
   // CP10 result presentation is separate from durable safety/evidence.
   const realNow=Date.now;let clock=realNow();Date.now=()=>clock;
   const cp10Body=()=>$('mesh2-detail').querySelectorAll('div').find(n=>n.className==='mesh2-reconnect-history-body');
