@@ -7,6 +7,13 @@ const cp53HTML=fs.readFileSync('internal/webui/assets/index.html','utf8');
 const cp53Inventory=cp53HTML.slice(cp53HTML.indexOf('<section id="managed-inventory"'),cp53HTML.indexOf('<section id="managed-settings"'));
 assert.equal((cp53HTML.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
 assert.ok(cp53Inventory.includes('id="managed-cards"')&&cp53Inventory.indexOf('id="managed-cards"')<cp53Inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
+// CP16: one status legend, six distinct meanings, no decorative bottom legend.
+const cp16Overview=cp53HTML.slice(cp53HTML.indexOf('<section id="mesh2-overview"'),cp53HTML.indexOf('<details id="dashboard2-expert"'));
+assert.equal((cp16Overview.match(/class="mesh2-map-key"/g)||[]).length,1,'CP16: exactly one upper legend');
+assert.ok(!cp16Overview.includes('class="mesh2-legend"'),'CP16: remove redundant lower legend');
+for(const label of ['✓ Im Soll','! Sollabweichung','× Anforderungsabweichung','— Ohne Soll','? Nicht bewertbar','H Historisch / pausiert','Endgeräte gestrichelt','PHY-Bruttoraten','Summe nur bei belegten getrennten Bändern','Klick für Details']){
+ assert.ok(cp16Overview.includes(label),'CP16 legend meaning: '+label);
+}
 const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
@@ -463,16 +470,44 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    }
    check(path==='/api/status','monitor UI status reads only');return reply({running:false,run_id:'',history,monitor:currentMonitor});
   };
-  await poll();check(!$('monitor-start').disabled&&$('monitor-stop').disabled&&monitorPosts===0,'monitor starts only explicitly');
+  await poll();check(!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&monitorPosts===0,'FMHC-42 CP12 single alternating monitor action, no autostart');
   renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='5'&&$('monitor-probe').checked&&$('monitor-peer-reads').checked,'CP7.2 restore protected monitoring settings');
   $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
   renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
-  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-start').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
-  check(monitorPosts===1&&$('monitor-start').disabled&&!$('monitor-stop').disabled&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
-  await $('monitor-stop').onclick();
-  check(monitorPosts===2&&!$('monitor-start').disabled&&$('monitor-stop').disabled&&!$('managed-telemetry').disabled,'stop releases controls');
+  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
+  check(monitorPosts===1&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='stop'&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
+  await $('monitor-action').onclick();
+  check(monitorPosts===2&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&!$('managed-telemetry').disabled,'stop releases controls');
+  // Timing uses the published snapshot, never monitor.last_finished_at.
+  const now42=Date.parse('2026-12-17T15:00:00Z');
+  mapAcquiredAt=now42-12000;monitorState={active:true,phase:'waiting',next_at:new Date(now42+48000).toISOString(),last_finished_at:new Date(now42-12000).toISOString()};
+  updateMapTiming(now42);
+  check($('mesh2-last-read').textContent==='< 1 Min.'&&$('mesh2-next-read').textContent==='in 48 Sek.'&&Number($('mesh2-cycle-progress').value)===20,'FMHC-42 CP14 calm snapshot age, exact countdown and real waiting progress');
+  const graph42=$('mesh2-graph').children[0];updateMapTiming(now42+1000);
+  check($('mesh2-last-read').textContent==='< 1 Min.'&&$('mesh2-next-read').textContent==='in 47 Sek.'&&$('mesh2-graph').children[0]===graph42,'CP12 local tick without graph replacement');
+  for(const [seconds,expected] of [[0,'gerade eben'],[9,'gerade eben'],[10,'< 1 Min.'],[59,'< 1 Min.'],[60,'vor 1 Minute'],[119,'vor 1 Minute'],[120,'vor 2 Minuten'],[3600,'vor 60 Minuten']]){
+   mapAcquiredAt=now42-seconds*1000;updateMapTiming(now42);check($('mesh2-last-read').textContent===expected,'CP14 age boundary '+seconds);
+  }
+  mapAcquiredAt=now42+1000;updateMapTiming(now42);check($('mesh2-last-read').textContent==='Zeit nicht verifizierbar','CP14 future acquisition neutral');
+  monitorState={...monitorState,phase:'collecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent==='Läuft …'&&$('mesh2-cycle-progress').hidden===true,'CP14 collecting no fabricated progress');
+  monitorState={...monitorState,phase:'reconnecting'};updateMapTiming(now42);check($('mesh2-next-read').textContent.endsWith('Pausiert'),'CP12 reconnect');
+  monitorState={...monitorState,phase:'stopping'};monitorToggle();check($('monitor-action').disabled,'CP12 stop pending disabled');
+  monitorState={active:false,phase:'stopped'};mapAcquiredAt=null;updateMapTiming(now42);
+  check($('mesh2-last-read').textContent.endsWith('Noch kein Abruf')&&$('mesh2-next-read').textContent.endsWith('—'),'CP12 no fabricated time');
+  monitorToggle();
+  const msg42='watch-dashboard-feedback';
+  setUIFeedback(msg42,'Überwachungsprofil gespeichert.','success');
+  const stale42=[...testTimeouts.entries()].find(([id,t])=>id===feedbackTimers.get(msg42)&&t.delay===5000);
+  check(stale42&&$('watch-dashboard-feedback').textContent==='Überwachungsprofil gespeichert.','CP14 success schedules five second dismissal');
+  setUIFeedback(msg42,'Speichern fehlgeschlagen','persistent');stale42[1].fn();
+  check(!feedbackTimers.has(msg42)&&$('watch-dashboard-feedback').textContent==='Speichern fehlgeschlagen','CP14 stale timer never clears newer error');
+  setUIFeedback(msg42,'Überwachung deaktiviert.','success');
+  const fresh42=feedbackTimers.get(msg42),timer42=testTimeouts.get(fresh42);testTimeouts.delete(fresh42);timer42.fn();
+  check($('watch-dashboard-feedback').textContent===''&&!feedbackTimers.has(msg42),'CP14 success expires without stale timer');
+  meshMsg('Lokale Einrichtung wird geladen …');meshRender();check($('managed-message').textContent==='','CP14 no routine ready banner');
+  meshMsg('Geschützte Einrichtung nicht verfügbar.');meshRender();check($('managed-message').textContent==='Geschützte Einrichtung nicht verfügbar.','CP14 routine render preserves warning');meshMsg('');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};
   const observed={...view,devices:[{...dev,last_observation:observation}]};
   managedObserveState({run_id:lat,inventory_update:'saved',managed_view:observed});
@@ -547,6 +582,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='watch'&&graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-health-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
   check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','D01: manual shortfall and missing coverage remain visible');
+  const q42Metrics=()=> $('mesh2-graph').querySelectorAll('text').filter(n=>n['data-metric']);
+  const q42Forward=q42Metrics().find(n=>n['data-metric']==='rate-forward');
+  const q42Reverse=q42Metrics().find(n=>n['data-metric']==='rate-reverse');
+  check(q42Forward?.['data-state']==='watch'&&!q42Reverse,'FMHC-42 CP8 only forward direction in map; reverse retained in detail evidence');
+  check($('mesh2-summary').children.length===0,'FMHC-42 CP8 no statistics tiles in map header');
+  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['aria-expanded']==='false'&&!q42Metrics().some(n=>String(n['data-metric']).startsWith('width-')),'FMHC-42 compact standard hides peer-width details until explicit click');
   check(graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceA)['data-health-state']==='unknown','master not downgraded by idle-candidate PHY alone');
   dashboard2.setContext({build:{version:'0.1.0',source_commit:'a'.repeat(40)},monitor:{active:true,phase:'waiting',token:'PRIVATE_TOKEN',profile_revision:'PRIVATE_REVISION'},history:{records:4,endpoint:'https://192.168.10.2'}});
   const evidence=dashboard2.evidence(),serialized=JSON.stringify(evidence);
@@ -572,6 +613,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','manual references fulfilled without claiming health');
   check(dashboard2.evidence().device_evaluations.every(x=>x.state==='unknown'&&x.observation_state==='ok'),'master and repeater aggregate observations separately');
   check($('mesh2-link-list').querySelectorAll('button').length===1,'compact link overview stays navigable');
+  check($('mesh2-caption').textContent===''&&adText($('mesh2-link-list')).includes('kein Paketpfadnachweis')&&adText($('mesh2-link-list')).includes('Health nicht qualifiziert')&&adText($('mesh2-link-list')).includes('Abgeschlossener Monitoringzyklus'),'CP16 routine caption removed; diagnostic context retained in disclosure');
+
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'partial',rows:[peer,{...peer,id:'width2',device_id:deviceB,peer_id:deviceA,value:'40'}]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='unknown','conflicting peer widths do not create false observations');
   const widthMismatch={...peer,value:'40'};
@@ -584,6 +627,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');
+  check($('mesh2-caption').textContent.includes('Historische Topologie')&&$('mesh2-caption').textContent.includes('kein Live-Status'),'CP16 historical status remains visible');
+
   // D02/D03: dynamic cascades, stable alias order, unique bands, no ambiguous sums.
   const a='dev-'+ 'a'.repeat(24),b='dev-'+ 'b'.repeat(24),z='dev-'+ 'c'.repeat(24),k='dev-'+ 'd'.repeat(24),u='dev-'+ 'e'.repeat(24);
   const pd=[{id:a,model:'Master',role:'master'},{id:b,model:'Zulu',role:'slave',parent_id:a,parent_evidence:'inferred_unique_shortest_path'},{id:z,model:'Alpha',role:'slave',parent_id:a,parent_evidence:'inferred_unique_shortest_path'},{id:k,model:'Keller',role:'slave',parent_id:b,parent_evidence:'inferred_unique_shortest_path'},{id:u,model:'Unklar',role:'slave',parent_evidence:'unknown'}];
@@ -672,6 +717,17 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(pairEvidence[0].endpoints[1]===z&&pairEvidence[1].endpoints[0]===a&&pairEvidence[1].endpoints[1]===b&&pairEvidence[2].endpoints[0]===b,'same-level alphabetic and master-nearest first');
   check(pairEvidence[1].links.length===2&&pairEvidence[1].bands.join(',')==='2.4 GHz,5 GHz','ascending bands and exact members');
   check(pairEvidence[1].rates[0].sum_mbps===604.5&&pairEvidence[1].rates[1].sum_mbps===577,'same-direction sum only');
+  const latest42={...pf.frames[0],values:{...pv,z2f:309700,z5f:288200}};
+  const old42={...latest42,run_id:'old',values:{...latest42.values,z2f:999000,z5f:888000}};
+  const native42={...pf,truncated:true,series_limited:false,frames:[old42,latest42]};
+  const rate42=()=>dashboard2.evidence().logical_pairs[1].rates[0];
+  renderDashboardTopology(native42,{...activeHealth,reason:'q42-truncated'});
+  check(rate42().sum_mbps===597.9,'FMHC-42 CP10 history-window truncation must not suppress the complete latest-frame sum');
+  const incomplete42={...latest42,values:{...latest42.values}};delete incomplete42.values.z5f;
+  for(const [fixture,reason] of [[{...native42,frames:[old42,incomplete42]},'missing latest'],[{...native42,frames:[old42,latest42,latest42]},'duplicate latest frame'],[{...native42,series_limited:true},'series limited']]){
+   renderDashboardTopology(fixture,{...activeHealth,reason});check(rate42().sum_mbps===null,'FMHC-42 CP10 no false sum: '+reason);
+  }
+  renderDashboardTopology(pf,activeHealth);
   check(pairEvidence[0].rates[1].sum_mbps===null&&pairEvidence[3].rates.length===0,'missing direction or unknown orientation never invents sum');
   const targetGroups=$('manual-target-rows').querySelectorAll('section');
   check(targetGroups.length===4&&targetGroups[1].querySelectorAll('input').length===2,'one editor group per device pair with two actual bands');
@@ -694,6 +750,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientsIn().find(n=>n['data-client-id']===cj)['data-state']==='unknown','CP7.1 mismatched observation neutral');
   check(JSON.stringify(dashboard2.evidence().logical_pairs)===beforeOverlay&&dashboard2.evidence().device_evaluations.length===pd.length,'CP7.1 infrastructure unaffected');
   check(!JSON.stringify(dashboard2.evidence()).includes('PRIVATE_CLIENT_')&&dashboard2.evidence().client_overlay.rows.length===2,'CP7.1 anonymous overlay export');
+  const cp16Preferred=wr(ci,a,b,dashID,'preference_deviation');
+  dashboard2.setWatch(wv([{...cp16Preferred,profile:{...cp16Preferred.profile,ap_policy:'preferred'}}]));
+  check(clientsIn()[0]['data-state']==='watch'&&clientsIn()[0].querySelectorAll('text').some(n=>n.textContent==='Sollabweichung')&&dashboard2.evidence().client_overlay.rows[0].ap_match==='preference_deviation','CP16 compact label unified without changing preference evidence');
+  dashboard2.setWatch(wv([wr(ci,a,z),wr(cj,a,b,'old'),wr(foreign,b,z)]));
+
   clientsIn().find(n=>n['data-client-id']===ci).onclick();
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
@@ -723,6 +784,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(pf,{...activeHealth,mode:'historical',freshness:'stale'});
   check(clientsIn().find(n=>n['data-client-id']===ci)['data-state']==='unknown'&&clientsIn().find(n=>n['data-client-id']===cj)['data-state']===otherState,'CP3 reconnect only target neutral');
   check(JSON.stringify(dashboard2.evidence().logical_pairs)===infraBefore&&dashboard2.evidence().current===false&&dashboard2.evidence().reconnect_display_retained===true,'CP3 retained Soll not falsely current');
+  check($('mesh2-caption').textContent.includes('Reconnect läuft')&&$('mesh2-caption').textContent.includes('Monitoring pausiert'),'CP16 reconnect pause remains visible');
+
   check(adText($('mesh2-detail')).includes('192.168.10.22')&&!JSON.stringify(dashboard2.evidence()).includes('192.168.10.22'),'CP3 local IPv4, anonymous export');
   const failure={...activeRC,active:false,stage:'preflight_blocked',result:{state:'reconnect_station_unqualified',attempted:false,diagnostic_scope:'master',station_diagnostic:{check:'mld_mac_addr',expected:'absent_or_empty',actual:'zero_mac',source:'wlan_list',counts:{matching:3,active:1,inactive:1,other_state:1,local:1,remote:1,unknown_scope:1,unqualified:1,private:'never-export'}}}};
   dashboard2.setContext({...rcContext,monitor:{active:true,phase:'waiting',last_run_id:dashID}});

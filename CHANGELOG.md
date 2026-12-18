@@ -1,5 +1,21 @@
 # Changelog
 
+## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
+
+- CP15-UX-Nacharbeit: gemeinsame kompakte Gerätefarben-/Kennzahllegende oberhalb der Mesh-Topologie, einheitliche Statusbegriffe und getrennte neutrale Zustände. Routine-Abruftext in vorhandene Verbindungsdetails verschoben; historische/pausierte Status bleiben sichtbar. Keine Änderung der Soll-/Health-Bewertung, Abrufzeiten oder Reconnect-Logik. Native Neuabnahme offen.
+
+- CP13-UX-Nacharbeit: einzige Überschrift Mesh-Übersicht, ruhige Minutenstufen für Datenalter, sekundengenauer serverbasierter Countdown mit Wartefortschritt, bündige Zeitspalten. Bestätigte Erfolgs-/erledigte Meldungen nach fünf Sekunden ausblenden; Warnungen/Fehler nicht zeitgesteuert entfernen. Keine Routinebanner für geladene Einrichtung oder erfolgreich aktualisierte Topologie. UI-only.
+
+- CP11-UX-Nacharbeit: alternierender Monitoring-Start-/Stopp-Button in Kartenaktionsleiste, Einmalabruf nur noch als Diagnose im Mesh-Management, detaillierter Monitoringstatus in Einstellungen. Lokale, snapshotbezogene Datenaltersanzeige und serverbasierter Countdown rechts neben der Legende; kein zusätzlicher Geräteabruf. Statischer Beobachtungsmodus entfernt, gezeichnetes SVG-Chevron. Bewertungs- und Sicherheitsverträge unverändert.
+
+- Native CP9-Korrektur: Begrenzung des Historienfensters blockiert nicht länger die PHY-Summe des eindeutig zugeordneten letzten Snapshot-Frames. Keine zeitliche Aggregation oder Rückfüllung; übrige Evidenz-Gates unverändert. Kompakte Summe erst nach Addition auf ganze Mbit/s gerundet, Banddetails und Export exakt. Native Neuabnahme offen.
+
+- Native CP7-Nacharbeit: gerichtete PHY-Bruttoraten ausschließlich links nach rechts in der Karte; kompakte Summe nur bei bereits qualifizierter disjunkter Evidenz, Bandwerte nach Klick. Rückrichtung bleibt in Detailansicht/Export erhalten. Aufgeräumte Aktionsleiste, 0/1-Schalter, keine redundanten Kopfstatistiken. Rechte Spalte unverändert.
+
+- Native CP4-Nacharbeit: kompakte Standardzeilen je Verbindung/Instanz, anklickbare Detailerweiterung mit unverändertem Drilldown; nicht zugeordnete überwachte Endgeräte separat ganz rechts, ohne erfundene Anschlusslinien. Native Neuabnahme offen.
+
+- Orthogonale Links-nach-rechts-Netzkarte, getrennte Linkinstanzen und PHY-Richtungen, Peer-Kanalbreite je Abfrageseite sowie unabhängige Statuskennzeichnung der bestehenden Sollkriterien. Nicht qualifizierte und historische Daten bleiben neutral; unbekannte Parent-Pfade und zusätzliche beobachtete Links separat, ohne erfundene Hierarchie. Lesbarer Auto-Zoom und Scrollen bei großen Topologien. Keine Änderungen an Messquellen, Bewertungslogik, Geräteaktionen oder Persistenz. Native UX-Abnahme offen.
+
 ## FMHC-24 – Dashboard-Geräteverwaltung (Entwicklung)
 
 - Native CP6-Korrekturen: Aufnahme/Entfernung und explizite frische, alphabetisch sortierte Endgeräteerkennung während aktiver Session an sicherer Grenze. Gemeinsame, atomare Infrastruktur-Sollwertspeicherung und stabile Modal-Controls über Status-/Snapshotwechsel; konsistente Save-/Abbruch-/ESC-/X-Semantik, verständliche Watch-Felder und bestehende gerichtete Istbeobachtungen. Keine neuen Quellen, Vorlagen oder Geräte-Schreibaktionen. Technische und native Neuqualifikation erforderlich.

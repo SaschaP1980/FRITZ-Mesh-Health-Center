@@ -58,7 +58,7 @@ function createDashboard2(ui){
  const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
- let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null;
+ let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null,mapExpanded=null;
  function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth){if(drawPending){drawPending=false;draw()}if(editorPending){editorPending=false;renderEditor()}}}}
  function isCurrent(){
   return !!p?.snapshot_run_id&&h?.run_id===p.snapshot_run_id&&p.run_id===h.run_id&&h.mode==='active_session'&&h.freshness==='recent_acquisition';
@@ -120,10 +120,12 @@ function createDashboard2(ui){
  }
  // No sum of opposite directions, duplicate bands, shared interfaces,
  // incomplete snapshots, unknown orientations or unqualified link identities.
+ // The history-window truncation flag is not a snapshot-completeness flag.
+ // rateFor reads only the unique matching snapshot/master frame, never older frames.
  function pairRates(q){
   if(q.level===null)return [];
   const bands=q.links.map(bandOf),ifaces=q.links.flatMap(l=>l.endpoints.map(e=>e.interface_id));
-  const disjoint=q.links.length>1&&bands.every(Boolean)&&new Set(bands).size===bands.length&&ifaces.every(Boolean)&&new Set(ifaces).size===ifaces.length&&new Set(q.links.map(l=>l.id)).size===q.links.length&&q.links.every(l=>qualified(l))&&!p?.truncated&&!p?.series_limited;
+  const disjoint=q.links.length>1&&bands.every(Boolean)&&new Set(bands).size===bands.length&&ifaces.every(Boolean)&&new Set(ifaces).size===ifaces.length&&new Set(q.links.map(l=>l.id)).size===q.links.length&&q.links.every(l=>qualified(l))&&!p?.series_limited;
   return [[q.peers[0],q.peers[1]],[q.peers[1],q.peers[0]]].map(([from,to])=>{
    const values=q.links.map(l=>rateFor(l,from,to)),valid=values.filter(x=>x.kbps!==null),complete=valid.length===q.links.length;
    const sum=disjoint&&complete&&new Set(valid.map(x=>x.id)).size===valid.length?valid.reduce((n,x)=>n+x.kbps,0)/1000:null;
@@ -244,8 +246,9 @@ function createDashboard2(ui){
   return activate(b,key,title,action)
  }
  function resetMetric(){group='';metric='';range=null;rangeMessage='';generation++}
- function choose(type,id){selection={type,id};detailOpen.clear();resetMetric();draw(true)}
- function backMesh(){selection=null;detailOpen.clear();resetMetric();draw(true)}
+ function choose(type,id){if(mapExpanded!==type+'|'+id)mapExpanded=null;selection={type,id};detailOpen.clear();resetMetric();draw(true)}
+ function toggleMapDetails(type,id){const key=type+'|'+id;mapExpanded=mapExpanded===key?null:key;choose(type,id)}
+ function backMesh(){selection=null;mapExpanded=null;detailOpen.clear();resetMetric();draw(true)}
  function chooseGroup(id){group=id;metric='';range=null;rangeMessage='';generation++;draw(true)}
  function chooseMetric(id){metric=id;range=null;rangeMessage='';generation++;draw(true)}
  function svgText(x,y,text,cls,attrs={}){
@@ -257,25 +260,10 @@ function createDashboard2(ui){
   g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();action()}};
   const tip=svg('title',{});tip.textContent=title;g.append(tip);return g;
  }
- // Place rooted devices by depth and alias; unresolved devices remain apart.
- function layout(ds){
-  const depth=rootedDepth(),last=Math.max(0,...depth.values())+1,rows=new Map();
-  for(const d of ds.slice().sort((a,b)=>(depth.get(a.id)??last)-(depth.get(b.id)??last)||nameOrder(a.id,b.id))){
-   const k=depth.get(d.id)??last;if(!rows.has(k))rows.set(k,[]);rows.get(k).push(d)
-  }
-  const w=Math.max(790,...Array.from(rows.values(),r=>r.length*248+36)),height=Math.max(142,...Array.from(rows.keys(),k=>k*184+142));
-  const pos=new Map();
-  for(const [k,row] of rows)row.forEach((d,i)=>pos.set(d.id,{x:(i+.5)*w/row.length,y:k*184+65}));
-  return {w,height,pos};
- }
  function bandLabel(l){
   return l.medium==='WLAN'?(bandOf(l).replace('.',',')||'Band unklar'):(l.medium||'Medium unbekannt');
  }
- function borderPoint(a,b){
-  const dx=b.x-a.x,dy=b.y-a.y,ratio=1/Math.max(Math.abs(dx)/106,Math.abs(dy)/43,1);
-  return {x:a.x+dx*ratio,y:a.y+dy*ratio};
- }
-
+ 
  // CP7.1: exact run/master join, independent of infrastructure graph and health.
  const clientID=id=>typeof id==='string'&&/^dev-[0-9a-f]{24}$/.test(id);
  const clientPurpose={streaming:'Streaming',gaming:'Gaming',custom:'Individuell'};
@@ -327,57 +315,184 @@ function createDashboard2(ui){
   return fs.length===1?clientValue(fs[0]).replace(' Mbit/s',''):'—';
  }
  function clientName(e){return e.profile.name||'Endgerät · '+e.id.slice(-6)}
- // Tree layout uses only already qualified parent paths; client nodes are leaves
- // of their observed AP, never infrastructure children or inferred mesh peers.
- function clientLayout(ds,entries){
-  const depth=rootedDepth(),children=new Map(),pos=new Map(),byID=new Map(ds.map(d=>[d.id,d]));
-  const roots=[],unknown=entries.filter(e=>!e.ap),sorted=ds.slice().sort((a,b)=>nameOrder(a.id,b.id));
-  const add=(parent,child)=>{if(!children.has(parent))children.set(parent,[]);children.get(parent).push(child)};
-  for(const d of sorted){
+ // FMHC-42: presentation only. A rooted tree uses the same observed parent
+ // proof as rootedDepth; non-parent links remain selectable evidence, not paths.
+ const mapColumn=580,mapCard=212,mapLabel=320,mapRootX=124;
+ const mapIsExpanded=(type,id)=>mapExpanded===type+'|'+id;
+ const mapLinkRows=l=>l.medium==='WLAN'?36:20;
+ function pairLabelHeight(q,unbound=false){
+  return 8+(mapIsExpanded('pair',q.key)?q.links.reduce((sum,l)=>sum+mapLinkRows(l),0):22)+(unbound?24:0);
+ }
+ function horizontalLayout(ds,entries,pairs){
+  const depth=rootedDepth(),byID=new Map(ds.map(d=>[d.id,d])),children=new Map(),incoming=new Map(),treeKeys=new Set(),pos=new Map(),sections=[],extraPos=new Map();
+  const add=(parent,id)=>{if(!children.has(parent))children.set(parent,[]);children.get(parent).push(id)};
+  for(const d of ds.slice().sort((a,b)=>nameOrder(a.id,b.id))){
    if(depth.has(d.id)&&d.id!==p.master_id&&byID.has(d.parent_id))add(d.parent_id,d.id);
-   else roots.push(d.id);
   }
-  roots.sort((a,b)=>(a===p.master_id?-1:b===p.master_id?1:nameOrder(a,b)));
+  for(const q of pairs){
+   const [parent,child]=q.peers;
+   if(depth.has(parent)&&depth.get(child)===depth.get(parent)+1&&byID.get(child)?.parent_id===parent){
+    treeKeys.add(q.key);incoming.set(child,q);
+   }
+  }
   for(const e of entries)if(e.ap)add(e.ap,'client|'+e.id);
-  const widths=new Map();
-  function span(id){const kids=children.get(id)||[];const n=kids.length?kids.reduce((sum,k)=>sum+span(k),0):1;widths.set(id,n);return n}
-  const slots=roots.reduce((sum,id)=>sum+span(id),0),w=Math.max(790,slots*248+36,Math.min(unknown.length,4)*248+36);
-  let maxY=65;
-  function place(id,left,level){
-   const n=widths.get(id),y=level*184+65;pos.set(id,{x:left+n*248/2,y});maxY=Math.max(maxY,y);
-   for(const k of children.get(id)||[]){place(k,left,level+1);left+=widths.get(k)*248}
+  let cursor=12,maxLevel=0;
+  function heading(text){sections.push({text,y:cursor+16});cursor+=30}
+  function forest(roots){
+   for(const root of roots){
+    const slots=[],nodes=[];
+    // Every subtree owns a contiguous interval of leaf rows. Its root
+    // shares the first child's row; each incoming label reserves its height.
+    function visit(id,level){
+     const kids=children.get(id)||[];let slot;
+     for(const child of kids){const next=visit(child,level+1);if(!slot)slot=next}
+     if(!slot){slot={height:104};slots.push(slot)}
+     const pair=incoming.get(id);
+     slot.height=Math.max(slot.height,pair?pairLabelHeight(pair)+24:104);
+     nodes.push({id,level,slot});maxLevel=Math.max(maxLevel,level);
+     return slot;
+    }
+    visit(root,0);
+    for(const slot of slots){slot.y=cursor+slot.height/2;cursor+=slot.height}
+    for(const n of nodes)pos.set(n.id,{x:mapRootX+n.level*mapColumn,y:n.slot.y});
+    cursor+=14;
+   }
   }
-  let x=(w-slots*248)/2;
-  for(const id of roots){place(id,x,depth.has(id)?0:Math.max(1,...depth.values())+1);x+=widths.get(id)*248}
-  const unknownY=maxY+184,cols=Math.max(1,Math.floor((w-36)/248));
-  unknown.forEach((e,i)=>{const y=unknownY+Math.floor(i/cols)*110;pos.set('client|'+e.id,{x:18+(i%cols+.5)*248,y});maxY=Math.max(maxY,y)});
-  return {w,height:maxY+77,pos,unknownY:unknown.length?unknownY:null};
+  if(depth.has(p.master_id))forest([p.master_id]);
+  const unbound=ds.filter(d=>!depth.has(d.id)).sort((a,b)=>nameOrder(a.id,b.id));
+  if(unbound.length){heading('Infrastruktur ohne belegten Master-Pfad');forest(unbound.map(d=>d.id))}
+  const unknown=entries.filter(e=>!e.ap);
+  const extras=pairs.filter(q=>!treeKeys.has(q.key));
+  if(extras.length){
+   heading('Beobachtete Verbindungen ohne eindeutigen hierarchischen Pfad');
+   for(const q of extras){const height=pairLabelHeight(q,true);extraPos.set(q.key,{x:18+mapLabel/2,y:cursor+height/2});cursor+=height+18}
+  }
+  // Unknown clients are deliberately not roots of the connected tree. Give
+  // them an independent, rightmost column beginning at the top of the map.
+  const baseWidth=Math.max(790,mapRootX*2+maxLevel*mapColumn);
+  let w=baseWidth,unknownColumn=null;
+  if(unknown.length){
+   const x=baseWidth+112,y=12;
+   unknownColumn={x,y};
+   unknown.forEach((e,i)=>pos.set('client|'+e.id,{x,y:y+72+i*104}));
+   w=baseWidth+236;cursor=Math.max(cursor,y+72+(unknown.length-1)*104+61);
+  }
+  return {w,height:Math.max(160,cursor+8),pos,sections,extraPos,treeKeys,unknownColumn};
  }
- // In the expanded tree, labels occupy the incoming child's own column.
- // This avoids overlapping rate labels when siblings share the same AP.
- function leafRoute(parent,child){
-  const y=child.y-96;
-  return {path:'M '+parent.x+' '+(parent.y+43)+' L '+child.x+' '+y+' L '+child.x+' '+(child.y-43),x:child.x,y:child.y-76};
+ function horizontalRoute(parent,child){
+  const start=parent.x+mapCard/2,trunk=start+20,end=child.x-mapCard/2;
+  return {path:'M '+start+' '+parent.y+' H '+trunk+' V '+child.y+' H '+end,x:end-12-mapLabel/2,y:child.y};
  }
- function drawClients(graph,entries,pos,unknownY){
-  if(unknownY!=null)graph.append(svgText(18,unknownY-53,'Überwachte Endgeräte ohne belegte Zuordnung','mesh2-client-unbound'));
+ const mapNeutral=(reason,symbol='?')=>({state:'unknown',reason,symbol});
+ const mapStatus=(state,reason)=>({state,reason,symbol:{ok:'✓',watch:'!',alert:'×'}[state]||'?'});
+ function mapIsCurrent(){return isCurrent()&&!reconnectPaused()}
+ // Preserve CP3's last-completed aggregate status during a reconnect.
+ // Per-metric presentation independently labels retained values historical.
+ function mapDisplayTag(tag){
+  if(!hasSollSnapshot()&&tag[0]!=='unknown')return ['unknown','Letzter Abruf · kein Live-Status'];
+  // Same colour vocabulary in the legend and the compact cards; detailed
+  // client evaluation and exported preference/requirement states are unchanged.
+  return tag[0]==='watch'&&tag[1]==='Präferenzabweichung'?tags.watch:tag;
+ }
+ function mapCheck(ev,x){
+  if(!mapIsCurrent())return mapNeutral('Historischer oder pausierter Abruf','H');
+  if(x.conflict)return mapNeutral('Widersprüchliche Peer-Kanalbreiten');
+  if(x.actual==null)return mapNeutral(x.reason||'Kein gültiger Messnachweis');
+  if(x.expected==null)return mapNeutral('Keine manuelle Sollvorgabe','—');
+  if(!ev.eligible)return mapNeutral(ev.why);
+  return x.status==='ok'||x.status==='watch'?mapStatus(x.status,checkExplanation(ev,x)):mapNeutral(checkExplanation(ev,x));
+ }
+ function mapClientCheck(e,key){
+  if(!mapIsCurrent()||!watched.active)return mapNeutral('Historischer oder pausierter Abruf','H');
+  if(!e.observation)return mapNeutral('Keine belegte Zuordnung');
+  if(e.row[key]==='not_configured')return mapNeutral('Keine Sollvorgabe','—');
+  const tag=clientCheck(e,key);
+  return tag[0]==='unknown'?mapNeutral(tag[1]):mapStatus(tag[0],tag[1]);
+ }
+ function mapMetric(g,x,y,key,label,value,status,cls='mesh2-edge-text',limit=150){
+  const text=[label,value].filter(Boolean).join(' '),description=text+' · '+status.reason;
+  g.append(svgText(x,y,text+' '+status.symbol,cls+' mesh2-map-metric',{'data-metric':key,'data-state':status.state,'data-max-width':limit,'aria-label':description}));
+  return description;
+ }
+ const mapRate=v=>v==null?'—':v.toLocaleString('de-DE',{maximumFractionDigits:3})+' Mbit/s';
+ const mapWidth=v=>v==null?'—':v+' MHz';
+ function compactPairBand(q){
+  const bands=pairBandLabels(q),known=bands.filter(b=>['2,4 GHz','5 GHz','6 GHz'].includes(b));
+  return [...(known.length?['WLAN '+known.map(b=>b.replace(' GHz','')).join(' / ')+' GHz']:[]),...bands.filter(b=>!known.includes(b))].join(' · ');
+ }
+ function mapChevron(g,x,y,expanded){
+  g.append(svg('rect',{x:x-10,y:y-10,width:18,height:20,rx:5,class:'mesh2-map-chevron-bg','aria-hidden':'true'}),svg('path',{d:expanded?'M '+(x-5)+' '+(y+2)+' L '+(x-1)+' '+(y-2)+' L '+(x+3)+' '+(y+2):'M '+(x-5)+' '+(y-2)+' L '+(x-1)+' '+(y+2)+' L '+(x+3)+' '+(y-2),class:'mesh2-map-chevron','aria-hidden':'true'}));
+ }
+ // Presentation only: use the already qualified same-direction aggregation
+ // contract, never combine opposite directions, incomplete or ambiguous links.
+ function mapForwardSummary(q,unbound){
+  const r=unbound?null:pairRates(q)[0],value=r?.sum_mbps??r?.single_mbps??null;
+  const states=q.links.map(l=>{const ev=assess(l);return mapCheck(ev,ev.checks[0])});
+  const reason=value==null?'Keine qualifizierte PHY-Summe bzw. kein eindeutiger Wert für diese Richtung.':r.sum_mbps!=null?'Summe belegter disjunkter PHY-Raten derselben Richtung; kein Nutzdatendurchsatz.':'Belegte PHY-Rate von links nach rechts.';
+  let status;
+  if(!mapIsCurrent())status=mapNeutral(reason+' Historischer oder pausierter Abruf','H');
+  else if(value==null)status=mapNeutral(reason);
+  else if(states.some(x=>x.state==='watch'))status=mapStatus('watch',reason+' Mindestens eine sichtbare PHY-Richtung weicht vom Soll ab.');
+  else if(states.length&&states.every(x=>x.state==='ok'))status=mapStatus('ok',reason+' Alle enthaltenen PHY-Richtungen erfüllen ihr Soll.');
+  else status=states.every(x=>x.symbol==='—')?mapNeutral(reason+' Keine Sollvorgabe','—'):mapNeutral(reason+' Sollabdeckung unvollständig');
+  return {value,status,aggregate:r?.sum_mbps!=null};
+ }
+ function pairMapLabel(g,q,x,y,unbound){
+  const expanded=mapIsExpanded('pair',q.key),height=pairLabelHeight(q,unbound),left=x-mapLabel/2+10,right=x+6,top=y-height/2,descriptions=[];
+  g.setAttribute('aria-expanded',String(expanded));
+  g.append(svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height,rx:9,class:'mesh2-edge-label'}));
+  let yy=top+17;
+  if(unbound){g.append(svgText(left,yy,pairName(q),'mesh2-edge-text mesh2-link-heading',{'data-max-width':278}));yy+=24}
+  if(!expanded){
+   const {value,status,aggregate}=mapForwardSummary(q,unbound),band=compactPairBand(q);
+   const hiddenDeviation=q.links.some(l=>{const ev=assess(l);return ev.checks.some((c,i)=>(i>0||value==null)&&mapCheck(ev,c).state==='watch')});
+   g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':hiddenDeviation?126:140}));
+   descriptions.push(band,...q.links.map(l=>instanceLabel(q,l)));
+   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(aggregate?Math.round(value):value),status,'mesh2-edge-text',138));
+   if(hiddenDeviation){
+    g.append(svgText(left+141,yy,'!','mesh2-map-metric mesh2-hidden-detail-warning',{'data-state':'watch','text-anchor':'end','aria-label':'Sollabweichung in weiteren Verbindungsdetails'}));
+    descriptions.push('Sollabweichung in weiteren Verbindungsdetails');
+   }
+  }else for(const l of q.links){
+   const ev=assess(l),checks=ev.checks,band=(l.medium==='WLAN'?'WLAN · ':'')+instanceLabel(q,l);
+   g.append(svgText(left,yy,band,'mesh2-edge-text mesh2-link-heading',{'data-max-width':140}));
+   descriptions.push(band);
+   descriptions.push(mapMetric(g,left+150,yy,'rate-forward','→',mapRate(checks[0].actual),mapCheck(ev,checks[0]),'mesh2-edge-text',138));
+   if(l.medium==='WLAN'){
+    descriptions.push(mapMetric(g,left,yy+16,'width-left','L:',mapWidth(checks[2].actual),mapCheck(ev,checks[2])));
+    descriptions.push(mapMetric(g,right,yy+16,'width-right','R:',mapWidth(checks[3].actual),mapCheck(ev,checks[3]),'mesh2-edge-text',138));
+   }
+   yy+=mapLinkRows(l);
+  }
+  mapChevron(g,x+151,top+16,expanded);
+  const description=pairName(q)+(unbound?' · Hierarchischer Pfad ungeklärt; keine Summe':'')+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
+  g.setAttribute('aria-label',description);
+  const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;
+ }
+ function drawClients(graph,entries,pos){
   for(const e of entries){
-   const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=clientTag(e);
+   const b=pos.get('client|'+e.id),a=pos.get(e.ap),tag=mapDisplayTag(clientTag(e));
    if(a&&b){
-    const {path,x,y}=leafRoute(a,b);
-    const g=svg('g',{class:'mesh2-client-connection','data-state':tag[0],'data-client-id':e.id,'data-ap-id':e.ap});
-    g.append(svg('path',{d:path,class:'mesh2-client-edge'}));
-    const down=clientRate(e,'ap_to_client'),up=clientRate(e,'client_to_ap'),rates=down!=='—'||up!=='—';
-    const bw=rates?220:90,bh=rates?43:28;
-    g.append(svg('rect',{x:x-bw/2,y:y-bh/2,width:bw,height:bh,rx:9,class:'mesh2-client-label'}),svgText(x,y+(rates?-5:4),clientBand(e),'mesh2-client-edge-text',{'text-anchor':'middle'}));
-    if(rates)g.append(svgText(x,y+12,'↓ '+down+' / ↑ '+up+' Mbit/s','mesh2-client-edge-text',{'text-anchor':'middle'}));
+    const {path,x,y}=horizontalRoute(a,b),left=x-mapLabel/2+10,right=x+6,expanded=mapIsExpanded('client',e.id),height=expanded?52:34,top=y-height/2;
+    const g=svgButton('client-connection',e.id,dname(e.ap)+' ↔ '+clientName(e),tag,()=>toggleMapDetails('client',e.id));
+    g.setAttribute('data-client-id',e.id);g.setAttribute('data-ap-id',e.ap);g.setAttribute('data-medium',e.observation.medium);
+    g.setAttribute('aria-expanded',String(expanded));g.setAttribute('aria-pressed',String(selection?.type==='client'&&selection.id===e.id));
+    g.append(svg('path',{d:path,class:'mesh2-client-edge'}),svg('rect',{x:x-mapLabel/2,y:top,width:mapLabel,height,rx:9,class:'mesh2-client-label'}));
+    const descriptions=[],band=(e.observation.medium==='WLAN'?'WLAN · ':'')+clientBand(e);
+    descriptions.push(mapMetric(g,left,top+(expanded?17:13),'band',band,'',mapClientCheck(e,'band_match'),'mesh2-client-edge-text',expanded?150:84));
+    descriptions.push(mapMetric(g,expanded?right:left,top+(expanded?17:26),'ap','AP','',mapClientCheck(e,'ap_match'),'mesh2-client-edge-text',expanded?138:84));
+    const v=clientRate(e,'ap_to_client'),status=!mapIsCurrent()||!watched.active?mapNeutral('Historischer oder pausierter Abruf','H'):v==='—'?mapNeutral('Keine aktuelle PHY-Messung'):mapNeutral('Keine PHY-Sollvorgabe für Endgeräte','—');
+    descriptions.push(mapMetric(g,expanded?left:left+150,top+(expanded?35:22),'rate-forward','→',v==='—'?v:v+' Mbit/s',status,'mesh2-client-edge-text',138));
+    mapChevron(g,x+151,top+16,expanded);
+    const description=dname(e.ap)+' ↔ '+clientName(e)+' · '+descriptions.join(' · ')+' · '+(expanded?'Details einklappen':'Details anzeigen');
+    const title=g.querySelectorAll('title')[0];if(title)title.textContent=description;g.setAttribute('aria-label',description);
     graph.append(g);
    }
   }
   for(const e of entries){
    const b=pos.get('client|'+e.id);if(!b)continue;
-   const {x,y}=b,tag=clientTag(e),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
-   g.setAttribute('data-client-id',e.id);
+   const {x,y}=b,tag=mapDisplayTag(clientTag(e)),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
+   g.setAttribute('data-client-id',e.id);g.setAttribute('data-assignment',e.ap?'observed':'unknown');
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-client-card'}),...nodeName(x-87,y,name,174),svgText(x-87,y+9,'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),'mesh2-node-sub'),svgText(x-87,y+26,tag[1],'mesh2-node-state'));
    graph.append(g);
   }
@@ -713,47 +828,42 @@ function createDashboard2(ui){
   const map=get('mesh2-graph'),{w,height,graph}=graphSize;
   if(autoZoom){
    const available=map.clientWidth;
-   const maxHeight=typeof getComputedStyle==='function'?parseFloat(getComputedStyle(map).maxHeight)-4:Infinity;
-   if(available>0)zoom=Math.max(.01,Math.floor(Math.min(1,available/w,maxHeight>0?maxHeight/height:1)*100)/100)
+   // Long maps scroll vertically; do not make every additional client shrink the text.
+   if(available>0)zoom=Math.max(.65,Math.floor(Math.min(1,available/w)*100)/100)
   }
   graph.setAttribute('width',Math.max(1,Math.floor(w*zoom)));
   graph.setAttribute('height',Math.max(1,Math.floor(height*zoom)));
   zoomLabel()
  }
  function drawGraph(ds,ls){
-  const entries=showClients?clientEntries():[];
-  const {w,height,pos,unknownY}=entries.length?clientLayout(ds,entries):layout(ds);
-  const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive Mesh-Topologie'});
-  const depth=rootedDepth();
-  for(const q of logicalPairs(ls)){
-   const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=aggregateObservations(q.links);
-   if(!a||!b)continue;
-   const s=borderPoint(a,b),e=borderPoint(b,a);
-   const child=depth?.has(q.peers[1])&&ds.find(d=>d.id===q.peers[1])?.parent_id===q.peers[0];
-   const route=child?leafRoute(a,b):{path:'M '+s.x+' '+s.y+' L '+e.x+' '+e.y,x:(s.x+e.x)/2,y:(s.y+e.y)/2};
-   const {path,x:tx,y:ty}=route;
-   const bands=pairBandLabels(q).join(' / '),rates=pairRates(q),fmt=r=>r.kbps===null?'—':(r.kbps/1000).toLocaleString('de-DE',{maximumFractionDigits:2});
-   const values=q.level===null?[]:q.links.length<=2?q.links.map(l=>(q.links.length>1?bandLabel(l)+' · ':'')+'↓ '+fmt(rateFor(l,q.peers[0],q.peers[1]))+' / ↑ '+fmt(rateFor(l,q.peers[1],q.peers[0]))+' Mbit/s'):rates.map((r,i)=>(i?'↑ ':'↓ ')+rateSummary(q,r));
-   const g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>choose('pair',q.key));
+  const entries=showClients?clientEntries():[],pairs=logicalPairs(ls);
+  const {w,height,pos,sections,extraPos,treeKeys,unknownColumn}=horizontalLayout(ds,entries,pairs);
+  const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive horizontale Mesh-Topologie','data-layout':'horizontal'});
+  for(const section of sections)graph.append(svgText(18,section.y,section.text,'mesh2-client-unbound',{'data-max-width':w-36}));
+  if(unknownColumn){const {x,y}=unknownColumn;graph.append(svgText(x-106,y,'Überwachte Endgeräte','mesh2-client-unbound mesh2-unbound-column',{'data-max-width':212}),svgText(x-106,y+16,'Ohne belegte Zuordnung','mesh2-map-legend-note',{'data-max-width':212}))}
+  for(const q of pairs){
+   const a=pos.get(q.peers[0]),b=pos.get(q.peers[1]),tag=mapDisplayTag(aggregateObservations(q.links)),unbound=!treeKeys.has(q.key);
+   const route=unbound?extraPos.get(q.key):a&&b?horizontalRoute(a,b):null;
+   if(!route)continue;
+   const bands=pairBandLabels(q).join(' / '),g=svgButton('pair',q.key,pairName(q)+' · '+bands+' · '+tag[1],tag,()=>toggleMapDetails('pair',q.key));
    g.setAttribute('data-health-state','unknown');g.setAttribute('data-band',q.links.length===1?bandOf(q.links[0])||'unknown':'multiple');
+   g.setAttribute('data-medium',q.links.every(l=>l.medium==='LAN')?'LAN':q.links.every(l=>l.medium==='WLAN')?'WLAN':'mixed');
+   g.setAttribute('data-hierarchy',unbound?'unbound':'rooted');
    if(selection?.type==='link'&&q.links.some(l=>l.id===selection.id))g.setAttribute('aria-pressed','true');
-   g.append(svg('path',{d:path,class:'mesh2-edge-line'}),svg('path',{d:path,class:'mesh2-edge-hit'}));
-   const bw=values.length?220:Math.min(220,Math.max(92,bands.length*7+18)),bh=30+values.length*14;
-   g.append(svg('rect',{x:tx-bw/2,y:ty-bh/2,width:bw,height:bh,rx:10,class:'mesh2-edge-label'}),svgText(tx,ty+5-values.length*7,cut(bands,30),'mesh2-edge-text',{'text-anchor':'middle'}));
-   values.forEach((v,i)=>g.append(svgText(tx,ty+5-values.length*7+(i+1)*14,v,'mesh2-edge-text mesh2-edge-rate',{'text-anchor':'middle','data-max-width':208})));
-   graph.append(g);
+   if(!unbound)g.append(svg('path',{d:route.path,class:'mesh2-edge-line'}),svg('path',{d:route.path,class:'mesh2-edge-hit'}));
+   pairMapLabel(g,q,route.x,route.y,unbound);graph.append(g);
   }
   for(const d of ds){
-   const {x,y}=pos.get(d.id),tag=aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))),name=dname(d.id);
+   const {x,y}=pos.get(d.id),tag=mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id)))),name=dname(d.id);
    const full=label(ds,d.id,p.master_id),g=svgButton('device',d.id,full+' · Soll: '+tag[1]+' · Health nicht qualifiziert',tag,()=>choose('device',d.id));g.setAttribute('data-health-state','unknown');
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-node-card'}));
    g.append(svg('circle',{cx:x-85,cy:y-20,r:6,class:'mesh2-node-dot'}));
    g.append(...nodeName(x-72,y,name,164));
    g.append(svgText(x-87,y+9,cut(d.role==='master'?'Mesh Master · '+(d.model||''):d.model||'Mesh-Gerät',30),'mesh2-node-sub'));
-   g.append(svgText(x-87,y+26,'Soll: '+tag[1],'mesh2-node-state'));
+   g.append(svgText(x-87,y+26,tag[1],'mesh2-node-state'));
    graph.append(g);
   }
-  drawClients(graph,entries,pos,unknownY);
+  drawClients(graph,entries,pos);
   get('mesh2-graph').replaceChildren(graph);graphSize={w,height,graph};applyZoom();
   for(const n of graph.querySelectorAll('text')){const limit=Number(n.getAttribute?.('data-max-width'));if(limit>0&&typeof n.getComputedTextLength==='function'&&n.getComputedTextLength()>limit){n.setAttribute('textLength',limit);n.setAttribute('lengthAdjust','spacingAndGlyphs')}}
  }
@@ -770,8 +880,8 @@ function createDashboard2(ui){
   }
  }
  function levelHeading(root,level){root.append(element('h4',level===null?'Topologiezuordnung unklar':'Ebene '+level+' · '+(level===1?'Direkt am Mesh Master':'Nachgelagerte Verbindungen'),'mesh2-level'))}
- function linkOverview(ls){
-  const root=get('mesh2-link-list');root.replaceChildren();
+ function linkOverview(ls,snapshotNote){
+  const root=get('mesh2-link-list');root.replaceChildren(element('p',snapshotNote,'mesh2-note'));
   if(!ls.length)return;
   root.append(element('h3','Verbindungen im letzten Abruf'));
   let previous=-1;
@@ -787,7 +897,7 @@ function createDashboard2(ui){
  function issueList(ls){
   const root=get('mesh2-issues'),items=logicalPairs(ls).flatMap(q=>q.links.filter(l=>assess(l).observation[0]==='watch'));
   root.replaceChildren(element('h3','Soll/Ist – aktuelle Beobachtungen (kein Healthalarm)'));
-  if(reconnectPaused())root.append(element('p','Reconnect läuft – Sollfarben der übrigen Geräte entsprechen dem letzten abgeschlossenen Abruf.','mesh2-note'));
+  if(reconnectPaused())root.append(element('p','Reconnect läuft – Geräte-Sollfarben und Detailbefunde entsprechen dem letzten abgeschlossenen Abruf; einzelne Kennzahlen der Netzkarte sind historisch gekennzeichnet.','mesh2-note'));
   else if(!isCurrent())root.append(element('p','Keine aktuelle Bewertung. Die Karte zeigt den letzten gespeicherten Abruf.','mesh2-note'));
   if(!items.length)root.append(element('p',hasSollSnapshot()?'Keine belegte Sollwertabweichung. Unbekannte Links sind keine Entwarnung.':'Keine aktuelle Sollwertbewertung.','mesh2-note'));
   for(const l of items){
@@ -1009,7 +1119,7 @@ function createDashboard2(ui){
  }
  function draw(force=false){
   if(batchDepth){drawPending=true;return}
-  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,selection,group,metric,window,canRange('legacy'),canRange('collector'),ui.ruleActionsKey?.(),manual?.can_edit,context?.monitor?.phase]);
+  const key=JSON.stringify([p?.run_id,p?.snapshot_run_id,h?.run_id,h?.mode,h?.state,h?.freshness,h?.reason,aliasKey,manual?.state,manual?.revision,identity?.snapshot_run_id,arr(identity?.rows).map(r=>[r.id,r.qualified,r.present,r.can_edit]),matchingCollector()?.run_id,matchingCollector()?.peer_state,matchingCollector()?.rows,watched,reconnectPaused(),showClients,mapExpanded,selection,group,metric,window,canRange('legacy'),canRange('collector'),ui.ruleActionsKey?.(),manual?.can_edit,context?.monitor?.phase]);
   if(!force&&key===renderKey){updateReconnectModal();return}renderKey=key;clearReconnectCollapseTimer();
   const focused=document.activeElement?.getAttribute?.('data-mesh-focus');focusTargets=new Map();
   const status=get('mesh2-summary'),caption=get('mesh2-caption');
@@ -1017,18 +1127,23 @@ function createDashboard2(ui){
   for(const id of ['mesh2-zoom-in','mesh2-zoom-out','mesh2-zoom-reset'])get(id).disabled=!valid;
   zoomLabel();
   get('mesh2-show-clients').checked=showClients;
-  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte einen Abruf oder das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
-  const ds=devices(),ls=links(),attention=ls.filter(l=>assess(l).observation[0]==='watch').length,unknown=ls.filter(l=>assess(l).coverage!=='complete').length;
-  status.replaceChildren();facts(status,[['Infrastrukturgeräte',String(ds.length)],['Gerätepaare / Links',logicalPairs(ls).length+' / '+ls.length],[isCurrent()?'Links mit Sollabweichung':'Aktuelle Sollbeobachtung',isCurrent()?String(attention):'Nicht beurteilbar'],['Unvollständige Sollabdeckung',String(unknown)],['Healthstatus','Nicht qualifiziert']]);
-  caption.textContent=(reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status')+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis.';
-  if(showClients&&clientEntries().length)caption.textContent+=' · '+clientEntries().length+' überwachte Endgeräte separat; nur zu diesem Abruf belegte AP-Verbindungen.';
-  drawGraph(ds,ls);linkOverview(ls);issueList(ls);drilldown();renderEditor();
+  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();get('mesh2-detail').replaceChildren();caption.textContent='';renderEditor();return}
+  const ds=devices(),ls=links();
+  // Keep the empty-state message, not the redundant overview statistic tiles.
+  status.replaceChildren();
+  const snapshotStatus=reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
+  // Routine context belongs in the existing connection disclosure; non-live
+  // states stay visible even when the disclosure is closed.
+  caption.textContent=mapIsCurrent()?'':snapshotStatus+' · Abruf '+dateText(p.acquired_at);
+  let snapshotNote=snapshotStatus+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis. Health nicht qualifiziert.';
+  if(showClients&&clientEntries().length)snapshotNote+=' · '+clientEntries().length+' überwachte Endgeräte separat; nur zu diesem Abruf belegte AP-Verbindungen.';
+  drawGraph(ds,ls);linkOverview(ls,snapshotNote);issueList(ls);drilldown();renderEditor();
   updateReconnectModal();
   if(focused&&!reconnectModal)focusTargets.get(focused)?.focus({preventScroll:true});
  }
  function render(data,health,key=''){
   p=data;h=health;aliasKey=key;
-  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;resetMetric();c=null}
+  if(p?.master_id&&scope&&p.master_id!==scope){selection=null;mapExpanded=null;resetMetric();c=null}
   if(p?.master_id)scope=p.master_id;
   // Do not discard selection during the transient fetch of the next snapshot.
   // Never draw cached data while the authoritative projection is absent.
@@ -1317,8 +1432,8 @@ function createDashboard2(ui){
   try{
    const json=JSON.stringify(evidence(),null,2),blob=new Blob([json],{type:'application/json'});
    if(blob.size>8*1024*1024)throw Error('Export überschreitet 8 MiB; keine unvollständige Datei erzeugt.');
-   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-dashboard-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);get('mesh2-export-feedback').textContent='Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).';
-  }catch(e){get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
+   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-dashboard-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(ui.feedback)ui.feedback('mesh2-export-feedback','Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).','success');else get('mesh2-export-feedback').textContent='Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).';
+  }catch(e){if(ui.feedback)ui.feedback('mesh2-export-feedback','Export fehlgeschlagen: '+e.message);else get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
  };
 
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
@@ -1326,6 +1441,6 @@ function createDashboard2(ui){
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{if(autoZoom)applyZoom()});observer.observe(get('mesh2-graph'))}
  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
  get('mesh2-show-clients').checked=true;
- get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients&&selection?.type==='client'){selection=null;resetMetric()}draw(true)};
+ get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;if(selection?.type==='client'){selection=null;resetMetric()}}draw(true)};
  return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,refreshActions:()=>draw()};
 }

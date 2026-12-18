@@ -7,7 +7,7 @@ const targetDiagnosticText=d=>d.error_class?(diagnosticText[d.error_class]||d.er
 // Named global function: safe for classic-script callers initialized before managed.js.
 function managedActive(){return meshView.state==='ready'}
 const meshBusy=()=>running||busy||startPending||monitorActive()||monitorPending||stopped||!token;
-const meshMsg=s=>{$('managed-message').textContent=s};
+const meshMsg=(s,kind='persistent')=>setUIFeedback('managed-message',s,kind);
 function meshButton(label,action,secondary=true){
  const b=node('button',label,secondary?'secondary':'');b.type='button';b.onclick=action;return b
 }
@@ -65,7 +65,7 @@ async function meshSave(body){
  try{
   const v=await(await request('/api/managed/edit','POST',body)).json();
   if(v.state!=='ready')throw Error('Ungültige Speicherbestätigung');
-  meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.');return true;
+  meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Einrichtung lokal gespeichert. Kein Messlauf gestartet.','success');return true;
  }catch(ex){
   meshMsg('Änderung nicht gespeichert. Bisherige Einrichtung bleibt erhalten. '+ex.message);
   if(ex.httpStatus===409)try{await meshLoad()}catch{}
@@ -79,7 +79,7 @@ async function meshEnable(mode,endpoint=''){
  try{
   const v=await(await request('/api/managed/enable','POST',{confirmed:true,mode,endpoint})).json();
   if(v.state!=='ready')throw Error('Ungültige Speicherbestätigung');
-  meshView=v;meshRender();meshMsg('Geschützte Einrichtung aktiviert.');meshNav('inventory')
+  meshView=v;meshRender();meshMsg('Geschützte Einrichtung aktiviert.','success');meshNav('inventory')
  }catch(ex){meshMsg('Einrichtung konnte nicht aktiviert werden: '+ex.message)}finally{setBusy(false)}
 }
 function meshRender(){
@@ -92,10 +92,12 @@ function meshRender(){
   }else if(meshView.state==='none'){
    const ep=meshField('Mesh Master – HTTPS-Endpunkt','https://fritz.box:49443');
    setup.append(node('p','Einmalige Einrichtung. Danach bleiben Geräte und Zugangsdaten geschützt gespeichert.','muted'),ep.l,meshButton('Einrichtung aktivieren',()=>meshEnable('new',ep.input.value.trim()),false));
-  }else setup.append(node('p','Geschützte Einrichtung nicht lesbar oder nicht verfügbar. Kein automatischer Ersatz oder ungeschützter Fallback.','hint'),meshButton('Erneut laden',async()=>{if(meshBusy())return;try{await meshLoad();meshMsg('Profilstatus aktualisiert.')}catch(ex){meshMsg(ex.message)}}));
+  }else setup.append(node('p','Geschützte Einrichtung nicht lesbar oder nicht verfügbar. Kein automatischer Ersatz oder ungeschützter Fallback.','hint'),meshButton('Erneut laden',async()=>{if(meshBusy())return;try{await meshLoad();meshMsg('Profilstatus aktualisiert.','success')}catch(ex){meshMsg(ex.message)}}));
   toggle(running);return
  }
- meshMsg(meshView.devices.length+' Geräte aus geschützter lokaler Einrichtung geladen. Kein automatischer Netzwerktest.');
+ // A ready render is routine (including monitoring polls), not a new message.
+ // Clear only the startup placeholder; never overwrite a warning on redraw.
+ if($('managed-message').textContent==='Lokale Einrichtung wird geladen …')meshMsg('');
  for(const [i,d] of meshView.devices.entries()){
   const card=node('article',undefined,'mesh-card'),actions=node('div',undefined,'actions'),feedback=node('p',meshDiagnostics.has(d.id)?'Letzter Zielnachweis: '+targetDiagnosticText(meshDiagnostics.get(d.id)):'Noch kein aktueller Messnachweis','managed-note');
   card.append(node('h3',meshLabel(d,i)),node('p',i===0?'Mesh Master':'Mesh-Gerät','muted'),node('p',d.endpoint,'muted'),node('p',trustLabel(d)+(d.trust_at?' · '+new Date(d.trust_at).toLocaleString('de-DE'):'')+' · '+(d.configured?(d.mode==='shared'?'Standard-Zugang':'Individueller Zugang'):'Kein Zugang hinterlegt'),'managed-note'));
@@ -150,7 +152,7 @@ async function meshSetTrust(policy){
  const automatic=policy==='automatic';
  if(!confirm(automatic?'Automatische Zertifikatsannahme aktivieren? Neue und geänderte Zertifikate gespeicherter HTTPS-Geräte werden ohne unabhängige Identitätsprüfung akzeptiert. Ein Angreifer im Heimnetz könnte Zugangsdaten abfangen. HTTPS und exakter Pin-Abgleich bleiben aktiv.':'Manuelle Bestätigung wieder aktivieren? Automatisch akzeptierte Pins müssen unabhängig erneut bestätigt werden.'))return;
  setBusy(true);
- try{const v=await(await request('/api/managed/trust-policy','POST',{confirmed:true,revision:meshView.revision,policy,risk_acknowledged:automatic})).json();if(v.state!=='ready'||v.trust_policy!==policy)throw Error('Keine eindeutige Speicherbestätigung');meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Vertrauenspolitik lokal gespeichert. Keine Geräteabfrage gestartet.')}catch(ex){meshMsg('Vertrauenspolitik nicht gespeichert: '+ex.message)}finally{setBusy(false)}
+ try{const v=await(await request('/api/managed/trust-policy','POST',{confirmed:true,revision:meshView.revision,policy,risk_acknowledged:automatic})).json();if(v.state!=='ready'||v.trust_policy!==policy)throw Error('Keine eindeutige Speicherbestätigung');meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Vertrauenspolitik lokal gespeichert. Keine Geräteabfrage gestartet.','success')}catch(ex){meshMsg('Vertrauenspolitik nicht gespeichert: '+ex.message)}finally{setBusy(false)}
 }
 function meshRenderSettings(){
  const username=meshField('Standard-Benutzername',meshView.common_username||''),password=meshField('Neues Standard-Kennwort','','password'),el=$('managed-credential-editor');
@@ -260,7 +262,7 @@ function managedObserveState(s){
  if(!managedActive()||(!s.inventory_update&&!s.target_diagnostics?.length)||lastObservationRun===s.run_id)return;
  lastObservationRun=s.run_id;
  for(const d of s.target_diagnostics||[])meshDiagnostics.set(d.device_id,d);
- if(s.inventory_update==='trust_saved'&&s.managed_view?.state==='ready'){meshView=s.managed_view;meshRender();meshMsg('Zertifikatsvertrauen lokal aktualisiert. Automatisch angenommene Pins sind nicht unabhängig verifiziert.')}else if(s.inventory_update==='saved'&&s.managed_view?.revision===meshView.revision){meshView=s.managed_view;meshRender();meshMsg('Historische Mesh-Topologie geschützt aktualisiert. Kein Live-Status.')}else if(s.inventory_update==='not_saved')meshMsg('Messbericht vorhanden, Topologie konnte nicht gespeichert werden.');else if(s.target_diagnostics?.length)meshRender();
+ if(s.inventory_update==='trust_saved'&&s.managed_view?.state==='ready'){meshView=s.managed_view;meshRender();meshMsg('Zertifikatsvertrauen lokal aktualisiert. Automatisch angenommene Pins sind nicht unabhängig verifiziert.')}else if(s.inventory_update==='saved'&&s.managed_view?.revision===meshView.revision){meshView=s.managed_view;meshRender()}else if(s.inventory_update==='not_saved')meshMsg('Messbericht vorhanden, Topologie konnte nicht gespeichert werden.');else if(s.target_diagnostics?.length)meshRender();
 }
 function managedResult(result){
  meshResult=result;
