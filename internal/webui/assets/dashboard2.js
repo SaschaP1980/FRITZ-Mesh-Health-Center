@@ -288,7 +288,12 @@ function createDashboard2(ui){
  function backMesh(){switchView(null)}
  function restoreRoute(){ui.showDashboard?.();switchView(parseRoute(browser?.location.hash),false)}
  function clientLinkKey(e){const o=e.observation;return JSON.stringify([e.id,e.ap,o?.medium,o?.medium==='LAN'?'':o?.band||'',o?.link_id||o?.association_id||''])}
- function chooseClientLink(e){choose('client-link',clientLinkKey(e))}
+ function chooseClientLink(e){
+  const n=networkEntries().find(x=>x.id===e.id);
+  const same=arr(n?.device.links).filter(l=>l.ap_id===e.ap&&l.medium===e.observation?.medium&&(l.medium==='LAN'||l.band===e.observation?.band));
+  const exact=!e.network&&same.length===1&&publicId(same[0].link_id)?{...e,observation:same[0]}:e;
+  choose('client-link',clientLinkKey(exact))
+ }
  function syncView(){const detail=get('mesh2-detail'),overview=get('mesh2-overview'),expert=get('dashboard2-expert');if(overview)overview.hidden=!!selection;if(expert)expert.hidden=!!selection;if(detail){detail.hidden=!selection;detail.setAttribute('tabindex','-1')}}
  function chooseGroup(id){group=id;metric='';range=null;rangeMessage='';generation++;draw(true)}
  function chooseMetric(id){metric=id;range=null;rangeMessage='';generation++;draw(true)}
@@ -1645,6 +1650,6 @@ function createDashboard2(ui){
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;}draw(true)};
  const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};
  for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch','mesh2-network-sort']){const el=get(id);if(el){el.oninput=drawNetwork;el.onchange=drawNetwork}}
- if(browser?.addEventListener){browser.addEventListener('popstate',restoreRoute);browser.addEventListener('hashchange',()=>{if(routeFor(selection)!==browser.location.hash)restoreRoute()});selection=parseRoute(browser.location.hash)}
+ if(browser?.addEventListener){browser.addEventListener('popstate',restoreRoute);browser.addEventListener('hashchange',()=>{if(routeFor(selection)!==browser.location.hash)restoreRoute()});selection=parseRoute(browser.location.hash);syncView()}
  return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,backMesh,refreshActions:()=>draw()};
 }

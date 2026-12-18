@@ -147,7 +147,7 @@ async function checkCP11(){
  const details=()=>get('mesh2-detail');
  const lanes=()=>[...details().querySelectorAll('.mesh2-connection-lane')];
  const q42Expanded=get('mesh2-overview').hidden&&!details().hidden&&lanes().length===4&&details().querySelectorAll('.mesh2-connection-detail').length===1;
- const criteria=lanes().some(n=>n.textContent.includes('0 Mbit/s'))&&lanes().some(n=>n.textContent.includes('500 Mbit/s'))&&lanes().some(n=>n.textContent.includes('6 GHz'))&&ui.evidence().link_evaluations.some(l=>l.id===target.id&&l.checks.some(c=>c.actual===80&&c.expected===80));
+ const criteria=lanes().some(n=>n.textContent.includes('0 Mbit/s'))&&lanes().some(n=>n.textContent.includes('500 Mbit/s'))&&lanes().some(n=>n.textContent.includes('6 GHz'))&&ui.evidence().link_evaluations[ls.indexOf(target)].checks.some(c=>c.actual===80&&c.expected===80);
  ui.setTargets({...rule,revision:'q42-poll'},ident);
  const q42Persist=get('mesh2-overview').hidden&&lanes().length===4;
  ui.backMesh();
@@ -188,7 +188,7 @@ async function checkCP11(){
  ui.backMesh();
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'complete',rows:[widthLeft,{...widthLeft,id:'width-q42-r',device_id:ap,peer_id:master,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
  primary().dispatchEvent(new MouseEvent('click',{bubbles:true}));
- const conflict=ui.evidence().link_evaluations.find(l=>l.id===target.id).checks.filter(c=>c.unit==='MHz').every(c=>c.conflict&&c.status==='unknown');
+ const conflict=ui.evidence().link_evaluations[ls.indexOf(target)].checks.filter(c=>c.unit==='MHz').every(c=>c.conflict&&c.status==='unknown');
  ui.backMesh();
  g().querySelector('.mesh2-client[data-client-id="'+focusId+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
  ui.render(p3,{...h3,mode:'historical',freshness:'stale'});
@@ -277,7 +277,7 @@ async function checkCP11(){
  document.body.setAttribute('data-cp11',[dismissPass,failedPass,clickPass,hiddenPass,newPass,persistedPass,warningPass].join(','));
 }
 await checkCP11();
-})().catch(e=>{document.body.setAttribute('data-error',String(e));document.body.setAttribute('data-layout','FAIL')});
+})().catch(e=>{document.body.setAttribute('data-error',String(e.stack||e));document.body.setAttribute('data-layout','FAIL')});
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
