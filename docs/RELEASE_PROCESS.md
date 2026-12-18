@@ -1,6 +1,6 @@
 # Release Process – initialer Vertrag
 
-Stand 2026-12-11. Adaptiert aus [Lenovo Release Process](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/RELEASE_PROCESS.md) und [Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md). FMHC-1 enthält im Work-Path einen Versionsinput sowie CI- und manuell auslösbare Release-Qualifikationsworkflows; keine Candidate-Automation oder Updater. Dieses Dokument definiert Grundsätze, keine bereits implementierten Gates. Konkrete automatisierte Verträge nach Stack-Auswahl gesondert freigeben, implementieren und qualifizieren.
+Stand 2026-12-18. Adaptiert aus [Lenovo Release Process](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/RELEASE_PROCESS.md) und [Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md). FMHC-1 enthält im Work-Path einen Versionsinput sowie CI- und manuell auslösbare Release-Qualifikationsworkflows; keine Candidate-Automation oder Updater. Dieses Dokument definiert Grundsätze, keine bereits implementierten Gates. Konkrete automatisierte Verträge nach Stack-Auswahl gesondert freigeben, implementieren und qualifizieren.
 
 ## Freigegebener Rahmen für FMHC-1 (noch nicht implementiert)
 
@@ -10,6 +10,14 @@ Der [Toolchain-, Packaging- und CI-Plan](https://github.com/SaschaP1980/FRITZ-Me
 
 Die spätere ausdrückliche Implementierungsfreigabe ist im Issue-Body dokumentiert. Keine Geräteoperationen; private Sichtbarkeit vor jeder technischen Veröffentlichung prüfen. Binärpaket muss unveränderte Go-Lizenz-/Patentdateien der gepinnten Toolchain und Standardbibliotheks-Vendor-Module enthalten; neue Abhängigkeiten oder Toolchain-Änderungen blockieren Packaging bis zur erneuten Prüfung. SHA-256 der Hinweise in BUILD-INFO.json, eigenständige ZIP-Prüfung und native Verifikation sind Pflicht.
 
+## Verbindliche Produktversionierung (18.12.2026)
+
+Die Produktversion folgt dem Schema `MAJOR.MINOR.PATCH`. Der Owner legt einen Major-Sprung ausdrücklich fest; er erfolgt niemals automatisch. Ein neues Feature oder eine funktionale Erweiterung erhöht MINOR und setzt PATCH auf null. Ausschließliche Fehlerkorrekturen erhöhen PATCH. Enthält ein Vorhaben Feature und Bugfix, zählt es einmal als Minor. Bei Major werden MINOR und PATCH auf null gesetzt.
+
+Das Issue und das Work-Path-Ledger benennen den Ausgangsstand sowie die Zielversion vor Produktänderungen; `VERSION` ist der zentrale Maschineninput (ohne v-Präfix), `CHANGELOG.md` dokumentiert die Änderungen. Die Zielversion wird auf dem Work-Branch umgesetzt. Checkpoints, technische Korrekturen innerhalb desselben Vorhabens, CI-Wiederholungen und reine Dokumentation erzeugen keinen zusätzlichen Versionssprung. Checkpoint und exakten Source-SHA zusätzlich zur Version als Entwicklungsstand ausweisen. Keine Tag-/Release-Veröffentlichung ohne vollständige Qualifikation und erforderliche native Owner-Abnahme gemäß Release Process.
+
+Erste Anwendung: [FMHC-44](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44) ist ein Enhancement (Reconnect-Erweiterung einschließlich Regression); Ausgang `0.1.0`, Ziel `0.2.0`. Der Versionssprung auf dem Work-Branch ist kein veröffentlichtes Release.
+
 ## Download-Vertrag (13.12.2026)
 
 Verbindliche Eigentümervorgabe für alle künftigen Test- und Release-Downloads: genau eine Windows-x64-Portable-ZIP-Datei. Nach einmaligem Entpacken ist die Anwendung direkt startbereit. Auf ZIP-Root-Ebene ausschließlich BUILD-INFO.json, CHANGELOG.md, FRITZ-Mesh-Health-Center.exe, PRIVATE-USE.txt, README.md, THIRD-PARTY-NOTICES.txt und licenses/. Keine zusätzlichen Oberordner, verschachtelten ZIPs, Source-ZIPs oder separaten Quellcodepakete im Download-Angebot.
@@ -18,7 +26,7 @@ Git bleibt kanonische Source-Basis. Interne Source-Extraktion zur reproduzierbar
 
 ## Entwicklungsabschluss und Veröffentlichung
 
-Dokumentations-only: atomarer verifizierter main-Commit, kein Produktrelease. Für ausführbare Änderungen Scope, Zielversion (erst nach Versionsschema-Entscheidung), Issue, Testplan, erlaubte/geschützte Dateien dokumentieren. Major/Minor/Patch grundsätzlich Issue-backed, eng begrenzter Hotfix kann nach expliziter Freigabe direkt erfolgen; Root cause, RED/GREEN und Release-Evidenz dennoch dauerhaft festhalten. Work-Path für riskante/mehrphasige Arbeiten; normale kleine Patches atomar.
+Dokumentations-only: atomarer verifizierter main-Commit, kein Produktrelease. Für ausführbare Änderungen Scope, Zielversion nach verbindlicher Produktversionierung, Issue, Testplan, erlaubte/geschützte Dateien dokumentieren. Major/Minor/Patch grundsätzlich Issue-backed, eng begrenzter Hotfix kann nach expliziter Freigabe direkt erfolgen; Root cause, RED/GREEN und Release-Evidenz dennoch dauerhaft festhalten. Work-Path für riskante/mehrphasige Arbeiten; normale kleine Patches atomar.
 
 Vor Candidate-/Release-Exposition:
 - exakter finaler Quell-SHA, aktueller main und intendierter Diff;

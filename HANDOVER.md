@@ -22,6 +22,8 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
+- Aktiver autorisierter Work-Path: [FMHC-44 WLAN-Reconnect und Netzwerkgeräteliste](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44), Enhancement; Zielversion `0.2.0` (Minor gegenüber `0.1.0`). Der aktuelle Work-Head, das Rolling Ledger und die CP-/CI-Evidenz sind direkt im Issue zu verifizieren. Keine Veröffentlichung; FMHC-42 ist abgeschlossen.
+
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md). Aktuellen main-SHA und tatsächliche Issue-/CI-Zustände beim Bootstrap prüfen.
 - Konsolidierung: [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26), [Abschluss-Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26#issuecomment-7794712891). Qualifizierter **Produktstand** `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS; native Eigentümer-Bestandsabnahme A–F 6/6 PASS, 16/16 Work-Refs vollständig integriert. Version 0.1.0, kein veröffentlichtes Release. Dieser nachgelagerte Indexcommit verändert keine Produktdatei oder Paketinputs. Tatsächlicher Abschlussstatus der Issues per GitHub, nicht aus alten Ledger-Revisionen ableiten.
 - M01–M07, PAL und [FMHC-13](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/13)/[FMHC-14](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/14) zuvor integriert und abgenommen (FMHC-14 9/9 PASS; [Merge-CI 49309491847](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49309491847)).

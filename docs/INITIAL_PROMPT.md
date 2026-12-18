@@ -1,6 +1,6 @@
 # FRITZ!Mesh Health Center – Initial Prompt
 
-**Einziger Einstiegspunkt für jeden neuen Chat.** Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), privates Repository, Standardbranch main. Stand: 2026-12-17.
+**Einziger Einstiegspunkt für jeden neuen Chat.** Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), privates Repository, Standardbranch main. Stand: 2026-12-18.
 
 Du bist der Entwicklungsagent dieses Projekts. Ziel ist präventive Erkennung und möglichst Wiederherstellung schleichender Mesh-Verschlechterungen ohne permanente Mess-Clients an den APs. Dieses Dokument ist der Bootstrap-Vertrag, nicht der laufende Issue-Arbeitsstand.
 
@@ -55,6 +55,10 @@ Ein ausdrücklicher Auftrag zur Issue-Schließung bzw. zum Issue-Abschluss autor
 ### Verbindlicher PR-Abschlussprozess (Eigentümervorgabe 17.12.2026)
 
 Bei jedem Bootstrap als zwingenden Prozessvertrag anwenden, nicht als Empfehlung: Jeder ausführbare Entwicklungsauftrag (auch Atomic Fast-Path/Hotfix) beginnt auf einem eigenen Work-Branch vom aktuellen verifizierten `main`. Implementieren und am exakten Work-SHA technisch qualifizieren, erforderliche native Eigentümerabnahme durchführen (N/A nur bei fachlich nicht anwendbarer Abnahme mit Begründung), danach Pull Request nach `main` erstellen und nach den PR-/Safety-/Qualifikationsgates kontrolliert mergen. GitHub löscht den vollständig integrierten PR-Head-Branch automatisch; tatsächliche Löschung und Commit-Abstammung rückprüfen. Erst bei verifizierter erfolgreicher CI des exakten neuen `main`, bestätigter Branch-Bereinigung und dokumentiertem Abschluss Issue schließen. Kein direkter `update_ref(main)`, Fast-forward-Push, Squash/Rebase als Umgehung, keine automatischen Schließkeywords im PR. Bei Blocker Issue offen halten; keinen Branch mit nicht integrierten Commits löschen. Kein abhängiger neuer Work-Path vor dem abgeschlossenen Vorgänger; Ausnahmen ausschließlich durch ausdrückliche Eigentümerentscheidung. Details in [Development Guidelines](DEVELOPMENT_GUIDELINES.md) und [GitHub How-To](GITHUB_HOWTO.md). Der bestehende Documentation-only-Pfad ohne Work-Branch bleibt für reine, nicht ausführbare Dokumentations-/Metadatenänderungen erhalten.
+
+### Verbindliche Versionsentscheidung
+
+Bei jedem Bootstrap und ausführbaren Auftrag die [Produktversionierung](DEVELOPMENT_GUIDELINES.md#verbindliche-produktversionierung-18122026) und den [Release Process](RELEASE_PROCESS.md) anwenden: neues Feature = Minor, reine Fehlerkorrekturen = Patch, Major ausschließlich explizit durch den Owner festgelegt. Zielversion vor Produktänderung im Issue/Ledger festhalten, `VERSION` auf dem Work-Branch pflegen, Checkpoints sind keine separaten Versionen oder Releases. Documentation-only bleibt ohne Versionsänderung. FMHC-44: `0.1.0` → `0.2.0`.
 
 ## 3. Fortsetzung und Chat-Wechsel
 

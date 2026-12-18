@@ -1,6 +1,6 @@
 # Development Guidelines
 
-Stand 2026-12-17. Normativer Engineering-Vertrag, adaptiert aus [Lenovo Boot Selector Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md) und [Initial Prompt](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/INITIAL_PROMPT.md). FRITZ!-Sicherheitsinvarianten in [AGENTS.md](../AGENTS.md) bleiben uneingeschränkt wirksam.
+Stand 2026-12-18. Normativer Engineering-Vertrag, adaptiert aus [Lenovo Boot Selector Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md) und [Initial Prompt](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/INITIAL_PROMPT.md). FRITZ!-Sicherheitsinvarianten in [AGENTS.md](../AGENTS.md) bleiben uneingeschränkt wirksam.
 
 ## Scope und Freigabe
 
@@ -8,7 +8,7 @@ Bootstrap nach INITIAL_PROMPT vor jedem Auftrag. Zuerst Dokumentation/Planung vs
 
 - Documentation-only: Markdown/Issue-Metadaten ohne Änderung von Runtime, Tests, Workflows, maschinenverarbeiteten Release-Inputs oder Paketinhalt. Ein atomarer Commit auf verifiziertem main, keine Produktversion, keine Work-Branch/Candidate/Release.
 - Work-Path: größere, mehrphasige oder riskante ausführbare Arbeit, Architektur, Migration, Recovery, Safety, Major/Minor sowie ausdrücklich mehrphasige Patch/Hotfix-Arbeit. Issue und Work-Branch plus Rolling Comment verpflichtend. Bei unklarer Dauer oder realistischer Chat-Übertragung Work-Path bevorzugen.
-- Atomic Fast-Path: klar begrenzte, kurze Patch/Hotfix-Änderungen mit atomarem Diff und fokussierter Validierung, sofern keine Work-Path-Risiken bestehen. Bei zunehmendem Umfang vor weiteren Änderungen zu Work-Path eskalieren und Begründung festhalten. Auch hier Issue-zugeordneter Work-Branch von aktuellem main, PR-Integration und alle Abschlussgates verpflichtend; nur der Umfang von Checkpoints/Ledger kann bei tatsächlich atomarer Arbeit reduziert sein. Kein Versionsschema oder Release-Verfahren als bereits eingerichtet behaupten.
+- Atomic Fast-Path: klar begrenzte, kurze Patch/Hotfix-Änderungen mit atomarem Diff und fokussierter Validierung, sofern keine Work-Path-Risiken bestehen. Bei zunehmendem Umfang vor weiteren Änderungen zu Work-Path eskalieren und Begründung festhalten. Auch hier Issue-zugeordneter Work-Branch von aktuellem main, PR-Integration und alle Abschlussgates verpflichtend; nur der Umfang von Checkpoints/Ledger kann bei tatsächlich atomarer Arbeit reduziert sein. Versionsschema und tatsächliche Release-Gates gemäß den folgenden Abschnitten anwenden; technische Verfügbarkeit direkt verifizieren.
 
 **Issue-Schließauftrag umfasst Merge (Eigentümervorgabe 13.12.2026):** Fordert der Eigentümer ausdrücklich die Schließung bzw. den Abschluss eines Issues, ist damit immer auch der noch ausstehende Merge des zugehörigen fertiggestellten, qualifizierten Work-Branches in `main` autorisiert. Eine separate Merge-Freigabe ist nicht einzuholen. Der Merge ist vor der Issue-Schließung gemäß [GitHub How-To](GITHUB_HOWTO.md) durchzuführen und zu verifizieren. Bestehende verpflichtende Qualitäts-, Sicherheits- und Abnahme-Gates bleiben wirksam; bei einem echten Merge-/Qualifikationsblocker Issue offen halten und den konkreten Blocker melden. Die Freigabe umfasst die automatische Löschung des vollständig integrierten zugehörigen PR-Head-Branches. Kein automatischer Tag, Release, sonstige Branch-Löschung oder Merge fremder Issues aus dieser Freigabe ableiten.
 
@@ -22,6 +22,14 @@ Bootstrap nach INITIAL_PROMPT vor jedem Auftrag. Zuerst Dokumentation/Planung vs
 6. Reine Documentation-only-Änderungen gemäß enger Scope-Definition bleiben atomare direkte main-Dokumentationscommits ohne Work-Branch, Produktversion, native Produktabnahme oder Release. Diese Ausnahme gilt nicht für Runtime, Tests, Workflows oder Paketinputs.
 
 Die operative Umsetzung und der Nachweisvertrag stehen im [GitHub How-To](GITHUB_HOWTO.md); Safety-, Release- und Abnahme-Gates bleiben unverändert.
+
+## Verbindliche Produktversionierung (18.12.2026)
+
+Die Produktversion folgt dem Schema `MAJOR.MINOR.PATCH`. Der Owner legt einen Major-Sprung ausdrücklich fest; er erfolgt niemals automatisch. Ein neues Feature oder eine funktionale Erweiterung erhöht MINOR und setzt PATCH auf null. Ausschließliche Fehlerkorrekturen erhöhen PATCH. Enthält ein Vorhaben Feature und Bugfix, zählt es einmal als Minor. Bei Major werden MINOR und PATCH auf null gesetzt.
+
+Das Issue und das Work-Path-Ledger benennen den Ausgangsstand sowie die Zielversion vor Produktänderungen; `VERSION` ist der zentrale Maschineninput (ohne v-Präfix), `CHANGELOG.md` dokumentiert die Änderungen. Die Zielversion wird auf dem Work-Branch umgesetzt. Checkpoints, technische Korrekturen innerhalb desselben Vorhabens, CI-Wiederholungen und reine Dokumentation erzeugen keinen zusätzlichen Versionssprung. Checkpoint und exakten Source-SHA zusätzlich zur Version als Entwicklungsstand ausweisen. Keine Tag-/Release-Veröffentlichung ohne vollständige Qualifikation und erforderliche native Owner-Abnahme gemäß Release Process.
+
+Erste Anwendung: [FMHC-44](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44) ist ein Enhancement (Reconnect-Erweiterung einschließlich Regression); Ausgang `0.1.0`, Ziel `0.2.0`. Der Versionssprung auf dem Work-Branch ist kein veröffentlichtes Release.
 
 ## Engineering-Prinzipien
 

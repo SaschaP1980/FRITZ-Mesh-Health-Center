@@ -8,12 +8,14 @@ Stand 2026-12-18. Phase 0 als PoC abgeschlossen, Monitoring-Bestand technisch un
 | 1 | Monitoring | Primär Master-Telemetrie, ergänzende leichte Probes, Zeitreihen und Ereignisse; fehlende Daten erkennbar | Implementierter Bestand integriert; Gesamt-DoD/M08 offen: Epic #2 |
 | 2 | Health Engine | Baselines, Trends, persistente Auffälligkeiten, Topologiekorrelation; im Beobachtungsmodus validiert | M06 Beobachtung implementiert; Health Engine 2.0 offen: #12 |
 | 3 | Throughput Engine | Nur bei nachgewiesenen geeigneten Endpunkten: reproduzierbare, begrenzte lokale Messungen; sonst dokumentierter Ersatz durch Proxy-Indikatoren | Nachrangig / optional, kein Gate der ersten Monitoring-Version |
-| 4 | Manual Recovery | Zielgebundener kontrollierter Neustart nach ausdrücklicher Freigabe; Vorher-/Nachher-Evidenz und Fehlerpfade | Kontrollierter Einzelclient-Reconnect #21 integriert; Regression und vollständige WLAN-Client-Abdeckung #44 offen; Router-/Repeater-Neustart separat offen |
+| 4 | Manual Recovery | Zielgebundener kontrollierter Neustart nach ausdrücklicher Freigabe; Vorher-/Nachher-Evidenz und Fehlerpfade | Kontrollierter Einzelclient-Reconnect #21 integriert; Enhancement #44 (Regression, vollständige WLAN-Client-Abdeckung und Netzwerkgeräteliste) zur Umsetzung freigegeben, Ziel 0.2.0; Router-/Repeater-Neustart separat offen |
 | 5 | Scheduled Recovery | Wartungsfenster, persistente Freigaben, Cooldowns, Schutzregeln und erneute Prüfung | Offen |
 | 6 | Self-Healing | Realer Beobachtungsnachweis, vertretbare Fehlalarmrate, kontrollierte Freigabe automatischer Recovery | Offen |
 | 7 | Dauerbetrieb / Deployment | Ressourcentest, Neustartfestigkeit, lokale Bedienung, Datenhaltung und Betriebsdokumentation | Offen |
 
 ## Aktueller Entwicklungsstand
+
+[FMHC-44](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44) ist nach Abschluss von FMHC-42 zur Implementierung autorisiert: vollständige sichere WLAN-Endgeräte-Reconnect-Abdeckung im Monitoring, unmittelbarer Folgezyklus und Netzwerkgeräteliste unter der Mesh-Übersicht. Zielversion 0.2.0; CP-/Qualifikationsstatus im Issue-Ledger, kein Release.
 
 M01–M07, PAL, #13/#14 und die implementierten Teilstände #15 Collector, #16 History, #17 Dashboard 2.0 und #21 Controlled Client Reconnect sind gemeinsam qualifiziert in main integriert. [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26) bündelt den Abschluss: Produktcommit `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS, native Bestandsabnahme 6/6 PASS; 16/16 Work-Branches integriert, keine neue Produktversion oder Release. Aktuelle Issue-Schließzustände im Abschluss-Ledger; #2 bleibt bis zur Gesamtannahme offen.
 
