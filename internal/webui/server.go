@@ -46,6 +46,7 @@ type state struct {
 	Aliases         *aliasView         `json:"aliases,omitempty"`
 	ManualTargets   *manualView        `json:"manual_targets,omitempty"`
 
+	NetworkDevices     *networkView       `json:"network_devices,omitempty"`
 	ClientWatch        *watchView         `json:"client_watch,omitempty"`
 	MonitorPreferences *monitorPreference `json:"monitor_preferences,omitempty"`
 
@@ -79,15 +80,22 @@ type Server struct {
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
 
-	watchBook         watchBook
-	watchState        string
-	watchEnrollment   watchEnrollment
-	watchLatest       *discovery.WatchSnapshot
-	watchTargetID     string
-	watchLatestRunID  string
-	watchHistory      watchHistoryBook
-	watchHistoryState string
-	monitorPreference monitorPreference
+	watchBook          watchBook
+	watchState         string
+	networkLatest      *discovery.ClientSnapshot
+	networkRunID       string
+	networkTarget      string
+	networkRevision    string
+	networkMasterModel string
+	networkFollowup    *networkFollowup
+	networkAPs         map[string]string
+	watchEnrollment    watchEnrollment
+	watchLatest        *discovery.WatchSnapshot
+	watchTargetID      string
+	watchLatestRunID   string
+	watchHistory       watchHistoryBook
+	watchHistoryState  string
+	monitorPreference  monitorPreference
 
 	reconnectBook       reconnectBook
 	reconnectBlocked    bool
@@ -249,6 +257,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.ManualTargets = &manual
 		watch := s.watchViewLocked()
 		v.ClientWatch = &watch
+		network := s.networkViewLocked()
+		v.NetworkDevices = &network
 		prefs := s.monitorPreference
 		v.MonitorPreferences = &prefs
 		s.mu.Unlock()

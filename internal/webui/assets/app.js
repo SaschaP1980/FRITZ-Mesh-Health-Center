@@ -34,6 +34,7 @@ let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
 let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
 let watchRemoval=null;
 let watchDraftRevision='',watchDraftScope='',watchDraftDirty=false,watchDraftConflict=false,watchDialogMode=false;
+let networkWatchDraft=null,networkWatchLatest=null;
 let watchNewChoice=null,watchAddState='idle',watchAddError='',watchAddKey='',watchReturnFocus=null;
 let monitorPreferences=null,monitorPreferencesPending=false;
 let ad01ID='',ad01Result=null,ad01Pending=false,ad01CancelPending=false;
@@ -534,6 +535,16 @@ const dashboard2=createDashboard2({
  canRemoveWatch:p=>canRemoveWatchProfile(p),
  editWatch:p=>openWatchEditor(p,true),
  removeWatch:p=>removeWatchProfile(p),
+ addNetworkWatch:(snapshot,id)=>{
+  if(ruleUILocked()||watchDialogMode||snapshot.profile_revision!==meshViewSafeRevision())return;
+  const d=snapshot.rows.find(x=>x.id===id&&x.can_enroll);if(!d)return;
+  const rows=snapshot.rows.flatMap(x=>x.links||[]);
+  const i=rows.findIndex(x=>x.id===id&&x.watch_eligible===true);if(i<0)return;
+  clientRender({schema_version:1,state:"ready",master_id:snapshot.master_id,acquired_at:snapshot.acquired_at,rows,watch_aps:snapshot.watch_aps},snapshot.profile_revision);
+  $("client-select").value=String(i);clientDetail();
+  networkWatchLatest=snapshot;networkWatchDraft={session:monitorState?.session_id,revision:snapshot.profile_revision,master:snapshot.master_id,id,row:rows[i]};
+  openWatchEditor(null,true);if(!watchDialogMode)networkWatchDraft=null;
+ },
  ruleActionsKey:()=>JSON.stringify([ruleUILocked(),watchLocked(),meshViewSafeRevision()]),
  saveManual:async q=>{
   if(ruleUILocked()||manualPending)throw Error('Sollwertänderung erst an der sicheren Zyklusgrenze möglich.');
@@ -683,12 +694,12 @@ async function syncDashboard(h,at,s=null){
  const m=s?.monitor,d=displayedCycle,p=dashboardData;
  if(m?.active&&['reconnect_queued','reconnecting'].includes(m.phase)&&d&&p&&m.session_id===d.session&&m.profile_revision===d.profile&&m.last_run_id===d.run&&p.snapshot_run_id===d.run&&p.master_id===d.master&&m.last_finished_at===d.lastFinished&&m.cycles===d.cycles&&m.available===d.available&&m.unavailable===d.unavailable&&s.history?.state==='ready'){
   $('mesh2-refresh-status').textContent='Reconnect läuft – Messpause. Anzeige: letzter abgeschlossener Abruf '+dashDate(p.acquired_at)+'.';
-  dashboard2.batch(()=>{renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:m,history:s.history,history_extended:s.history_extended})});
+  dashboard2.batch(()=>{renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:m,history:s.history,history_extended:s.history_extended,network:s.network_devices})});
   return false
  }
  if(retainDashboardDuringCycle(s)){
   $('mesh2-refresh-status').textContent='Messung läuft … Anzeige: letzter abgeschlossener Abruf '+dashDate(dashboardData.acquired_at)+'.';
-  dashboard2.batch(()=>{if(watchData?.rows?.some(r=>r.reconnect?.active===true)&&s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended})});
+  dashboard2.batch(()=>{if(watchData?.rows?.some(r=>r.reconnect?.active===true)&&s.client_watch?.rows?.every(r=>!r.run_id||r.run_id===dashboardData.snapshot_run_id))renderWatch(s.client_watch);dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices})});
   return false
  }
  const publish=(p,health)=>{
@@ -701,7 +712,7 @@ async function syncDashboard(h,at,s=null){
    renderDashboardTopology(p,health);
    renderWatch(s.client_watch);dashboard2.setTargets(s.manual_targets,s.aliases);
    dashboard2.collector(s.result?.collector,s.result?.report,s.result?.peer_diagnostics,s.result?.peer_service_audit);
-   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
+   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
   });
   else renderDashboardTopology(p,health);
   renderDashboardHistory(p);
@@ -893,7 +904,15 @@ const watchLocked=()=>ruleUILocked();
 const watchOpenLocked=()=>busy||startPending||monitorPending||clientPending||watchPending||stopped||!token||credentialUnavailable()||typeof managedActive!=='function'||!managedActive()||
  (monitorActive()? !['waiting','starting','collecting','probing'].includes(monitorState.phase):running);
 const watchCandidateKey=r=>JSON.stringify([clientRevision,clientSnapshot?.master_id,clientSnapshot?.acquired_at,r.id,r.ap_id,r.band,r.association_id]);
+// The editor owns a stable identity; a regular inventory refresh is not a new selection.
+function currentNetworkWatch(){
+ const d=networkWatchDraft,n=networkWatchLatest,m=monitorState;
+ if(!d||!d.session||!m?.active||m.session_id!==d.session||meshViewSafeRevision()!==d.revision||n?.state!=='ready'||n.master_id!==d.master||n.profile_revision!==d.revision||n.run_id!==m.last_run_id)return null;
+ const age=Date.now()-Date.parse(n.acquired_at),rows=(n.rows||[]).filter(x=>x.id===d.id);
+ return Number.isFinite(age)&&age>=0&&age<=135000&&rows.length===1&&rows[0].can_enroll===true&&rows[0].links?.length===1&&rows[0].links[0].watch_eligible===true?n:null
+}
 function watchCandidateRow(){
+ if(watchDialogMode&&networkWatchDraft)return networkWatchDraft.row;
  if(!watchDialogMode||!watchNewChoice)return clientSelected();
  const rows=(clientSnapshot?.rows||[]).filter(r=>watchCandidateKey(r)===watchNewChoice);
  return rows.length===1?rows[0]:null
@@ -959,7 +978,7 @@ function closeWatchEditor(){
   if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
   (watchReturnFocus?.isConnected?watchReturnFocus:$('watch-add'))?.focus?.({preventScroll:true});watchReturnFocus=null;
  }
- watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
+ networkWatchDraft=null;watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
 }
 function watchRemovalProfile(){
  const m=watchRemoval;
@@ -1049,6 +1068,7 @@ function watchAPName(master,id){
  return (local?local+' · ':'AP · ')+id.slice(-6);
 }
 function watchSnapshotFresh(){
+ if(watchDialogMode&&networkWatchDraft)return !!currentNetworkWatch();
  const age=Date.now()-Date.parse(clientSnapshot?.acquired_at);
  return !!clientSnapshot&&clientRevision===meshViewSafeRevision()&&Number.isFinite(age)&&age>=0&&age<=135000
 }
@@ -1095,12 +1115,14 @@ function watchToggle(){
  $('watch-band-policy').disabled=fieldsLocked||!watchBands.some(x=>$(x[0]).checked);
  $('watch-ap-policy').disabled=fieldsLocked||!$('watch-ap').value;
  const unchanged=!!profile&&profile.purpose===$('watch-purpose').value&&JSON.stringify((profile.bands||[]).slice().sort())===JSON.stringify(watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]).sort())&&profile.band_policy===$('watch-band-policy').value&&(profile.preferred_ap||'')===$('watch-ap').value&&profile.ap_policy===$('watch-ap-policy').value;
- $('watch-save').disabled=locked||fieldsLocked||!fresh||(watchDialogMode&&unchanged);
+ const networkAPValid=!networkWatchDraft||!$('watch-ap').value||!!currentNetworkWatch()?.watch_aps?.[$('watch-ap').value];
+ $('watch-save').disabled=locked||fieldsLocked||!fresh||!networkAPValid||(watchDialogMode&&unchanged);
  const feedback=$('watch-selection-feedback');
  if(watchDraftConflict)feedback.textContent='Profilrevision oder Auswahl geändert. Entwurf erhalten; schließen und erneut öffnen.';
  else if(watchPending)feedback.textContent='Speicherung läuft …';
- else if(!fresh&&watchDialogMode)feedback.textContent='Erkennung nicht mehr aktuell. Dialog schließen und erneut erkennen.';
  else if(monitorActive()&&locked&&watchDialogMode)feedback.textContent='Speichern erst in der Wartephase zwischen Monitoringzyklen; Entwurf bleibt erhalten.';
+ else if(!fresh&&watchDialogMode)feedback.textContent=networkWatchDraft?'Gerät derzeit nicht eindeutig im aktuellen Abruf bestätigt. Entwurf bleibt erhalten.':'Erkennung nicht mehr aktuell. Dialog schließen und erneut erkennen.';
+ else if(!networkAPValid)feedback.textContent='Gewählter AP derzeit nicht eindeutig bestätigt. Andere Vorgabe wählen oder nächsten Abruf abwarten.';
  else if(watchDialogMode&&!feedback.textContent.startsWith('Profiländerung nicht bestätigt:'))feedback.textContent=unchanged?'Keine ungespeicherten Änderungen':watchDraftDirty?'Ungespeicherte Änderungen':'Bereit zum Speichern';
  for(const el of $('watch-rows').querySelectorAll('button')){
   const p=(watchData?.rows||[]).find(x=>x.profile.client_id===el.watchClient&&x.profile.master_id===el.watchMaster)?.profile;
@@ -1140,7 +1162,9 @@ async function watchEdit(identity,enabled){
  if(!enabled&&!canRemoveWatchProfile((watchData.rows||[]).find(x=>x.profile.master_id===identity.master_id&&x.profile.client_id===identity.client_id)?.profile))return false;
  if(enabled&&(watchDraftConflict||watchDraftRevision!==watchData.revision))return false;
  if(enabled&&!editing&&(!recentWatchCandidate(r)||clientSnapshot?.master_id!==identity.master_id||r.id!==identity.client_id))return false;
- const req={confirmed:true,revision:enabled?watchDraftRevision:watchData.revision,profile_revision:meshView.revision,...(enabled&&!editing?{enrollment_at:clientSnapshot.acquired_at}:{}),identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
+ const net=enabled&&!editing&&networkWatchDraft?currentNetworkWatch():null;
+ if(enabled&&!editing&&networkWatchDraft&&(!net||($('watch-ap').value&&!net.watch_aps?.[$('watch-ap').value])))return false;
+ const req={confirmed:true,revision:enabled?watchDraftRevision:watchData.revision,profile_revision:meshView.revision,...(enabled&&!editing?{enrollment_at:net?.acquired_at||clientSnapshot.acquired_at,...(net?{network_session_id:networkWatchDraft.session}:{})}:{}),identity,enabled,purpose:$('watch-purpose').value,bands:watchBands.filter(x=>$(x[0]).checked).map(x=>x[1]),band_policy:$('watch-band-policy').value,preferred_ap:$('watch-ap').value,ap_policy:$('watch-ap-policy').value};
  watchPending=true;const at=++epoch;setBusy(true);
  try{
   const v=await(await request('/api/clients/watch','POST',req)).json();
@@ -1298,7 +1322,7 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   // Keep the last coherent context until the new projection is published.
-  currentRun=id;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
+  currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
   const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
   if(published)renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
@@ -1310,8 +1334,8 @@ async function poll(){if(stopped||polling||startPending||monitorPending||aliasPe
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
-  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended});
- }catch(e){if(!stopped&&at===epoch&&!startPending){hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
+ }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;

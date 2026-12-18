@@ -83,6 +83,25 @@ func ParseWatchedClients(data, key []byte, mesh Mesh, master string, at time.Tim
 	if err != nil {
 		return nil, err
 	}
+	return WatchFromClients(snap, scope)
+}
+
+// WatchFromClients projects only selected identities from an already parsed
+// inventory. It neither expands the persisted scope nor performs device IO.
+func WatchFromClients(snap *ClientSnapshot, scope []WatchIdentity) (*WatchSnapshot, error) {
+	if snap == nil || snap.State != "ready" || !ValidWatchScope(scope) {
+		return nil, errors.New("client_watch_scope_invalid")
+	}
+	master, at := snap.MasterID, snap.AcquiredAt
+	selected := map[string]bool{}
+	for _, id := range scope {
+		if id.MasterID == master {
+			selected[id.ClientID] = true
+		}
+	}
+	if len(selected) == 0 {
+		return nil, nil
+	}
 	out := &WatchSnapshot{MasterID: master, AcquiredAt: at, Rows: []WatchObservation{}}
 	for _, id := range scope {
 		if !selected[id.ClientID] || id.MasterID != master {

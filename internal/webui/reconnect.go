@@ -28,6 +28,7 @@ type reconnectJob struct {
 	Selection    discovery.ClientSelection
 	Managed      string
 	DiagnoseOnly bool
+	Inventory    bool
 }
 
 type reconnectEntry struct {
@@ -238,7 +239,11 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "reconnect_stale", 409)
 		return
 	}
-	for _, row := range s.watchViewLocked().Rows {
+	rows := s.watchViewLocked().Rows
+	if s.networkRunID == req.RunID {
+		rows = s.networkReconnectRowsLocked()
+	}
+	for _, row := range rows {
 		if row.Profile.WatchIdentity != req.Identity || row.RunID != req.RunID || !row.Reconnect.Allowed {
 			continue
 		}
@@ -252,8 +257,9 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		o := row.Observation
 		s.reconnectPending = &reconnectJob{ID: id, Session: s.monitor.status.SessionID, Revision: req.Revision, Run: req.RunID, Profile: row.Profile,
-			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision, DiagnoseOnly: req.DiagnoseOnly}
+			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision, DiagnoseOnly: req.DiagnoseOnly, Inventory: s.networkRunID == req.RunID}
 		s.reconnectLast = reconnectView{Identity: req.Identity, Target: row.Profile.TargetID, OperationID: id, DiagnoseOnly: req.DiagnoseOnly, Stage: "queued", At: time.Now().UTC(), BeforeBand: o.Band, BeforeAP: o.APID}
+		s.beginNetworkFollowupLocked(s.reconnectPending)
 		s.monitor.status.Phase, s.monitor.status.NextAt = "reconnect_queued", nil
 		select {
 		case s.monitor.wake <- struct{}{}:
@@ -327,7 +333,7 @@ retry:
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if job.DiagnoseOnly || reserved || trustRevision != job.Managed || ctx.Err() != nil || s.stopping || s.reconnectActive != job || !s.monitor.status.Active || s.monitor.status.SessionID != job.Session ||
-				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || s.watchLatestRunID != job.Run ||
+				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || !s.reconnectRunCurrentLocked(job) ||
 				s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
 				return false
 			}
@@ -374,7 +380,7 @@ retry:
 			s.publishTrustView(job.Managed, trustRevision)
 			if job.DiagnoseOnly && !retried && !reserved && (v.Result == nil || !v.Result.Attempted) &&
 				ctx.Err() == nil && !s.stopping && s.monitor.status.Active && s.monitor.status.Phase == "reconnecting" &&
-				s.watchBook.Revision == job.Revision && s.watchLatestRunID == job.Run && s.historyReadyLocked() {
+				s.watchBook.Revision == job.Revision && s.reconnectRunCurrentLocked(job) && s.historyReadyLocked() {
 				// Rebuild the read-only plan from the persisted revision.
 				// The engine collects fresh mesh evidence before qualification.
 				next, err := managedConfig(current, managedRun{Confirmed: true, Revision: current.Revision, Kind: "telemetry"})

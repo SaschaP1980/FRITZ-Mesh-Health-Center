@@ -155,6 +155,8 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 		wake:   make(chan struct{}, 1),
 	}
 	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
+	s.clearNetworkLocked()
+	s.networkFollowup = nil
 	// A new explicitly started session does not compare across the stopped gap.
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
@@ -256,6 +258,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.LastErrorClass = ""
 		v.LastRunID, v.LastStartedAt = id, &at
 		cfg.ClientWatch = s.watchScopeLocked(p)
+		cfg.NetworkClients = true
+		cfg.NetworkClientPlan = s.clientPlanLocked(p)
 		cfg.CollectPeers = req.PeerReads && !v.PeerReadsBlocked
 		if cfg.CollectPeers {
 			cfg.PeerTargets = collectorProfileTargets(p)
@@ -297,6 +301,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.watchLatest, s.watchTargetID, s.watchLatestRunID = result.WatchedClients, p.Devices[0].ID, id
 		}
 		result.WatchedClients = nil
+
 		for _, attempt := range result.Report.TargetAttempts {
 			if attempt.ErrorClass != "" {
 				v.LastErrorClass = attempt.ErrorClass
@@ -330,9 +335,22 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			probe = s.monitorICMP(ctx, p, pos)
 		}
 
+		s.mu.Lock()
+		s.clearNetworkLocked()
+		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && stored && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
+			p.Revision = req.Revision
+			s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision = result.NetworkClients, id, p.Devices[0].ID, req.Revision
+			for _, d := range result.Report.Devices {
+				if d.ID == result.NetworkClients.MasterID {
+					s.networkMasterModel = d.Model
+				}
+			}
+			s.networkAPs = s.observeWatchEnrollmentLocked(p, result.NetworkClients, result.Identities)
+		}
+		s.finishNetworkFollowupLocked(id)
+		result.NetworkClients = nil
 		// Do not retain a decrypted profile across the idle interval.
 		p, cfg = managedProfile{}, app.Config{}
-		s.mu.Lock()
 		s.state.Running = false
 		s.state.Result = &result
 		if probe != nil {

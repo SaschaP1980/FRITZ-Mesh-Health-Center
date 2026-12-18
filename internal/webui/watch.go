@@ -44,17 +44,18 @@ type watchEnrollment struct {
 }
 
 type watchEdit struct {
-	Confirmed       bool                    `json:"confirmed"`
-	Revision        string                  `json:"revision"`
-	ProfileRevision string                  `json:"profile_revision"`
-	Identity        discovery.WatchIdentity `json:"identity"`
-	Enabled         bool                    `json:"enabled"`
-	Purpose         string                  `json:"purpose"`
-	Bands           []string                `json:"bands"`
-	BandPolicy      string                  `json:"band_policy"`
-	PreferredAP     string                  `json:"preferred_ap"`
-	APPolicy        string                  `json:"ap_policy"`
-	EnrollmentAt    *time.Time              `json:"enrollment_at,omitempty"`
+	Confirmed        bool                    `json:"confirmed"`
+	Revision         string                  `json:"revision"`
+	ProfileRevision  string                  `json:"profile_revision"`
+	Identity         discovery.WatchIdentity `json:"identity"`
+	Enabled          bool                    `json:"enabled"`
+	Purpose          string                  `json:"purpose"`
+	Bands            []string                `json:"bands"`
+	BandPolicy       string                  `json:"band_policy"`
+	PreferredAP      string                  `json:"preferred_ap"`
+	APPolicy         string                  `json:"ap_policy"`
+	EnrollmentAt     *time.Time              `json:"enrollment_at,omitempty"`
+	NetworkSessionID string                  `json:"network_session_id,omitempty"`
 }
 
 type watchView struct {
@@ -252,6 +253,7 @@ func (s *Server) watchViewLocked() watchView {
 	if state != "ready" {
 		return v
 	}
+	networkRows := s.networkReconnectRowsLocked()
 	for _, p := range s.watchBook.Entries {
 		row := watchRow{Profile: p}
 		if s.watchLatest != nil && s.watchLatest.MasterID == p.MasterID && s.watchTargetID == p.TargetID {
@@ -280,6 +282,14 @@ func (s *Server) watchViewLocked() watchView {
 		row.APMatch = watchComparison(p.PreferredAP != "", known && ap != "", p.PreferredAP == ap, p.APPolicy)
 		row.Durations = s.watchDurationsLocked(row)
 		row.Reconnect = s.reconnectRowLocked(row)
+		if s.networkRunID == row.RunID && s.networkLatest != nil {
+			for _, candidate := range networkRows {
+				if candidate.Profile.WatchIdentity == p.WatchIdentity && candidate.Profile.TargetID == p.TargetID {
+					row.Reconnect = candidate.Reconnect
+					break
+				}
+			}
+		}
 		row.ReconnectDismissed = s.reconnectDismissedLocked(row.Reconnect)
 		v.Rows = append(v.Rows, row)
 	}
@@ -326,6 +336,30 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		(!s.monitor.status.Active || e.SessionID == s.monitor.status.SessionID)
 	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
 		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))
+	// Only the network-list enrollment flow may span completed cycles. Revalidate
+	// the selected stable identity against the latest completed inventory, not
+	// the timestamp of the dialog. Manual enrollment retains exact proof.
+	if req.NetworkSessionID != "" {
+		m := s.monitor.status
+		n := s.networkLatest
+		if found || !req.Enabled || req.EnrollmentAt == nil || !m.Active || req.NetworkSessionID != m.SessionID ||
+			!enrollmentScope || n == nil || n.State != "ready" || s.networkRunID != m.LastRunID ||
+			s.networkTarget != p.Devices[0].ID || s.networkRevision != p.Revision ||
+			n.MasterID != req.Identity.MasterID || !n.AcquiredAt.Equal(e.AcquiredAt) || req.EnrollmentAt.After(e.AcquiredAt) {
+			http.Error(w, "watch_identity_unqualified", 409)
+			return
+		}
+		count := 0
+		for _, row := range n.Rows {
+			if row.ID == req.Identity.ClientID {
+				count++
+				if !row.WatchEligible {
+					count += 2
+				}
+			}
+		}
+		enrolled = count == 1 && e.Names[req.Identity.ClientID] != ""
+	}
 	existing := found
 	if s.monitor.status.Active {
 		if (!existing && (!req.Enabled || !enrolled || req.EnrollmentAt == nil)) ||

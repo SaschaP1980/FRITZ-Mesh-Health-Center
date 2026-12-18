@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 – in Entwicklung (FMHC-46)
+
+- CP3: kompakte Netzwerkgeräteübersicht mit Icon-Aktionen und Tooltips, Such-/Filterleiste, Trefferzahl und ausklappbaren Verbindungsdetails. Monitoring-Aufnahme bleibt über reguläre Abrufzyklen hinweg bearbeitbar; Speicherung prüft den aktuellen Snapshot derselben Sitzung und die eindeutige Identität/AP-Vorgabe. Manuelle Erkennung und Reconnect-Sicherheitsgates unverändert.
+
+- Lokale Netzwerkgeräteliste unter der Mesh-Topologie, aus regulärem Master-Snapshot statt zusätzlicher Abfrage. Infrastruktur getrennt, Endgeräte nach Identität gruppiert; Monitoring-Aufnahme/-Entfernung und gemeinsamer Reconnect-Dialog.
+- Reconnect-Kandidaten unabhängig von dauerhafter Watchlist, weiterhin mit aktiver Sitzung, genau einer exklusiven Operation und bestehender Sicherheitsvorprüfung. Technische und native Qualifikation ausstehend.
+
 ## 0.2.0 – FMHC-44 WLAN-Reconnect und Netzwerkgeräteliste (Entwicklung, nicht veröffentlicht)
 
 - CP1b: Reconnect-Vorprüfung verwendet vorhandene automatische HTTPS-Pin-Richtlinie nur für zuvor gepinnte, gespeicherte Ziele im exklusiven Job; AP-Hook erst nach frischem Identitätsnachweis. Bei tatsächlicher Rotation neuer Pin geschützt gespeichert, alte Bestätigung verworfen und unmittelbarer Folgezyklus mit neuer Revision; kein Trennversuch auf geänderter Trust-Basis, keine neuen Firmware- oder AP-Freigaben. Native Geräteprüfung offen.
