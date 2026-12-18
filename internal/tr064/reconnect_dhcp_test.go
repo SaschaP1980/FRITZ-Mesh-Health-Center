@@ -28,12 +28,12 @@ func TestReconnectReservedDHCPReadOnly(t *testing.T) {
 		{"ui_invalid", `"1"`, "2", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkReconnectDHCP(t, tc.host, tc.ui, tc.allowed)
+			checkReconnectDHCP(t, tc.host, tc.ui, tc.allowed, true)
 		})
 	}
 }
 
-func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed bool) {
+func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed, strict bool) {
 	const mac = "02:11:22:33:44:55"
 	const uid = "wlan" + mac
 	ip := netip.MustParseAddr("10.123.0.22")
@@ -84,7 +84,7 @@ func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed bool) {
 	})}}, sid: "0123456789abcdef"}
 	trace := &ReconnectTrace{}
 	ctx := WithReconnectTrace(context.Background(), trace, "master")
-	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, true)
+	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, strict)
 	if !allowed {
 		if err == nil || p != nil || s.reconnectUsed {
 			t.Fatal("unsafe DHCP evidence qualified")
@@ -94,8 +94,21 @@ func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed bool) {
 	if err != nil {
 		t.Fatalf("fixture qualification failed: %v", err)
 	}
-	out := s.CheckReconnect(WithReconnectTrace(ctx, trace, "local_recheck"), p, true)
+	out := s.CheckReconnect(WithReconnectTrace(ctx, trace, "local_recheck"), p, strict)
 	if out.Reason != "reconnect_diagnostic_ready" || out.Attempted || s.reconnectUsed || calls != 12 {
 		t.Fatalf("read-only result: %+v, calls=%d", out, calls)
 	}
+}
+
+func TestReconnectAPDHCPEvidence(t *testing.T) {
+	checkReconnectDHCP(t, "", `"0"`, true, false)
+	t.Run("reserved", func(t *testing.T) {
+		checkReconnectDHCP(t, `"1"`, `"1"`, true, false)
+	})
+	t.Run("reserved_missing_host", func(t *testing.T) {
+		checkReconnectDHCP(t, "", `"1"`, false, false)
+	})
+	t.Run("dynamic_conflict", func(t *testing.T) {
+		checkReconnectDHCP(t, `"0"`, `"1"`, false, false)
+	})
 }
