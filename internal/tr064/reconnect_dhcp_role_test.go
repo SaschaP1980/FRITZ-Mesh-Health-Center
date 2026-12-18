@@ -17,8 +17,8 @@ func TestReconnectDHCPRoleRead(t *testing.T) {
 	const action = "<action><name>GetInfo</name><argumentList><argument><name>NewDHCPServerEnable</name><direction>out</direction></argument><argument><name>NewDHCPRelay</name><direction>out</direction></argument></argumentList></action>"
 	for _, tc := range []struct {
 		name, trust, path, actions, server, relay string
-		services, posts                          int
-		wantServer, want                         bool
+		services, posts                           int
+		wantServer, want                          bool
 	}{
 		{"master", "https_pinned", control, action, "1", "0", 1, 1, true, true},
 		{"ap", "https_pki", control, action, "false", "false", 1, 1, false, true},
