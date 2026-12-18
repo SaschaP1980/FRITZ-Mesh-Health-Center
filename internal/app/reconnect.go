@@ -201,27 +201,8 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 	}
-	// Qualify asymmetric DHCP evidence in diagnosis only until the native
-	// role contract has been verified. Execution remains fail closed.
-	roleAgreement := func() bool {
-		return reconnectDHCPRoleGate(mp.MatchesDHCP(proof), plan.DiagnoseOnly && mp.DHCPRoleCandidate(proof), func() bool {
-			err := m.ReconnectDHCPRole(ctx, desc, true)
-			tr064.TraceReconnect(ctx, "dhcp_master_role", err)
-			return err == nil
-		}, func() bool {
-			err := local.ReconnectDHCPRole(ctx, localDesc, false)
-			tr064.TraceReconnect(ctx, "dhcp_ap_role", err)
-			return err == nil
-		})
-	}
-	if remote {
-		if !roleAgreement() {
-			tr064.TraceReconnectDHCPAgreement(ctx, mp, proof, errors.New("reconnect_dhcp_evidence_conflicting"))
-			out.State = "reconnect_dhcp_evidence_conflicting"
-			return
-		}
-		tr064.TraceReconnectDHCPAgreement(ctx, mp, proof, nil)
-	}
+	// DHCP assignment belongs to the network infrastructure. Each proof
+	// retains its own protected settings for before/after verification.
 	stage("association_preflight")
 	if !local.ReconnectAssociationCoverage(ctx, localDesc, row.Query.MAC) {
 		tr064.TraceReconnectCheck(ctx, "association_coverage", false)
@@ -242,11 +223,6 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	tr064.TraceReconnectCheck(ctx, "master_proof_match", true)
 	ctx = tr064.WithReconnectTrace(ctx, trace, "local_recheck")
 	stage("dispatch_preflight")
-	if remote && !roleAgreement() {
-		tr064.TraceReconnectDHCPAgreement(ctx, mp, proof, errors.New("reconnect_dhcp_evidence_conflicting"))
-		out.State = "reconnect_dhcp_evidence_conflicting"
-		return
-	}
 	if plan.DiagnoseOnly {
 		observed := w.CheckReconnect(ctx, proof, !remote)
 		out.State, out.Diagnostic = observed.Reason, observed.Diagnostic
