@@ -205,9 +205,13 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	// role contract has been verified. Execution remains fail closed.
 	roleAgreement := func() bool {
 		return reconnectDHCPRoleGate(mp.MatchesDHCP(proof), plan.DiagnoseOnly && mp.DHCPRoleCandidate(proof), func() bool {
-			return m.ReconnectDHCPRole(ctx, desc, true) == nil
+			err := m.ReconnectDHCPRole(ctx, desc, true)
+			tr064.TraceReconnect(ctx, "dhcp_master_role", err)
+			return err == nil
 		}, func() bool {
-			return local.ReconnectDHCPRole(ctx, localDesc, false) == nil
+			err := local.ReconnectDHCPRole(ctx, localDesc, false)
+			tr064.TraceReconnect(ctx, "dhcp_ap_role", err)
+			return err == nil
 		})
 	}
 	if remote {
