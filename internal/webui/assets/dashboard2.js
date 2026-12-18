@@ -388,7 +388,12 @@ function createDashboard2(ui){
  function mapIsCurrent(){return isCurrent()&&!reconnectPaused()}
  // Preserve CP3's last-completed aggregate status during a reconnect.
  // Per-metric presentation independently labels retained values historical.
- function mapDisplayTag(tag){return !hasSollSnapshot()&&tag[0]!=='unknown'?['unknown','Letzter Abruf · kein Live-Status']:tag}
+ function mapDisplayTag(tag){
+  if(!hasSollSnapshot()&&tag[0]!=='unknown')return ['unknown','Letzter Abruf · kein Live-Status'];
+  // Same colour vocabulary in the legend and the compact cards; detailed
+  // client evaluation and exported preference/requirement states are unchanged.
+  return tag[0]==='watch'&&tag[1]==='Präferenzabweichung'?tags.watch:tag;
+ }
  function mapCheck(ev,x){
   if(!mapIsCurrent())return mapNeutral('Historischer oder pausierter Abruf','H');
   if(x.conflict)return mapNeutral('Widersprüchliche Peer-Kanalbreiten');
@@ -855,7 +860,7 @@ function createDashboard2(ui){
    g.append(svg('circle',{cx:x-85,cy:y-20,r:6,class:'mesh2-node-dot'}));
    g.append(...nodeName(x-72,y,name,164));
    g.append(svgText(x-87,y+9,cut(d.role==='master'?'Mesh Master · '+(d.model||''):d.model||'Mesh-Gerät',30),'mesh2-node-sub'));
-   g.append(svgText(x-87,y+26,'Soll: '+tag[1],'mesh2-node-state'));
+   g.append(svgText(x-87,y+26,tag[1],'mesh2-node-state'));
    graph.append(g);
   }
   drawClients(graph,entries,pos);
@@ -875,8 +880,8 @@ function createDashboard2(ui){
   }
  }
  function levelHeading(root,level){root.append(element('h4',level===null?'Topologiezuordnung unklar':'Ebene '+level+' · '+(level===1?'Direkt am Mesh Master':'Nachgelagerte Verbindungen'),'mesh2-level'))}
- function linkOverview(ls){
-  const root=get('mesh2-link-list');root.replaceChildren();
+ function linkOverview(ls,snapshotNote){
+  const root=get('mesh2-link-list');root.replaceChildren(element('p',snapshotNote,'mesh2-note'));
   if(!ls.length)return;
   root.append(element('h3','Verbindungen im letzten Abruf'));
   let previous=-1;
@@ -1126,9 +1131,13 @@ function createDashboard2(ui){
   const ds=devices(),ls=links();
   // Keep the empty-state message, not the redundant overview statistic tiles.
   status.replaceChildren();
-  caption.textContent=(reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status')+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis.';
-  if(showClients&&clientEntries().length)caption.textContent+=' · '+clientEntries().length+' überwachte Endgeräte separat; nur zu diesem Abruf belegte AP-Verbindungen.';
-  drawGraph(ds,ls);linkOverview(ls);issueList(ls);drilldown();renderEditor();
+  const snapshotStatus=reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
+  // Routine context belongs in the existing connection disclosure; non-live
+  // states stay visible even when the disclosure is closed.
+  caption.textContent=mapIsCurrent()?'':snapshotStatus+' · Abruf '+dateText(p.acquired_at);
+  let snapshotNote=snapshotStatus+' · Abruf '+dateText(p.acquired_at)+' · Beobachtete Verbindungen; Parent-Pfade abgeleitet, kein Paketpfadnachweis. Health nicht qualifiziert.';
+  if(showClients&&clientEntries().length)snapshotNote+=' · '+clientEntries().length+' überwachte Endgeräte separat; nur zu diesem Abruf belegte AP-Verbindungen.';
+  drawGraph(ds,ls);linkOverview(ls,snapshotNote);issueList(ls);drilldown();renderEditor();
   updateReconnectModal();
   if(focused&&!reconnectModal)focusTargets.get(focused)?.focus({preventScroll:true});
  }

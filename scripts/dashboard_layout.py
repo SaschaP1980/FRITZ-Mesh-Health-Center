@@ -231,7 +231,16 @@ async function checkCP11(){
  ui.render(native,{...h3,mode:'historical',freshness:'stale'},'historical-snapshot');
  const q42HistoricalSum=sumText().includes('598 Mbit/s')&&metricStates(sumPair(),'rate-forward')[0][1]==='unknown'&&sumText().endsWith('H');
  const q42Chevron=[...g().querySelectorAll('.mesh2-map-chevron')].length>0&&[...g().querySelectorAll('.mesh2-map-chevron')].every(e=>e.tagName.toLowerCase()==='path'&&e.getAttribute('d')&&e.getAttribute('aria-hidden')==='true');
- const q42Scale=[q42Chevron,criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
+ // CP16: actual overview markup, one legend and visible non-routine context.
+ const legend=document.querySelector('.mesh2-map-key'),meta=document.querySelector('.mesh2-map-meta'),grid=legend.querySelector('.mesh2-map-key-grid');
+ const cp16Legend=document.querySelectorAll('.mesh2-map-key').length===1&&!document.querySelector('.mesh2-legend')&&[...grid.children].map(n=>n.textContent).join('|')==='✓ Im Soll|! Sollabweichung|× Anforderungsabweichung|— Ohne Soll|? Nicht bewertbar|H Historisch / pausiert'&&legend.textContent.includes('Endgeräte gestrichelt')&&legend.textContent.includes('PHY-Bruttoraten')&&legend.textContent.includes('Klick für Details');
+ const cp16Colors=[...grid.children].map(n=>n.getAttribute('data-state')).join(',')==='ok,watch,alert,unknown,unknown,unknown';
+ const cp16Stale=get('mesh2-caption').textContent.includes('Historische Topologie')&&getComputedStyle(get('mesh2-caption')).display!=='none';
+ ui.render(native,h3,'cp16-live');
+ const cp16Routine=get('mesh2-caption').textContent===''&&getComputedStyle(get('mesh2-caption')).display==='none'&&get('mesh2-link-list').textContent.includes('kein Paketpfadnachweis')&&get('mesh2-link-list').textContent.includes('Health nicht qualifiziert')&&get('mesh2-links-extra').open===false;
+ get('mesh2-links-extra').open=true;const cp16Details=get('mesh2-link-list').getBoundingClientRect().height>0&&get('mesh2-link-list').textContent.includes('Abruf');get('mesh2-links-extra').open=false;
+ const cp16Responsive=[960,620,340].every(w=>{meta.style.width=w+'px';meta.style.maxWidth='100%';const a=legend.getBoundingClientRect(),b=document.querySelector('.mesh2-map-timing').getBoundingClientRect();return (a.right<=b.left+.5||a.bottom<=b.top+.5)&&grid.scrollWidth<=grid.clientWidth+1&&meta.scrollWidth<=meta.clientWidth+1});meta.style.width='';
+ const q42Scale=[cp16Legend,cp16Colors,cp16Stale,cp16Routine,cp16Details,cp16Responsive,q42Chevron,criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
  document.body.setAttribute('data-layout',pass&&q42Scale.every(Boolean)?'PASS':'FAIL');document.body.setAttribute('data-q42',[q42Horizontal,q42Client].join(','));
  document.body.setAttribute('data-widths',[a,b,c,r].join(','));
@@ -242,12 +251,14 @@ await checkCP11();
 """
         with tempfile.TemporaryDirectory() as d:
             html = pathlib.Path(d) / "layout.html"
-            ids = ("mesh2-caption", "mesh2-link-list", "mesh2-issues", "mesh2-detail", "manual-target-rows")
+            ids = ("mesh2-issues", "mesh2-detail", "manual-target-rows")
             buttons = ()
             index = (ASSETS / "index.html").read_text(encoding="utf-8")
             start = index.index('<div class="mesh2-map-heading">')
-            end = index.index('<div id="mesh2-graph"', start)
-            markup = '<meta charset="utf-8"><style>' + css + '</style><body><section id="mesh2-overview">' + index[start:end] + '<div id="mesh2-graph" class="mesh2-map" style="width:700px"></div></section>'
+            end = index.index('<section id="mesh2-detail"', start)
+            links_start = index.index('<details id="mesh2-links-extra"', end)
+            links_end = index.index('<details id="mesh2-issues-extra"', links_start)
+            markup = '<meta charset="utf-8"><style>' + css + '</style><body><section id="mesh2-overview">' + index[start:end].replace('id="mesh2-graph" class="mesh2-map"', 'id="mesh2-graph" class="mesh2-map" style="width:700px"') + index[links_start:links_end] + '</section>'
             markup += "".join('<div id="' + x + '"></div>' for x in ids)
             markup += "".join('<button id="' + x + '"></button>' for x in buttons)
             markup += '<div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><span id="manual-rule-status"></span><button id="manual-rule-x">X</button><button id="manual-rule-save">Save</button><button id="manual-rule-close">Close</button></dialog>'

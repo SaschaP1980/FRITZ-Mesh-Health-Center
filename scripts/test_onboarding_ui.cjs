@@ -7,6 +7,13 @@ const cp53HTML=fs.readFileSync('internal/webui/assets/index.html','utf8');
 const cp53Inventory=cp53HTML.slice(cp53HTML.indexOf('<section id="managed-inventory"'),cp53HTML.indexOf('<section id="managed-settings"'));
 assert.equal((cp53HTML.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
 assert.ok(cp53Inventory.includes('id="managed-cards"')&&cp53Inventory.indexOf('id="managed-cards"')<cp53Inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
+// CP16: one status legend, six distinct meanings, no decorative bottom legend.
+const cp16Overview=cp53HTML.slice(cp53HTML.indexOf('<section id="mesh2-overview"'),cp53HTML.indexOf('<details id="dashboard2-expert"'));
+assert.equal((cp16Overview.match(/class="mesh2-map-key"/g)||[]).length,1,'CP16: exactly one upper legend');
+assert.ok(!cp16Overview.includes('class="mesh2-legend"'),'CP16: remove redundant lower legend');
+for(const label of ['✓ Im Soll','! Sollabweichung','× Anforderungsabweichung','— Ohne Soll','? Nicht bewertbar','H Historisch / pausiert','Endgeräte gestrichelt','PHY-Bruttoraten','Summe nur bei belegten getrennten Bändern','Klick für Details']){
+ assert.ok(cp16Overview.includes(label),'CP16 legend meaning: '+label);
+}
 const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
@@ -606,6 +613,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','manual references fulfilled without claiming health');
   check(dashboard2.evidence().device_evaluations.every(x=>x.state==='unknown'&&x.observation_state==='ok'),'master and repeater aggregate observations separately');
   check($('mesh2-link-list').querySelectorAll('button').length===1,'compact link overview stays navigable');
+  check($('mesh2-caption').textContent===''&&adText($('mesh2-link-list')).includes('kein Paketpfadnachweis')&&adText($('mesh2-link-list')).includes('Health nicht qualifiziert')&&adText($('mesh2-link-list')).includes('Abgeschlossener Monitoringzyklus'),'CP16 routine caption removed; diagnostic context retained in disclosure');
+
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'partial',rows:[peer,{...peer,id:'width2',device_id:deviceB,peer_id:deviceA,value:'40'}]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='unknown','conflicting peer widths do not create false observations');
   const widthMismatch={...peer,value:'40'};
@@ -618,6 +627,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');
+  check($('mesh2-caption').textContent.includes('Historische Topologie')&&$('mesh2-caption').textContent.includes('kein Live-Status'),'CP16 historical status remains visible');
+
   // D02/D03: dynamic cascades, stable alias order, unique bands, no ambiguous sums.
   const a='dev-'+ 'a'.repeat(24),b='dev-'+ 'b'.repeat(24),z='dev-'+ 'c'.repeat(24),k='dev-'+ 'd'.repeat(24),u='dev-'+ 'e'.repeat(24);
   const pd=[{id:a,model:'Master',role:'master'},{id:b,model:'Zulu',role:'slave',parent_id:a,parent_evidence:'inferred_unique_shortest_path'},{id:z,model:'Alpha',role:'slave',parent_id:a,parent_evidence:'inferred_unique_shortest_path'},{id:k,model:'Keller',role:'slave',parent_id:b,parent_evidence:'inferred_unique_shortest_path'},{id:u,model:'Unklar',role:'slave',parent_evidence:'unknown'}];
@@ -739,6 +750,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientsIn().find(n=>n['data-client-id']===cj)['data-state']==='unknown','CP7.1 mismatched observation neutral');
   check(JSON.stringify(dashboard2.evidence().logical_pairs)===beforeOverlay&&dashboard2.evidence().device_evaluations.length===pd.length,'CP7.1 infrastructure unaffected');
   check(!JSON.stringify(dashboard2.evidence()).includes('PRIVATE_CLIENT_')&&dashboard2.evidence().client_overlay.rows.length===2,'CP7.1 anonymous overlay export');
+  const cp16Preferred=wr(ci,a,b,dashID,'preference_deviation');
+  dashboard2.setWatch(wv([{...cp16Preferred,profile:{...cp16Preferred.profile,ap_policy:'preferred'}}]));
+  check(clientsIn()[0]['data-state']==='watch'&&clientsIn()[0].querySelectorAll('text').some(n=>n.textContent==='Sollabweichung')&&dashboard2.evidence().client_overlay.rows[0].ap_match==='preference_deviation','CP16 compact label unified without changing preference evidence');
+  dashboard2.setWatch(wv([wr(ci,a,z),wr(cj,a,b,'old'),wr(foreign,b,z)]));
+
   clientsIn().find(n=>n['data-client-id']===ci).onclick();
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
@@ -768,6 +784,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(pf,{...activeHealth,mode:'historical',freshness:'stale'});
   check(clientsIn().find(n=>n['data-client-id']===ci)['data-state']==='unknown'&&clientsIn().find(n=>n['data-client-id']===cj)['data-state']===otherState,'CP3 reconnect only target neutral');
   check(JSON.stringify(dashboard2.evidence().logical_pairs)===infraBefore&&dashboard2.evidence().current===false&&dashboard2.evidence().reconnect_display_retained===true,'CP3 retained Soll not falsely current');
+  check($('mesh2-caption').textContent.includes('Reconnect läuft')&&$('mesh2-caption').textContent.includes('Monitoring pausiert'),'CP16 reconnect pause remains visible');
+
   check(adText($('mesh2-detail')).includes('192.168.10.22')&&!JSON.stringify(dashboard2.evidence()).includes('192.168.10.22'),'CP3 local IPv4, anonymous export');
   const failure={...activeRC,active:false,stage:'preflight_blocked',result:{state:'reconnect_station_unqualified',attempted:false,diagnostic_scope:'master',station_diagnostic:{check:'mld_mac_addr',expected:'absent_or_empty',actual:'zero_mac',source:'wlan_list',counts:{matching:3,active:1,inactive:1,other_state:1,local:1,remote:1,unknown_scope:1,unqualified:1,private:'never-export'}}}};
   dashboard2.setContext({...rcContext,monitor:{active:true,phase:'waiting',last_run_id:dashID}});

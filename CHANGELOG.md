@@ -2,6 +2,8 @@
 
 ## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)
 
+- CP15-UX-Nacharbeit: gemeinsame kompakte Gerätefarben-/Kennzahllegende oberhalb der Mesh-Topologie, einheitliche Statusbegriffe und getrennte neutrale Zustände. Routine-Abruftext in vorhandene Verbindungsdetails verschoben; historische/pausierte Status bleiben sichtbar. Keine Änderung der Soll-/Health-Bewertung, Abrufzeiten oder Reconnect-Logik. Native Neuabnahme offen.
+
 - CP13-UX-Nacharbeit: einzige Überschrift Mesh-Übersicht, ruhige Minutenstufen für Datenalter, sekundengenauer serverbasierter Countdown mit Wartefortschritt, bündige Zeitspalten. Bestätigte Erfolgs-/erledigte Meldungen nach fünf Sekunden ausblenden; Warnungen/Fehler nicht zeitgesteuert entfernen. Keine Routinebanner für geladene Einrichtung oder erfolgreich aktualisierte Topologie. UI-only.
 
 - CP11-UX-Nacharbeit: alternierender Monitoring-Start-/Stopp-Button in Kartenaktionsleiste, Einmalabruf nur noch als Diagnose im Mesh-Management, detaillierter Monitoringstatus in Einstellungen. Lokale, snapshotbezogene Datenaltersanzeige und serverbasierter Countdown rechts neben der Legende; kein zusätzlicher Geräteabruf. Statischer Beobachtungsmodus entfernt, gezeichnetes SVG-Chevron. Bewertungs- und Sicherheitsverträge unverändert.
