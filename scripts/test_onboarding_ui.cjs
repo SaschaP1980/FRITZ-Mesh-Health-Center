@@ -956,6 +956,18 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const cycleHistory={state:'ready',last_write:'saved'};
   fetch=async()=>reply(live);
   await syncDashboard(liveH,epoch,{monitor:ms,running:false,run_id:dashID,history:cycleHistory});
+  const inv={state:'ready',master_id:deviceA,run_id:dashID,acquired_at:live.acquired_at,profile_revision:ms.profile_revision,rows:[
+   {id:'dev-0123456789abcdef01234567',name:'Fixture WLAN',links:[{medium:'WLAN',band:'5 GHz',ap_id:deviceA,fields:[]}],can_enroll:true,reconnect:{allowed:true}},
+   {id:'dev-1123456789abcdef01234567',name:'Fixture LAN',links:[{medium:'LAN',ap_id:deviceA,fields:[]}],can_enroll:false,reconnect:{allowed:false,reason:'wlan_required'}}
+  ]};
+  dashboard2.setContext({monitor:ms,network:inv});
+  const inventory=$('mesh2-network-rows'),reconnects=inventory.querySelectorAll('button').filter(b=>b.textContent==='Reconnect');
+  check(reconnects.length===2&&reconnects.filter(b=>b.disabled).length===1,'FMHC-46 visible reconnect for WLAN and LAN, one disabled');
+  check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
+  $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();
+  check(inventory.querySelectorAll('button').filter(b=>b.textContent==='Reconnect').length===1,'FMHC-46 search retains matching device');
+  $('mesh2-network-search').value='';$('mesh2-network-search').oninput();
+  dashboard2.setContext({monitor:ms,network:inv});
   const retained=$('mesh2-graph').children[0],inflight={running:true,run_id:newID,history:cycleHistory,monitor:{...ms,phase:'collecting',last_run_id:newID,last_started_at:started}};
   check(retainDashboardDuringCycle(inflight),'UX-10 real server LastRunID switches before collection');
   await syncDashboard({...liveH,mode:'historical'},epoch,inflight);

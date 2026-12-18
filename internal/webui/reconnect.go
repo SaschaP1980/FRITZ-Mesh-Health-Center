@@ -259,6 +259,7 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 		s.reconnectPending = &reconnectJob{ID: id, Session: s.monitor.status.SessionID, Revision: req.Revision, Run: req.RunID, Profile: row.Profile,
 			Selection: discovery.ClientSelection{ID: req.Identity.ClientID, MasterID: req.Identity.MasterID, APID: o.APID, Band: o.Band, AssociationID: o.AssociationID}, Managed: p.Revision, DiagnoseOnly: req.DiagnoseOnly, Inventory: s.networkRunID == req.RunID}
 		s.reconnectLast = reconnectView{Identity: req.Identity, Target: row.Profile.TargetID, OperationID: id, DiagnoseOnly: req.DiagnoseOnly, Stage: "queued", At: time.Now().UTC(), BeforeBand: o.Band, BeforeAP: o.APID}
+		s.beginNetworkFollowupLocked(s.reconnectPending)
 		s.monitor.status.Phase, s.monitor.status.NextAt = "reconnect_queued", nil
 		select {
 		case s.monitor.wake <- struct{}{}:

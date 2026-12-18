@@ -17,7 +17,7 @@ const meshTelemetryBudget = 30 * time.Second
 // One explicitly requested master snapshot. The independent, explicitly
 // enabled peer collector may add bounded read-only requests; no full discovery,
 // probing, scheduler, profile mutation or throughput experiment.
-func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, networkClients bool, plans ...*ReconnectPlan) (out Result) {
+func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, progress func(Progress), collectPeers bool, peerTargets []Target, collectClients bool, selection *discovery.ClientSelection, clientPlan *ClientAPPlan, clientTest bool, watch []discovery.WatchIdentity, networkClients bool, networkPlan *ClientAPPlan, plans ...*ReconnectPlan) (out Result) {
 	var reconnect *ReconnectPlan
 	if len(plans) == 1 {
 		reconnect = plans[0]
@@ -285,6 +285,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		}
 		if networkClients {
 			out.NetworkClients, _ = discovery.ParseClients(raw, e.Key, mesh, d.ID, acquired)
+			if out.NetworkClients != nil {
+				prepareClientReadiness(out.NetworkClients, mesh, networkPlan)
+			}
 		}
 		if len(watch) != 0 {
 			if out.NetworkClients != nil {

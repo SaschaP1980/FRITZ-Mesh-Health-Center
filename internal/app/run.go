@@ -79,8 +79,9 @@ type Config struct {
 	ThroughputConfirmed bool                       `json:"throughput_confirmed,omitempty"`
 	Vantage             model.MeasurementContext   `json:"measurement_context"`
 
-	NetworkClients bool                      `json:"-"`
-	ClientWatch    []discovery.WatchIdentity `json:"-"`
+	NetworkClients    bool                      `json:"-"`
+	NetworkClientPlan *ClientAPPlan             `json:"-"`
+	ClientWatch       []discovery.WatchIdentity `json:"-"`
 }
 type LocalInventory struct {
 	DeviceID string         `json:"device_id"`
@@ -109,8 +110,8 @@ type Result struct {
 	AD01       *adaptive.Result           `json:"-"`
 
 	NetworkClients  *discovery.ClientSnapshot `json:"-"`
-	WatchedClients  *discovery.WatchSnapshot `json:"-"`
-	PeerDiagnostics map[string]string        `json:"peer_diagnostics,omitempty"`
+	WatchedClients  *discovery.WatchSnapshot  `json:"-"`
+	PeerDiagnostics map[string]string         `json:"peer_diagnostics,omitempty"`
 
 	PeerQualification *PeerQualificationReport `json:"peer_qualification,omitempty"`
 
@@ -153,7 +154,7 @@ func ValidateConfig(cfg Config) error {
 	if !cfg.Confirmed || len(cfg.Targets) < 1 || len(cfg.Targets) > 16 {
 		return errors.New("confirm_own_network_and_targets")
 	}
-	if cfg.NetworkClients && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.PeerQualification || cfg.CollectClients || cfg.ClientTest || cfg.ClientReconnect != nil || cfg.ClientSelection != nil || cfg.ClientPlan != nil) {
+	if cfg.NetworkClientPlan != nil && !cfg.NetworkClients || cfg.NetworkClients && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.PeerQualification || cfg.CollectClients || cfg.ClientTest || cfg.ClientReconnect != nil || cfg.ClientSelection != nil || cfg.ClientPlan != nil) {
 		return errors.New("network_client_scope_invalid")
 	}
 	if len(cfg.ClientWatch) != 0 && (!cfg.MeshOnly || cfg.ExtendedOnly || cfg.CollectClients || cfg.ClientTest || cfg.ClientSelection != nil || cfg.ClientPlan != nil || !discovery.ValidWatchScope(cfg.ClientWatch)) {
@@ -337,7 +338,7 @@ func (e *Engine) Run(ctx context.Context, cfg Config, progress func(Progress)) R
 		progress = func(Progress) {}
 	}
 	if cfg.MeshOnly {
-		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch, cfg.NetworkClients, cfg.ClientReconnect)
+		return e.runMeshTelemetry(ctx, cfg.Targets[0], r, progress, cfg.CollectPeers, cfg.PeerTargets, cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan, cfg.ClientTest, cfg.ClientWatch, cfg.NetworkClients, cfg.NetworkClientPlan, cfg.ClientReconnect)
 	}
 	if cfg.ThroughputOnly {
 		return e.runThroughput(ctx, cfg.Targets[0], r, progress)

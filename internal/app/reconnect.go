@@ -41,6 +41,16 @@ const (
 	reconnectAPFW        = "253.08.51"
 )
 
+// These are the same model/route gates used in fresh preflight. A positive
+// snapshot candidate still needs independent firmware and station checks.
+func ReconnectModelsQualified(master, ap string, remote bool) bool {
+	return master == reconnectMasterModel && (!remote || ap == reconnectAPModel)
+}
+
+func ReconnectRouteQualified(route string) bool {
+	return clientRouteEligible(route)
+}
+
 // Keep the result vocabulary bounded. Unrecognized private transport
 // failures are deliberately not echoed into UI or diagnostics.
 func reconnectFailure(err error) string {
@@ -97,7 +107,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	}
 	m, ok := master.(*tr064.Client)
 	out.State = "reconnect_firmware_unqualified"
-	if !ok || discovery.Product(desc.Model) != reconnectMasterModel || !m.ReconnectFirmware(ctx, desc, reconnectMasterModel, reconnectMasterFW) {
+	if !ok || !ReconnectModelsQualified(discovery.Product(desc.Model), "", false) || !m.ReconnectFirmware(ctx, desc, reconnectMasterModel, reconnectMasterFW) {
 		tr064.TraceReconnectCheck(ctx, "firmware", false)
 		return
 	}
@@ -143,7 +153,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		stage("ap_preflight")
 		target, route := resolveClientAP(snap, row, mesh, apPlan)
 		out.State = route
-		if target == nil || !clientRouteEligible(route) || row.APModel != reconnectAPModel {
+		if target == nil || !clientRouteEligible(route) || !ReconnectModelsQualified(discovery.Product(desc.Model), row.APModel, true) {
 			tr064.TraceReconnectCheck(ctx, "ap_route", false)
 			return
 		}

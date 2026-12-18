@@ -3,6 +3,7 @@ package webui
 import (
 	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 )
 
@@ -15,6 +16,7 @@ type networkView struct {
 	AcquiredAt *time.Time        `json:"acquired_at,omitempty"`
 	APs        map[string]string `json:"watch_aps,omitempty"`
 	Rows       []networkDevice   `json:"rows"`
+	Followup   *networkFollowup  `json:"followup,omitempty"`
 }
 
 type networkDevice struct {
@@ -27,8 +29,63 @@ type networkDevice struct {
 	Reconnect reconnectView         `json:"reconnect"`
 }
 
+// Keep only the latest operation's before/first-following-cycle evidence in
+// RAM, distinct from the durable action audit and without a watch profile.
+type networkFollowup struct {
+	Identity    discovery.WatchIdentity `json:"identity"`
+	Name        string                  `json:"name"`
+	OperationID string                  `json:"operation_id"`
+	BeforeRun   string                  `json:"before_run_id"`
+	BeforeAt    time.Time               `json:"before_at"`
+	Before      []discovery.ClientRow   `json:"before"`
+	AfterRun    string                  `json:"after_run_id,omitempty"`
+	AfterAt     *time.Time              `json:"after_at,omitempty"`
+	After       []discovery.ClientRow   `json:"after,omitempty"`
+	State       string                  `json:"state"`
+	Reconnect   reconnectView           `json:"reconnect"`
+}
+
+func networkLinks(snap *discovery.ClientSnapshot, id string) []discovery.ClientRow {
+	var out []discovery.ClientRow
+	if snap != nil {
+		for _, r := range snap.Rows {
+			if r.ID == id {
+				r.Fields = networkFields(r.Fields)
+				r.AssociationChecks = nil
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) beginNetworkFollowupLocked(job *reconnectJob) {
+	if !job.Inventory || s.networkLatest == nil {
+		return
+	}
+	s.networkFollowup = &networkFollowup{Identity: job.Profile.WatchIdentity, Name: job.Profile.Name, OperationID: job.ID, BeforeRun: job.Run, BeforeAt: s.networkLatest.AcquiredAt,
+		Before: networkLinks(s.networkLatest, job.Profile.ClientID), State: "waiting"}
+}
+
+func (s *Server) finishNetworkFollowupLocked(run string) {
+	f := s.networkFollowup
+	if f == nil || f.State != "waiting" || f.BeforeRun == run || s.reconnectLast.OperationID != f.OperationID || s.reconnectActive != nil || s.reconnectPending != nil {
+		return
+	}
+	f.AfterRun, f.State = run, "snapshot_unavailable"
+	if s.networkLatest != nil && s.networkRunID == run && s.networkLatest.MasterID == f.Identity.MasterID {
+		at := s.networkLatest.AcquiredAt
+		f.AfterAt, f.After = &at, networkLinks(s.networkLatest, f.Identity.ClientID)
+		f.State = "target_not_observed"
+		if len(f.After) == 1 && f.After[0].State == "observed" {
+			f.State = "observed"
+		}
+	}
+}
+
 func (s *Server) clearNetworkLocked() {
 	s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision, s.networkAPs = nil, "", "", "", nil
+	s.networkMasterModel = ""
 }
 
 func (s *Server) reconnectRunCurrentLocked(job *reconnectJob) bool {
@@ -73,6 +130,13 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 			switch {
 			case !r.TestReady:
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, "client_address_unqualified"
+			case !app.ReconnectModelsQualified(s.networkMasterModel, r.APModel, r.APID != snap.MasterID):
+				row.Reconnect.Allowed, row.Reconnect.Reason = false, "reconnect_model_unqualified"
+			case !app.ReconnectRouteQualified(r.Readiness):
+				row.Reconnect.Allowed, row.Reconnect.Reason = false, r.Readiness
+				if r.Readiness == "" {
+					row.Reconnect.Reason = "association_unqualified"
+				}
 			case s.networkRevision != s.monitor.status.ProfileRevision:
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, "snapshot_stale"
 			case s.watchState != "ready":
@@ -89,6 +153,15 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 
 func (s *Server) networkViewLocked() networkView {
 	v := networkView{State: "unavailable", Rows: []networkDevice{}}
+	if f := s.networkFollowup; f != nil && s.reconnectLast.OperationID == f.OperationID {
+		copy := *f
+		if copy.State == "waiting" && !s.monitor.status.Active {
+			copy.State = "not_run"
+		}
+		copy.Reconnect = s.reconnectLast
+		copy.Reconnect.Active = s.reconnectPending != nil || s.reconnectActive != nil
+		v.Followup = &copy
+	}
 	snap := s.networkLatest
 	if snap == nil {
 		return v
@@ -104,6 +177,9 @@ func (s *Server) networkViewLocked() networkView {
 			v.Rows = append(v.Rows, networkDevice{ID: r.ID, Name: r.Name})
 		}
 		d := &v.Rows[i]
+		// Copy the list subset; raw query/address are never serialized.
+		r.Fields = networkFields(r.Fields)
+		r.AssociationChecks = nil
 		d.Links = append(d.Links, r)
 		if r.DiagnosticAddress.Is4() {
 			d.IPv4 = r.DiagnosticAddress.String()
@@ -126,4 +202,18 @@ func (s *Server) networkViewLocked() networkView {
 			e.Names[d.ID] != "" && recentRuleEvidence(at, 135*time.Second)
 	}
 	return v
+}
+
+func networkFields(fields []discovery.ClientField) []discovery.ClientField {
+	var out []discovery.ClientField
+	for _, f := range fields {
+		if f.State != "reported" || f.Source != "mesh_json" {
+			continue
+		}
+		switch f.Field {
+		case "cur_data_rate_tx", "cur_data_rate_rx", "tx_rcpi", "rx_rcpi", "channel", "radio_width", "client_interface_width":
+			out = append(out, f)
+		}
+	}
+	return out
 }

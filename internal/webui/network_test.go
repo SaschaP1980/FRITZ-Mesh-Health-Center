@@ -27,8 +27,9 @@ func TestNetworkReconnectWithoutWatchProfile(t *testing.T) {
 	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: strings.Repeat("c", 32), ProfileRevision: p.Revision, LastRunID: run, IntervalSeconds: 60}
 	s.monitor.wake = make(chan struct{}, 1)
 	s.networkRunID, s.networkTarget, s.networkRevision = run, p.Devices[0].ID, p.Revision
+	s.networkMasterModel = "FRITZ!Box 5690 Pro"
 	s.networkLatest = &discovery.ClientSnapshot{State: "ready", MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.ClientRow{
-		{ID: client, Name: "Fixture", Medium: "WLAN", Band: "5 GHz", APID: ap, State: "observed", WatchEligible: true, TestReady: true, AssociationID: "dev-3123456789abcdef01234567"},
+		{ID: client, Name: "Fixture", Medium: "WLAN", Band: "5 GHz", APID: ap, APModel: "FRITZ!Repeater 6000", Readiness: "eligible_bound", State: "observed", WatchEligible: true, TestReady: true, AssociationID: "dev-3123456789abcdef01234567"},
 		{ID: "dev-4123456789abcdef01234567", Medium: "LAN", State: "observed"},
 	}}
 	view := s.networkViewLocked()
@@ -47,5 +48,18 @@ func TestNetworkReconnectWithoutWatchProfile(t *testing.T) {
 	}
 	if s.networkViewLocked().Rows[0].Reconnect.Allowed {
 		t.Fatal("duplicate reconnect enabled")
+	}
+	if f := s.networkViewLocked().Followup; f == nil || f.State != "waiting" || f.BeforeRun != run || len(f.Before) != 1 {
+		t.Fatal("missing before evidence")
+	}
+	s.reconnectPending = nil
+	s.reconnectLast.Stage = "verified"
+	next := strings.Repeat("e", 32)
+	s.networkRunID = next
+	s.networkLatest = &discovery.ClientSnapshot{State: "ready", MasterID: master, AcquiredAt: time.Now().UTC()}
+	s.finishNetworkFollowupLocked(next)
+	s.finishNetworkFollowupLocked(strings.Repeat("f", 32))
+	if f := s.networkViewLocked().Followup; f == nil || f.State != "target_not_observed" || f.AfterRun != next || len(f.After) != 0 {
+		t.Fatal("follow-up missing target or overwritten by a subsequent cycle")
 	}
 }
