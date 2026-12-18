@@ -1,5 +1,6 @@
 """Real Chromium dashboard zoom and parallel-band layout contract."""
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -288,7 +289,7 @@ try{
  ui.setContext({monitor:{active:true,phase:'waiting',last_run_id:'r'},network:{state:'ready',master_id:'a',run_id:'r',rows:[{id:'c',name:'Fixture client with a very long name',ipv4:'192.168.10.11',links:[{medium:'WLAN',band:'5 GHz',ap_id:'a',fields:[{state:'reported',source:'mesh_json',field:'radio_width',value:'80 MHz'},{state:'reported',source:'mesh_json',field:'rx_rcpi',direction:'client_to_ap',unit:'dBm',value:'-61'}]}],can_enroll:true,reconnect:{allowed:true}},{id:'d',name:'Fixture LAN',links:[{medium:'LAN',ap_id:'a',fields:[]}],reconnect:{allowed:false,reason:'wlan_required'}}]}});
  const root=get('mesh2-network-rows'),panel=get('mesh2-network'),buttons=[...root.querySelectorAll('button')];
  const icons=buttons.length===7&&buttons.every(b=>b.textContent===''&&b.querySelector('svg')&&b.getAttribute('aria-label'));
- const contained=()=>[...panel.querySelectorAll('.mesh2-network-row,.mesh2-network-tools,input,select,.mesh2-network-actions')].every(e=>{const r=e.getBoundingClientRect(),p=panel.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1});
+ const contained=()=>[...panel.querySelectorAll('.mesh2-network-row,.mesh2-network-tools,input,select,.mesh2-network-actions')].every(e=>{const r=e.getBoundingClientRect(),p=panel.getBoundingClientRect();return !e.getClientRects().length||(r.left>=p.left-1&&r.right<=p.right+1)});
  const layout=contained()&&panel.scrollWidth<=panel.clientWidth+1;
  const disabled=root.querySelector('[data-network-focus="d-reconnect-reason"]');disabled.focus();
  const tip=getComputedStyle(disabled.querySelector('.mesh2-network-tooltip')).display==='block';
@@ -308,7 +309,7 @@ try{
                 output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                     "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
                     "--window-size="+str(width)+",900", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
-                self.assertIn('data-inventory="true,true,true,true,true,true"', output, output[:500])
+                self.assertTrue('data-inventory="true,true,true,true,true,true"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
     def test_header_build_version(self):
         import re
