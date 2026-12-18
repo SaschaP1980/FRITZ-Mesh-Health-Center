@@ -61,6 +61,18 @@ func reconnectFailure(err error) string {
 	}
 }
 
+// reconnectAPDescriptionGate reports the preflight failure, or an empty
+// state when both the AP description and the firmware proof are valid.
+func reconnectAPDescriptionGate(ctx context.Context, describeErr error, firmwareQualified func() bool) string {
+	tr064.TraceReconnect(ctx, "ap_describe", describeErr)
+	if describeErr != nil || !firmwareQualified() {
+		tr064.TraceReconnectCheck(ctx, "firmware", false)
+		return "reconnect_firmware_unqualified"
+	}
+	tr064.TraceReconnectCheck(ctx, "firmware", true)
+	return ""
+}
+
 func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, meshRaw []byte, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
 	trace := &tr064.ReconnectTrace{}
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master")
@@ -158,12 +170,12 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 		localDesc, _, err = local.Describe(ctx)
-		tr064.TraceReconnect(ctx, "ap_describe", err)
-		if err != nil || discovery.Product(localDesc.Model) != reconnectAPModel || !local.ReconnectFirmware(ctx, localDesc, reconnectAPModel, reconnectAPFW) {
-			tr064.TraceReconnectCheck(ctx, "firmware", false)
+		if failure := reconnectAPDescriptionGate(ctx, err, func() bool {
+			return discovery.Product(localDesc.Model) == reconnectAPModel && local.ReconnectFirmware(ctx, localDesc, reconnectAPModel, reconnectAPFW)
+		}); failure != "" {
+			out.State = failure
 			return
 		}
-		tr064.TraceReconnectCheck(ctx, "firmware", true)
 		parentMACs, parentConflicts = mesh.ReconnectParentMACs(meshRaw, e.Key, row.APID)
 		if !mp.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
 			out.State = "reconnect_parent_unqualified"
