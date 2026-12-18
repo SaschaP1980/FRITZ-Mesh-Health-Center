@@ -4,10 +4,10 @@ import "testing"
 
 func TestReconnectDHCPRoleGate(t *testing.T) {
 	for _, tc := range []struct {
-		name                              string
+		name                             string
 		agreement, candidate, master, ap bool
-		want                              bool
-		masterCalls, apCalls              int
+		want                             bool
+		masterCalls, apCalls             int
 	}{
 		{"existing_agreement", true, false, false, false, true, 0, 0},
 		{"not_candidate", false, false, true, true, false, 0, 0},
