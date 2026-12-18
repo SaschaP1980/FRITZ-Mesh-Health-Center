@@ -89,6 +89,15 @@ func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed, strict b
 		if err == nil || p != nil || s.reconnectUsed {
 			t.Fatal("unsafe DHCP evidence qualified")
 		}
+		want := "reconnect_dhcp_evidence_conflicting"
+		if hostFlag == "" || uiFlag == "" {
+			want = "reconnect_dhcp_evidence_missing"
+		} else if hostFlag == "2" || uiFlag == "2" {
+			want = "reconnect_dhcp_evidence_invalid"
+		}
+		if err.Error() != want {
+			t.Fatalf("DHCP rejection = %v, want %s", err, want)
+		}
 		return
 	}
 	if err != nil {
