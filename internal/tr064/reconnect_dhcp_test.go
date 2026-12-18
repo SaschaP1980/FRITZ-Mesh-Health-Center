@@ -140,7 +140,12 @@ func TestReconnectDHCPAgreement(t *testing.T) {
 		want bool
 	}{
 		{"dynamic", proof("0", "0"), proof("0", "0"), true},
-		{"dynamic_ap_exception", proof("0", "0"), proof(nil, "0"), true},
+		{"dynamic_ap_exception", proof("0", "0"), &ReconnectProof{mac: "02:11:22:33:44:55", ip: netip.MustParseAddr("10.123.0.22"), host: reconnectObject{}, device: reconnectObject{"ipv4": reconnectObject{"dhcp": reconnectObject{"alwaysSameIp": "0"}}}}, true},
+		{"dynamic_ap_null", proof("0", "0"), proof(nil, "0"), false},
+		{"dynamic_ap_invalid", proof("0", "0"), proof("2", "0"), false},
+		{"dynamic_ap_conflict", proof("0", "0"), proof("1", "0"), false},
+		{"dynamic_master_conflict", proof("1", "0"), proof("0", "0"), false},
+		{"dynamic_master_missing", proof(nil, "0"), proof("0", "0"), false},
 		{"reserved", proof("1", "1"), proof(true, true), true},
 		{"reserved_dynamic", proof("1", "1"), proof("0", "0"), false},
 		{"dynamic_reserved", proof("0", "0"), proof("1", "1"), false},
