@@ -309,8 +309,10 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) (updatedRe
 		s.saveReconnectPreflightLocked(job)
 		return
 	}
+	retried := false
 	reserved := false
 	trustRevision := p.Revision
+retry:
 	cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan = true, &job.Selection, s.clientPlanLocked(p)
 	cfg.ClientReconnect = &app.ReconnectPlan{
 		DiagnoseOnly: job.DiagnoseOnly,
@@ -345,7 +347,9 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) (updatedRe
 			return reserved
 		},
 	}
-	s.attachReconnectTrust(&cfg, p, job, &trustRevision, func() bool { return !reserved })
+	if !retried {
+		s.attachReconnectTrust(&cfg, p, job, &trustRevision, func() bool { return !reserved && !retried })
+	}
 	if app.ValidateConfig(cfg) != nil {
 		s.reconnectLast.Stage = "preflight_blocked"
 		s.saveReconnectPreflightLocked(job)
@@ -368,6 +372,19 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) (updatedRe
 			updatedRevision = trustRevision
 			s.monitor.status.ProfileRevision = trustRevision
 			s.publishTrustView(job.Managed, trustRevision)
+			if job.DiagnoseOnly && !retried && !reserved && v.Result != nil && !v.Result.Attempted && v.Result.State == "tls_pin_mismatch" &&
+				ctx.Err() == nil && !s.stopping && s.monitor.status.Active && s.monitor.status.Phase == "reconnecting" &&
+				s.watchBook.Revision == job.Revision && s.watchLatestRunID == job.Run && s.historyReadyLocked() {
+				// Rebuild the read-only plan from the persisted revision.
+				// The engine collects fresh mesh evidence before qualification.
+				next, err := managedConfig(current, managedRun{Confirmed: true, Revision: current.Revision, Kind: "telemetry"})
+				if err == nil {
+					retried = true
+					p, cfg = current, next
+					job.Managed = trustRevision
+					goto retry
+				}
+			}
 			s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 			if !reserved && (v.Result == nil || !v.Result.Attempted) {
 				if v.Result == nil {
