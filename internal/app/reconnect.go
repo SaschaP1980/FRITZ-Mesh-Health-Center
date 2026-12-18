@@ -65,7 +65,10 @@ func reconnectFailure(err error) string {
 // state when both the AP description and the firmware proof are valid.
 func reconnectAPDescriptionGate(ctx context.Context, describeErr error, firmwareQualified func() bool) string {
 	tr064.TraceReconnect(ctx, "ap_describe", describeErr)
-	if describeErr != nil || !firmwareQualified() {
+	if describeErr != nil {
+		return reconnectFailure(describeErr)
+	}
+	if !firmwareQualified() {
 		tr064.TraceReconnectCheck(ctx, "firmware", false)
 		return "reconnect_firmware_unqualified"
 	}
