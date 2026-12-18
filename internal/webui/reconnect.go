@@ -372,7 +372,7 @@ retry:
 			updatedRevision = trustRevision
 			s.monitor.status.ProfileRevision = trustRevision
 			s.publishTrustView(job.Managed, trustRevision)
-			if job.DiagnoseOnly && !retried && !reserved && v.Result != nil && !v.Result.Attempted && v.Result.State == "tls_pin_mismatch" &&
+			if job.DiagnoseOnly && !retried && !reserved && (v.Result == nil || !v.Result.Attempted) &&
 				ctx.Err() == nil && !s.stopping && s.monitor.status.Active && s.monitor.status.Phase == "reconnecting" &&
 				s.watchBook.Revision == job.Revision && s.watchLatestRunID == job.Run && s.historyReadyLocked() {
 				// Rebuild the read-only plan from the persisted revision.
@@ -381,7 +381,7 @@ retry:
 				if err == nil {
 					retried = true
 					p, cfg = current, next
-					job.Managed = trustRevision
+					s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 					goto retry
 				}
 			}
