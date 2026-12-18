@@ -259,3 +259,25 @@ func TestReconnectDHCPAgreementEvidence(t *testing.T) {
 		t.Fatal("invalid evidence classification or privacy failure")
 	}
 }
+
+func TestReconnectDHCPRoleReadAllowlist(t *testing.T) {
+	const service = "urn:dslforum-org:service:LANHostConfigManagement:1"
+	for _, tc := range []struct {
+		service, action string
+		want            bool
+	}{
+		{service, "GetInfo", true},
+		{service, "GetDHCPServerEnable", false},
+		{service, "SetDHCPServerEnable", false},
+		{service, "SetDHCPRelay", false},
+		{service, "SetIPInterface", false},
+		{service, "GetUnknown", false},
+		{"urn:dslforum-org:service:LANHostConfigManagement:2", "GetInfo", false},
+	} {
+		t.Run(tc.service+"/"+tc.action, func(t *testing.T) {
+			if got := ReadAllowed(tc.service, tc.action); got != tc.want {
+				t.Fatalf("read allowed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
