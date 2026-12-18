@@ -408,6 +408,29 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const offered=$('watch-add-select').children.slice(1).map(o=>o.textContent);
   check(offered.length===2&&offered[0].startsWith('Alpha')&&offered[1].startsWith('Zebra'),'Q24 only unmonitored unique devices sorted: '+offered.join('|'));
   $('watch-add-cancel').onclick();
+  // CP3 stable network enrollment across completed cycles and real scope conflicts.
+  const cp3Row={...freshRows[0],watch_eligible:true},cp3Session='cp3-session',cp3Run='cp3-run';
+  const cp3Inventory={state:'ready',master_id:cp53Master,profile_revision:cp53Rev,run_id:cp3Run,acquired_at:new Date().toISOString(),watch_aps:{[cp53AP]:'Fixture AP'},rows:[{id:cp3Row.id,can_enroll:true,links:[cp3Row]}]};
+  monitorState={active:true,phase:'waiting',session_id:cp3Session,last_run_id:cp3Run};
+  clientRender({...cp53Snapshot,acquired_at:cp3Inventory.acquired_at,rows:[cp3Row],watch_aps:cp3Inventory.watch_aps},cp53Rev);
+  $('client-select').value='0';clientDetail();
+  networkWatchLatest=cp3Inventory;networkWatchDraft={session:cp3Session,revision:cp53Rev,master:cp53Master,id:cp3Row.id,row:cp3Row};
+  openWatchEditor(null,true);
+  check($('watch-rule-dialog').open&&!$('watch-save').disabled,'CP3 network editor initially eligible');
+  $('watch-purpose').value='gaming';$('watch-purpose').onchange();$('watch-band-5').checked=true;$('watch-band-5').onchange();$('watch-ap').value=cp53AP;$('watch-ap').onchange();
+  monitorState={...monitorState,phase:'collecting',last_run_id:'cp3-next'};watchToggle();
+  check($('watch-save').disabled&&$('watch-purpose').value==='gaming','CP3 current collection preserves draft');
+  for(const next of ['cp3-next','cp3-next2']){
+   monitorState={...monitorState,phase:'waiting',last_run_id:next};networkWatchLatest={...cp3Inventory,run_id:next,acquired_at:new Date().toISOString()};watchToggle();
+   check(!$('watch-save').disabled&&$('watch-purpose').value==='gaming'&&$('watch-band-5').checked&&$('watch-ap').value===cp53AP&&!watchDraftConflict,'CP3 subsequent completed cycle retains all inputs');
+  }
+  const cp3Latest=networkWatchLatest;networkWatchLatest={...cp3Latest,watch_aps:{}};watchToggle();check($('watch-save').disabled,'CP3 AP no longer qualified');
+  networkWatchLatest={...cp3Latest,rows:[]};watchToggle();check($('watch-save').disabled&&!watchDraftConflict,'CP3 missing identity temporarily blocks save');
+  networkWatchLatest=cp3Latest;watchToggle();check(!$('watch-save').disabled,'CP3 recovery without reopening');
+  monitorState={...monitorState,session_id:'other'};watchToggle();check($('watch-save').disabled,'CP3 reject replaced session');
+  monitorState={...monitorState,session_id:cp3Session};watchToggle();
+  let cp3Posts=0;fetch=async(path,options)=>{const q=JSON.parse(options.body);check(path==='/api/clients/watch'&&q.network_session_id===cp3Session&&q.enrollment_at===cp3Latest.acquired_at&&q.identity.client_id===cp3Row.id&&q.purpose==='gaming'&&q.bands.includes('5 GHz')&&q.preferred_ap===cp53AP,'CP3 latest proof and original inputs sent');cp3Posts++;return reply({state:'ready',revision:'cp3-saved',rows:[{profile:{...q.identity,target_id:meshView.devices[0].id,name:cp3Row.name,purpose:q.purpose,bands:q.bands,band_policy:q.band_policy,preferred_ap:q.preferred_ap,ap_policy:q.ap_policy}}]})};
+  check(await watchEdit({master_id:cp53Master,client_id:cp3Row.id},true)&&cp3Posts===1&&!$('watch-rule-dialog').open,'CP3 save across completed cycles closes only on confirmation');
   monitorState={active:false,phase:'stopped'};
   renderWatch(null);
   ({running,busy,startPending,monitorPending,clientPending,watchPending,token}=cp7Previous);
@@ -961,11 +984,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    {id:'dev-1123456789abcdef01234567',name:'Fixture LAN',links:[{medium:'LAN',ap_id:deviceA,fields:[]}],can_enroll:false,reconnect:{allowed:false,reason:'wlan_required'}}
   ]};
   dashboard2.setContext({monitor:ms,network:inv});
-  const inventory=$('mesh2-network-rows'),reconnects=inventory.querySelectorAll('button').filter(b=>b.textContent==='Reconnect');
+  const inventory=$('mesh2-network-rows'),reconnects=inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect');
   check(reconnects.length===2&&reconnects.filter(b=>b.disabled).length===1,'FMHC-46 visible reconnect for WLAN and LAN, one disabled');
+  check(inventory.querySelectorAll('button').every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
   check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
   $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();
-  check(inventory.querySelectorAll('button').filter(b=>b.textContent==='Reconnect').length===1,'FMHC-46 search retains matching device');
+  check(inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect').length===1,'FMHC-46 search retains matching device');
   $('mesh2-network-search').value='';$('mesh2-network-search').oninput();
   dashboard2.setContext({monitor:ms,network:inv});
   const retained=$('mesh2-graph').children[0],inflight={running:true,run_id:newID,history:cycleHistory,monitor:{...ms,phase:'collecting',last_run_id:newID,last_started_at:started}};

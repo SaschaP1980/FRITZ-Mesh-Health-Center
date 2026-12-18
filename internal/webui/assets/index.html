@@ -26,7 +26,14 @@
 <p id="mesh2-caption" class="mesh2-note" role="status"></p>
 <section id="mesh2-network" class="mesh2-network" aria-labelledby="mesh2-network-title">
 <h2 id="mesh2-network-title">Netzwerkgeräte</h2>
-<div class="mesh2-network-tools"><label>Geräte suchen <input id="mesh2-network-search" type="search" placeholder="Alias oder Gerätename"></label><label>Verbindung <select id="mesh2-network-medium"><option value="">Alle</option><option>WLAN</option><option>LAN</option><option>PLC</option></select></label><label>Monitoring <select id="mesh2-network-watch"><option value="">Alle</option><option value="yes">Überwacht</option><option value="no">Nicht überwacht</option></select></label><label>Sortierung <select id="mesh2-network-sort"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></label></div>
+<div class="mesh2-network-tools">
+<label class="mesh2-network-search"><span>Geräte suchen</span><span class="mesh2-network-search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" stroke-linecap="round"/></svg><input id="mesh2-network-search" type="search" placeholder="Name oder IP-Adresse"></span></label>
+<label>Verbindung<select id="mesh2-network-medium"><option value="">Alle Verbindungen</option><option>WLAN</option><option>LAN</option><option>PLC</option><option value="unknown">Unbekannt</option></select></label>
+<label>Monitoring (Endgeräte)<select id="mesh2-network-watch"><option value="">Alle Endgeräte</option><option value="yes">Überwacht</option><option value="no">Nicht überwacht</option></select></label>
+<label>Sortierung<select id="mesh2-network-sort"><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></label>
+<button id="mesh2-network-reset" type="button" class="secondary mesh2-network-reset">Zurücksetzen</button>
+</div>
+<div class="mesh2-network-count" id="mesh2-network-count" aria-live="polite"></div>
 <div id="mesh2-network-rows"></div></section>
 <section id="mesh2-detail" class="mesh2-detail" aria-label="Geräte- und Verbindungsdetails"></section><details id="mesh2-links-extra"><summary>Verbindungen im letzten Abruf</summary><div id="mesh2-link-list" class="mesh2-link-list body"></div></details><details id="mesh2-issues-extra"><summary>Soll/Ist – aktuelle Beobachtungen</summary><div id="mesh2-issues" class="mesh2-issues body"></div></details>
 </section>

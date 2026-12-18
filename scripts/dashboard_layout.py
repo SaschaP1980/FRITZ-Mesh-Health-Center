@@ -269,6 +269,47 @@ await checkCP11();
             import re
             self.assertTrue('data-layout="PASS"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
+    def test_network_inventory_layout(self):
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "dashboard2.js").read_text()
+        index = (ASSETS / "index.html").read_text()
+        start = index.index('<section id="mesh2-network"')
+        end = index.index('</section>', start) + len('</section>')
+        fixture = r"""
+const get=id=>document.getElementById(id)||Object.assign(document.body.appendChild(document.createElement('div')),{id});
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
+try{
+ const ui=createDashboard2({get,node,svg,label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),requestReconnect:()=>Promise.reject()});
+ const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'Fixture master'}],interfaces:[],links:[],series:[],frames:[]};
+ ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
+ ui.setContext({monitor:{active:true,phase:'waiting',last_run_id:'r'},network:{state:'ready',master_id:'a',run_id:'r',rows:[{id:'c',name:'Fixture client with a very long name',ipv4:'192.168.10.11',links:[{medium:'WLAN',band:'5 GHz',ap_id:'a',fields:[{state:'reported',source:'mesh_json',field:'radio_width',value:'80 MHz'},{state:'reported',source:'mesh_json',field:'rx_rcpi',direction:'client_to_ap',unit:'dBm',value:'-61'}]}],can_enroll:true,reconnect:{allowed:true}},{id:'d',name:'Fixture LAN',links:[{medium:'LAN',ap_id:'a',fields:[]}],reconnect:{allowed:false,reason:'wlan_required'}}]}});
+ const root=get('mesh2-network-rows'),panel=get('mesh2-network'),buttons=[...root.querySelectorAll('button')];
+ const icons=buttons.length===7&&buttons.every(b=>b.textContent===''&&b.querySelector('svg')&&b.getAttribute('aria-label'));
+ const contained=()=>[...panel.querySelectorAll('.mesh2-network-row,.mesh2-network-tools,input,select,.mesh2-network-actions')].every(e=>{const r=e.getBoundingClientRect(),p=panel.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1});
+ const layout=contained()&&panel.scrollWidth<=panel.clientWidth+1;
+ const disabled=root.querySelector('[data-network-focus="d-reconnect-reason"]');disabled.focus();
+ const tip=getComputedStyle(disabled.querySelector('.mesh2-network-tooltip')).display==='block';
+ root.querySelector('[data-network-focus="c-detail"]').click();
+ const details=root.querySelector('.mesh2-network-extra')?.textContent.includes('-61 dBm');
+ get('mesh2-network-search').value='192.168.10.11';get('mesh2-network-search').dispatchEvent(new Event('input'));
+ const search=get('mesh2-network-count').textContent==='1 von 3 Geräten';
+ get('mesh2-network-reset').click();
+ const reset=get('mesh2-network-count').textContent==='3 von 3 Geräten'&&get('mesh2-network-search').value==='';
+ document.body.setAttribute('data-inventory',[icons,layout,tip,details,search,reset].join(','));
+}catch(e){document.body.setAttribute('data-error',String(e))}
+"""
+        for width in (1120, 420):
+            with self.subTest(width=width), tempfile.TemporaryDirectory() as d:
+                html = pathlib.Path(d) / "inventory.html"
+                html.write_text('<meta charset="utf-8"><style>'+css+'</style><body><main>'+index[start:end]+'</main><script>'+js+'</script><script>'+fixture+'</script></body>', encoding="utf-8")
+                output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
+                    "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
+                    "--window-size="+str(width)+",900", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
+                self.assertIn('data-inventory="true,true,true,true,true,true"', output, output[:500])
+
     def test_header_build_version(self):
         import re
         chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)

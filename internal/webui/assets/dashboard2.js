@@ -1153,56 +1153,85 @@ function createDashboard2(ui){
   const n=context?.network;
   return !reconnectPending&&!(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id)&&n?.run_id===e.row.run_id&&networkEntries().some(x=>x.id===e.id&&x.row.reconnect?.allowed===true)&&typeof ui.requestReconnect==='function';
  }
- const networkExpanded=new Set();let networkKey='';
+ const networkExpanded=new Set(),networkResults=new Set();let networkKey='';
+ function networkIcon(kind){
+  const paths={router:'M3 16h18v4H3z M7 16V9 M17 16V9 M7 18h.01 M11 18h.01 M12 4a8 8 0 0 1 5 2 M12 4a8 8 0 0 0-5 2',device:'M4 5h16v12H4z M9 21h6 M12 17v4',plus:'M12 8v8 M8 12h8',minus:'M8 12h8',reconnect:'M20 7v5h-5 M4 17v-5h5 M4 12a8 8 0 0 1 14-5l2 5 M20 12a8 8 0 0 1-14 5l-2-5',details:'m9 6 6 6-6 6',expanded:'m6 9 6 6 6-6',result:'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h4',watch:'m5 12 4 4L19 6'};
+  const n=svg('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
+  if(kind==='plus'||kind==='minus')n.append(svg('circle',{cx:12,cy:12,r:9}));
+  n.append(svg('path',{d:paths[kind]}));return n
+ }
+ function networkAction(kind,label,focus,disabled,reason,click,expanded=null){
+  const wrap=element('span',undefined,'mesh2-network-action-tip'),b=element('button',undefined,'secondary mesh2-network-icon-button');
+  b.type='button';b.disabled=!!disabled;b.append(networkIcon(kind));b.setAttribute('aria-label',label);b.setAttribute('data-network-focus',focus);
+  if(expanded!==null)b.setAttribute('aria-expanded',String(expanded));
+  if(disabled){wrap.tabIndex=0;wrap.setAttribute('data-network-focus',focus+'-reason');wrap.setAttribute('aria-label',reason||label)}
+  const tip=element('span',disabled&&reason?reason:label,'mesh2-network-tooltip');tip.setAttribute('role','tooltip');wrap.append(b,tip);
+  b.onclick=()=>{if(!b.disabled)click()};return wrap
+ }
  function drawNetwork(){
   const root=get('mesh2-network-rows');if(!root)return;
   const n=context?.network,search=(get('mesh2-network-search')?.value||'').trim().toLocaleLowerCase('de'),medium=get('mesh2-network-medium')?.value||'',watch=get('mesh2-network-watch')?.value||'',reverse=get('mesh2-network-sort')?.value==='desc';
-  const matches=name=>!search||name.toLocaleLowerCase('de').includes(search);
+  const reset=get('mesh2-network-reset');if(reset)reset.disabled=!search&&!medium&&!watch&&!reverse;
+  const matches=(...names)=>!search||names.some(name=>String(name||'').toLocaleLowerCase('de').includes(search));
   const order=(a,b)=>(reverse?-1:1)*a.localeCompare(b,'de',{numeric:true,sensitivity:'base'});
-  const row=(name,meta,connections,actions)=>{
-   const r=element('div',undefined,'mesh2-network-row'),identity=element('div'),detail=element('div',undefined,'mesh2-network-connections'),act=element('div',undefined,'mesh2-network-actions');
-   identity.append(element('strong',name),element('small',meta));detail.append(...connections);act.append(...actions);r.append(identity,detail,act);return r
+  const toggle=(set,id)=>{if(set.has(id))set.delete(id);else{if(set.size>=512)set.clear();set.add(id)}drawNetwork()};
+  const line=(name,rates)=>{const box=element('div',undefined,'mesh2-network-link');box.append(element('span',name,'mesh2-network-link-name'));if(rates)box.append(element('span',rates,'mesh2-network-rate'));return box};
+  const row=(name,meta,connections,actions,kind,monitored=false)=>{
+   const r=element('div',undefined,'mesh2-network-row'),identity=element('div',undefined,'mesh2-network-identity'),copy=element('div',undefined,'mesh2-network-name'),detail=element('div',undefined,'mesh2-network-connections'),act=element('div',undefined,'mesh2-network-actions');
+   const icon=element('span',undefined,'mesh2-network-device-icon');icon.append(networkIcon(kind));
+   const title=element('strong',name);copy.append(title);if(meta)copy.append(element('small',meta));
+   if(monitored){const mark=element('span',undefined,'mesh2-network-monitored');mark.append(networkIcon('watch'),element('span','Überwacht'));copy.append(mark)}
+   identity.append(icon,copy);detail.append(...connections);act.append(...actions);r.append(identity,detail,act);return r
   };
-  const key=JSON.stringify([p?.snapshot_run_id,aliasKey,matchingCollector()?.run_id,matchingCollector()?.rows,n,search,medium,watch,reverse,[...networkExpanded],ui.ruleActionsKey?.(),reconnectPending,reconnectMessage]);if(key===networkKey)return;networkKey=key;
+  const key=JSON.stringify([p?.snapshot_run_id,aliasKey,matchingCollector()?.run_id,matchingCollector()?.rows,n,search,medium,watch,reverse,[...networkExpanded],[...networkResults],ui.ruleActionsKey?.(),reconnectPending,reconnectMessage]);if(key===networkKey)return;networkKey=key;
   const active=document.activeElement?.getAttribute?.('data-network-focus');
   root.replaceChildren();
-  const header=element('div',undefined,'mesh2-network-row mesh2-network-header');header.append(element('strong','Alias / Gerät'),element('strong','Verbindung / Bandbreite / PHY'),element('strong','Aktionen'));root.append(header);
-  root.append(element('h3','APs / Router','mesh2-network-group'));
+  const header=element('div',undefined,'mesh2-network-row mesh2-network-header');header.append(element('strong','Gerät'),element('strong','Verbindung / PHY'),element('strong','Aktionen'));root.append(header);
   const infra=devices().slice().sort((a,b)=>(a.role==='master'?-1:b.role==='master'?1:order(dname(a.id),dname(b.id))));
+  const all=networkEntries();
+  let infraCount=0;
+  root.append(element('h3','APs / Router','mesh2-network-group'));
   for(const d of infra){
-   if(!matches(dname(d.id)))continue;
+   if(!matches(dname(d.id),d.model,d.ipv4))continue;
    const uplinks=links().filter(l=>endpoints(l).includes(d.id)&&endpoints(l).includes(d.parent_id));
-   const details=uplinks.map(l=>{
+   if(medium&&!uplinks.some(l=>l.medium===medium)&&d.role!=='master'&&!(medium==='unknown'&&!uplinks.length))continue;
+   infraCount++;const extra=[],details=uplinks.map(l=>{
     const a=d.parent_id,b=d.id,band=bandOf(l)||l.medium,ws=metricRows('link',l.id).filter(m=>m.kind==='collector'&&m.group==='peer_channel_width'&&m.state==='verified_read'&&m.band===band&&m.unit==='MHz'&&m.direction==='query_side'&&m.source==='tr064/GetSpecificAssociatedDeviceInfo'&&['20','40','80','160','320'].includes(m.value));
     const widths=[a,b].flatMap(id=>{const ms=ws.filter(x=>x.device_id===id);return ms.length===1?[dname(id)+': '+ms[0].value+' MHz']:[]});
     const signals=l.medium==='WLAN'?linkSignals(l).filter(x=>x.value!=null).map(x=>x.label+': '+x.text):[];
-    return element('div',[dname(a),band,widths.join(' / '),'↓ '+rateText(l,a,b)+' / ↑ '+rateText(l,b,a),signals.join(' / ')].filter(Boolean).join(' · '))
+    extra.push(line(dname(a)+' · '+band,[widths.join(' / '),signals.join(' / ')].filter(Boolean).join(' · ')||'Keine weiteren belegten Kennzahlen'));
+    return line(dname(a)+' · '+band,'↓ '+rateText(l,a,b)+'  ↑ '+rateText(l,b,a))
    });
-   if(medium&&!uplinks.some(l=>l.medium===medium)&&d.role!=='master')continue;
-   root.append(row(dname(d.id),[d.role==='master'?'Mesh Master':null,d.model,d.firmware].filter(Boolean).join(' · '),details.length?details:[element('span',d.role==='master'?'Mesh Master':'Uplink nicht belegt')],[]));
+   const id='infra:'+d.id,expanded=networkExpanded.has(id);
+   root.append(row(dname(d.id),[d.role==='master'?'Mesh Master':null,d.model,d.ipv4].filter(Boolean).join(' · '),details.length?details:[line(d.role==='master'?'Mesh Master':'Uplink nicht belegt')],[networkAction(expanded?'expanded':'details',expanded?'Details ausblenden':'Details anzeigen',id+'-detail',false,'',()=>toggle(networkExpanded,id),expanded)],'router'));
+   if(expanded){const box=element('div',undefined,'mesh2-network-extra');box.append(line('Firmware',d.firmware||'Nicht belegt'),...extra);root.append(box)}
   }
+  if(!infraCount)root.append(element('p','Keine passenden APs / Router.','mesh2-note'));
   root.append(element('h3','Endgeräte','mesh2-network-group'));if(n?.acquired_at&&(!isCurrent()||reconnectPaused()))root.append(element('p','Letzter Abruf: '+dateText(n.acquired_at)+' · keine neuen Messwerte','mesh2-note'));
-  const es=networkEntries().filter(e=>matches(clientName(e))&&(!medium||arr(e.device.links).some(l=>l.medium===medium))&&(!watch||(watch==='yes')===!!e.device.profile)).sort((a,b)=>order(clientName(a),clientName(b)));
+  const es=all.filter(e=>matches(clientName(e),e.device.ipv4)&&(!medium||arr(e.device.links).some(l=>l.medium===medium)||medium==='unknown'&&!arr(e.device.links).length)&&(!watch||(watch==='yes')===!!e.device.profile)).sort((a,b)=>order(clientName(a),clientName(b)));
+  const count=get('mesh2-network-count');if(count)count.textContent=(infraCount+es.length)+' von '+(infra.length+all.length)+' Geräten';
   if(!es.length)root.append(element('p',n?.run_id===p?.snapshot_run_id?'Keine passenden Endgeräte.':'Keine Geräteliste für diesen Abruf verfügbar. Monitoring starten.','mesh2-note'));
   for(const e of es){
-   const d=e.device,v=d.reconnect||{},details=arr(d.links).map(l=>{
+   const d=e.device,v=d.reconnect||{},extra=[],details=arr(d.links).map(l=>{
     const fields=arr(l.fields).filter(f=>f.state==='reported'&&f.source==='mesh_json');
     const field=(k,dir)=>fields.find(f=>f.field===k&&(!dir||f.direction===dir));
     const rate=dir=>{const f=fields.find(f=>f.field.startsWith('cur_data_rate_')&&f.direction===dir&&f.unit==='kbit/s');return f?clientValue(f):'—'};
     const width=field('client_interface_width')||field('radio_width'),signal=fields.find(f=>f.unit==='dBm'&&f.direction==='client_to_ap');
     const band=l.medium==='WLAN'?(l.band==='unknown'?'WLAN · Band unbekannt':l.band):l.medium==='unknown'?'Verbindung nicht belegt':l.medium;
-    return element('div',[l.ap_id?dname(l.ap_id):null,band,width?width.value+' (Interface-Breite)':null,'↓ '+rate('ap_to_client')+' / ↑ '+rate('client_to_ap'),signal?signal.value+' dBm':null].filter(Boolean).join(' · '));
+    const label=[l.ap_id?dname(l.ap_id):null,band].filter(Boolean).join(' · ');
+    extra.push(line(label,[width?width.value+' ('+(width.field==='radio_width'?'AP-Kanalbreite':'Interface-Breite')+')':null,signal?signal.value+' dBm':null,field('channel')?'Kanal '+field('channel').value:null].filter(Boolean).join(' · ')||'Keine weiteren belegten Kennzahlen'));
+    const down=rate('ap_to_client'),up=rate('client_to_ap');return line(label,down==='—'&&up==='—'?'': '↓ '+down+'  ↑ '+up);
    });
-   const actions=[],add=element('button',d.profile?'Aus Monitoring entfernen':'Ins Monitoring aufnehmen','secondary');add.type='button';add.setAttribute('data-network-focus',d.id+'-watch');
-   add.disabled=d.profile?!ui.canRemoveWatch?.(d.profile):!d.can_enroll;add.onclick=()=>{if(!add.disabled){if(d.profile)ui.removeWatch?.(d.profile);else ui.addNetworkWatch?.(n,d.id)}};actions.push(add);
-   const wrap=element('span',undefined,'mesh2-network-action-tip'),action=element('button','Reconnect','secondary');action.type='button';action.setAttribute('data-network-focus',d.id+'-reconnect');action.disabled=!networkEligible(e);
-   if(action.disabled){const reason=reconnectReasons[v.reason]||'Aktueller, eindeutig qualifizierter WLAN-Abruf erforderlich.';wrap.tabIndex=0;wrap.setAttribute('data-network-focus',d.id+'-reconnect-reason');wrap.title=reason;wrap.setAttribute('aria-label',reason);wrap.append(element('span',reason,'mesh2-network-tooltip'))}
-   action.onclick=()=>{if(networkEligible(e))openReconnectModal(e,()=>networkEligible(e))};wrap.append(action);actions.push(wrap);
-   if(v.stage){const b=element('button',v.active?'Reconnect läuft':'Reconnect-Ergebnis','secondary');b.type='button';b.onclick=()=>{if(networkExpanded.has(d.id))networkExpanded.delete(d.id);else{if(networkExpanded.size>=512)networkExpanded.clear();networkExpanded.add(d.id)}drawNetwork()};actions.push(b)}
-   const r=row(clientName(e),[d.ipv4,d.profile?'Überwacht':'Nicht überwacht'].filter(Boolean).join(' · '),details,actions);root.append(r);
-   if(v.stage&&networkExpanded.has(d.id))root.append(reconnectResultCard(e,v));
+   const expanded=networkExpanded.has(d.id),result=networkResults.has(d.id);
+   const actions=[networkAction(d.profile?'minus':'plus',d.profile?'Aus Monitoring entfernen':'Ins Monitoring aufnehmen',d.id+'-watch',d.profile?!ui.canRemoveWatch?.(d.profile):!d.can_enroll,'Monitoring-Aktion derzeit nicht verfügbar. Aktuellen eindeutigen Abruf und Wartephase abwarten.',()=>d.profile?ui.removeWatch?.(d.profile):ui.addNetworkWatch?.(n,d.id)),
+    networkAction('reconnect','Reconnect',d.id+'-reconnect',!networkEligible(e),reconnectReasons[v.reason]||'Aktueller, eindeutig qualifizierter WLAN-Abruf erforderlich.',()=>{if(networkEligible(e))openReconnectModal(e,()=>networkEligible(e))}),
+    networkAction(expanded?'expanded':'details',expanded?'Details ausblenden':'Details anzeigen',d.id+'-detail',false,'',()=>toggle(networkExpanded,d.id),expanded)];
+   if(v.stage)actions.push(networkAction('result',v.active?'Reconnect läuft':'Reconnect-Ergebnis',d.id+'-result',false,'',()=>toggle(networkResults,d.id),result));
+   root.append(row(clientName(e),d.ipv4,details.length?details:[line('Verbindung nicht belegt')],actions,'device',!!d.profile));
+   if(expanded){const box=element('div',undefined,'mesh2-network-extra');box.append(...extra);if(!extra.length)box.append(line('Keine weiteren belegten Kennzahlen'));root.append(box)}
+   if(v.stage&&result)root.append(reconnectResultCard(e,v));
   }
-  const f=n?.followup;if(f?.reconnect?.stage&&!networkEntries().some(x=>x.id===f.identity.client_id)){const e={id:f.identity.client_id,profile:{master_id:f.identity.master_id,client_id:f.identity.client_id,name:f.name},network:true};root.append(element('h3','Letzte Reconnect-Aktion: '+(f.name||'Endgerät')),reconnectResultCard(e,f.reconnect))}
+  const f=n?.followup;if(f?.reconnect?.stage&&!all.some(x=>x.id===f.identity.client_id)){const e={id:f.identity.client_id,profile:{master_id:f.identity.master_id,client_id:f.identity.client_id,name:f.name},network:true};root.append(element('h3','Letzte Reconnect-Aktion: '+(f.name||'Endgerät')),reconnectResultCard(e,f.reconnect))}
   if(active&&!reconnectModal)Array.from(root.querySelectorAll('button,span')).find(x=>x.getAttribute?.('data-network-focus')===active)?.focus({preventScroll:true});
  }
  function draw(force=false){
@@ -1530,6 +1559,7 @@ function createDashboard2(ui){
  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;if(selection?.type==='client'){selection=null;resetMetric()}}draw(true)};
+ const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};
  for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch','mesh2-network-sort']){const el=get(id);if(el){el.oninput=drawNetwork;el.onchange=drawNetwork}}
  return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,refreshActions:()=>draw()};
 }
