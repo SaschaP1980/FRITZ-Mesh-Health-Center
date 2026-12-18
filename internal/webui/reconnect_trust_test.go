@@ -17,8 +17,10 @@ import (
 // pin persistence, reservation guard and immediate next monitoring cycle.
 // The engine's separate fresh AP-identity gate remains independently tested.
 func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
-	for _, mode := range []string{"manual", "unchanged", "master_rotation", "ap_rotation"} {
+	for _, mode := range []string{"manual", "unchanged", "master_rotation", "ap_rotation", "diagnostic_master_rotation", "diagnostic_ap_rotation"} {
 		t.Run(mode, func(t *testing.T) {
+			diagnosticRotation := strings.HasPrefix(mode, "diagnostic_")
+			mode = strings.TrimPrefix(mode, "diagnostic_")
 			master := "dev-1123456789abcdef01234567"
 			ap := "dev-2123456789abcdef01234567"
 			client := "dev-0123456789abcdef01234567"
@@ -58,11 +60,11 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 					return blocked
 				}
 				lateHook = a
-				if mode == "master_rotation" {
+				if mode == "master_rotation" && reconnectCalls == 1 {
 					masterPin = rotated
 				}
 				pin, err := m.Pin(ctx)
-				if mode == "master_rotation" {
+				if mode == "master_rotation" && reconnectCalls == 1 {
 					if pin != "" || !errors.Is(err, tr064.ErrPinMismatch) || cfg.ClientReconnect.Reserve() {
 						t.Error("changed master pin released old confirmation")
 					}
@@ -72,11 +74,11 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 					t.Errorf("unchanged master trust failed: %v", err)
 					return blocked
 				}
-				if mode == "ap_rotation" {
+				if mode == "ap_rotation" && reconnectCalls == 1 {
 					apPin = rotated
 				}
 				pin, err = a.Pin(ctx)
-				if mode == "ap_rotation" {
+				if mode == "ap_rotation" && reconnectCalls == 1 {
 					if pin != "" || !errors.Is(err, tr064.ErrPinMismatch) || cfg.ClientReconnect.Reserve() {
 						t.Error("changed AP pin released old confirmation")
 					}
@@ -113,7 +115,7 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 			s.mu.Unlock()
 			first := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles == 1 && v.Phase == "waiting" })
 			rotation := mode == "master_rotation" || mode == "ap_rotation"
-			q := map[string]any{"confirmed": true, "risk_acknowledged": rotation, "diagnose_only": !rotation, "revision": strings.Repeat("b", 32), "run_id": first.LastRunID, "identity": identity}
+			q := map[string]any{"confirmed": true, "risk_acknowledged": rotation && !diagnosticRotation, "diagnose_only": !rotation || diagnosticRotation, "revision": strings.Repeat("b", 32), "run_id": first.LastRunID, "identity": identity}
 			body, _ := json.Marshal(q)
 			if monitorPost(s, "/api/clients/reconnect", string(body)).Code != 200 {
 				t.Fatal("reconnect not queued")
@@ -125,14 +127,18 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 			book, auditErr := loadReconnect(s.reconnectStore())
 			latest := s.watchLatestRunID
 			s.mu.Unlock()
-			if !after.Active || after.Cycles != 2 || after.LastRunID == first.LastRunID || latest != after.LastRunID || reconnectCalls != 1 {
+			wantCalls := 1
+			if diagnosticRotation {
+				wantCalls = 2
+			}
+			if !after.Active || after.Cycles != 2 || after.LastRunID == first.LastRunID || latest != after.LastRunID || reconnectCalls != wantCalls {
 				t.Errorf("immediate fresh monitoring cycle missing: %+v", after)
 			}
 			if err != nil || auditErr != nil || len(book.Entries) != 0 || len(book.Diagnostics) != 1 || book.Diagnostics[0].Result.Attempted {
 				t.Fatal("preflight or diagnostic created a dispatch reservation")
 			}
 			if rotation {
-				if saved.Revision == p.Revision || saved.Revision != after.ProfileRevision || saved.Devices[0].Fingerprint != masterPin || saved.Devices[1].Fingerprint != apPin || len(saved.TrustEvents) != 1 || book.Diagnostics[0].Result.State != "reconnect_trust_refreshed" {
+				if saved.Revision == p.Revision || saved.Revision != after.ProfileRevision || saved.Devices[0].Fingerprint != masterPin || saved.Devices[1].Fingerprint != apPin || len(saved.TrustEvents) != 1 || (!diagnosticRotation && book.Diagnostics[0].Result.State != "reconnect_trust_refreshed" || diagnosticRotation && book.Diagnostics[0].State != "diagnostic_ready") {
 					t.Error("rotation not durably recorded and old confirmation not invalidated")
 				}
 			} else if saved.Revision != p.Revision || len(saved.TrustEvents) != 0 || book.Diagnostics[0].State != "diagnostic_ready" {
@@ -141,6 +147,9 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 			wantAP := 0
 			if mode == "ap_rotation" || mode == "unchanged" {
 				wantAP = 1
+			}
+			if diagnosticRotation {
+				wantAP++
 			}
 			if apObservations != wantAP {
 				t.Errorf("AP observation count=%d, want %d", apObservations, wantAP)
