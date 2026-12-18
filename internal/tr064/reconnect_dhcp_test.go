@@ -143,3 +143,49 @@ func TestReconnectDHCPAgreement(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectReservedSettingsDigest(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+	}{
+		{"profile", "filtprof1", "filtprof2"},
+		{"display_name", "synthetic-before", "synthetic-after"},
+		{"dns_name", "synthetic-before", "synthetic-after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, _ := url.Parse("https://10.123.0.1:443")
+			value := tc.before
+			s := &WebSession{client: &Client{base: base, http: &http.Client{Transport: reconnectFixtureTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodDelete {
+					t.Fatal("settings read dispatched DELETE")
+				}
+				if r.ParseForm() != nil {
+					t.Fatal("bad fixture form")
+				}
+				body := `{"pid":"wSet","data":{"wlanSettings":{"MACFilter":"0"}}}`
+				if r.Form.Get("page") == "edit_device" {
+					body = `{"pid":"edit_device","data":{"dev":{"UID":"landevice1","mac":"02:11:22:33:44:55","page":{"own":"0"},"isGuest":"0","devType":"wlan","ipv4":{"dhcp":{"alwaysSameIp":"1"}},"name":{"displayName":"display","dnsName":"dns"},"netAccess":{"kisi":{"isDeviceBlocked":"0","profiles":{"selected":"filtprof1"}},"portRules":{"ipv4":{"exposedHost":"0","rules":[],"igd":[]},"ipv6":{"rules":[]}}}}}}`
+					switch tc.name {
+					case "profile":
+						body = strings.Replace(body, "filtprof1", value, 1)
+					case "display_name":
+						body = strings.Replace(body, `"display"`, `"`+value+`"`, 1)
+					case "dns_name":
+						body = strings.Replace(body, `"dns"`, `"`+value+`"`, 1)
+					}
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})}}, sid: "0123456789abcdef"}
+			host := reconnectObject{"UID": "landevice1", "static_dhcp": "1", "ip": "10.123.0.22"}
+			_, before, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value = tc.after
+			_, after, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true)
+			if err != nil || before == after || s.reconnectUsed {
+				t.Fatalf("protected settings change not detected: %v", err)
+			}
+		})
+	}
+}
