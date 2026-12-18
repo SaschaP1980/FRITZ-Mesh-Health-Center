@@ -567,7 +567,14 @@ func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.
 		case reconnectString(r["wlan_station_type"]) != "default":
 			return nil, preflightReject("host_station_type")
 		}
-		for _, key := range []string{"static_dhcp", "blocked"} {
+		if r["static_dhcp"] == nil {
+			if strict {
+				return nil, preflightReject("reconnect_dhcp_evidence_missing")
+			}
+		} else if !reconnectFlag(r["static_dhcp"], "0") && !reconnectFlag(r["static_dhcp"], "1") {
+			return nil, preflightReject("reconnect_dhcp_evidence_invalid")
+		}
+		for _, key := range []string{"blocked"} {
 			if (strict || r[key] != nil) && !reconnectFlag(r[key], "0") {
 				return nil, &preflightError{reason: "host_" + key + "_blocked", cause: errors.New("reconnect_host_settings_blocked")}
 			}
@@ -745,7 +752,29 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 	}
 	TraceReconnect(ctx, "settings_mac_filter", nil)
 	fields := reconnectObject{"UID": uid, "mac": mac, "filter": filter, "own": reconnectPath(dev, "page.own"), "guest": dev["isGuest"], "type": dev["devType"]}
-	for _, key := range []string{"ipv4.dhcp.alwaysSameIp", "netAccess.kisi.isDeviceBlocked", "netAccess.portRules.ipv4.exposedHost", "netAccess.portRules.ipv6.exposedHost"} {
+	dhcp := reconnectPath(dev, "ipv4.dhcp.alwaysSameIp")
+	hostDHCP := host["static_dhcp"]
+	var dhcpErr error
+	switch {
+	case dhcp == nil:
+		dhcpErr = preflightReject("reconnect_dhcp_evidence_missing")
+	case !reconnectFlag(dhcp, "0") && !reconnectFlag(dhcp, "1"):
+		dhcpErr = preflightReject("reconnect_dhcp_evidence_invalid")
+	case hostDHCP == nil:
+		if strict || !reconnectFlag(dhcp, "0") {
+			dhcpErr = preflightReject("reconnect_dhcp_evidence_missing")
+		}
+	case !reconnectFlag(hostDHCP, "0") && !reconnectFlag(hostDHCP, "1"):
+		dhcpErr = preflightReject("reconnect_dhcp_evidence_invalid")
+	case reconnectFlag(hostDHCP, "1") != reconnectFlag(dhcp, "1"):
+		dhcpErr = preflightReject("reconnect_dhcp_evidence_conflicting")
+	}
+	TraceReconnect(ctx, "setting_ipv4.dhcp.alwaysSameIp", dhcpErr)
+	if dhcpErr != nil {
+		return nil, zero, dhcpErr
+	}
+	fields["ipv4.dhcp.alwaysSameIp"] = dhcp
+	for _, key := range []string{"netAccess.kisi.isDeviceBlocked", "netAccess.portRules.ipv4.exposedHost", "netAccess.portRules.ipv6.exposedHost"} {
 		v := reconnectPath(dev, key)
 		if key != "netAccess.portRules.ipv6.exposedHost" || v != nil {
 			if !reconnectFlag(v, "0") {
