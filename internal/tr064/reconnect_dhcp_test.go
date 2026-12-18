@@ -11,6 +11,29 @@ import (
 )
 
 func TestReconnectReservedDHCPReadOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, ui string
+		allowed        bool
+	}{
+		{"reserved", `"1"`, `"1"`, true},
+		{"dynamic", `"0"`, `"0"`, true},
+		{"boolean", "true", "true", true},
+		{"mixed", `"1"`, "true", true},
+		{"numeric", "1", "1", true},
+		{"host_conflict", `"1"`, `"0"`, false},
+		{"ui_conflict", `"0"`, `"1"`, false},
+		{"host_missing", "", `"1"`, false},
+		{"ui_missing", `"1"`, "", false},
+		{"host_invalid", "2", `"1"`, false},
+		{"ui_invalid", `"1"`, "2", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkReconnectDHCP(t, tc.host, tc.ui, tc.allowed)
+		})
+	}
+}
+
+func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed bool) {
 	const mac = "02:11:22:33:44:55"
 	const uid = "wlan" + mac
 	ip := netip.MustParseAddr("10.123.0.22")
@@ -18,6 +41,16 @@ func TestReconnectReservedDHCPReadOnly(t *testing.T) {
 	station := `{"UID":"wlan02:11:22:33:44:55","mac":"02:11:22:33:44:55","state":"5","is_remote":"0","is_ap":"0","is_repeater":"0"}`
 	host := `{"UID":"landevice1","mac":"02:11:22:33:44:55","ip":"10.123.0.22","wlan_UIDs":["wlan02:11:22:33:44:55"],"active":"1","wlan_station_type":"default","static_dhcp":"1","blocked":"0","forwardrules_UIDs":"","ipv6firewallrules_UIDs":""}`
 	edit := `{"pid":"edit_device","data":{"dev":{"UID":"landevice1","mac":"02:11:22:33:44:55","page":{"own":"0"},"isGuest":"0","devType":"wlan","ipv4":{"dhcp":{"alwaysSameIp":"1"}},"netAccess":{"kisi":{"isDeviceBlocked":"0","profiles":{"selected":"filtprof1"}},"portRules":{"ipv4":{"exposedHost":"0","rules":[],"igd":[]},"ipv6":{"rules":[]}}}}}}`
+	if hostFlag == "" {
+		host = strings.Replace(host, `"static_dhcp":"1",`, "", 1)
+	} else {
+		host = strings.Replace(host, `"static_dhcp":"1"`, `"static_dhcp":`+hostFlag, 1)
+	}
+	if uiFlag == "" {
+		edit = strings.Replace(edit, `"alwaysSameIp":"1"`, "", 1)
+	} else {
+		edit = strings.Replace(edit, `"alwaysSameIp":"1"`, `"alwaysSameIp":`+uiFlag, 1)
+	}
 	var calls int
 	s := &WebSession{client: &Client{base: base, http: &http.Client{Transport: reconnectFixtureTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -52,6 +85,12 @@ func TestReconnectReservedDHCPReadOnly(t *testing.T) {
 	trace := &ReconnectTrace{}
 	ctx := WithReconnectTrace(context.Background(), trace, "master")
 	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, true)
+	if !allowed {
+		if err == nil || p != nil || s.reconnectUsed {
+			t.Fatal("unsafe DHCP evidence qualified")
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("fixture qualification failed: %v", err)
 	}
