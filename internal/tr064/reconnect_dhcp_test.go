@@ -151,6 +151,8 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 		{"profile", "filtprof1", "filtprof2"},
 		{"display_name", "synthetic-before", "synthetic-after"},
 		{"dns_name", "synthetic-before", "synthetic-after"},
+		{"ip", "10.123.0.22", "10.123.0.23"},
+		{"dhcp", "1", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base, _ := url.Parse("https://10.123.0.1:443")
@@ -172,6 +174,8 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 						body = strings.Replace(body, `"display"`, `"`+value+`"`, 1)
 					case "dns_name":
 						body = strings.Replace(body, `"dns"`, `"`+value+`"`, 1)
+					case "dhcp":
+						body = strings.Replace(body, `"alwaysSameIp":"1"`, `"alwaysSameIp":"`+value+`"`, 1)
 					}
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
@@ -182,6 +186,12 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 				t.Fatal(err)
 			}
 			value = tc.after
+			if tc.name == "ip" {
+				host["ip"] = value
+			}
+			if tc.name == "dhcp" {
+				host["static_dhcp"] = value
+			}
 			_, after, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true)
 			if err != nil || before == after || s.reconnectUsed {
 				t.Fatalf("protected settings change not detected: %v", err)
