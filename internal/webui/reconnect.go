@@ -366,7 +366,7 @@ retry:
 	// A pin update performed only by this exclusive guarded operation is
 	// handed back to the monitoring loop. The old snapshot/confirmation
 	// is never eligible for a dispatch on the changed configuration.
-	if trustRevision != job.Managed && s.monitor.status.SessionID == job.Session && s.reconnectActive == job {
+	if !retried && trustRevision != job.Managed && s.monitor.status.SessionID == job.Session && s.reconnectActive == job {
 		current, err := loadManaged(s.managedStore())
 		if err == nil && current.Revision == trustRevision && len(current.Devices) > 0 && current.Devices[0].ID == job.Profile.TargetID {
 			updatedRevision = trustRevision
