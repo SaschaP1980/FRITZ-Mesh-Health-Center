@@ -112,3 +112,34 @@ func TestReconnectAPDHCPEvidence(t *testing.T) {
 		checkReconnectDHCP(t, `"0"`, `"1"`, false, false)
 	})
 }
+
+func TestReconnectDHCPAgreement(t *testing.T) {
+	proof := func(host, ui any) *ReconnectProof {
+		return &ReconnectProof{
+			mac:    "02:11:22:33:44:55",
+			ip:     netip.MustParseAddr("10.123.0.22"),
+			host:   reconnectObject{"static_dhcp": host},
+			device: reconnectObject{"ipv4": reconnectObject{"dhcp": reconnectObject{"alwaysSameIp": ui}}},
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		a, b *ReconnectProof
+		want bool
+	}{
+		{"dynamic", proof("0", "0"), proof("0", "0"), true},
+		{"dynamic_ap_exception", proof("0", "0"), proof(nil, "0"), true},
+		{"reserved", proof("1", "1"), proof(true, true), true},
+		{"reserved_dynamic", proof("1", "1"), proof("0", "0"), false},
+		{"dynamic_reserved", proof("0", "0"), proof("1", "1"), false},
+		{"reserved_missing_host", proof("1", "1"), proof(nil, "1"), false},
+		{"missing_ui", proof("1", "1"), proof("1", nil), false},
+		{"missing_proof", proof("1", "1"), nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.a.MatchesDHCP(tc.b); got != tc.want {
+				t.Fatalf("DHCP agreement = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
