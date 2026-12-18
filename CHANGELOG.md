@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 – in Entwicklung (FMHC-50)
+
+- Kontextbezogene Dashboard-Ansichten für APs, Endgeräte und Verbindungen statt unten angehängtem Drill-down. Gemeinsame Monitoring-Aktionsleiste und Abrufstatus, direkte Rückkehr zur Mesh-Übersicht, pseudonymisierte Hash-Routen und Browser-Historie. Gerätedetail folgt der Geräteidentität, Verbindungsdetail bleibt an der gewählten Zuordnung. Kein neuer Geräteabruf, keine Änderung der Sicherheits- oder Bewertungslogik. Native Abnahme ausstehend.
+
 ## 0.3.0 – in Entwicklung (FMHC-46)
 
 - CP3: kompakte Netzwerkgeräteübersicht mit Icon-Aktionen und Tooltips, Such-/Filterleiste, Trefferzahl und ausklappbaren Verbindungsdetails. Monitoring-Aufnahme bleibt über reguläre Abrufzyklen hinweg bearbeitbar; Speicherung prüft den aktuellen Snapshot derselben Sitzung und die eindeutige Identität/AP-Vorgabe. Manuelle Erkennung und Reconnect-Sicherheitsgates unverändert.

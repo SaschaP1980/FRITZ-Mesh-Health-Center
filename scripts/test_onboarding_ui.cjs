@@ -181,7 +181,7 @@ const cp72Mgmt=html.slice(html.indexOf('id="managed-inventory"'),html.indexOf('i
 const cp72Settings=html.slice(html.indexOf('id="managed-settings"'),html.indexOf('id="legacy-intro"'));
 for(const id of ['client-telemetry-panel','watch-rows','managed-refresh','managed-discover','managed-extended','managed-setup'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Mgmt.includes('id="'+id+'"'),id+' belongs to Mesh Management');
 for(const id of ['monitor-interval','monitor-probe','monitor-peer-reads','history2-policy-save'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Settings.includes('id="'+id+'"'),id+' belongs to Settings');
-assert.ok(cp72Dash.indexOf('id="mesh2-detail"')<cp72Dash.indexOf('id="mesh2-links-extra"'));
+assert.ok(cp72Dash.indexOf('id="mesh2-detail"')<cp72Dash.indexOf('id="mesh2-overview"'));
 assert.match(cp72Dash,/<details id="mesh2-links-extra">/);
 assert.match(cp72Dash,/<details id="mesh2-issues-extra">/);
 const allIDs=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(allIDs).size,allIDs.length,'CP7.2 no duplicated controls');
@@ -591,6 +591,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(linkButton['data-state']==='unknown','old M06 watch is not a manual target status');
   linkButton.onclick();
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail'),'CP7.2 graphical connection summary');
+  check($('mesh2-overview').hidden&&!$('mesh2-detail').hidden&&$('dashboard2-expert').hidden,'FMHC50 pair replaces whole overview');
   check($('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 technical details closed by default');
   check($('mesh2-detail').querySelectorAll('button').filter(n=>String(n['data-mesh-focus']).startsWith('band|')).length===2,'both physical links remain selectable');
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='band|'+linkID).onclick();
@@ -787,9 +788,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
 
   clientsIn().find(n=>n['data-client-id']===ci).onclick();
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
+  check($('mesh2-overview').hidden&&!$('mesh2-detail').hidden,'FMHC50 device exclusive view');
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
   check($('mesh2-detail').querySelectorAll('span').some(n=>n['data-state']==='ok'),'UX-02 individual status pills');
-  const rcButton=()=>$('mesh2-detail').querySelectorAll('button').find(n=>n.textContent==='Reconnect');
+  const rcButton=()=>$('mesh2-detail').querySelectorAll('button').find(n=>n['aria-label']==='Reconnect');
   check(rcButton().disabled,'FMHC21 unavailable reconnect disabled');
   dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:{allowed:true}}]));
   check(!rcButton().disabled,'FMHC21 qualified reconnect button enabled');
@@ -906,6 +908,12 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(rcButton().disabled,'FMHC21 stale snapshot disables reconnect');
   dashboard2.setWatch(wv([wr(ci,a,k,dashID,'requirement_deviation')]));
   check(edgesIn()[0]['data-ap-id']===k&&clientsIn()[0]['data-state']==='alert','CP7.1 observed roam moves edge and marks deviation');
+  // The chosen connection remains bound to its original AP after roaming.
+  dashboard2.backMesh();check(!$('mesh2-overview').hidden&&$('mesh2-detail').hidden,'FMHC50 mesh return');
+  edgesIn()[0].onclick();check(dashboard2.evidence().ui.selection.type==='client-link'&&$('mesh2-overview').hidden,'FMHC50 distinct connection route');
+  dashboard2.setWatch(wv([wr(ci,a,z)]));check(adText($('mesh2-detail')).includes('Aktuell nicht beobachtet'),'FMHC50 connection does not follow roaming');
+  dashboard2.setWatch(wv([wr(ci,a,k)]));check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail'),'FMHC50 connection reappearance');
+  dashboard2.backMesh();clientsIn()[0].onclick();
   const deviation=wr(ci,a,k,dashID,'requirement_deviation'),through=deviation.acquired_at,since=new Date(Date.parse(through)-273*60000).toISOString();
   const episode={state:'requirement_deviation',since,through,seconds:273*60,samples:200,lower_bound:true};
   dashboard2.setWatch({...wv([{...deviation,durations:{ap_match:episode,aggregate:episode}}]),duration_history_state:'ready'});
@@ -926,7 +934,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(clientsIn().length===0&&edgesIn().length===0,'CP7.1 disabled profile removed');
   dashboard2.setWatch(null);
   renderDashboardTopology(null,null);
-  check($('mesh2-graph').children.length===0&&$('mesh2-detail').children.length===0,'missing authoritative projection clears new display');
+  check($('mesh2-graph').children.length===0&&adText($('mesh2-detail')).includes('Aktuell nicht beobachtet'),'FMHC50 missing authoritative projection retains unavailable selection');dashboard2.backMesh();check($('mesh2-detail').hidden&&!$('mesh2-overview').hidden,'FMHC50 overview restored');
 
   const av={state:'ready',master_id:deviceA,snapshot_run_id:dashID,revision:'first',rows:[{id:deviceA,model:'Repeater',name:'Fixture Ankleide',source:'local',present:true,evidence:'reported_mac'},{id:deviceB,model:'Repeater',name:'Fixture Büro',source:'device_name',present:true,evidence:'reported_mac'}]};
   renderAliases(av);

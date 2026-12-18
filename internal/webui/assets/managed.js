@@ -270,7 +270,7 @@ function managedResult(result){
  // Keep Dashboard as default when the browser is reopened; explicit runs navigate.
 }
 async function initManaged(){
- for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>meshNav(tab);
+ for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>{meshNav(tab);if(tab==='dashboard')dashboard2.backMesh()};
  $('managed-discover').onclick=()=>meshRun('discovery');
  $('managed-telemetry').onclick=()=>meshRun('telemetry');
  $('managed-extended').onclick=()=>meshRun('extended');

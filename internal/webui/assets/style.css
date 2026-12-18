@@ -168,13 +168,13 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 .mesh2-action svg{width:16px;height:16px;flex:none}
 .mesh2-action.mesh2-action-export{border-color:transparent;background:transparent;color:var(--muted)}
 .mesh2-action.mesh2-action-export:not(:disabled):hover{background:#edf3fa;color:var(--blue)}
-.mesh2-actionbar .mesh2-zoom{gap:0;align-items:stretch;border:1px solid var(--line);border-radius:8px;flex:none}
-.mesh2-actionbar .mesh2-zoom button{border:0;border-radius:0;min-height:34px;padding:6px 10px}
-.mesh2-actionbar .mesh2-zoom button:first-child{border-radius:7px 0 0 7px}
-.mesh2-actionbar .mesh2-zoom button:last-child{border-radius:0 7px 7px 0}
-.mesh2-actionbar .mesh2-zoom button+button{border-left:1px solid var(--line)}
+.mesh2-overview-tools .mesh2-zoom{gap:0;align-items:stretch;border:1px solid var(--line);border-radius:8px;flex:none}
+.mesh2-overview-tools .mesh2-zoom button{border:0;border-radius:0;min-height:34px;padding:6px 10px}
+.mesh2-overview-tools .mesh2-zoom button:first-child{border-radius:7px 0 0 7px}
+.mesh2-overview-tools .mesh2-zoom button:last-child{border-radius:0 7px 7px 0}
+.mesh2-overview-tools .mesh2-zoom button+button{border-left:1px solid var(--line)}
 #mesh2-summary:empty,#watch-dashboard-feedback:empty,#mesh2-export-feedback:empty,#mesh2-refresh-status:empty{display:none}
-@media(max-width:540px){.mesh2-actions{gap:6px}.mesh2-actionbar .mesh2-zoom{margin-left:auto}.mesh2-action{font-size:12px;padding:7px 9px}}
+@media(max-width:540px){.mesh2-actions{gap:6px}.mesh2-overview-tools .mesh2-zoom{margin-left:auto}.mesh2-action{font-size:12px;padding:7px 9px}}
 
 /* FMHC-42: one monitoring action, non-zoomed compact legend and local data age. */
 #monitor-action{min-width:170px}
@@ -255,3 +255,19 @@ header{flex-wrap:wrap}.brand{min-width:0}.brand>div:last-child{min-width:0}
 @media(max-width:980px){.mesh2-network-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.mesh2-network-search{grid-column:span 2}.mesh2-network-reset{grid-column:3;grid-row:1}}
 @media(max-width:690px){.mesh2-network-row{grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;padding:10px 12px}.mesh2-network-header{display:none}.mesh2-network-identity{grid-column:1;grid-row:1}.mesh2-network-actions{grid-column:2;grid-row:1}.mesh2-network-connections{grid-column:1/-1;padding-left:46px}.mesh2-network-extra{padding-left:58px}.mesh2-network-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}.mesh2-network-search{grid-column:1/-1}.mesh2-network-reset{grid-row:auto;grid-column:auto}.mesh2-network-icon-button svg{width:18px;height:18px}}
 @media(max-width:380px){.mesh2-network-row{grid-template-columns:minmax(0,1fr)}.mesh2-network-actions{grid-row:3;grid-column:1;justify-content:flex-start;padding-left:46px}.mesh2-network-connections{grid-row:2}.mesh2-network-tooltip{right:auto;left:0;max-width:150px}}
+
+/* FMHC-50: shared monitoring controls, mutually exclusive dashboard views. */
+#mesh2-overview[hidden],#mesh2-detail[hidden],#dashboard2-expert[hidden]{display:none!important}
+.mesh2-shared{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 0 12px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.mesh2-shared .mesh2-actionbar{margin:0}.mesh2-shared .mesh2-map-timing{margin-left:auto}
+.mesh2-overview-tools{display:flex;justify-content:flex-end;margin:6px 0}
+#mesh2-detail{border:0;padding:0;margin:0;outline:none}
+.mesh2-detail-header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 0 16px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.mesh2-detail-title{flex:1;min-width:145px;overflow-wrap:anywhere}
+.mesh2-detail-title small{color:var(--muted);font-size:12px}
+.mesh2-detail-title h3{margin:4px 0 0;font-size:21px}
+.mesh2-network-name-link{font-size:14px;font-weight:650;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
+.mesh2-network-name-link:hover,.mesh2-network-name-link:focus-visible{text-decoration:underline;color:var(--blue)}
+@media(max-width:600px){.mesh2-detail-header{gap:8px}.mesh2-detail-header .mesh2-button{flex-basis:100%}.mesh2-shared .mesh2-map-timing{margin-left:0}}
+
+.mesh2-monitor-state{grid-column:1/-1;color:var(--text);font-size:12px}

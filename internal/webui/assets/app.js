@@ -521,7 +521,7 @@ function dashCoverage(l){
  return (cover[l.coverage]||'Abdeckung unklar')+(count?' · '+count+' RSNI nicht verfügbar (optionale Signalmetrik; M06-Urteil unverändert)':'');
 }
 const dashboard2=createDashboard2({
- get:$,node,svg:dashSVG,label:dashLabel,feedback:setUIFeedback,shortName:(p,d)=>{
+ get:$,node,svg:dashSVG,label:dashLabel,feedback:setUIFeedback,showDashboard:()=>{if(typeof meshNav==='function')meshNav('dashboard')},shortName:(p,d)=>{
   const a=p.master_id&&p.master_id===aliasData?.master_id?aliasData.rows?.find(x=>x.id===d.id&&x.model===d.model&&x.name&&!x.conflict):null;
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
