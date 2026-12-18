@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const cp53HTML=fs.readFileSync('internal/webui/assets/index.html','utf8');
+assert.equal((cp53HTML.match(/id="build-version"/g)||[]).length,1,'FMHC-44: one build version slot');
+assert.ok(cp53HTML.slice(cp53HTML.indexOf('<header>'),cp53HTML.indexOf('</header>')).includes('id="build-version"'),'FMHC-44: version in global header');
 const cp53Inventory=cp53HTML.slice(cp53HTML.indexOf('<section id="managed-inventory"'),cp53HTML.indexOf('<section id="managed-settings"'));
 assert.equal((cp53HTML.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
 assert.ok(cp53Inventory.includes('id="managed-cards"')&&cp53Inventory.indexOf('id="managed-cards"')<cp53Inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
@@ -42,6 +44,11 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+ renderBuildVersion('0.2.0');check($('build-version').textContent==='v0.2.0'&&!$('build-version').hidden,'FMHC-44 version from supplied build');
+ renderBuildVersion('12.3.4');check($('build-version').textContent==='v12.3.4','FMHC-44 not hardcoded');
+ renderBuildVersion('dev');check($('build-version').textContent==='dev'&&!$('build-version').hidden,'FMHC-44 dev distinct');
+ for(const invalid of [undefined,null,'','evil<img>','v0.2.0']){renderBuildVersion(invalid);check($('build-version').textContent===''&&$('build-version').hidden,'FMHC-44 invalid version hidden');}
+
  for(const [v,bars] of [[-48,4],[-55,4],[-55.1,3],[-67,3],[-67.1,2],[-75,2],[-75.1,1],[-100,1],[null,0],[NaN,0],[255,0],[-151,0]]){
   const level=fmhcSignalLevel(v);check((level?.bars||0)===bars,'UX-09 exact boundaries '+v);
   const n=fmhcSignal(v);check(n.children[0].querySelectorAll('i').filter(b=>b['data-filled']==='true').length===bars,'UX-09 colored bars');

@@ -2,6 +2,8 @@
 
 ## 0.2.0 – FMHC-44 WLAN-Reconnect und Netzwerkgeräteliste (Entwicklung, nicht veröffentlicht)
 
+- Header: tatsächliche Build-Version aus bestehender Sitzungs-API neben dem Anwendungstitel; keine zusätzliche Abfrage oder hartcodierte Versionsnummer. Kompakte responsive Darstellung, Entwicklungsbuild explizit und nicht belegte Versionsangaben ausgeblendet.
+
 - CP1: Fehler beim Abruf der AP-Gerätebeschreibung werden getrennt von der Firmware-Qualifikation gemeldet; TLS-Pin-Abweichungen und Zeitlimits bleiben echte Sperrgründe, unbekannte Fehler werden sicher abstrahiert. Keine Firmwareprüfung ohne erfolgreich gelesene Gerätebeschreibung; tatsächliche Firmware-Qualifikation und sämtliche übrigen Dispatch-Gates bleiben unverändert. Regressionstest für drei Fehlerfälle sowie Firmware-Pass-/Fail-Pfad; native Trust-Ursache und vollständige WLAN-Client-Abdeckung noch offen.
 
 ## FMHC-42 – Horizontale Mesh-Topologie (Entwicklung)

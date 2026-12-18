@@ -206,3 +206,7 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 .mesh2-svg[data-layout=horizontal] [aria-expanded=true] .mesh2-map-chevron{stroke:#245b91}
 @media(max-width:720px){.mesh2-map-key-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px}.mesh2-map-timing{min-width:0;flex-basis:230px;margin-left:auto}}
 @media(max-width:420px){.mesh2-map-meta{padding:9px;gap:6px}.mesh2-map-key{flex-basis:100%}.mesh2-map-key-grid{font-size:11px}}
+
+/* FMHC-44: compact, build-authored version next to the global title. */
+.brand-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}.header-version{font-size:12px;color:#c4d2e3;white-space:nowrap;font-variant-numeric:tabular-nums}.logo{flex:none}
+@media(max-width:480px){header{flex-wrap:wrap}.brand{min-width:0}}
