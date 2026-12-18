@@ -55,6 +55,13 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 					}
 					return ready
 				}
+				if diagnosticRotation && reconnectCalls == 2 {
+					if m != nil || a != nil || cfg.ClientReconnect.Reserve() {
+						t.Error("retry allowed trust preparation or dispatch")
+						return blocked
+					}
+					return ready
+				}
 				if m == nil || a == nil || cfg.ClientPlan.Targets[1].Prepare != nil || cfg.ClientPlan.Targets[2].Prepare != nil {
 					t.Error("scoped automatic reconnect preparation missing or unpinned AP admitted")
 					return blocked
@@ -147,9 +154,6 @@ func TestReconnectScopedAutomaticTrustAndFollowup(t *testing.T) {
 			wantAP := 0
 			if mode == "ap_rotation" || mode == "unchanged" {
 				wantAP = 1
-			}
-			if diagnosticRotation {
-				wantAP++
 			}
 			if apObservations != wantAP {
 				t.Errorf("AP observation count=%d, want %d", apObservations, wantAP)
