@@ -1213,6 +1213,18 @@ func reconnectObjects(v any) []reconnectObject {
 	return nil
 }
 
+// MatchesDHCP compares qualified Master and local AP DHCP evidence.
+func (p *ReconnectProof) MatchesDHCP(q *ReconnectProof) bool {
+	if p == nil || q == nil || p.mac != q.mac || p.ip != q.ip {
+		return false
+	}
+	a := reconnectPath(p.device, "ipv4.dhcp.alwaysSameIp")
+	b := reconnectPath(q.device, "ipv4.dhcp.alwaysSameIp")
+	return reconnectFlag(a, "0") && reconnectFlag(b, "0") ||
+		reconnectFlag(a, "1") && reconnectFlag(b, "1") &&
+			reconnectFlag(p.host["static_dhcp"], "1") && reconnectFlag(q.host["static_dhcp"], "1")
+}
+
 func (p *ReconnectProof) Matches(q *ReconnectProof) bool {
 	return p != nil && q != nil && p.session == q.session && p.mac == q.mac && p.uid == q.uid && p.hostUID == q.hostUID && p.ip == q.ip && p.remote == q.remote && p.settings == q.settings
 }

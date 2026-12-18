@@ -53,7 +53,7 @@ func reconnectFailure(err error) string {
 				return "reconnect_host_settings_blocked"
 			}
 			switch err.Error() {
-			case "reconnect_host_settings_blocked", "reconnect_ui_identity_blocked", "reconnect_ui_settings_blocked", "reconnect_ui_rules_blocked", "reconnect_mac_filter_blocked", "reconnect_station_unqualified", "web_login_blocked", "web_challenge_invalid":
+			case "reconnect_dhcp_evidence_missing", "reconnect_dhcp_evidence_invalid", "reconnect_dhcp_evidence_conflicting", "reconnect_host_settings_blocked", "reconnect_ui_identity_blocked", "reconnect_ui_settings_blocked", "reconnect_ui_rules_blocked", "reconnect_mac_filter_blocked", "reconnect_station_unqualified", "web_login_blocked", "web_challenge_invalid":
 				return err.Error()
 			}
 		}
@@ -200,6 +200,10 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			stationDiagnostic(err, "ap")
 			return
 		}
+	}
+	if remote && !mp.MatchesDHCP(proof) {
+		out.State = "reconnect_dhcp_evidence_conflicting"
+		return
 	}
 	stage("association_preflight")
 	if !local.ReconnectAssociationCoverage(ctx, localDesc, row.Query.MAC) {
