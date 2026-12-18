@@ -828,6 +828,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(JSON.stringify(dt[0].dhcp_evidence)===JSON.stringify(dhcpFields)&&dt[0].reason==='reconnect_dhcp_evidence_conflicting','FMHC-44 normalized DHCP evidence retained');
   check(dt[1].dhcp_evidence===null&&dt[2].dhcp_evidence===null&&!JSON.stringify(dt).includes('PRIVATE_DHCP'),'FMHC-44 invalid and unrelated DHCP evidence excluded');
   check(adText($('mesh2-detail')).includes('master_host: reserved')&&adText($('mesh2-detail')).includes('ap_ui: dynamic'),'FMHC-44 DHCP evidence visible');
+  const roleTrace={...dhcpFailure,result:{...dhcpFailure.result,preflight_trace:{steps:[{scope:'ap',step:'dhcp_master_role',outcome:'pass'},{scope:'ap',step:'dhcp_ap_role',outcome:'fail',reason:'PRIVATE_ROLE_ERROR'},{scope:'local_recheck',step:'dhcp_master_role',outcome:'pass'},{scope:'local_recheck',step:'dhcp_ap_role',outcome:'pass'},{scope:'ap',step:'PRIVATE_ROLE_STEP',outcome:'pass'}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:roleTrace}]));
+  const rt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(rt.length===4&&rt[0].step==='dhcp_master_role'&&rt[1].step==='dhcp_ap_role'&&rt[1].outcome==='fail'&&rt[2].scope==='local_recheck'&&rt[3].outcome==='pass','FMHC-44 DHCP role checks and rechecks retained');
+  check(!JSON.stringify(rt).includes('PRIVATE_ROLE'),'FMHC-44 DHCP role trace excludes private vocabulary');
   // CP10 result presentation is separate from durable safety/evidence.
   const realNow=Date.now;let clock=realNow();Date.now=()=>clock;
   const cp10Body=()=>$('mesh2-detail').querySelectorAll('div').find(n=>n.className==='mesh2-reconnect-history-body');
