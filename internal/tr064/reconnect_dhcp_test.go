@@ -92,7 +92,7 @@ func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed, strict b
 		want := "reconnect_dhcp_evidence_conflicting"
 		if hostFlag == "" || uiFlag == "" {
 			want = "reconnect_dhcp_evidence_missing"
-		} else if hostFlag == "2" || uiFlag == "2" {
+		} else if hostFlag == "2" || uiFlag == "2" || hostFlag == "null" {
 			want = "reconnect_dhcp_evidence_invalid"
 		}
 		if err.Error() != want {
@@ -110,6 +110,9 @@ func checkReconnectDHCP(t *testing.T, hostFlag, uiFlag string, allowed, strict b
 }
 
 func TestReconnectAPDHCPEvidence(t *testing.T) {
+	t.Run("dynamic_null_host", func(t *testing.T) {
+		checkReconnectDHCP(t, "null", `"0"`, false, false)
+	})
 	checkReconnectDHCP(t, "", `"0"`, true, false)
 	t.Run("reserved", func(t *testing.T) {
 		checkReconnectDHCP(t, `"1"`, `"1"`, true, false)
