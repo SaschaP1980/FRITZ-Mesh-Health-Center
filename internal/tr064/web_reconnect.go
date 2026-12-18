@@ -1225,9 +1225,13 @@ func (p *ReconnectProof) MatchesDHCP(q *ReconnectProof) bool {
 	}
 	a := reconnectPath(p.device, "ipv4.dhcp.alwaysSameIp")
 	b := reconnectPath(q.device, "ipv4.dhcp.alwaysSameIp")
-	return reconnectFlag(a, "0") && reconnectFlag(b, "0") ||
-		reconnectFlag(a, "1") && reconnectFlag(b, "1") &&
-			reconnectFlag(p.host["static_dhcp"], "1") && reconnectFlag(q.host["static_dhcp"], "1")
+	if reconnectFlag(a, "0") && reconnectFlag(b, "0") {
+		apDHCP, present := q.host["static_dhcp"]
+		return reconnectFlag(p.host["static_dhcp"], "0") &&
+			(!present || reconnectFlag(apDHCP, "0"))
+	}
+	return reconnectFlag(a, "1") && reconnectFlag(b, "1") &&
+		reconnectFlag(p.host["static_dhcp"], "1") && reconnectFlag(q.host["static_dhcp"], "1")
 }
 
 func (p *ReconnectProof) Matches(q *ReconnectProof) bool {
