@@ -53,12 +53,27 @@ func reconnectFailure(err error) string {
 				return "reconnect_host_settings_blocked"
 			}
 			switch err.Error() {
-			case "reconnect_host_settings_blocked", "reconnect_ui_identity_blocked", "reconnect_ui_settings_blocked", "reconnect_ui_rules_blocked", "reconnect_mac_filter_blocked", "reconnect_station_unqualified", "web_login_blocked", "web_challenge_invalid":
+			case "reconnect_dhcp_evidence_missing", "reconnect_dhcp_evidence_invalid", "reconnect_dhcp_evidence_conflicting", "reconnect_host_settings_blocked", "reconnect_ui_identity_blocked", "reconnect_ui_settings_blocked", "reconnect_ui_rules_blocked", "reconnect_mac_filter_blocked", "reconnect_station_unqualified", "web_login_blocked", "web_challenge_invalid":
 				return err.Error()
 			}
 		}
 		return "reconnect_preflight_unavailable"
 	}
+}
+
+// reconnectAPDescriptionGate reports the preflight failure, or an empty
+// state when both the AP description and the firmware proof are valid.
+func reconnectAPDescriptionGate(ctx context.Context, describeErr error, firmwareQualified func() bool) string {
+	tr064.TraceReconnect(ctx, "ap_describe", describeErr)
+	if describeErr != nil {
+		return reconnectFailure(describeErr)
+	}
+	if !firmwareQualified() {
+		tr064.TraceReconnectCheck(ctx, "firmware", false)
+		return "reconnect_firmware_unqualified"
+	}
+	tr064.TraceReconnectCheck(ctx, "firmware", true)
+	return ""
 }
 
 func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, meshRaw []byte, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
@@ -158,12 +173,12 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 		localDesc, _, err = local.Describe(ctx)
-		tr064.TraceReconnect(ctx, "ap_describe", err)
-		if err != nil || discovery.Product(localDesc.Model) != reconnectAPModel || !local.ReconnectFirmware(ctx, localDesc, reconnectAPModel, reconnectAPFW) {
-			tr064.TraceReconnectCheck(ctx, "firmware", false)
+		if failure := reconnectAPDescriptionGate(ctx, err, func() bool {
+			return discovery.Product(localDesc.Model) == reconnectAPModel && local.ReconnectFirmware(ctx, localDesc, reconnectAPModel, reconnectAPFW)
+		}); failure != "" {
+			out.State = failure
 			return
 		}
-		tr064.TraceReconnectCheck(ctx, "firmware", true)
 		parentMACs, parentConflicts = mesh.ReconnectParentMACs(meshRaw, e.Key, row.APID)
 		if !mp.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
 			out.State = "reconnect_parent_unqualified"
@@ -186,6 +201,8 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return
 		}
 	}
+	// DHCP assignment belongs to the network infrastructure. Each proof
+	// retains its own protected settings for before/after verification.
 	stage("association_preflight")
 	if !local.ReconnectAssociationCoverage(ctx, localDesc, row.Query.MAC) {
 		tr064.TraceReconnectCheck(ctx, "association_coverage", false)

@@ -231,7 +231,11 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			default:
 			}
 			s.mu.Unlock()
-			s.runReconnect(ctx, job)
+			if revision := s.runReconnect(ctx, job); revision != "" {
+				// Adopt only the revision persisted by this exact guarded
+				// reconnect preflight. Immediately collect a new snapshot.
+				req.Revision = revision
+			}
 			continue
 		}
 		cfg, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"})

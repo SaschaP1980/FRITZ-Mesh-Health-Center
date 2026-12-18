@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const cp53HTML=fs.readFileSync('internal/webui/assets/index.html','utf8');
+assert.equal((cp53HTML.match(/id="build-version"/g)||[]).length,1,'FMHC-44: one build version slot');
+assert.ok(cp53HTML.slice(cp53HTML.indexOf('<header>'),cp53HTML.indexOf('</header>')).includes('id="build-version"'),'FMHC-44: version in global header');
 const cp53Inventory=cp53HTML.slice(cp53HTML.indexOf('<section id="managed-inventory"'),cp53HTML.indexOf('<section id="managed-settings"'));
 assert.equal((cp53HTML.match(/id="managed-cards"/g)||[]).length,1,'CP5.3: single device-card instance');
 assert.ok(cp53Inventory.includes('id="managed-cards"')&&cp53Inventory.indexOf('id="managed-cards"')<cp53Inventory.indexOf('id="managed-names"'),'CP5.3: device tests must be visible at top of Mesh Management');
@@ -42,6 +44,11 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+ renderBuildVersion('0.2.0');check($('build-version').textContent==='v0.2.0'&&!$('build-version').hidden,'FMHC-44 version from supplied build');
+ renderBuildVersion('12.3.4');check($('build-version').textContent==='v12.3.4','FMHC-44 not hardcoded');
+ renderBuildVersion('dev');check($('build-version').textContent==='dev'&&!$('build-version').hidden,'FMHC-44 dev distinct');
+ for(const invalid of [undefined,null,'','evil<img>','v0.2.0']){renderBuildVersion(invalid);check($('build-version').textContent===''&&$('build-version').hidden,'FMHC-44 invalid version hidden');}
+
  for(const [v,bars] of [[-48,4],[-55,4],[-55.1,3],[-67,3],[-67.1,2],[-75,2],[-75.1,1],[-100,1],[null,0],[NaN,0],[255,0],[-151,0]]){
   const level=fmhcSignalLevel(v);check((level?.bars||0)===bars,'UX-09 exact boundaries '+v);
   const n=fmhcSignal(v);check(n.children[0].querySelectorAll('i').filter(b=>b['data-filled']==='true').length===bars,'UX-09 colored bars');
@@ -794,6 +801,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(adText($('mesh2-detail')).includes('Keine WLAN-Trennung ausgelöst')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.actual==='zero_mac','CP3 failure evidence visible and exportable');
   const counts=dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.counts;
   check(counts.matching===3&&counts.active===1&&counts.inactive===1&&counts.other_state===1&&!Object.hasOwn(counts,'private')&&adText($('mesh2-detail')).includes('Passende Stationseinträge'),'CP5 bounded station counts visible and exported');
+  const rotation={...failure,operation_id:'e'.repeat(32),at:new Date().toISOString(),result:{state:'reconnect_trust_refreshed',attempted:false}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:rotation}]));
+  check(adText($('mesh2-detail')).includes('neue Bestätigung erforderlich')&&adText($('mesh2-detail')).includes('HTTPS-Fingerprint wurde')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.state==='reconnect_trust_refreshed','FMHC-44 pin rotation is not dispatch, explicit fresh confirmation');
   const diagnostic={...failure,diagnose_only:true,stage:'diagnostic_ready',result:{state:'reconnect_diagnostic_ready',diagnose_only:true,attempted:false,preflight_trace:{steps:[{scope:'master',step:'host_correlation',outcome:'pass',rows:1,host_uids:{total:2,active:1,inactive:1,unknown:0,active_present:true,private:'never-export'},private:'never-export'},{scope:'master',step:'PRIVATE_STEP',outcome:'fail',reason:'PRIVATE_REASON'}],truncated:false}}};
   dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:diagnostic}]));
   const trace=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace;
@@ -811,6 +821,18 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(mt[0].parent_counts?.mesh_mac_count===3&&mt[0].parent_counts.host_interface_mac_matches_seen===1&&mt[0].parent_counts.host_primary_mac_matches_seen===0&&mt[0].parent_counts.host_maclist_matches_seen===1&&!Object.hasOwn(mt[0].parent_counts,'private'),'CP9 anonymous multi-MAC evidence retained');
   check(mt[1].reason==='parent_mesh_mac_conflict'&&mt[1].parent_counts?.mesh_mac_conflicts===1&&mt[2].reason==='parent_maclist_conflict'&&mt[2].parent_counts===null&&!JSON.stringify(mt).includes('PRIVATE'),'CP9 conflict reasons and invalid count projection');
   check(adText($('mesh2-detail')).includes('Qualifizierte Mesh-MACs: 3'),'CP9 multi-MAC counts visible');
+  const dhcpFields={master_host:'reserved',master_ui:'reserved',ap_host:'missing',ap_ui:'dynamic'};
+  const dhcpFailure={...parentFailure,result:{...parentFailure.result,state:'reconnect_dhcp_evidence_conflicting',preflight_trace:{steps:[{scope:'ap',step:'dhcp_agreement',outcome:'fail',reason:'reconnect_dhcp_evidence_conflicting',dhcp_evidence:{...dhcpFields,private:'PRIVATE_DHCP'}},{scope:'ap',step:'dhcp_agreement',outcome:'fail',dhcp_evidence:{...dhcpFields,ap_ui:'PRIVATE_DHCP'}},{scope:'master',step:'selection',outcome:'pass',dhcp_evidence:dhcpFields}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:dhcpFailure}]));
+  const dt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(JSON.stringify(dt[0].dhcp_evidence)===JSON.stringify(dhcpFields)&&dt[0].reason==='reconnect_dhcp_evidence_conflicting','FMHC-44 normalized DHCP evidence retained');
+  check(dt[1].dhcp_evidence===null&&dt[2].dhcp_evidence===null&&!JSON.stringify(dt).includes('PRIVATE_DHCP'),'FMHC-44 invalid and unrelated DHCP evidence excluded');
+  check(adText($('mesh2-detail')).includes('master_host: reserved')&&adText($('mesh2-detail')).includes('ap_ui: dynamic'),'FMHC-44 DHCP evidence visible');
+  const roleTrace={...dhcpFailure,result:{...dhcpFailure.result,preflight_trace:{steps:[{scope:'ap',step:'dhcp_master_role',outcome:'pass'},{scope:'ap',step:'dhcp_ap_role',outcome:'fail',reason:'PRIVATE_ROLE_ERROR'},{scope:'local_recheck',step:'dhcp_master_role',outcome:'pass'},{scope:'local_recheck',step:'dhcp_ap_role',outcome:'pass'},{scope:'ap',step:'PRIVATE_ROLE_STEP',outcome:'pass'}],truncated:false}}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:roleTrace}]));
+  const rt=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace.steps;
+  check(rt.length===4&&rt[0].step==='dhcp_master_role'&&rt[1].step==='dhcp_ap_role'&&rt[1].outcome==='fail'&&rt[2].scope==='local_recheck'&&rt[3].outcome==='pass','FMHC-44 DHCP role checks and rechecks retained');
+  check(!JSON.stringify(rt).includes('PRIVATE_ROLE'),'FMHC-44 DHCP role trace excludes private vocabulary');
   // CP10 result presentation is separate from durable safety/evidence.
   const realNow=Date.now;let clock=realNow();Date.now=()=>clock;
   const cp10Body=()=>$('mesh2-detail').querySelectorAll('div').find(n=>n.className==='mesh2-reconnect-history-body');

@@ -20,6 +20,15 @@ let lastKind='',historyReady=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
+// The binary/session is the only version authority. Unknown builds do not
+// get a fabricated version; development builds are explicitly marked.
+function renderBuildVersion(version){
+ const el=$('build-version');
+ const known=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version);
+ el.textContent=known?'v'+version:version==='dev'?'dev':'';
+ el.hidden=!el.textContent;
+ el.title=known?'Build-Version '+version:version==='dev'?'Entwicklungsbuild':'';
+}
 let dashboardBuild={},manualPending=false;
 let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
 let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
@@ -1535,4 +1544,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();

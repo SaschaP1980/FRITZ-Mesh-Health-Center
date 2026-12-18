@@ -269,6 +269,41 @@ await checkCP11();
             import re
             self.assertTrue('data-layout="PASS"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
+    def test_header_build_version(self):
+        import re
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text(encoding="utf-8")
+        index = (ASSETS / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        header = re.search(r'<header>.*?</header>', index, re.S)
+        self.assertIsNotNone(header, "global header required")
+        start = app.index("function renderBuildVersion(")
+        end = app.index("let dashboardBuild=", start)
+        fixture = r"""
+const $=id=>document.getElementById(id);
+const header=document.querySelector('header'),version=$('build-version');
+renderBuildVersion('0.2.0');
+const first=version.textContent==='v0.2.0'&&!version.hidden;
+const widths=[1100,620,340,280];
+const fits=widths.every(w=>{
+ header.style.width=w+'px';
+ header.style.padding='12px';
+ const h=header.getBoundingClientRect(),v=version.getBoundingClientRect(),p=header.querySelector('.pill').getBoundingClientRect();
+ return header.scrollWidth<=header.clientWidth+1&&v.left>=h.left&&v.right<=h.right&&p.right<=h.right&&(v.right<=p.left+.5||v.bottom<=p.top+.5||p.bottom<=v.top+.5);
+});
+renderBuildVersion('dev');const dev=version.textContent==='dev';
+renderBuildVersion('<b>bad</b>');const invalid=version.hidden&&version.textContent===''&&!version.querySelector('b');
+document.body.setAttribute('data-header-version',[first,fits,dev,invalid].join(','));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            html = pathlib.Path(d) / "header-version.html"
+            html.write_text('<meta charset="utf-8"><style>'+css+'</style><body>'+header.group(0)+'<script>'+app[start:end]+fixture+'</script></body>', encoding="utf-8")
+            output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
+                "--window-size=420,720", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
+            self.assertIn('data-header-version="true,true,true,true"', output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
+
 
     def test_watch_removal_dialog(self):
         import re

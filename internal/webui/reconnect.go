@@ -291,7 +291,7 @@ func (s *Server) saveReconnectPreflightLocked(job *reconnectJob) {
 	s.saveReconnectLocked(b)
 }
 
-func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
+func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) (updatedRevision string) {
 	s.mu.Lock()
 	defer func() {
 		s.reconnectActive = nil
@@ -309,7 +309,10 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 		s.saveReconnectPreflightLocked(job)
 		return
 	}
+	retried := false
 	reserved := false
+	trustRevision := p.Revision
+retry:
 	cfg.CollectClients, cfg.ClientSelection, cfg.ClientPlan = true, &job.Selection, s.clientPlanLocked(p)
 	cfg.ClientReconnect = &app.ReconnectPlan{
 		DiagnoseOnly: job.DiagnoseOnly,
@@ -323,7 +326,7 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 		Reserve: func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if job.DiagnoseOnly || reserved || ctx.Err() != nil || s.stopping || s.reconnectActive != job || s.monitor.status.SessionID != job.Session ||
+			if job.DiagnoseOnly || reserved || trustRevision != job.Managed || ctx.Err() != nil || s.stopping || s.reconnectActive != job || !s.monitor.status.Active || s.monitor.status.SessionID != job.Session ||
 				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || s.watchLatestRunID != job.Run ||
 				s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
 				return false
@@ -344,6 +347,9 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 			return reserved
 		},
 	}
+	if !retried {
+		s.attachReconnectTrust(&cfg, p, job, &trustRevision, func() bool { return !reserved && !retried })
+	}
 	if app.ValidateConfig(cfg) != nil {
 		s.reconnectLast.Stage = "preflight_blocked"
 		s.saveReconnectPreflightLocked(job)
@@ -357,6 +363,37 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 	s.mu.Lock()
 	v := &s.reconnectLast
 	v.Stage, v.Result = "preflight_blocked", result.Reconnect
+	// A pin update performed only by this exclusive guarded operation is
+	// handed back to the monitoring loop. The old snapshot/confirmation
+	// is never eligible for a dispatch on the changed configuration.
+	if !retried && trustRevision != job.Managed && s.monitor.status.SessionID == job.Session && s.reconnectActive == job {
+		current, err := loadManaged(s.managedStore())
+		if err == nil && current.Revision == trustRevision && len(current.Devices) > 0 && current.Devices[0].ID == job.Profile.TargetID {
+			updatedRevision = trustRevision
+			s.monitor.status.ProfileRevision = trustRevision
+			s.publishTrustView(job.Managed, trustRevision)
+			if job.DiagnoseOnly && !retried && !reserved && (v.Result == nil || !v.Result.Attempted) &&
+				ctx.Err() == nil && !s.stopping && s.monitor.status.Active && s.monitor.status.Phase == "reconnecting" &&
+				s.watchBook.Revision == job.Revision && s.watchLatestRunID == job.Run && s.historyReadyLocked() {
+				// Rebuild the read-only plan from the persisted revision.
+				// The engine collects fresh mesh evidence before qualification.
+				next, err := managedConfig(current, managedRun{Confirmed: true, Revision: current.Revision, Kind: "telemetry"})
+				if err == nil {
+					retried = true
+					p, cfg = current, next
+					s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
+					goto retry
+				}
+			}
+			s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
+			if !reserved && (v.Result == nil || !v.Result.Attempted) {
+				if v.Result == nil {
+					v.Result = &app.ReconnectResult{}
+				}
+				v.Result.State = "reconnect_trust_refreshed"
+			}
+		}
+	}
 	if !reserved {
 		s.saveReconnectPreflightLocked(job)
 		return
@@ -383,4 +420,5 @@ func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) {
 	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries, Diagnostics: s.reconnectBook.Diagnostics}) {
 		v.Stage = "uncertain"
 	}
+	return
 }
