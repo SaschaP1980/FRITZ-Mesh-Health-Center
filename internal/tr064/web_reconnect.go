@@ -567,6 +567,9 @@ func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.
 		case reconnectString(r["wlan_station_type"]) != "default":
 			return nil, preflightReject("host_station_type")
 		}
+		if v, present := r["static_dhcp"]; present && v == nil {
+			return nil, preflightReject("reconnect_dhcp_evidence_invalid")
+		}
 		if r["static_dhcp"] == nil {
 			if strict {
 				return nil, preflightReject("reconnect_dhcp_evidence_missing")
@@ -753,12 +756,14 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 	TraceReconnect(ctx, "settings_mac_filter", nil)
 	fields := reconnectObject{"UID": uid, "mac": mac, "filter": filter, "own": reconnectPath(dev, "page.own"), "guest": dev["isGuest"], "type": dev["devType"]}
 	dhcp := reconnectPath(dev, "ipv4.dhcp.alwaysSameIp")
-	hostDHCP := host["static_dhcp"]
+	hostDHCP, hostDHCPPresent := host["static_dhcp"]
 	var dhcpErr error
 	switch {
 	case dhcp == nil:
 		dhcpErr = preflightReject("reconnect_dhcp_evidence_missing")
 	case !reconnectFlag(dhcp, "0") && !reconnectFlag(dhcp, "1"):
+		dhcpErr = preflightReject("reconnect_dhcp_evidence_invalid")
+	case hostDHCPPresent && hostDHCP == nil:
 		dhcpErr = preflightReject("reconnect_dhcp_evidence_invalid")
 	case hostDHCP == nil:
 		if strict || !reconnectFlag(dhcp, "0") {
