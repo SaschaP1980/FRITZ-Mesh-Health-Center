@@ -801,6 +801,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(adText($('mesh2-detail')).includes('Keine WLAN-Trennung ausgelöst')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.actual==='zero_mac','CP3 failure evidence visible and exportable');
   const counts=dashboard2.evidence().client_overlay.rows[0].reconnect.result.station_diagnostic.counts;
   check(counts.matching===3&&counts.active===1&&counts.inactive===1&&counts.other_state===1&&!Object.hasOwn(counts,'private')&&adText($('mesh2-detail')).includes('Passende Stationseinträge'),'CP5 bounded station counts visible and exported');
+  const rotation={...failure,operation_id:'e'.repeat(32),at:new Date().toISOString(),result:{state:'reconnect_trust_refreshed',attempted:false}};
+  dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:rotation}]));
+  check(adText($('mesh2-detail')).includes('neue Bestätigung erforderlich')&&adText($('mesh2-detail')).includes('HTTPS-Fingerprint wurde')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.state==='reconnect_trust_refreshed','FMHC-44 pin rotation is not dispatch, explicit fresh confirmation');
   const diagnostic={...failure,diagnose_only:true,stage:'diagnostic_ready',result:{state:'reconnect_diagnostic_ready',diagnose_only:true,attempted:false,preflight_trace:{steps:[{scope:'master',step:'host_correlation',outcome:'pass',rows:1,host_uids:{total:2,active:1,inactive:1,unknown:0,active_present:true,private:'never-export'},private:'never-export'},{scope:'master',step:'PRIVATE_STEP',outcome:'fail',reason:'PRIVATE_REASON'}],truncated:false}}};
   dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:diagnostic}]));
   const trace=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace;

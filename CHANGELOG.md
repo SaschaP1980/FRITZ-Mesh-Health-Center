@@ -2,6 +2,8 @@
 
 ## 0.2.0 – FMHC-44 WLAN-Reconnect und Netzwerkgeräteliste (Entwicklung, nicht veröffentlicht)
 
+- CP1b: Reconnect-Vorprüfung verwendet vorhandene automatische HTTPS-Pin-Richtlinie nur für zuvor gepinnte, gespeicherte Ziele im exklusiven Job; AP-Hook erst nach frischem Identitätsnachweis. Bei tatsächlicher Rotation neuer Pin geschützt gespeichert, alte Bestätigung verworfen und unmittelbarer Folgezyklus mit neuer Revision; kein Trennversuch auf geänderter Trust-Basis, keine neuen Firmware- oder AP-Freigaben. Native Geräteprüfung offen.
+
 - Header: tatsächliche Build-Version aus bestehender Sitzungs-API neben dem Anwendungstitel; keine zusätzliche Abfrage oder hartcodierte Versionsnummer. Kompakte responsive Darstellung, Entwicklungsbuild explizit und nicht belegte Versionsangaben ausgeblendet.
 
 - CP1: Fehler beim Abruf der AP-Gerätebeschreibung werden getrennt von der Firmware-Qualifikation gemeldet; TLS-Pin-Abweichungen und Zeitlimits bleiben echte Sperrgründe, unbekannte Fehler werden sicher abstrahiert. Keine Firmwareprüfung ohne erfolgreich gelesene Gerätebeschreibung; tatsächliche Firmware-Qualifikation und sämtliche übrigen Dispatch-Gates bleiben unverändert. Regressionstest für drei Fehlerfälle sowie Firmware-Pass-/Fail-Pfad; native Trust-Ursache und vollständige WLAN-Client-Abdeckung noch offen.

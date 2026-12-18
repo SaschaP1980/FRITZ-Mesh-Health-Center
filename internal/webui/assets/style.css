@@ -209,4 +209,4 @@ button.watch-remove-danger:not(:disabled):hover{background:#942424;border-color:
 
 /* FMHC-44: compact, build-authored version next to the global title. */
 .brand-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}.header-version{font-size:12px;color:#c4d2e3;white-space:nowrap;font-variant-numeric:tabular-nums}.logo{flex:none}
-@media(max-width:480px){header{flex-wrap:wrap}.brand{min-width:0}}
+header{flex-wrap:wrap}.brand{min-width:0}.brand>div:last-child{min-width:0}

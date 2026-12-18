@@ -199,6 +199,12 @@ func (s *Server) attachClientTrust(cfg *app.Config, p managedProfile, revision *
 			return s.prepareManagedPinScoped(ctx, revision, d.ID, d.Endpoint, done)
 		}}
 	}
+	attachClientTrustHooks(cfg, p, hook)
+}
+
+// Shared hook attachment only. The caller owns its exclusive lifecycle and
+// policy; actual AP preparation remains gated by fresh engine identity proof.
+func attachClientTrustHooks(cfg *app.Config, p managedProfile, hook func(managedDevice) *app.TargetPreparation) {
 	if len(p.Devices) > 0 && len(cfg.Targets) == 1 && p.Devices[0].Endpoint == cfg.Targets[0].Endpoint && p.Devices[0].Fingerprint != "" {
 		cfg.Targets[0].Preparation = hook(p.Devices[0])
 	}
