@@ -11,6 +11,7 @@ func TestLoadOrCreateServerConfig(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("test"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(t.TempDir())
 	cfg, err := LoadOrCreateServerConfig(exe)
 	if err != nil || cfg != (ServerConfig{LocalhostOnly: true, Port: 8080}) {
 		t.Fatalf("default = %+v, err = %v", cfg, err)

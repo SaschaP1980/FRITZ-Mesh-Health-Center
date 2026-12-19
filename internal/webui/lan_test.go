@@ -60,7 +60,7 @@ func TestLANHTTPSBoundary(t *testing.T) {
 	server := &http.Server{Handler: ui, TLSConfig: access.TLSConfig(), ReadHeaderTimeout: time.Second}
 	go server.ServeTLS(l, "", "")
 	defer server.Close()
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
 	defer client.CloseIdleConnections()
 	base := fmt.Sprintf("https://127.0.0.1:%d", port)
 	request := func(method, path, host, origin, pw, token string) (int, map[string]any) {
@@ -153,5 +153,78 @@ func TestLANRequestHostRejectsNonTLS(t *testing.T) {
 	r.RemoteAddr = "203.0.113.1:12345"
 	if lanRequestHost(r, "8080") {
 		t.Fatal("non-local source accepted")
+	}
+}
+
+func TestLANWildcardPrivateIPv4(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ip net.IP
+	for _, addr := range addrs {
+		if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
+			ip = n.IP
+			break
+		}
+	}
+	if ip == nil {
+		t.Skip("no private IPv4 interface on this runner")
+	}
+	dir := t.TempDir()
+	password, certPath, err := InitLAN(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, err := LoadLAN(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := os.ReadFile(certPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		t.Fatal("invalid CA")
+	}
+	l, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	port := l.Addr().(*net.TCPAddr).Port
+	ui, err := NewLAN(port, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		t.Error("unexpected device operation")
+		return app.Result{}
+	}, nil, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ui.Stop()
+	server := &http.Server{Handler: ui, TLSConfig: access.TLSConfig(), ReadHeaderTimeout: time.Second}
+	go server.ServeTLS(l, "", "")
+	defer server.Close()
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	defer client.CloseIdleConnections()
+	base := fmt.Sprintf("https://%s:%d", ip.String(), port)
+	r, err := http.NewRequest("GET", base+"/api/session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetBasicAuth("admin", password)
+	res, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("private IPv4 wildcard request: %d", res.StatusCode)
+	}
+	var session struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&session); err != nil || len(session.Token) != 64 {
+		t.Fatal("authenticated LAN session missing")
 	}
 }

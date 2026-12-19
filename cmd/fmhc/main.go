@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -55,6 +56,14 @@ func main() {
 			fmt.Fprintln(os.Stderr, "LAN initialization flags invalid")
 			os.Exit(1)
 		}
+		executable, err := os.Executable()
+		if err == nil {
+			_, err = platform.LoadOrCreateServerConfig(executable)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		dir, err := platform.DataDirectory(*dataDir)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -68,6 +77,9 @@ func main() {
 		fmt.Println("FMHC LAN administrator: admin")
 		fmt.Println("Einmaliges Passwort (sicher verwahren, nicht weitergeben):", password)
 		fmt.Println("Oeffentliches CA-Zertifikat zur Vertrauensinstallation:", cert)
+		if public, err := os.ReadFile(cert); err == nil {
+			fmt.Printf("CA-Datei SHA-256: %x\n", sha256.Sum256(public))
+		}
 		fmt.Println("fmhc.ini: LocalhostOnly=false setzen, danach FMHC neu starten.")
 		return
 	}
