@@ -191,11 +191,7 @@ func TestMeshTelemetryCancellationAndInvalidConfig(t *testing.T) {
 }
 
 func TestMeshTelemetryProvisionalSchema96(t *testing.T) {
-	fixture := &mock{}
-	raw, err := fixture.ReadMesh(context.Background(), tr064.Service{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := `{"schema_version":"8.7","nodes":[{"uid":"master","device_model":"FRITZ!Box 5690 Pro","mesh_role":"master","ip_addresses":[{"value":"10.123.0.1/24"}],"node_interfaces":[{"uid":"ap","type":"WLAN","opmode":"AP","current_channel":36,"channel_utilization":10,"current_channel_info":{"primary_freq":5180000,"channel_width":"80 MHz"}}]},{"uid":"second","device_model":"FRITZ!Repeater 6000","mesh_role":"slave","ip_addresses":[{"value":"10.123.0.2/24"}]}]}`
 	for _, tc := range []struct {
 		version, coverage, completion, status string
 	}{
@@ -205,7 +201,7 @@ func TestMeshTelemetryProvisionalSchema96(t *testing.T) {
 		{"9.7", "unverified_subset", "partial", "unavailable"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
-			m := &telemetryMock{services: 1, raw: []byte(strings.Replace(string(raw), `"schema_version":"8.7"`, `"schema_version":"`+tc.version+`"`, 1))}
+			m := &telemetryMock{services: 1, raw: []byte(strings.Replace(raw, `"schema_version":"8.7"`, `"schema_version":"`+tc.version+`"`, 1))}
 			r := telemetryEngine(t, m).Run(context.Background(), telemetryConfig(), nil)
 			if r.Report.MeshSchema != tc.version || r.Report.MeshSchemaCompatibility != tc.coverage || r.Report.CompletionStatus != tc.completion {
 				t.Fatalf("unexpected report: schema=%q coverage=%q completion=%q", r.Report.MeshSchema, r.Report.MeshSchemaCompatibility, r.Report.CompletionStatus)
