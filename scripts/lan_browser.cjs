@@ -139,7 +139,7 @@ async function run(lan){
   }
  }finally{
   if(ws)ws.close();
-  await stop(browser);await stop(server);await fs.rm(root,{recursive:true,force:true});
+  await stop(browser);await stop(server);await fs.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});
  }
 }
 (async()=>{await run(false);await run(true)})().catch(e=>{console.error(e.message);process.exitCode=1});
