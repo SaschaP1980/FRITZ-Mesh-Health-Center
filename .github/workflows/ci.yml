@@ -54,6 +54,15 @@ jobs:
       - name: Onboarding UI state contract (synthetic DOM)
         if: always()
         run: node scripts/test_onboarding_ui.cjs
+      - name: Browser API authentication transport contract
+        if: always()
+        run: node scripts/test_api_auth.cjs
+      - name: FMHC startup and HTTPS Basic Auth (real Chromium)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/fmhc-browser" ./cmd/fmhc
+          node --experimental-websocket scripts/lan_browser.cjs "$RUNNER_TEMP/fmhc-browser"
       - name: Dashboard layout contract (real Chromium)
         if: matrix.os == 'ubuntu-latest'
         run: python3 scripts/dashboard_layout.py

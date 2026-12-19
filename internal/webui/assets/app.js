@@ -253,7 +253,8 @@ const startErrors={
 };
 async function request(path,method='GET',body,runID=''){
  const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
- const options={method,headers,cache:'no-store',credentials:'omit'};
+ // LAN mode uses the browser's cached HTTP Basic authentication; never send it cross-origin.
+ const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
  const r=await fetch(path,options);
  if(!r.ok){
@@ -1586,4 +1587,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();
