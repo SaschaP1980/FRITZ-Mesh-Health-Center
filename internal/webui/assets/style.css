@@ -291,3 +291,9 @@ button.mesh2-endpoint-nav:focus-visible,button.mesh2-lane-nav:focus-visible{outl
 button.mesh2-endpoint-nav,button.mesh2-lane-nav{border:0;background:transparent;color:inherit;text-align:center;padding:12px}
 button.mesh2-endpoint-nav:hover,button.mesh2-lane-nav:hover{background:#e8eff7}
 .mesh2-connection-endpoint:has(.mesh2-pencil) button.mesh2-endpoint-nav{padding-right:36px}
+
+/* AP-Ausschnitt: unabhängige Kartensteuerung, gemeinsame Kacheln und Seiten- statt vertikaler Karten-Scrollbereich. */
+.mesh2-local-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mesh2-local-filter{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.mesh2-local-filter select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:white;color:var(--text)}
+.mesh2-local-map{max-height:none;overflow-x:auto;overflow-y:hidden}

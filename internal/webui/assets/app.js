@@ -34,6 +34,7 @@ let clientSnapshot=null,clientRevision='',clientPending=false,clientChoice=null;
 let watchData=null,watchPending=false,watchDraftKey='',watchSavedChoice=null;
 let watchRemoval=null;
 let watchDraftRevision='',watchDraftScope='',watchDraftDirty=false,watchDraftConflict=false,watchDialogMode=false;
+let watchAPOptionsKey='',watchAPOptionsSignature='';
 let networkWatchDraft=null,networkWatchLatest=null;
 let watchNewChoice=null,watchAddState='idle',watchAddError='',watchAddKey='',watchReturnFocus=null;
 let monitorPreferences=null,monitorPreferencesPending=false;
@@ -923,7 +924,7 @@ function canEditWatchProfile(p){
  (watchData.rows||[]).filter(r=>r.profile.master_id===p.master_id&&r.profile.client_id===p.client_id&&r.profile.target_id===p.target_id).length===1
 }
 function canRemoveWatchProfile(p){return !ruleUILocked()&&canEditWatchProfile(p)}
-function resetWatchDraft(){watchDraftKey='';watchDraftRevision='';watchDraftScope='';watchDraftDirty=false;watchDraftConflict=false}
+function resetWatchDraft(){watchAPOptionsKey='';watchAPOptionsSignature='';watchDraftKey='';watchDraftRevision='';watchDraftScope='';watchDraftDirty=false;watchDraftConflict=false}
 function currentWatchCandidates(){
  if(watchData?.state!=='ready'||!clientSnapshot||clientRevision!==meshViewSafeRevision())return [];
  const age=Date.now()-Date.parse(clientSnapshot.acquired_at);
@@ -1088,23 +1089,31 @@ function watchToggle(){
   $('watch-band-policy').value=profile?.band_policy||'preferred';
   $('watch-ap-policy').value=profile?.ap_policy||'preferred';
   for(const [id,band] of watchBands)$(id).checked=!!profile?.bands?.includes(band);
-  const aps=$('watch-ap');aps.replaceChildren();
-  const none=node('option','Keine Vorgabe');none.value='';aps.append(none);
-  const seen=new Set();
+ }
+ if(!eligible&&!watchDraftConflict){watchAPOptionsKey='';watchAPOptionsSignature='';$('watch-ap').replaceChildren();$('watch-ap').value=''}
+ if(eligible&&!watchDraftConflict){
+  const aps=$('watch-ap'),selected=key===watchAPOptionsKey?aps.value:profile?.preferred_ap||'';
+  const options=new Map([['','Keine Vorgabe']]);
   const matching=(!saved||saved.master_id===clientSnapshot?.master_id)&&watchSnapshotFresh();
-  for(const id of Object.keys(matching?clientSnapshot?.watch_aps||{}:{}).sort()){seen.add(id);const o=node('option',watchAPName(clientSnapshot.master_id,id));o.value=id;aps.append(o)}
+  for(const id of Object.keys(matching?clientSnapshot?.watch_aps||{}:{}).sort())options.set(id,watchAPName(clientSnapshot.master_id,id));
   for(const row of matching?clientSnapshot?.rows||[]:[]){
-   if(!row.watch_eligible||!row.ap_id||seen.has(row.ap_id))continue;
-   seen.add(row.ap_id);const o=node('option',watchAPName(clientSnapshot.master_id,row.ap_id));o.value=row.ap_id;aps.append(o);
+   if(!row.watch_eligible||!row.ap_id||options.has(row.ap_id))continue;
+   options.set(row.ap_id,watchAPName(clientSnapshot.master_id,row.ap_id));
   }
-  if(profile?.preferred_ap&&!seen.has(profile.preferred_ap)){const o=node('option','Bisheriger AP · nicht erneut belegt · '+profile.preferred_ap.slice(-6));o.value=profile.preferred_ap;aps.append(o)}
   if(saved&&monitorActive()&&aliasData?.master_id===saved.master_id&&aliasData.profile_revision===meshViewSafeRevision()&&aliasData.snapshot_run_id===monitorState?.last_run_id){
    for(const a of aliasData.rows||[]){
-    if(!a.present||!a.qualified||a.evidence!=='reported_mac'||seen.has(a.id))continue;
-    seen.add(a.id);const o=node('option',watchAPName(saved.master_id,a.id));o.value=a.id;aps.append(o)
+    if(!a.present||!a.qualified||a.evidence!=='reported_mac'||options.has(a.id))continue;
+    options.set(a.id,watchAPName(saved.master_id,a.id));
    }
   }
-  aps.value=profile?.preferred_ap||'';
+  // Keep the stored or user-selected ID, but only label it historical after
+  // both qualified sources have been considered. Never deduplicate by suffix.
+  for(const id of [profile?.preferred_ap,selected])if(id&&!options.has(id))options.set(id,'Bisheriger AP · nicht erneut belegt · '+id.slice(-6));
+  const signature=JSON.stringify([...options]);
+  if(key!==watchAPOptionsKey||signature!==watchAPOptionsSignature){
+   aps.replaceChildren();for(const [id,name] of options){const o=node('option',name);o.value=id;aps.append(o)}
+   aps.value=selected;watchAPOptionsKey=key;watchAPOptionsSignature=signature;
+  }
  }
  $('watch-selection-status').textContent=!eligible?'Gespeichertes Profil bearbeiten oder eindeutig zugeordnetes Endgerät aus manueller Erkennung auswählen.':(saved?saved.name+' · gespeichertes Profil (kein neuer Scan)':clientLabel(r))+' · '+(profile?'Überwachung aktiviert':'Überwachung aus');
  $('watch-profile-title').textContent=profile?'Sollvorgaben bearbeiten':'Endgerät überwachen';

@@ -2,6 +2,8 @@
 
 ## 0.4.0 – in Entwicklung (FMHC-50)
 
+- CP6: AP-Sollauswahl aus qualifizierter Erkennung und Monitoring nach vollständiger ID dedupliziert; historische Ersatzoption erst nach Abgleich beider Quellen, Entwurf unverändert. AP-Ausschnitt mit eigenem Endgerätefilter (überwachte / alle direkt verbundenen / keine), eigenem Auto-/5-%-Zoom, vertikal zentrierten Vorfahren und ohne begrenzten vertikalen Karten-Scrollbereich. Mesh-Übersicht und Bewertungs-/Speicherlogik unverändert.
+
 - CP5: Mesh-Schema 9.6 (FRITZ!OS 8.55) vorläufig explizit als `observed_subset` freigegeben, damit Live-Telemetrie wieder verarbeitet werden kann. Bestehende Parser-, Identitäts- und Sicherheitsprüfungen bleiben unverändert; andere unbekannte Versionen bleiben gesperrt. Vollständige semantische Kompatibilitätsprüfung und aussagekräftige Fehleranzeige bei nicht unterstützten Versionen in #51.
 
 - CP4: interne Navigation über vollständige Gerätekacheln und Verbindungselemente, horizontaler AP-Ausschnitt mit direktem Uplink und direkt verbundenen (auch nicht überwachten) Endgeräten, Mesh Master führt zur Übersicht. Separate Aufklapp- und Stift-Aktionen; vorhandene Sollwert- und Endgeräteprofil-Dialoge samt AP-Präferenz werden wiederverwendet. Keine Änderung der Persistenz oder Bewertungsregeln. Native Neuabnahme ausstehend.

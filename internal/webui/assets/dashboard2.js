@@ -58,6 +58,7 @@ function createDashboard2(ui){
  const manualDrafts=new Map();
  let reconnectPending=false,reconnectMessage=null,reconnectModal=null,reconnectCollapseTimer=null;
  const reconnectPresentation=new Map();
+ let localClients=null,localZoom=1,localAutoZoom=true,localGraphSize=null;
  let watched=null,showClients=true,batchDepth=0,drawPending=false,editorPending=false,autoZoom=true,graphSize=null,mapExpanded=null;
  function batch(fn){batchDepth++;try{fn()}finally{batchDepth--;if(!batchDepth){if(drawPending){drawPending=false;draw()}if(editorPending){editorPending=false;renderEditor()}}}}
  function isCurrent(){
@@ -273,7 +274,7 @@ function createDashboard2(ui){
  function switchView(next,write=true){
   const was=selection;
   if(!was&&next){overviewScroll={x:browser?.scrollX||0,y:browser?.scrollY||0,left:get('mesh2-graph').scrollLeft||0,top:get('mesh2-graph').scrollTop||0};overviewFocus=document.activeElement?.getAttribute?.('data-mesh-focus')||document.activeElement?.getAttribute?.('data-network-focus')}
-  if(!was&&next)overviewExpanded=mapExpanded;
+  if(!was&&next){overviewExpanded=mapExpanded;localClients='watched';localZoom=1;localAutoZoom=true}
   selection=next;mapExpanded=next?null:was?overviewExpanded:mapExpanded;detailOpen.clear();resetMetric();get('mesh2-detail')?.replaceChildren();
   if(write&&browser?.history){const hash=routeFor(next);if(hash&&browser.location.hash!==hash)browser.history.pushState(null,'',hash)}
   draw(true);
@@ -391,17 +392,21 @@ function createDashboard2(ui){
     // Every subtree owns a contiguous interval of leaf rows. Its root
     // shares the first child's row; each incoming label reserves its height.
     function visit(id,level){
-     const kids=children.get(id)||[];let slot;
-     for(const child of kids){const next=visit(child,level+1);if(!slot)slot=next}
+     const kids=children.get(id)||[],childNodes=[];let slot;
+     for(const child of kids){const next=visit(child,level+1);if(!slot)slot=next;childNodes.push(nodes[nodes.length-1])}
      if(!slot){slot={height:104};slots.push(slot)}
      const pair=incoming.get(id);
      slot.height=Math.max(slot.height,pair?pairLabelHeight(pair)+24:104);
-     nodes.push({id,level,slot});maxLevel=Math.max(maxLevel,level);
+     nodes.push({id,level,slot,childNodes});maxLevel=Math.max(maxLevel,level);
      return slot;
     }
     visit(root,0);
     for(const slot of slots){slot.y=cursor+slot.height/2;cursor+=slot.height}
-    for(const n of nodes)pos.set(n.id,{x:mapRootX+n.level*mapColumn,y:n.slot.y});
+    for(const n of nodes){
+     const kids=n.childNodes;
+     const y=localRoot&&kids.length?(pos.get(kids[0].id).y+pos.get(kids[kids.length-1].id).y)/2:n.slot.y;
+     pos.set(n.id,{x:mapRootX+n.level*mapColumn,y});
+    }
     cursor+=14;
    }
   }
@@ -977,8 +982,20 @@ function createDashboard2(ui){
   }
   drawClients(graph,entries,pos);
   const map=local?local.map:get('mesh2-graph'),left=map.scrollLeft,top=map.scrollTop;map.replaceChildren(graph);map.scrollLeft=left;map.scrollTop=top;
-  if(local){const scale=Math.max(.65,Math.min(1,(map.clientWidth||w)/w));graph.setAttribute('width',Math.round(w*scale));graph.setAttribute('height',Math.round(height*scale))}else{graphSize={w,height,graph};applyZoom()}
+  if(local){localGraphSize={w,height,graph,map,reset:local.reset};applyLocalZoom()}else{graphSize={w,height,graph};applyZoom()}
   for(const n of graph.querySelectorAll('text')){const limit=Number(n.getAttribute?.('data-max-width'));if(limit>0&&typeof n.getComputedTextLength==='function'&&n.getComputedTextLength()>limit){n.setAttribute('textLength',limit);n.setAttribute('lengthAdjust','spacingAndGlyphs')}}
+ }
+ function applyLocalZoom(){
+  if(!localGraphSize)return;
+  const {w,height,graph,map,reset}=localGraphSize;
+  if(localAutoZoom){
+   const available=map.clientWidth||w,vertical=(browser?.innerHeight||height)*.68;
+   localZoom=Math.max(.65,Math.floor(Math.min(1,available/w,vertical/height)*100)/100);
+  }
+  graph.setAttribute('width',Math.max(1,Math.floor(w*localZoom)));
+  graph.setAttribute('height',Math.max(1,Math.floor(height*localZoom)));
+  reset.textContent=(localAutoZoom?'Auto · ':'')+Math.round(localZoom*100)+' %';
+  reset.setAttribute('aria-pressed',String(localAutoZoom))
  }
  function drawLocalGraph(root,d){
   const all=devices(),depth=rootedDepth(),ls=links(),id=d.id;
@@ -986,16 +1003,28 @@ function createDashboard2(ui){
   const children=all.filter(x=>depth.has(id)&&depth.get(x.id)===depth.get(id)+1&&x.parent_id===id);
   const ds=[...(parent?[parent]:[]),d,...children],ids=new Set(ds.map(x=>x.id));
   const edges=ls.filter(l=>endpoints(l).includes(id)&&endpoints(l).every(x=>ids.has(x)));
-  const entries=clientEntries().filter(e=>e.ap===id);
-  for(const n of networkEntries()){
+  const filter=localClients??'watched';
+  const entries=filter==='none'?[]:clientEntries().filter(e=>e.ap===id);
+  for(const n of filter==='none'?[]:networkEntries().filter(n=>filter==='all'||!!n.device.profile)){
    if(entries.some(e=>e.id===n.id))continue;
    const matched=arr(n.device.links).filter(l=>l.ap_id===id&&['LAN','WLAN'].includes(l.medium));
    if(matched.length===1)entries.push({...n,ap:id,observation:matched[0]});
    else if(matched.length>1)entries.push({...n,ap:id,observation:{medium:'',fields:[]},multiple:true});
   }
   entries.sort((a,b)=>clientName(a).localeCompare(clientName(b),'de')||compareId(a.id,b.id));
+  const tools=element('div',undefined,'mesh2-overview-tools mesh2-local-tools'),label=element('label','Endgeräte','mesh2-local-filter'),select=element('select');
+  select.setAttribute('aria-label','Endgeräte im AP-Ausschnitt');select.setAttribute('data-mesh-focus','local-client-filter');
+  for(const [value,name] of [['watched','Überwachte'],['all','Alle verbundenen'],['none','Keine']]){const opt=element('option',name);opt.value=value;select.append(opt)}
+  select.value=filter;select.onchange=()=>{localClients=select.value;if(mapExpanded?.startsWith('client|'))mapExpanded=null;draw(true)};
+  label.append(select);
+  const controls=element('div',undefined,'mesh2-zoom');
+  controls.setAttribute('aria-label','Kartenzoom');
+  const step=delta=>{localAutoZoom=false;localZoom=Math.max(.01,Math.min(1.8,Math.round((localZoom+delta)*100)/100));applyLocalZoom()};
+  const minus=button('−',()=>step(-.05),'local-zoom-out'),reset=button('Auto',()=>{localAutoZoom=true;applyLocalZoom()},'local-zoom-reset'),plus=button('+',()=>step(.05),'local-zoom-in');
+  minus.setAttribute('aria-label','Detailkarte verkleinern');reset.setAttribute('aria-label','Detailkarte automatisch einpassen');plus.setAttribute('aria-label','Detailkarte vergrößern');
+  controls.append(minus,reset,plus);tools.append(label,controls);root.append(tools);
   const map=element('div',undefined,'mesh2-map mesh2-local-map');root.append(map);
-  drawGraph(ds,edges,{id,root:parent?.id||id,entries,map});
+  drawGraph(ds,edges,{id,root:parent?.id||id,entries,map,reset});
   if(!depth.has(id))root.append(element('p','Uplink nicht eindeutig belegt.','mesh2-note'));
  }
  function appendPairRows(root,q,keyPrefix){
@@ -1189,7 +1218,7 @@ function createDashboard2(ui){
   const disclosures=Array.from(root.querySelectorAll('details')).map(n=>({label:n.querySelector?.('summary')?.textContent,open:n.open}));
   const focusKey=inside?localKey(focus):null;
   const scrollX=browser?.scrollX,scrollY=browser?.scrollY,oldMap=root.querySelector?.('.mesh2-local-map'),mapLeft=oldMap?.scrollLeft||0,mapTop=oldMap?.scrollTop||0;
-  root.replaceChildren();
+  root.replaceChildren();localGraphSize=null;
   try{renderDetail(root)}finally{
    const newMap=root.querySelector?.('.mesh2-local-map');if(newMap){newMap.scrollLeft=mapLeft;newMap.scrollTop=mapTop}
    const fresh=Array.from(root.querySelectorAll('details'));
@@ -1709,7 +1738,7 @@ function createDashboard2(ui){
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
  get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;applyZoom()};
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{if(autoZoom)applyZoom()});observer.observe(get('mesh2-graph'))}
- if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom()});
+ if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{if(autoZoom)applyZoom();if(localAutoZoom)applyLocalZoom()});
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;}draw(true)};
  const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};

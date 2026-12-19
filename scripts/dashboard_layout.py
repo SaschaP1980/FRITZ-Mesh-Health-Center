@@ -264,7 +264,26 @@ async function checkCP11(){
  const routeExclusive=details().hidden===false&&get('mesh2-overview').hidden&&get('dashboard2-expert').hidden&&get('mesh2-last-read').getClientRects().length>0;
  const local=details().querySelector('svg[data-scope="'+ap+'"]');
  const scoped=!!local&&local.querySelectorAll('.mesh2-device').length===2&&local.querySelectorAll('.mesh2-client').length===rows.filter(r=>r.observation.ap_id===ap).length;
- const nested=local?.querySelector('.mesh2-pair');nested?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const localFilter=()=>details().querySelector('[data-mesh-focus="local-client-filter"]');
+ const localSvg=()=>details().querySelector('svg[data-scope="'+ap+'"]');
+ const localButton=k=>details().querySelector('[data-mesh-focus="local-zoom-'+k+'"]');
+ const ys=()=>[...localSvg().querySelectorAll('.mesh2-client')].map(e=>Number(e.querySelector('rect').getAttribute('y'))+43).sort((a,b)=>a-b);
+ const center=id=>Number(localSvg().querySelector('[data-mesh-focus="device|'+id+'"] rect').getAttribute('y'))+43;
+ const y=ys(),localCentered=y.length>1&&center(ap)===(y[0]+y[y.length-1])/2&&center(master)===center(ap);
+ const initialWidth=Number(localSvg().getAttribute('width'));localButton('out').click();
+ const localManual=Number(localSvg().getAttribute('width'))<initialWidth&&ui.evidence().ui.zoom===savedZoom;
+ const manualWidth=Number(localSvg().getAttribute('width'));ui.render(native,h3,'local-update');
+ const localRetained=Number(localSvg().getAttribute('width'))===manualWidth&&localFilter().value==='watched';
+ localButton('reset').click();const localAuto=localButton('reset').getAttribute('aria-pressed')==='true';
+ const localMap=details().querySelector('.mesh2-local-map'),localNoVerticalScroll=getComputedStyle(localMap).maxHeight==='none'&&localMap.scrollHeight<=localMap.clientHeight+1;
+ const extraID='dev-'+'9'.repeat(24);ui.setContext({network:{state:'ready',master_id:master,run_id:'r3',rows:[{id:extraID,name:'Additional client',links:[{ap_id:ap,medium:'WLAN',band:'5 GHz',fields:[]}]}]}});
+ const localWatched=localSvg().querySelectorAll('.mesh2-client').length===y.length;
+ localFilter().value='all';localFilter().dispatchEvent(new Event('change'));
+ const localAll=localSvg().querySelectorAll('.mesh2-client').length===y.length+1;
+ localFilter().value='none';localFilter().dispatchEvent(new Event('change'));
+ const localNone=localSvg().querySelectorAll('.mesh2-client').length===0;
+ localFilter().value='watched';localFilter().dispatchEvent(new Event('change'));ui.setContext({});
+ const nested=localSvg()?.querySelector('.mesh2-pair');nested?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const nestedHash=location.hash,routeNested=nestedHash.includes('/pair/')&&nestedHash!==deviceHash;
  window.history.replaceState(null,'',deviceHash);window.dispatchEvent(new PopStateEvent('popstate'));
  const historyBack=ui.evidence().ui.selection.id===ap&&details().hidden===false;
@@ -276,7 +295,7 @@ async function checkCP11(){
  const badRoute=details().textContent.includes('Ansicht nicht verfügbar');
  ui.backMesh();
  const retained=(!get('mesh2-overview').hidden&&details().hidden&&get('mesh2-network-search').value==='persisted search'&&get('mesh2-network-sort').value==='desc'&&ui.evidence().ui.zoom===savedZoom);
- const navigation=[routeDevice,routeExclusive,scoped,routeNested,historyBack,historyForward,missingEntity,reappeared,badRoute,retained];
+ const navigation=[routeDevice,routeExclusive,scoped,localCentered,localManual,localRetained,localAuto,localNoVerticalScroll,localWatched,localAll,localNone,routeNested,historyBack,historyForward,missingEntity,reappeared,badRoute,retained];
  document.body.setAttribute('data-fmhc50',navigation.join(','));
  const q42Scale=[...navigation,cp16Legend,cp16Colors,cp16Stale,cp16Routine,cp16Details,cp16Responsive,q42Chevron,criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 
