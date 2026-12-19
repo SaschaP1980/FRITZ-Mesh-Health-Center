@@ -2,6 +2,8 @@
 
 ## 0.4.0 – in Entwicklung (FMHC-50)
 
+- CP5: Mesh-Schema 9.6 (FRITZ!OS 8.55) vorläufig explizit als `observed_subset` freigegeben, damit Live-Telemetrie wieder verarbeitet werden kann. Bestehende Parser-, Identitäts- und Sicherheitsprüfungen bleiben unverändert; andere unbekannte Versionen bleiben gesperrt. Vollständige semantische Kompatibilitätsprüfung und aussagekräftige Fehleranzeige bei nicht unterstützten Versionen in #51.
+
 - CP4: interne Navigation über vollständige Gerätekacheln und Verbindungselemente, horizontaler AP-Ausschnitt mit direktem Uplink und direkt verbundenen (auch nicht überwachten) Endgeräten, Mesh Master führt zur Übersicht. Separate Aufklapp- und Stift-Aktionen; vorhandene Sollwert- und Endgeräteprofil-Dialoge samt AP-Präferenz werden wiederverwendet. Keine Änderung der Persistenz oder Bewertungsregeln. Native Neuabnahme ausstehend.
 
 - Kontextbezogene Dashboard-Ansichten für APs, Endgeräte und Verbindungen statt unten angehängtem Drill-down. Gemeinsame Monitoring-Aktionsleiste und Abrufstatus, direkte Rückkehr zur Mesh-Übersicht, pseudonymisierte Hash-Routen und Browser-Historie. Gerätedetail folgt der Geräteidentität, Verbindungsdetail bleibt an der gewählten Zuordnung. Kein neuer Geräteabruf, keine Änderung der Sicherheits- oder Bewertungslogik. Native Abnahme ausstehend.

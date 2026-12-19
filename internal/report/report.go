@@ -199,7 +199,7 @@ func Sanitize(r model.Report) model.Report {
 		"Measurement attachment is owner-declared, not a verified forwarding path.",
 		"Mesh parent relationships are inferred from connected graph paths, not independently verified.",
 		"Radio IDs identify reported associations, not a verified number of physical radios. Logical interfaces are retained separately.",
-		"Schema 9.5 uses observed compatible fields only; full manufacturer schema compatibility is not asserted.",
+		"Schema 9.5 uses observed compatible fields only; schema 9.6 is provisionally enabled pending full qualification (#51). Full manufacturer schema compatibility is not asserted.",
 		"Missing, denied or untested capabilities are not healthy or zero-valued measurements.",
 		"Future client Wi-Fi paths without connected clients cannot be directly measured.",
 	}

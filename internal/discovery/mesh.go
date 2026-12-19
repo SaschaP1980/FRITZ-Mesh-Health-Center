@@ -101,6 +101,9 @@ func SchemaCompatibility(version string) string {
 		return "documented_subset"
 	case "9.5":
 		return "observed_subset"
+	case "9.6":
+		// Provisional owner-approved compatibility; full qualification is tracked in #51.
+		return "observed_subset"
 	default:
 		return "unverified_subset"
 	}
