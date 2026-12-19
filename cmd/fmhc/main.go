@@ -28,6 +28,7 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
+	initLAN := flag.Bool("init-lan", false, "Offline: initialize dedicated LAN HTTPS CA and administrator password")
 	backup := flag.String("history-backup", "", "Offline: save history to a new absolute directory")
 	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
 	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
@@ -39,7 +40,7 @@ func main() {
 		}
 	})
 	if maintenance {
-		if *versionFlag || *selfTest || flag.NArg() != 0 {
+		if *versionFlag || *selfTest || *initLAN || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
 			os.Exit(1)
 		}
@@ -47,6 +48,27 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		return
+	}
+	if *initLAN {
+		if *versionFlag || *selfTest || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "LAN initialization flags invalid")
+			os.Exit(1)
+		}
+		dir, err := platform.DataDirectory(*dataDir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		password, cert, err := webui.InitLAN(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("FMHC LAN administrator: admin")
+		fmt.Println("Einmaliges Passwort (sicher verwahren, nicht weitergeben):", password)
+		fmt.Println("Oeffentliches CA-Zertifikat zur Vertrauensinstallation:", cert)
+		fmt.Println("fmhc.ini: LocalhostOnly=false setzen, danach FMHC neu starten.")
 		return
 	}
 	if *versionFlag {
@@ -73,24 +95,48 @@ func main() {
 }
 
 func serve(noBrowser bool, override string) error {
+	executable, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	cfg, e := platform.LoadOrCreateServerConfig(executable)
+	if e != nil {
+		return e
+	}
+	bind, e := cfg.ListenAddress()
+	if e != nil {
+		return e
+	}
 	dir, e := platform.DataDirectory(override)
 	if e != nil {
 		return e
+	}
+	var lan *webui.LANAccess
+	if !cfg.LocalhostOnly {
+		lan, e = webui.LoadLAN(dir)
+		if e != nil {
+			return e
+		}
 	}
 	key, e := app.LoadIdentityKey(dir)
 	if e != nil {
 		return e
 	}
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
+	l, e := net.Listen("tcp4", bind)
 	if e != nil {
-		return fmt.Errorf("loopback listener unavailable")
+		return fmt.Errorf("server listener %s unavailable: %w", bind, e)
 	}
 	defer l.Close()
-	host := l.Addr().String()
+	host := net.JoinHostPort("127.0.0.1", fmt.Sprint(cfg.Port))
 	ctx, stop := platform.Lifecycle(context.Background())
 	defer stop()
 	engine := app.NewEngine(key, version, commit)
-	ui, e := webui.New(host, engine.Run, stop)
+	var ui *webui.Server
+	if cfg.LocalhostOnly {
+		ui, e = webui.New(host, engine.Run, stop)
+	} else {
+		ui, e = webui.NewLAN(cfg.Port, engine.Run, stop, lan)
+	}
 	if e != nil {
 		return e
 	}
@@ -104,10 +150,24 @@ func serve(noBrowser bool, override string) error {
 	ui.SetExtendedHistory(extendedStore)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
-	go func() { fail <- srv.Serve(l) }()
-	address := "http://" + host + "/"
+	scheme := "http"
+	if lan != nil {
+		scheme = "https"
+		srv.TLSConfig = lan.TLSConfig()
+		go func() { fail <- srv.ServeTLS(l, "", "") }()
+	} else {
+		go func() { fail <- srv.Serve(l) }()
+	}
+	address := scheme + "://" + host + "/"
 	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")
+	fmt.Println("Bind:", bind, "LocalhostOnly:", cfg.LocalhostOnly)
 	fmt.Println("Local UI:", address)
+	if lan != nil {
+		fmt.Println("LAN: HTTPS + Administratorpasswort; Firewall manuell zu konfigurieren (nicht verifiziert).")
+		for _, url := range webui.LANURLs(fmt.Sprint(cfg.Port)) {
+			fmt.Println("LAN UI:", url)
+		}
+	}
 	fmt.Println("Zum Beenden die Schaltfläche in der Oberfläche oder Ctrl+C verwenden.")
 	if !noBrowser {
 		if e := platform.OpenBrowser(address); e != nil {
@@ -118,7 +178,7 @@ func serve(noBrowser bool, override string) error {
 	case <-ctx.Done():
 	case e := <-fail:
 		if e != http.ErrServerClosed {
-			return fmt.Errorf("local server stopped unexpectedly")
+			return fmt.Errorf("server stopped unexpectedly: %w", e)
 		}
 	}
 	ui.Stop()

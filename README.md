@@ -197,3 +197,36 @@ Standardmäßig sichtbare, separat gekennzeichnete Endgeräte-Knoten ausschließ
 Dashboard: Start/Stopp, einmaliger Abruf, Topologie, Export und kompakte grafische Soll-/Ist-Details. Allgemeine Verbindungslisten und technische Evidenz eingeklappt. Endgeräteaufnahme, AD01/AD02 und Discovery im Mesh-Management; Monitoringparameter und V2-Aufbewahrung in Einstellungen. Keine Änderung der Messbudgets, Health- oder History-Semantik.
 
 Monitoring-Parameter lassen sich ausdrücklich in den Einstellungen geschützt speichern; die Anwendung startet nach Neustart weiterhin nicht automatisch. Bereits gespeicherte Endgeräteprofile können ohne neue Erkennung bearbeitet werden, sofern derselbe lokale Zielkontext besteht; neue AP-Vorgaben benötigen belegte Erkennung, bisherige oder leere AP-Vorgabe bleibt editierbar.
+
+
+## FMHC-53 – Webserver und LAN-Zugriff (v0.5.0)
+
+Beim regulären Start liest FMHC die Datei `fmhc.ini` neben der tatsächlichen ausführbaren Datei, unabhängig vom aktuellen Arbeitsverzeichnis. Fehlt sie, wird sie einmalig erstellt:
+
+```ini
+[Server]
+LocalhostOnly=true
+Port=8080
+```
+
+`true` bindet ausschließlich 127.0.0.1 (HTTP, bisherige Host-/Origin-/Token-Schutzgrenze); `false` bindet alle IPv4-Schnittstellen (HTTPS und separater FMHC-Administratorzugang verpflichtend). IPv6 ist nicht freigegeben. Port 1–65535, sofern verfügbar und bindbar. Kein Ausweichport. Änderungen gelten nach Neustart. Vorhandene INI bei Updates im Programmordner behalten, auch bei einem Verzeichniswechsel mitkopieren. Fehler in der INI verhindern den Start; Datei manuell korrigieren.
+
+### LAN einmalig vorbereiten
+
+1. FMHC beenden. Im Terminal unter dem späteren Dienst-/Benutzerkonto ausführen: `FRITZ-Mesh-Health-Center.exe --init-lan` (Linux: `./fmhc --init-lan`). Bei einem expliziten Datenverzeichnis dieselbe absolute `--data-dir`-Angabe wie beim späteren Serverstart verwenden.
+2. Das einmalig angezeigte zufällige Administratorpasswort sicher verwahren (Benutzername `admin`). Es ist nicht das FRITZ!-Passwort. Nicht in Skripte, Chat, URLs oder Logs übernehmen.
+3. Das ausgegebene öffentliche Zertifikat `fmhc-ca.crt` über einen vertrauenswürdigen Weg auf die eigenen Browsergeräte übertragen und dort gemäß Betriebssystem als eigene vertrauenswürdige CA installieren. Zertifikat und Herkunft vor Installation unabhängig verifizieren; niemals den Browser-Zertifikatsfehler umgehen. Die CA ist ausschließlich für diese FMHC-Instanz; ihr privater Signaturschlüssel verbleibt auf dem Host. CA-Vertrauen auf Clientgeräten bei Außerbetriebnahme entfernen.
+4. In `fmhc.ini` `LocalhostOnly=false` setzen, gewünschten Port eintragen und FMHC neu starten. `--no-browser` ist für SSH/headless geeignet. Die Konsole zeigt erreichbare private IPv4-Adressen an; unter Einstellungen → Webserver können diese kopiert werden. Auf dem Smartphone die HTTPS-Adresse öffnen und mit dem FMHC-Administratorpasswort anmelden.
+5. Falls die Firewall den Zugriff verhindert, nur nach eigener ausdrücklicher Entscheidung eine eng begrenzte Inbound-Regel für die konkrete EXE und den TCP-Port im privaten Profil und lokalen Subnetz erlauben. Keine Regel für öffentliche Profile, keine Router-Portweiterleitung. FMHC verändert die Firewall nicht selbst.
+
+Beispiel für einen bewusst manuell eingerichteten Windows-Zugriff (administrative PowerShell, Pfad und Port anpassen):
+
+```powershell
+New-NetFirewallRule -Name 'FMHC-LAN-8080' -DisplayName 'FMHC LAN 8080' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -Program 'C:\Pfad\FRITZ-Mesh-Health-Center.exe' -Profile Private -RemoteAddress LocalSubnet
+```
+
+Nach Deaktivierung oder Portwechsel die eigene alte Regel entfernen: `Remove-NetFirewallRule -Name 'FMHC-LAN-8080'`. Keine globalen Firewall-Einstellungen verändern; die App zeigt nur an, dass Firewall-Konfiguration manuell und nicht verifiziert ist. OpenWrt: nur im vorgesehenen internen LAN erlauben, keine WAN-Freigabe; procd-Installation und geschützter Router-Credential-Provider sind separate Hardware-/Deployment-Qualifikation (#11/#52).
+
+HTTPS erkennt die tatsächliche Socket-Zieladresse (auch nach DHCP-Wechsel); private IPv4-Ziele erhalten kurzlebige IP-SAN-Zertifikate unter der bei der Erstinitialisierung erzeugten CA. Der Webserver akzeptiert nur Loopback oder eine direkt verbundene private IPv4-Quelle auf dem Subnetz der tatsächlich angesprochenen Schnittstelle; kein Vertrauen in Forwarded-/Host-Header oder DNS-Namen. Browser-Basic-Authentifizierung über TLS auf allen Ressourcen, zusätzlich bisheriger Token/Origin-/Fetch-Site-Schutz, ein Administrator ohne separate Leserechte. Der Browser kann den Anmeldezustand zwischenspeichern; private Sitzung beenden, wenn andere Nutzer Zugriff auf das Gerät haben. Gespeicherte Legacy-Routerzugangsdaten können nur im reinen lokalen Modus geladen werden. Die CA und der Passwortverifier liegen im separaten Datenunterverzeichnis `lan-v1`; Windows schützt den CA-Schlüssel mit DPAPI, Unix beschränkt den Schlüssel auf das Dienstkonto per Dateirechten. Kein Klartext-Fallback für Router-Credentials. Wiederherstellung bei verlorenem Passwort: Server beenden, bestehendes `lan-v1`-Verzeichnis sicher umbenennen, erneut initialisieren und die alte CA auf sämtlichen Clients entfernen (neues Passwort und neue CA). Keine automatische Überschreibung.
+
+Native Smartphone-/Fire-TV-Abnahme, tatsächliche Firewall-Wirkung und OpenWrt-Hardwarebetrieb bleiben getrennte Abnahmeschritte. 

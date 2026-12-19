@@ -70,3 +70,9 @@ __pycache__/
 Thumbs.db
 Desktop.ini
 *.swp
+
+# FMHC-53 runtime configuration and LAN security material
+fmhc.ini
+lan-v1/
+admin-state.json
+fmhc-ca.crt

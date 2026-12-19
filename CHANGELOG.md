@@ -2,6 +2,8 @@
 
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
+- CP2: sichere Standard-INI beim Erststart, fester IPv4-Port, expliziter LAN-Modus mit offline initialisiertem separatem Admin-Passwort, eigener HTTPS-CA und IP-gebundenen Leaf-Zertifikaten, zusätzliche Socket-/Subnetz-/Origin-Prüfungen; vorhandene Token- und Recovery-Grenzen bleiben bestehen. Keine automatische Firewall-Änderung. Webserver-Diagnose und kopierbare URLs in Einstellungen; native Abnahme ausstehend.
+
 - CP1: Plattformneutraler, strikter Parser für `fmhc.ini` neben dem tatsächlichen Programm, mit genau zwei Servereinstellungen, expliziter IPv4-Bindungsabbildung und Tests für gültige/ungültige Konfigurationen. Noch nicht mit dem laufenden Webserver verbunden; kein LAN-Zugriff, keine Änderung der bisherigen Loopback-Sicherheitsgrenzen. Weitere Sicherheits- und Startentscheidungen sowie vollständige Qualifikation ausstehend.
 
 ## 0.4.0 – in Entwicklung (FMHC-50)

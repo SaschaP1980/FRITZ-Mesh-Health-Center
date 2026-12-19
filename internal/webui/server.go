@@ -1,4 +1,4 @@
-// Package webui serves only an authenticated, loopback-bound local UI.
+// Package webui serves the loopback UI or an explicitly secured LAN UI.
 package webui
 
 import (
@@ -55,6 +55,8 @@ type state struct {
 
 type Server struct {
 	host               string
+	lan                *LANAccess
+	lanPort            string
 	token              string
 	run                RunFunc
 	exit               func()
@@ -157,7 +159,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	host, _, e := net.SplitHostPort(r.RemoteAddr)
-	if e != nil || host != "127.0.0.1" || r.Host != s.host || r.URL.RawQuery != "" {
+	validHost := e == nil && host == "127.0.0.1" && (r.Host == s.host || (s.host == "127.0.0.1:80" && r.Host == "127.0.0.1"))
+	scheme := "http"
+	if s.lan != nil {
+		validHost = lanRequestHost(r, s.lanPort)
+		scheme = "https"
+	}
+	if !validHost || r.URL.RawQuery != "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -165,9 +173,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	if r.Method == "POST" && r.Header.Get("Origin") != "http://"+s.host {
+	origin := r.Header.Get("Origin")
+	if (r.Method == "POST" || (s.lan != nil && origin != "")) && origin != requestOrigin(scheme, r.Host) {
 		http.Error(w, "Forbidden", 403)
 		return
+	}
+	if s.lan != nil {
+		if !s.lan.authorized(r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="FMHC", charset="UTF-8"`)
+			http.Error(w, "Authentication required", http.StatusUnauthorized)
+			return
+		}
+		// Legacy profile loading returns persisted router credentials.
+		// Never deliver that payload over the LAN transport, even to admin.
+		if r.URL.Path == "/api/profile/load" {
+			http.Error(w, "Legacy profile loading requires LocalhostOnly=true", http.StatusForbidden)
+			return
+		}
 	}
 	if r.Method == "GET" {
 		switch r.URL.Path {
@@ -193,7 +215,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				info = s.profile.protector.Info()
 			}
 			s.mu.Unlock()
-			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit})
+			bind := s.host
+			firewall := "not_needed"
+			var lanURLs []string
+			if s.lan != nil {
+				bind = "0.0.0.0:" + s.lanPort
+				firewall = "manual_not_verified"
+				lanURLs = LANURLs(s.lanPort)
+			}
+			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lan == nil, "bind": bind, "url": scheme + "://" + r.Host + "/", "firewall": firewall, "https": s.lan != nil, "lan_urls": lanURLs}})
 			return
 		}
 	}
@@ -239,6 +269,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
+		if s.lan != nil && v.ManagedView != nil {
+			view := s.managedViewForClient(*v.ManagedView)
+			v.ManagedView = &view
+		}
 		monitor := s.monitorViewLocked()
 		v.Monitor = &monitor
 		if s.history != nil {

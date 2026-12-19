@@ -71,6 +71,32 @@ func LoadServerConfig(executable string) (ServerConfig, error) {
 	return ParseServerConfig(f)
 }
 
+// LoadOrCreateServerConfig creates the safe default only on first start.
+// Existing, invalid or unreadable files are never replaced.
+func LoadOrCreateServerConfig(executable string) (ServerConfig, error) {
+	cfg, err := LoadServerConfig(executable)
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return cfg, err
+	}
+	path, err := ServerConfigPath(executable)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return LoadServerConfig(executable)
+	}
+	if err != nil {
+		return ServerConfig{}, fmt.Errorf("server config: create: %w", err)
+	}
+	_, writeErr := io.WriteString(f, "[Server]\nLocalhostOnly=true\nPort=8080\n")
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		return ServerConfig{}, errors.New("server config: default creation incomplete; correct fmhc.ini manually")
+	}
+	return LoadServerConfig(executable)
+}
+
 // ParseServerConfig accepts precisely one [Server] section and both required
 // keys. Unknown or repeated keys/sections are errors, never implicit defaults.
 func ParseServerConfig(r io.Reader) (ServerConfig, error) {

@@ -61,7 +61,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-53: Work-Branch `work/FMHC-53`; CP1 gemeinsame INI-Validierung ohne Listener-Änderung. LAN-Authentifizierung, TLS, Default und fehlende Datei vor Runtime-Integration festlegen; anschließend technische Qualifikation und native Eigentümerabnahme. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
+FMHC-53: Work-Branch `work/FMHC-53`; CP2: bestätigte Standard-INI, fester Listener, offline initialisierter HTTPS-/Administratorzugang und LAN-Diagnose. Technische Qualifikation und native Eigentümerabnahme ausstehend. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 

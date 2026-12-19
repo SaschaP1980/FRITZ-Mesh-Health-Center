@@ -22,6 +22,15 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
 // The binary/session is the only version authority. Unknown builds do not
 // get a fabricated version; development builds are explicitly marked.
+function renderServerMode(mode){
+ const panel=document.getElementById('server-settings'),status=document.getElementById('server-mode'),url=document.getElementById('server-url'),copy=document.getElementById('server-url-copy'),feedback=document.getElementById('server-copy-status');
+ if(!mode||!panel||!status||!url||!copy||!feedback)return;
+ panel.hidden=false;
+ status.textContent=(mode.localhost_only?'Nur lokal · HTTP':'LAN · HTTPS · Administratorpasswort')+' · '+mode.bind+(mode.localhost_only?'':' · Firewall manuell, nicht geprüft');
+ const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
+ for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
+ copy.onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('copy');await navigator.clipboard.writeText(url.value);feedback.textContent='Adresse kopiert.'}catch(e){feedback.textContent=url.value}};
+}
 function renderBuildVersion(version){
  const el=$('build-version');
  const known=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version);
@@ -1577,4 +1586,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
