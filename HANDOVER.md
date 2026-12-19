@@ -22,7 +22,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
-- Aktiver autorisierter Work-Path: [FMHC-46 Netzwerkgeräteliste und unabhängiger Reconnect](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/46), Zielversion `0.3.0` (Minor gegenüber `0.2.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/46#issuecomment-7846650067). #44 bereits integriert und geschlossen. Keine Veröffentlichung.
+- Aktiver autorisierter Work-Path: [FMHC-50 Kontextbezogene Dashboard-Navigation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/50), Zielversion `0.4.0` (Minor gegenüber `0.3.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/50#issuecomment-7852974226). #46 integriert via PR #49, geschlossen; Main-CI 50382310815 erfolgreich, Work-Branch gelöscht. Keine Veröffentlichung.
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md). Aktuellen main-SHA und tatsächliche Issue-/CI-Zustände beim Bootstrap prüfen.
 - Konsolidierung: [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26), [Abschluss-Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26#issuecomment-7794712891). Qualifizierter **Produktstand** `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS; native Eigentümer-Bestandsabnahme A–F 6/6 PASS, 16/16 Work-Refs vollständig integriert. Version 0.1.0, kein veröffentlichtes Release. Dieser nachgelagerte Indexcommit verändert keine Produktdatei oder Paketinputs. Tatsächlicher Abschlussstatus der Issues per GitHub, nicht aus alten Ledger-Revisionen ableiten.
@@ -61,7 +61,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-46: CP5 Geräteliste und CP3 Reconnect-Unabhängigkeit auf `work/FMHC-46`; exakte Checkpoints und offene Qualifikation im Issue-Ledger. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
+FMHC-50: Work-Branch `work/FMHC-50`; CP1 Navigation und technische Qualifikation, anschließend native Eigentümerabnahme. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 

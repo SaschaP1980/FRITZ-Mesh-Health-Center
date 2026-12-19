@@ -122,3 +122,23 @@ func TestDuplicateLinkConflictingRatesRemainUnknown(t *testing.T) {
 		t.Fatal("conflicting observation silently selected")
 	}
 }
+
+func TestMeshSchemaCompatibilityAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    string
+	}{
+		{"8.7", "documented_subset"},
+		{"9.5", "observed_subset"},
+		{"9.6", "observed_subset"},
+		{"9.6.1", "unverified_subset"},
+		{"9.7", "unverified_subset"},
+		{"10.0", "unverified_subset"},
+		{"", "unverified_subset"},
+		{"invalid", "unverified_subset"},
+	} {
+		if got := SchemaCompatibility(tc.version); got != tc.want {
+			t.Errorf("schema %q: compatibility = %q, want %q", tc.version, got, tc.want)
+		}
+	}
+}
