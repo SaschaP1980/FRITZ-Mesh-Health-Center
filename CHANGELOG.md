@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 – in Entwicklung (FMHC-53)
+
+- CP1: Plattformneutraler, strikter Parser für `fmhc.ini` neben dem tatsächlichen Programm, mit genau zwei Servereinstellungen, expliziter IPv4-Bindungsabbildung und Tests für gültige/ungültige Konfigurationen. Noch nicht mit dem laufenden Webserver verbunden; kein LAN-Zugriff, keine Änderung der bisherigen Loopback-Sicherheitsgrenzen. Weitere Sicherheits- und Startentscheidungen sowie vollständige Qualifikation ausstehend.
+
 ## 0.4.0 – in Entwicklung (FMHC-50)
 
 - CP6: AP-Sollauswahl aus qualifizierter Erkennung und Monitoring nach vollständiger ID dedupliziert; historische Ersatzoption erst nach Abgleich beider Quellen, Entwurf unverändert. AP-Ausschnitt mit eigenem Endgerätefilter (überwachte / alle direkt verbundenen / keine), eigenem Auto-/5-%-Zoom, vertikal zentrierten Vorfahren und ohne begrenzten vertikalen Karten-Scrollbereich. Mesh-Übersicht und Bewertungs-/Speicherlogik unverändert.
