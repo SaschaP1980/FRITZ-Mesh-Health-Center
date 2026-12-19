@@ -46,7 +46,7 @@ async function stop(child){
 }
 async function run(lan){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'fmhc-browser-'));
- let server,browser,ws;
+ let server,browser,ws,serverError='';
  try{
   const bin=path.join(root,'fmhc'),data=path.join(root,'data'),profile=path.join(root,'chrome');
   await fs.copyFile(executable,bin);await fs.chmod(bin,0o700);
@@ -60,11 +60,12 @@ async function run(lan){
    ca=await fs.readFile(cert.trim());
   }
   const port=await freePort();
-  await fs.writeFile(path.join(root,'fmhc.ini'),'LocalhostOnly='+(!lan)+'\nPort='+port+'\n');
+  await fs.writeFile(path.join(root,'fmhc.ini'),'[Server]\nLocalhostOnly='+(!lan)+'\nPort='+port+'\n');
   const base=(lan?'https':'http')+'://127.0.0.1:'+port;
-  server=spawn(bin,['--no-browser','--data-dir',data],{stdio:'ignore'});
+  server=spawn(bin,['--no-browser','--data-dir',data],{stdio:['ignore','ignore','pipe']});
+  server.stderr.on('data',chunk=>{serverError=(serverError+chunk.toString()).slice(-2000)});
   const first=await until(async()=>{
-   if(server.exitCode!==null)throw Error('FMHC server exited');
+   if(server.exitCode!==null)throw Error('FMHC '+(lan?'LAN':'loopback')+' server exited: '+serverError);
    try{return await probe(base+'/',ca)}catch{return null}
   },'FMHC startup');
   assert.equal(first.status,lan?401:200,'anonymous document boundary');

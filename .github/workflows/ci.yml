@@ -58,6 +58,7 @@ jobs:
         if: always()
         run: node scripts/test_api_auth.cjs
       - name: FMHC startup and HTTPS Basic Auth (real Chromium)
+        timeout-minutes: 3
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
