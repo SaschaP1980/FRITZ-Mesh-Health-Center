@@ -83,7 +83,7 @@ async function run(lan){
   },'Chromium target');
   ws=new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
-  let id=0,authCount=0,protocolError;
+  let id=0,authCount=0,protocolError,allowReauth=false;
   const pending=new Map(),statuses=new Map();
   function send(method,params={}){
    const current=++id;
@@ -96,7 +96,7 @@ async function run(lan){
    const p=m.params;
    if(m.method==='Fetch.requestPaused')background(send('Fetch.continueRequest',{requestId:p.requestId}));
    if(m.method==='Fetch.authRequired'){
-    const initial=lan&&p.resourceType==='Document'&&p.request.url===base+'/'&&authCount===0;
+    const initial=lan&&p.resourceType==='Document'&&p.request.url===base+'/'&&(authCount===0||(allowReauth&&authCount===1));
     if(initial)authCount++;
     background(send('Fetch.continueWithAuth',{requestId:p.requestId,authChallengeResponse:initial?{response:'ProvideCredentials',username:'admin',password}:{response:'CancelAuth'}}));
    }
@@ -121,6 +121,22 @@ async function run(lan){
   assert.equal(authCount,lan?1:0,'unexpected login challenge count');
   assert.ok(result,'managed setup status resolved');
   console.log('FMHC_BROWSER_'+(lan?'LAN_HTTPS_BASIC_AUTH':'LOCALHOST_HTTP')+'=PASS');
+  const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
+  if(!lan){
+   assert.equal(await evaluate("document.getElementById('admin-security').hidden"),true,'local mode has no administrator rotation UI');
+  }else{
+   assert.equal(await evaluate("document.getElementById('admin-initial-notice').hidden"),false,'initial-password prompt visible');
+   const next='Synthetic browser passphrase 01';
+   await evaluate("document.getElementById('admin-initial-open').click();document.getElementById('admin-password-current').value="+JSON.stringify(password)+";document.getElementById('admin-password-new').value="+JSON.stringify(next)+";document.getElementById('admin-password-repeat').value="+JSON.stringify(next)+";document.getElementById('admin-password-save').click();true");
+   await until(async()=>await evaluate("!document.getElementById('admin-password-relogin').hidden"),'Password change UI');
+   assert.equal(statuses.get('/api/admin/password'),200,'password change API');
+   assert.equal(await evaluate("['admin-password-current','admin-password-new','admin-password-repeat'].every(id=>!document.getElementById(id).value)"),true,'password inputs cleared');
+   password=next;allowReauth=true;statuses.clear();
+   await evaluate("document.getElementById('admin-password-relogin').click();true");
+   await until(async()=>statuses.get('/api/session')===200&&statuses.get('/api/managed')===200&&statuses.get('/api/status')===200&&await evaluate("document.getElementById('admin-initial-notice')?.hidden===true"),'Browser reauthentication after password change');
+   assert.equal(authCount,2,'new document authentication');
+   console.log('FMHC_BROWSER_ADMIN_PASSWORD_CHANGE=PASS');
+  }
  }finally{
   if(ws)ws.close();
   await stop(browser);await stop(server);await fs.rm(root,{recursive:true,force:true});

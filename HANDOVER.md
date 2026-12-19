@@ -22,6 +22,8 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
+- FMHC-53 CP4: Native CP3a-LAN-IP-Anmeldung vom Owner bestätigt. Freigegebene Passwortänderung im HTTPS-LAN-Modus, bestehende CA erhalten; technische und native CP4-Qualifikation sowie Smartphone-/CA-Vertrauen noch offen. Exakten Work-SHA und CI im Rolling Ledger prüfen.
+
 - Aktiver autorisierter Work-Path: [FMHC-53 Sicherer LAN-Zugriff](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53), Zielversion `0.5.0` (Minor gegenüber `0.4.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53#issuecomment-7872231366). #50 integriert via PR #54, geschlossen; [Main-CI 50519483070](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/50519483070) erfolgreich, Work-Branch nicht mehr vorhanden. Keine Veröffentlichung.
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md). Aktuellen main-SHA und tatsächliche Issue-/CI-Zustände beim Bootstrap prüfen.

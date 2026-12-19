@@ -6,7 +6,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -36,11 +35,18 @@ const lanStateFile = "admin-state.json"
 // Windows protects the CA private key with current-user DPAPI; on Unix
 // the independent TLS key is restricted to the service account (0700/0600).
 type LANAccess struct {
-	verifier [32]byte
-	ca       *x509.Certificate
-	key      *ecdsa.PrivateKey
-	mu       sync.Mutex
-	leaves   map[string]cachedLeaf
+	ca          *x509.Certificate
+	key         *ecdsa.PrivateKey
+	mu          sync.Mutex
+	leaves      map[string]cachedLeaf
+	authMu      sync.Mutex
+	statePath   string
+	state       lanState
+	stateBytes  []byte
+	cacheKey    [32]byte
+	cachedProof [32]byte
+	cached      bool
+	nextAttempt time.Time
 }
 
 type cachedLeaf struct {
@@ -49,10 +55,12 @@ type cachedLeaf struct {
 }
 
 type lanState struct {
-	Version  int    `json:"version"`
-	Verifier []byte `json:"verifier"`
-	Cert     []byte `json:"certificate"`
-	Key      []byte `json:"key"`
+	Version    int    `json:"version"`
+	Verifier   []byte `json:"verifier"`
+	Cert       []byte `json:"certificate"`
+	Key        []byte `json:"key"`
+	Salt       []byte `json:"salt,omitempty"`
+	Iterations int    `json:"iterations,omitempty"`
 }
 
 func serialNumber() (*big.Int, error) {
@@ -142,7 +150,7 @@ func LoadLAN(dir string) (*LANAccess, error) {
 		return nil, errors.New("LAN security state unreadable")
 	}
 	var state lanState
-	if json.Unmarshal(data, &state) != nil || state.Version != 1 || len(state.Verifier) != 32 {
+	if json.Unmarshal(data, &state) != nil || !validLANVerifier(state) {
 		return nil, errors.New("LAN security state invalid")
 	}
 	ca, err := x509.ParseCertificate(state.Cert)
@@ -170,8 +178,10 @@ func LoadLAN(dir string) (*LANAccess, error) {
 	if !ok || !key.PublicKey.Equal(ca.PublicKey) {
 		return nil, errors.New("LAN CA key mismatch")
 	}
-	access := &LANAccess{ca: ca, key: key, leaves: make(map[string]cachedLeaf)}
-	copy(access.verifier[:], state.Verifier)
+	access := &LANAccess{ca: ca, key: key, leaves: make(map[string]cachedLeaf), statePath: statePath, state: state, stateBytes: data}
+	if _, err = rand.Read(access.cacheKey[:]); err != nil {
+		return nil, errors.New("LAN authentication cache initialization failed")
+	}
 	return access, nil
 }
 
@@ -228,12 +238,6 @@ func (a *LANAccess) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, e
 	}
 	a.leaves[host] = cachedLeaf{cert: cert, expires: expires}
 	return cert, nil
-}
-
-func (a *LANAccess) authorized(r *http.Request) bool {
-	user, password, ok := r.BasicAuth()
-	hash := sha256.Sum256([]byte(password))
-	return ok && user == "admin" && subtle.ConstantTimeCompare(hash[:], a.verifier[:]) == 1
 }
 
 // lanRequestHost verifies the literal socket destination, rather than a

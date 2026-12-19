@@ -22,10 +22,45 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
 // The binary/session is the only version authority. Unknown builds do not
 // get a fabricated version; development builds are explicitly marked.
+let adminChanging=false;
+function renderAdminPassword(mode){
+ const panel=$('admin-security'),notice=$('admin-initial-notice'),feedback=$('admin-password-status'),submit=$('admin-password-save'),reload=$('admin-password-relogin');
+ if(!panel||!notice||!feedback||!submit||!reload)return;
+ const enabled=mode?.localhost_only===false&&mode.https===true;
+ panel.hidden=!enabled;
+ notice.hidden=!enabled||mode.initial_password!==true;
+ if(!enabled)return;
+ $('admin-initial-open').onclick=()=>{if(typeof meshNav==='function')meshNav('settings');$('admin-password-current').focus()};
+ reload.onclick=()=>location.reload();
+ submit.onclick=async()=>{
+  if(adminChanging)return;
+  const current=$('admin-password-current'),next=$('admin-password-new'),repeat=$('admin-password-repeat');
+  if(!current.value||Array.from(next.value).length<12||new TextEncoder().encode(next.value).length>256||next.value!==repeat.value||current.value===next.value){
+   feedback.textContent='Aktuelles Passwort angeben, neues Passwort mit mindestens 12 Zeichen und höchstens 256 UTF-8-Bytes wählen und identisch bestätigen.';
+   return;
+  }
+  adminChanging=true;submit.disabled=true;
+  const body={current:current.value,password:next.value,confirmation:repeat.value};
+  current.value=next.value=repeat.value='';
+  try{
+   const result=await(await request('/api/admin/password','POST',body)).json();
+   if(result.changed!==true)throw Error('Keine eindeutige Speicherbestätigung.');
+   notice.hidden=true;
+   feedback.textContent='Passwort geändert. Bitte mit dem neuen Passwort erneut anmelden.';
+   reload.hidden=false;
+   // Pause this tab's polling until reauthentication. The server monitoring
+   // remains active; other tabs must authenticate with the new password.
+  }catch(e){
+   adminChanging=false;submit.disabled=false;
+   feedback.textContent=e.httpStatus===403?'Aktuelles Passwort stimmt nicht oder Sitzung wurde geändert.':e.httpStatus===400?'Neues Passwort oder Bestätigung ungültig.':'Änderung nicht bestätigt. Bitte Anmeldestatus prüfen und gegebenenfalls erneut anmelden.';
+  }
+ };
+}
 function renderServerMode(mode){
  const panel=document.getElementById('server-settings'),status=document.getElementById('server-mode'),url=document.getElementById('server-url'),copy=document.getElementById('server-url-copy'),feedback=document.getElementById('server-copy-status');
  if(!mode||!panel||!status||!url||!copy||!feedback)return;
  panel.hidden=false;
+ renderAdminPassword(mode);
  status.textContent=(mode.localhost_only?'Nur lokal · HTTP':'LAN · HTTPS · Administratorpasswort')+' · '+mode.bind+(mode.localhost_only?'':' · Firewall manuell, nicht geprüft');
  const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
  for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
@@ -1331,7 +1366,7 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
-async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(adminChanging||stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
   if(stopped||startPending||monitorPending||at!==epoch)return;

@@ -2,6 +2,8 @@
 
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
+- CP4: eigenes FMHC-Administratorpasswort im HTTPS-LAN-Modus mit aktuellem Passwort und Bestätigung ändern; Initialhinweis, sichere v1→v2-Verifier-Migration mit Salt/PBKDF2 und sofortige Neuanmeldung, bestehende CA und Monitoring unberührt. Keine Klartextspeicherung und kein Downgrade auf ältere LAN-Builds. Native Abnahme ausstehend.
+
 - CP3: Browser-API-Aufrufe nutzen die vorhandene same-origin HTTP-Authentifizierung auch nach der HTTPS-Admin-Anmeldung. Initialisierungsfehler ersetzen die sichtbare Ladeanzeige; TLS-, Passwort-, Host-/Origin- und Sitzungsprüfungen bleiben unverändert. Regressionstests für Transport und tatsächlichen Chromium-Start in beiden Servermodi.
 
 - CP2: sichere Standard-INI beim Erststart, fester IPv4-Port, expliziter LAN-Modus mit offline initialisiertem separatem Admin-Passwort, eigener HTTPS-CA und IP-gebundenen Leaf-Zertifikaten, zusätzliche Socket-/Subnetz-/Origin-Prüfungen; vorhandene Token- und Recovery-Grenzen bleiben bestehen. Keine automatische Firewall-Änderung. Webserver-Diagnose und kopierbare URLs in Einstellungen; native Abnahme ausstehend.

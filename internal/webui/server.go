@@ -218,12 +218,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			bind := s.host
 			firewall := "not_needed"
 			var lanURLs []string
+			initialPassword := false
 			if s.lan != nil {
 				bind = "0.0.0.0:" + s.lanPort
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
+				initialPassword = s.lan.initialPassword()
 			}
-			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lan == nil, "bind": bind, "url": scheme + "://" + r.Host + "/", "firewall": firewall, "https": s.lan != nil, "lan_urls": lanURLs}})
+			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lan == nil, "bind": bind, "url": scheme + "://" + r.Host + "/", "firewall": firewall, "https": s.lan != nil, "lan_urls": lanURLs, "initial_password": initialPassword}})
 			return
 		}
 	}
@@ -236,6 +238,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
+	case "POST /api/admin/password":
+		s.adminPasswordRequest(w, r)
 	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget", "POST /api/managed/trust-policy":
 		s.managedRequest(w, r)
 	case "POST /api/monitor/preferences":
