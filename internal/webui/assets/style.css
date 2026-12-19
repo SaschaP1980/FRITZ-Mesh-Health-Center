@@ -271,3 +271,23 @@ header{flex-wrap:wrap}.brand{min-width:0}.brand>div:last-child{min-width:0}
 @media(max-width:600px){.mesh2-detail-header{gap:8px}.mesh2-detail-header .mesh2-button{flex-basis:100%}.mesh2-shared .mesh2-map-timing{margin-left:0}}
 
 .mesh2-monitor-state{grid-column:1/-1;color:var(--text);font-size:12px}
+
+/* FMHC-50: independent, keyboard-accessible navigation and edit controls. */
+.mesh2-map-action{cursor:pointer;outline:none}
+.mesh2-map-action[aria-disabled=true]{cursor:not-allowed;opacity:.5}
+.mesh2-map-action-bg{fill:#fff;stroke:#c3cfdb;stroke-width:1}
+.mesh2-map-action-icon{fill:none;stroke:#475569;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.mesh2-map-action:hover .mesh2-map-action-bg,.mesh2-map-action:focus-visible .mesh2-map-action-bg{stroke:#245b91;stroke-width:2}
+.mesh2-connection-endpoint,.mesh2-connection-lane{position:relative}
+.mesh2-connection-endpoint{padding:0}
+.mesh2-endpoint-nav,.mesh2-lane-nav{display:grid;gap:4px;width:100%;border:0;background:transparent;color:inherit;text-align:center;padding:12px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+button.mesh2-endpoint-nav:hover,button.mesh2-lane-nav:hover{background:#e8eff7;cursor:pointer}
+button.mesh2-endpoint-nav:focus-visible,button.mesh2-lane-nav:focus-visible{outline:2px solid #245b91;outline-offset:-2px}
+.mesh2-connection-endpoint:has(.mesh2-pencil) .mesh2-endpoint-nav{padding-right:36px}
+.mesh2-pencil{display:inline-grid;place-items:center;min-width:30px;min-height:30px;padding:4px;border:1px solid #d5dee9;border-radius:7px;background:#fff;color:#475569}
+.mesh2-connection-endpoint>.mesh2-pencil,.mesh2-connection-lane>.mesh2-pencil{position:absolute;top:5px;right:5px}
+.mesh2-rule-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mesh2-local-map{max-height:68vh}
+button.mesh2-endpoint-nav,button.mesh2-lane-nav{border:0;background:transparent;color:inherit;text-align:center;padding:12px}
+button.mesh2-endpoint-nav:hover,button.mesh2-lane-nav:hover{background:#e8eff7}
+.mesh2-connection-endpoint:has(.mesh2-pencil) button.mesh2-endpoint-nav{padding-right:36px}

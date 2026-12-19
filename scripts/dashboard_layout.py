@@ -151,7 +151,13 @@ async function checkCP11(){
  ui.setTargets({...rule,revision:'q42-poll'},ident);
  const q42Persist=get('mesh2-overview').hidden&&lanes().length===4;
  ui.backMesh();
- const q42Collapse=!get('mesh2-overview').hidden&&details().hidden&&metricStates(primary(),'width-left').length===0&&Number(primary().querySelector('.mesh2-edge-label').getAttribute('height'))===compactHeight;
+ const disclose=()=>[...g().querySelectorAll('[data-mesh-focus]')].find(e=>e.getAttribute('data-mesh-focus')==='map-action|pair-disclosure|'+primary().getAttribute('data-mesh-focus').slice(5));
+ const pencil=()=>g().querySelector('[data-mesh-focus^="map-action|pair-edit|"]');
+ const noCollapsedPencil=!pencil();
+ disclose()?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const separateDisclosure=!get('mesh2-overview').hidden&&primary().getAttribute('aria-expanded')==='true'&&!!pencil();
+ disclose()?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ const q42Collapse=noCollapsedPencil&&separateDisclosure&&!pencil()&&!get('mesh2-overview').hidden&&details().hidden&&metricStates(primary(),'width-left').length===0&&Number(primary().querySelector('.mesh2-edge-label').getAttribute('height'))===compactHeight;
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[{...widthLeft,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
  const warning=primary().querySelector('.mesh2-hidden-detail-warning'),heading=primary().querySelector('.mesh2-link-heading');
  const q42HiddenWarning=warning?.getAttribute('data-state')==='watch'&&heading?.classList.contains('mesh2-link-heading')&&heading.getBoundingClientRect().right<=warning.getBoundingClientRect().left+.1&&metricStates(primary(),'width-left').length===0;
@@ -256,7 +262,9 @@ async function checkCP11(){
  deviceEl.focus();deviceEl.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  const deviceHash=location.hash,routeDevice=deviceHash==='#/dashboard/'+master+'/device/'+ap;
  const routeExclusive=details().hidden===false&&get('mesh2-overview').hidden&&get('dashboard2-expert').hidden&&get('mesh2-last-read').getClientRects().length>0;
- const nested=details().querySelector('[data-mesh-focus^="related|"]');nested?.click();
+ const local=details().querySelector('svg[data-scope="'+ap+'"]');
+ const scoped=!!local&&local.querySelectorAll('.mesh2-device').length===2&&local.querySelectorAll('.mesh2-client').length===rows.filter(r=>r.observation.ap_id===ap).length;
+ const nested=local?.querySelector('.mesh2-pair');nested?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const nestedHash=location.hash,routeNested=nestedHash.includes('/pair/')&&nestedHash!==deviceHash;
  window.history.replaceState(null,'',deviceHash);window.dispatchEvent(new PopStateEvent('popstate'));
  const historyBack=ui.evidence().ui.selection.id===ap&&details().hidden===false;
@@ -268,7 +276,7 @@ async function checkCP11(){
  const badRoute=details().textContent.includes('Ansicht nicht verfügbar');
  ui.backMesh();
  const retained=(!get('mesh2-overview').hidden&&details().hidden&&get('mesh2-network-search').value==='persisted search'&&get('mesh2-network-sort').value==='desc'&&ui.evidence().ui.zoom===savedZoom);
- const navigation=[routeDevice,routeExclusive,routeNested,historyBack,historyForward,missingEntity,reappeared,badRoute,retained];
+ const navigation=[routeDevice,routeExclusive,scoped,routeNested,historyBack,historyForward,missingEntity,reappeared,badRoute,retained];
  document.body.setAttribute('data-fmhc50',navigation.join(','));
  const q42Scale=[...navigation,cp16Legend,cp16Colors,cp16Stale,cp16Routine,cp16Details,cp16Responsive,q42Chevron,criteria,allGeometry,clientCriteria,roam,conflict,stale,narrow,hidden,q42Compact,q42Expanded,q42Persist,q42Collapse,q42Right,q42ClientDisclosure,q42HiddenWarning,q42Keyboard,q42KeyboardCollapse,!g().querySelector('.mesh2-unbound-column'),q42Sum,q42SumExpanded,q42NoFalseSum,q42NoSummary,q42Toolbar,q42SwitchOn,q42SwitchOff,q42NativeSum,q42WindowInvariant,q42NativeExpanded,q42RoundAfterSum,q42NoBackfill,q42DuplicateFrame,q42HistoricalSum];document.body.setAttribute('data-q42-scale',q42Scale.join(','));
 

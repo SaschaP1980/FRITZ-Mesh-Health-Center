@@ -599,8 +599,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
   check($('mesh2-detail').querySelectorAll('svg').length===1,'metric drilldown contains actual recent values');
-  graph.querySelectorAll('g').find(n=>n.class==='mesh2-device').onclick();
-  check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 device view graphical with folded evidence');
+  graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceB).onclick();
+  check($('mesh2-detail').querySelectorAll('svg').some(n=>n['data-scope']===deviceB)&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP4 device view horizontal with folded evidence');
   linkButton.onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='band|'+linkID).onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
@@ -789,6 +789,22 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   clientsIn().find(n=>n['data-client-id']===ci).onclick();
   check($('mesh2-detail').querySelectorAll('h3').some(n=>n.textContent.startsWith('PRIVATE_CLIENT_')),'CP7.1 independent client drilldown');
   check($('mesh2-overview').hidden&&!$('mesh2-detail').hidden,'FMHC50 device exclusive view');
+  const apSurface=$('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='detail-device|'+z&&n.className==='mesh2-endpoint-nav');
+  check(apSurface,'FMHC50 CP4: entire endpoint tile navigates directly');
+  const unmonitored='dev-'+'4'.repeat(24);
+  dashboard2.setContext({network:{state:'ready',master_id:a,run_id:dashID,rows:[{id:unmonitored,name:'Unmonitored fixture',can_enroll:false,links:[{ap_id:z,medium:'WLAN',band:'5 GHz',fields:[]}]}]}});
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='detail-device|'+z).onclick();
+  const localGraph=()=>$('mesh2-detail').querySelectorAll('svg').find(n=>n['data-scope']===z);
+  check(localGraph()?.['data-layout']==='horizontal','FMHC50 CP4: AP detail renders horizontal local topology');
+  check(localGraph().querySelectorAll('g').filter(n=>n.class==='mesh2-client').map(n=>n['data-client-id']).sort().join()=== [ci,unmonitored].sort().join(),'FMHC50 CP4: AP scope includes watched and unwatched direct clients only');
+  const scopePair=localGraph().querySelectorAll('g').find(n=>n.class==='mesh2-pair');
+  scopePair.onclick();
+  check($('mesh2-detail').querySelectorAll('div').filter(n=>n.className==='mesh2-connection-endpoint').length===2&&!$('mesh2-detail').querySelectorAll('svg').some(n=>n['data-scope']),'FMHC50 CP4: connection view contains exactly two endpoints');
+  $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='detail-device|'+a).onclick();
+  check(!$('mesh2-overview').hidden&&$('mesh2-detail').hidden,'FMHC50 CP4: master returns to full overview');
+  clientsIn().find(n=>n['data-client-id']===ci).onclick();
+  dashboard2.setContext({});
+
   check($('mesh2-detail').querySelectorAll('div').some(n=>n.className==='mesh2-connection-detail')&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP7.2 compact client overview with collapsed evidence');
   check($('mesh2-detail').querySelectorAll('span').some(n=>n['data-state']==='ok'),'UX-02 individual status pills');
   const rcButton=()=>$('mesh2-detail').querySelectorAll('button').find(n=>n['aria-label']==='Reconnect');

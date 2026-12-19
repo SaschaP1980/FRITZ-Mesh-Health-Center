@@ -976,7 +976,7 @@ function closeWatchEditor(){
   watchDialogMode=false;$('watch-profile-anchor').append($('watch-profile-editor'));
   $('watch-profile-actions').append($('watch-save'));$('watch-reset-draft').hidden=false;
   if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
-  (watchReturnFocus?.isConnected?watchReturnFocus:$('watch-add'))?.focus?.({preventScroll:true});watchReturnFocus=null;
+  if(watchReturnFocus?.isConnected)watchReturnFocus.focus?.({preventScroll:true});else if(!dashboard2.focusControl(watchReturnFocus?.getAttribute?.('data-mesh-focus')))$('watch-add').focus?.({preventScroll:true});watchReturnFocus=null;
  }
  networkWatchDraft=null;watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
 }

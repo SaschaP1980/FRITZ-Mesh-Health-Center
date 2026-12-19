@@ -2,6 +2,8 @@
 
 ## 0.4.0 – in Entwicklung (FMHC-50)
 
+- CP4: interne Navigation über vollständige Gerätekacheln und Verbindungselemente, horizontaler AP-Ausschnitt mit direktem Uplink und direkt verbundenen (auch nicht überwachten) Endgeräten, Mesh Master führt zur Übersicht. Separate Aufklapp- und Stift-Aktionen; vorhandene Sollwert- und Endgeräteprofil-Dialoge samt AP-Präferenz werden wiederverwendet. Keine Änderung der Persistenz oder Bewertungsregeln. Native Neuabnahme ausstehend.
+
 - Kontextbezogene Dashboard-Ansichten für APs, Endgeräte und Verbindungen statt unten angehängtem Drill-down. Gemeinsame Monitoring-Aktionsleiste und Abrufstatus, direkte Rückkehr zur Mesh-Übersicht, pseudonymisierte Hash-Routen und Browser-Historie. Gerätedetail folgt der Geräteidentität, Verbindungsdetail bleibt an der gewählten Zuordnung. Kein neuer Geräteabruf, keine Änderung der Sicherheits- oder Bewertungslogik. Native Abnahme ausstehend.
 
 ## 0.3.0 – in Entwicklung (FMHC-46)
