@@ -21,16 +21,17 @@ import (
 type reconnectObject map[string]any
 
 type ReconnectProof struct {
-	session  *WebSession
-	mac      string
-	uid      string
-	hostUID  string
-	ip       netip.Addr
-	remote   bool
-	settings [32]byte
-	host     reconnectObject
-	hosts    []reconnectObject
-	device   reconnectObject
+	session   *WebSession
+	mac       string
+	uid       string
+	hostUID   string
+	ip        netip.Addr
+	remote    bool
+	settings  [32]byte
+	protected [32]byte
+	host      reconnectObject
+	hosts     []reconnectObject
+	device    reconnectObject
 }
 
 type ReconnectObservation struct {
@@ -39,6 +40,9 @@ type ReconnectObservation struct {
 	Loss              bool
 	Return            bool
 	SettingsUnchanged bool
+	SettingsState     string
+	DispatchState     string
+	IdentityConflict  bool
 	OtherMissing      bool
 	Incomplete        bool
 	Reason            string
@@ -809,7 +813,7 @@ func (s *WebSession) reconnectPage(ctx context.Context, page, uid string) (resul
 	return m, nil
 }
 
-func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject, mac string, strict bool) (result reconnectObject, digest [32]byte, failure error) {
+func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject, mac string, strict bool, protection ...*[32]byte) (result reconnectObject, digest [32]byte, failure error) {
 	defer func() { TraceReconnect(ctx, "settings", failure) }()
 	var zero [32]byte
 	uid := reconnectString(host["UID"])
@@ -917,7 +921,22 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 		return nil, zero, ErrResponse
 	}
 	defer clear(raw)
-	return dev, sha256.Sum256(raw), nil
+	full := sha256.Sum256(raw)
+	// WLAN station references and dynamically leased addresses describe
+	// the current association, not the configuration being protected.
+	if len(protection) == 1 && protection[0] != nil {
+		delete(fields, "host.wlan_UIDs")
+		if reconnectFlag(dhcp, "0") {
+			delete(fields, "host.ip")
+		}
+		config, err := json.Marshal(fields)
+		if err != nil {
+			return nil, zero, ErrResponse
+		}
+		*protection[0] = sha256.Sum256(config)
+		clear(config)
+	}
+	return dev, full, nil
 }
 
 // QualifyReconnectClient is read-only. strict is true on the Master. The
@@ -1001,7 +1020,8 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, err
 	}
 	TraceReconnect(ctx, "item_uid_match", nil)
-	dev, digest, err := s.reconnectSettings(ctx, host, mac, strict)
+	var protected [32]byte
+	dev, digest, err := s.reconnectSettings(ctx, host, mac, strict, &protected)
 	if err != nil {
 		return nil, err
 	}
@@ -1010,7 +1030,7 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	if !ip.IsValid() {
 		ip, _ = netip.ParseAddr(reconnectString(host["ip"]))
 	}
-	return &ReconnectProof{session: s, mac: mac, uid: uid, hostUID: reconnectString(host["UID"]), ip: ip, remote: remote, settings: digest, host: host, hosts: hosts, device: dev}, nil
+	return &ReconnectProof{session: s, mac: mac, uid: uid, hostUID: reconnectString(host["UID"]), ip: ip, remote: remote, settings: digest, protected: protected, host: host, hosts: hosts, device: dev}, nil
 }
 
 // VerifyParent requires agreement between fresh Master LAN mesh-link
@@ -1349,6 +1369,45 @@ func (p *ReconnectProof) Matches(q *ReconnectProof) bool {
 	return p != nil && q != nil && p.session == q.session && p.mac == q.mac && p.uid == q.uid && p.hostUID == q.hostUID && p.ip == q.ip && p.remote == q.remote && p.settings == q.settings
 }
 
+// VerifyProtectedSettings compares the same authenticated host record
+// independently of its current WLAN station, band, AP or dynamic lease.
+// Missing, conflicting or unreadable records never prove preservation.
+func (s *WebSession) VerifyProtectedSettings(ctx context.Context, before *ReconnectProof, strict bool) string {
+	if before == nil || before.session != s || before.protected == ([32]byte{}) {
+		return "unverified"
+	}
+	raw, err := s.ReadLANDevices(ctx)
+	if err != nil {
+		return "unverified"
+	}
+	hosts, err := reconnectRows(raw, "landevice", false)
+	clear(raw)
+	if err != nil {
+		return "unverified"
+	}
+	var host reconnectObject
+	for _, r := range hosts {
+		if reconnectString(r["UID"]) != before.hostUID && reconnectMAC(r["mac"]) != before.mac && !reconnectContainsMAC(r["maclist"], before.mac) {
+			continue
+		}
+		if host != nil || reconnectString(r["UID"]) != before.hostUID || reconnectMAC(r["mac"]) != before.mac {
+			return "unverified"
+		}
+		host = r
+	}
+	if host == nil {
+		return "unverified"
+	}
+	var protected [32]byte
+	if _, _, err := s.reconnectSettings(ctx, host, before.mac, strict, &protected); err != nil {
+		return "unverified"
+	}
+	if protected != before.protected {
+		return "changed"
+	}
+	return "unchanged"
+}
+
 // ExecuteReconnect requires a fresh local proof and a durable reservation.
 // It cannot dispatch a remote UID, constructed UID, or second attempt.
 // A reservation failure always blocks before the only DELETE call.
@@ -1438,7 +1497,18 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	s.reconnectUsed = true
 	out.Attempted, out.Reason = true, "reconnect_unverified"
-	_, out.HTTPStatus, _ = s.reconnectRequest(ctx, "disconnect", before.uid)
+	var err error
+	_, out.HTTPStatus, err = s.reconnectRequest(ctx, "disconnect", before.uid)
+	out.DispatchState = "unknown"
+	if err == nil && out.HTTPStatus == http.StatusOK {
+		out.DispatchState = "accepted"
+	} else if err == nil && (out.HTTPStatus == http.StatusUnauthorized || out.HTTPStatus == http.StatusForbidden || out.HTTPStatus == http.StatusNotFound || out.HTTPStatus == http.StatusBadRequest || out.HTTPStatus == http.StatusMethodNotAllowed) {
+		out.DispatchState = "rejected"
+	}
+	out.SettingsState = "unverified"
+	if out.DispatchState == "rejected" {
+		return out
+	}
 	ctx = WithReconnectTrace(ctx, nil, "")
 	deadline := time.Now().Add(60 * time.Second)
 	for ctx.Err() == nil && time.Now().Before(deadline) {
@@ -1461,6 +1531,7 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 					if row["UID"] == before.uid || mac == before.mac || reconnectMAC(row["mld_mac_addr"]) == before.mac {
 						if row["UID"] == before.uid && mac != before.mac {
 							out.Incomplete = true
+							out.IdentityConflict = true
 							return out
 						}
 						targetRows++
@@ -1478,9 +1549,9 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 					}
 				} else if targetRows == 0 || inactive {
 					out.Loss = true
-				} else {
-					out.Incomplete = true
 				}
+				// An active target on another station is not a failure.
+				// The Master snapshot will resolve its fresh association.
 			}
 		}
 		timer := time.NewTimer(time.Second)
@@ -1491,8 +1562,8 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 		}
 	}
 	if ctx.Err() == nil {
-		after, err := s.QualifyReconnectClient(ctx, before.mac, before.ip, false, strict)
-		out.SettingsUnchanged = err == nil && before.Matches(after)
+		out.SettingsState = s.VerifyProtectedSettings(ctx, before, strict)
+		out.SettingsUnchanged = out.SettingsState == "unchanged"
 	}
 	if out.Loss && out.Return && out.SettingsUnchanged && !out.Incomplete && !out.OtherMissing {
 		out.Reason = "reconnect_loss_return_observed"

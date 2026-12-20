@@ -23,6 +23,10 @@ type ReconnectResult struct {
 	HTTPStatus        int                              `json:"http_status,omitempty"`
 	Loss              bool                             `json:"loss"`
 	Return            bool                             `json:"return"`
+	DispatchState     string                           `json:"dispatch_state,omitempty"`
+	SettingsState     string                           `json:"settings_state,omitempty"`
+	ReturnSource      string                           `json:"return_source,omitempty"`
+	IdentityConflict  bool                             `json:"identity_conflict,omitempty"`
 	SettingsUnchanged bool                             `json:"settings_unchanged"`
 	OtherMissing      bool                             `json:"other_missing"`
 	Incomplete        bool                             `json:"incomplete"`
@@ -40,6 +44,31 @@ type ReconnectResult struct {
 type ReconnectDeviceInfo struct {
 	Model    string `json:"model"`
 	Firmware string `json:"firmware"`
+}
+
+// ReconnectReturnRow uses the same identity gate as dispatch, without
+// constraining the new association to the original AP, band or address.
+func ReconnectReturnRow(snap *discovery.ClientSnapshot, master, client string) (discovery.ClientRow, bool) {
+	var row discovery.ClientRow
+	if snap == nil || snap.State != "ready" || snap.MasterID != master || snap.AcquiredAt.IsZero() {
+		return row, false
+	}
+	count := 0
+	for _, candidate := range snap.Rows {
+		if candidate.ID == client {
+			count++
+			row = candidate
+		}
+	}
+	return row, count == 1 && row.ReconnectEligible && row.State == "observed" && row.Medium == "WLAN" && row.APID != "" && (row.Band == "2.4 GHz" || row.Band == "5 GHz" || row.Band == "6 GHz")
+}
+
+func (r ReconnectResult) ActionVerified() bool {
+	return r.Attempted && r.HTTPStatus == 200 && r.Loss && r.Return && !r.IdentityConflict && r.AfterAP != "" && r.AfterBand != ""
+}
+
+func (r ReconnectResult) AuditVerified() bool {
+	return r.ActionVerified() && r.SettingsUnchanged && !r.OtherMissing && !r.Incomplete
 }
 
 func ReconnectRouteQualified(route string) bool {
@@ -274,7 +303,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		stage("observing_return")
 		return true
 	})
-	out = ReconnectResult{State: observed.Reason, Attempted: observed.Attempted, HTTPStatus: observed.HTTPStatus, Loss: observed.Loss, Return: observed.Return, SettingsUnchanged: observed.SettingsUnchanged, OtherMissing: observed.OtherMissing, Incomplete: observed.Incomplete, Diagnostic: observed.Diagnostic}
+	out = ReconnectResult{State: observed.Reason, Attempted: observed.Attempted, HTTPStatus: observed.HTTPStatus, Loss: observed.Loss, Return: observed.Return, SettingsUnchanged: observed.SettingsUnchanged, OtherMissing: observed.OtherMissing, Incomplete: observed.Incomplete, Diagnostic: observed.Diagnostic, DispatchState: observed.DispatchState, SettingsState: observed.SettingsState, IdentityConflict: observed.IdentityConflict}
 	if observed.Diagnostic != nil {
 		out.DiagnosticScope = "local_recheck"
 	}
@@ -282,47 +311,48 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		return
 	}
 	stage("verifying_result")
-	// The Master snapshot verifies the new AP and band independently of
-	// the local loss/return. Never equate HTTP success with Soll recovery.
+	// Verify configuration independently of the current attachment.
+	afterCtx := tr064.WithReconnectTrace(ctx, nil, "")
+	masterSettings := out.SettingsState
+	if remote {
+		masterSettings = mw.VerifyProtectedSettings(afterCtx, mp, true)
+	}
+	if masterSettings == "changed" || out.SettingsState == "changed" {
+		out.SettingsState = "changed"
+	} else if masterSettings == "unchanged" && (!remote || out.SettingsState == "unchanged") {
+		out.SettingsState = "unchanged"
+	} else {
+		out.SettingsState = "unverified"
+	}
+	out.SettingsUnchanged = out.SettingsState == "unchanged"
+	out.State = "reconnect_unverified"
+	out.Return = false
+	if observed.DispatchState == "rejected" || observed.IdentityConflict {
+		return
+	}
 	raw, err := m.ReadMesh(ctx, meshService)
 	if err != nil {
-		out.Incomplete, out.State = true, "reconnect_unverified"
 		return
 	}
 	at := time.Now().UTC()
 	afterMesh, err := discovery.ParseMesh(raw, e.Key, at)
 	if err != nil {
-		out.Incomplete, out.State = true, "reconnect_unverified"
 		return
 	}
 	after, err := discovery.ParseClients(raw, e.Key, afterMesh, selection.MasterID, at)
-	if err != nil || after == nil {
-		out.Incomplete, out.State = true, "reconnect_unverified"
+	if err != nil {
 		return
 	}
-	count := 0
-	for _, v := range after.Rows {
-		if v.ID == selection.ID && v.ReconnectEligible && (!row.DiagnosticAddress.IsValid() || v.DiagnosticAddress == row.DiagnosticAddress) {
-			out.AfterAP, out.AfterBand = v.APID, v.Band
-			count++
-		}
-	}
-	if count != 1 || out.AfterAP != selection.APID {
-		out.Incomplete, out.State = true, "reconnect_unverified"
+	current, ok := ReconnectReturnRow(after, selection.MasterID, selection.ID)
+	if !ok || current.Query.MAC != row.Query.MAC {
 		return
 	}
-	// Compare sampled Master settings independently; a changed remote
-	// station UID is not promoted into a proven result.
-	afterCtx := tr064.WithReconnectTrace(ctx, nil, "")
-	mAfter, err := mw.QualifyReconnectClient(afterCtx, row.Query.MAC, row.DiagnosticAddress, remote, true)
-	parentAfterOK := true
-	if remote && err == nil && mp.Matches(mAfter) {
-		afterMACs, afterConflicts := afterMesh.ReconnectParentMACs(raw, e.Key, row.APID)
-		parentAfterOK = mAfter.VerifyParentMACsTraced(afterCtx, local.Address(), afterMACs, afterConflicts, parentCanonical)
+	out.AfterAP, out.AfterBand = current.APID, current.Band
+	if out.Loss {
+		out.Return, out.ReturnSource = true, "mesh_snapshot"
 	}
-	if err != nil || !mp.Matches(mAfter) || !parentAfterOK {
-		out.SettingsUnchanged, out.State = false, "reconnect_unverified"
-		stationDiagnostic(err, "master_after")
+	if out.ActionVerified() {
+		out.State = "reconnect_loss_return_observed"
 	}
 	return
 }

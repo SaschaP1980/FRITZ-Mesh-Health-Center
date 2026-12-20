@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
@@ -61,5 +63,52 @@ func TestReconnectAPDescriptionGatePreservesDeviceInfoQualification(t *testing.T
 		if len(trace.Steps) != 2 || trace.Steps[0].Step != "ap_describe" || trace.Steps[0].Outcome != "pass" || trace.Steps[1].Step != "device_info" || trace.Steps[1].Outcome != outcome {
 			t.Errorf("incorrect device info proof trace: %+v", trace.Steps)
 		}
+	}
+}
+
+func TestReconnectMeshReturnIndependentOfAttachment(t *testing.T) {
+	at := time.Now().UTC()
+	for _, link := range []struct {
+		ap   string
+		band string
+	}{{"original", "5 GHz"}, {"original", "2.4 GHz"}, {"target", "5 GHz"}, {"other", "2.4 GHz"}} {
+		snap := &discovery.ClientSnapshot{State: "ready", MasterID: "master", AcquiredAt: at, Rows: []discovery.ClientRow{
+			{ID: "client", APID: link.ap, Band: link.band, State: "observed", Medium: "WLAN", ReconnectEligible: true},
+		}}
+		row, ok := ReconnectReturnRow(snap, "master", "client")
+		if !ok || row.APID != link.ap || row.Band != link.band {
+			t.Fatalf("qualified attachment rejected: %+v", row)
+		}
+		snap.Rows = append(snap.Rows, snap.Rows[0])
+		if _, ok := ReconnectReturnRow(snap, "master", "client"); ok {
+			t.Fatal("duplicate identity accepted")
+		}
+		snap.Rows = snap.Rows[:1]
+		snap.Rows[0].ReconnectEligible = false
+		if _, ok := ReconnectReturnRow(snap, "master", "client"); ok {
+			t.Fatal("unqualified association accepted")
+		}
+	}
+}
+
+func TestReconnectActionAndConfigurationIndependent(t *testing.T) {
+	r := ReconnectResult{Attempted: true, HTTPStatus: 200, Loss: true, Return: true, AfterAP: "other", AfterBand: "2.4 GHz"}
+	for _, state := range []string{"changed", "unverified", "unchanged"} {
+		r.SettingsState, r.SettingsUnchanged = state, state == "unchanged"
+		if !r.ActionVerified() || r.AuditVerified() != r.SettingsUnchanged {
+			t.Fatalf("configuration incorrectly changes action status: %s", state)
+		}
+	}
+	r.IdentityConflict = true
+	if r.ActionVerified() {
+		t.Fatal("conflicting identity promoted")
+	}
+	r.IdentityConflict, r.Return = false, false
+	if r.ActionVerified() {
+		t.Fatal("HTTP success promoted without return")
+	}
+	r.Return, r.HTTPStatus = true, 403
+	if r.ActionVerified() {
+		t.Fatal("rejected dispatch promoted")
 	}
 }

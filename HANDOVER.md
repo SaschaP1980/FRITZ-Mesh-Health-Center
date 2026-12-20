@@ -63,7 +63,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-55: Work-Branch `work/FMHC-55`; CP2 vereinfachte Reconnect-Vorprüfung mit lokalem Stationsnachweis, optionaler Client-IPv4 bei eindeutiger Identität und unveränderten Konfigurationsschutz-Gates; technische Qualifikation und native Owner-Abnahme erforderlich. #57 und #47 bleiben ausgeschlossen.
+FMHC-55: Work-Branch `work/FMHC-55`; CP4 Mesh-weite Rückkehrbewertung nach einmaliger Trennung, getrennte Soll- und Konfigurationsbewertung sowie begrenzte Monitoring-Nachverifikation; CP2/CP3 Vorprüfungen bleiben erhalten; technische Qualifikation und native Owner-Abnahme erforderlich. #57 und #47 bleiben ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 

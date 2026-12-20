@@ -2,6 +2,8 @@
 
 ## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
 
+- CP4: Reconnect-Rückkehr anhand frischer, eindeutiger Mesh-Identität unabhängig von AP, Band und vorheriger WLAN-Stations-UID; Ausführungswirkung, Konfigurationsschutz und Soll getrennt. Bis fünf Minuten nach Abschluss kann ein frischer Monitoring-Zyklus dieselbe reservierte Aktion vervollständigen; ursprünglicher Versuch bleibt im Audit unverändert. Kein weiterer Trennversuch. Native Abnahme ausstehend.
+
 - CP3: historische IPv4-Mehrfachbelegung nur bei explizit inaktivem Fremd-Host, gültiger fremder Identität und vollständig bestätigten inaktiven Stationsreferenzen als Historie behandeln; aktive, unbekannte oder widersprüchliche Identität bleibt blockiert.
 
 - CP2: Reconnect ohne vollständige TR-064-Assoziationszählung; frische lokale Stationsliste und Einzelstationsnachweis bleiben verpflichtend. Bei direktem Master entfällt ein redundanter vollständiger Vorprüfungsdurchlauf. Keine Abhängigkeit von Watch-/Ping-Eignung; fehlende Client-IPv4 allein blockiert nicht, widersprüchliche Adressdaten weiterhin. Konfigurationsschutz, Remote-AP-Korrelation, Einmal-Reservierung, DELETE und Nachprüfung bleiben erhalten. Diagnoseexport enthält Geräteinformationen. Native Qualifikation ausstehend.

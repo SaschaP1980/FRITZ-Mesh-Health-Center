@@ -150,3 +150,44 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 		t.Fatal("draft not preserved or monitor session changed")
 	}
 }
+
+func TestReconnectLaterMonitoringReturn(t *testing.T) {
+	id := func(c string) string { return "dev-" + strings.Repeat(c, 24) }
+	s, p, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		t.Fatal("monitor reconciliation must not dispatch")
+		return app.Result{}
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	completed := now.Add(-time.Minute)
+	operation, session, revision, before, run := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32), strings.Repeat("d", 32), strings.Repeat("e", 32)
+	identity := discovery.WatchIdentity{MasterID: id("a"), ClientID: id("b")}
+	entry := reconnectEntry{ID: operation, Identity: identity, Target: p.Devices[0].ID, At: completed.Add(-time.Minute), CompletedAt: &completed, State: "uncertain", BeforeRun: before, Session: session, Managed: p.Revision, WatchRevision: revision, Result: app.ReconnectResult{Attempted: true, HTTPStatus: 200, Loss: true, SettingsState: "unverified"}}
+	s.monitor.status = monitorStatus{Active: true, SessionID: session, ProfileRevision: p.Revision}
+	s.watchBook.Revision = revision
+	s.reconnectLast = reconnectView{OperationID: operation, Identity: identity, Target: entry.Target, Stage: "uncertain"}
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: []reconnectEntry{entry}}) {
+		t.Fatal("fixture ledger save failed")
+	}
+	s.networkRunID, s.networkTarget, s.networkRevision = run, entry.Target, p.Revision
+	s.networkLatest = &discovery.ClientSnapshot{State: "ready", MasterID: identity.MasterID, AcquiredAt: completed, Rows: []discovery.ClientRow{
+		{ID: identity.ClientID, State: "observed", Medium: "WLAN", APID: id("c"), Band: "2.4 GHz", ReconnectEligible: true},
+	}}
+	s.reconcileReconnectReturnLocked(run)
+	if s.reconnectBook.Entries[0].Followup != nil {
+		t.Fatal("stale snapshot promoted")
+	}
+	s.networkLatest.AcquiredAt = now
+	s.networkLatest.Rows = append(s.networkLatest.Rows, s.networkLatest.Rows[0])
+	s.reconcileReconnectReturnLocked(run)
+	if s.reconnectBook.Entries[0].Followup != nil {
+		t.Fatal("ambiguous identity promoted")
+	}
+	s.networkLatest.Rows = s.networkLatest.Rows[:1]
+	s.reconcileReconnectReturnLocked(run)
+	got := s.reconnectBook.Entries[0]
+	if got.Followup == nil || got.Result.Return || got.State != "uncertain" || !got.projectResult().ActionVerified() || got.projectResult().SettingsUnchanged || s.reconnectLast.Result == nil || !s.reconnectLast.Result.ActionVerified() {
+		t.Fatalf("incorrect delayed return or security audit: %+v", got)
+	}
+}
