@@ -22,7 +22,6 @@ import (
 )
 
 const passwordIterations = 600000
-const passwordMaxBytes = 256
 const sessionCookie = "fmhc_session"
 const maxSessions = 128
 const maxAttemptIPs = 1024
@@ -53,15 +52,7 @@ type AuthAccess struct {
 }
 
 func ValidPassword(password string) bool {
-	if !utf8.ValidString(password) || len(password) > passwordMaxBytes || utf8.RuneCountInString(password) < 12 {
-		return false
-	}
-	for _, c := range password {
-		if c < 32 || c == 127 {
-			return false
-		}
-	}
-	return true
+	return password != "" && utf8.ValidString(password)
 }
 
 func makePasswordState(password string) (passwordState, error) {

@@ -22,7 +22,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
-- FMHC-53 CP5: Owner hat HTTP-only, CLI-Initialisierung/Reset ohne Passwortmigration, Passwort-Login und serverseitige Sitzungen, exponentielle IP-Sperre und API-Diagnose freigegeben. CP4a ist historisch; exakten Work-SHA/CI im Rolling Ledger prüfen. Native Smartphone-/OpenWrt-Abnahme ausstehend.
+- FMHC-53 CP5: Owner hat HTTP-only, CLI-Initialisierung/Reset ohne Passwortmigration, Passwort-Login und serverseitige Sitzungen, exponentielle IP-Sperre und API-Diagnose freigegeben. CP4a ist historisch; exakten Work-SHA/CI im Rolling Ledger prüfen. CP5a native iPhone-Anmeldung scheiterte am Origin-Gate; CP6 korrigiert Referrer-Policy und Null-Origin-Kompatibilität, führt sichere Header-Kategorien und Owner-Passwortpolicy nicht leer ein. Native Wiederholungsprüfung und OpenWrt-Abnahme ausstehend.
 
 - Aktiver autorisierter Work-Path: [FMHC-53 Sicherer LAN-Zugriff](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53), Zielversion `0.5.0` (Minor gegenüber `0.4.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53#issuecomment-7872231366). #50 integriert via PR #54, geschlossen; [Main-CI 50519483070](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/50519483070) erfolgreich, Work-Branch nicht mehr vorhanden. Keine Veröffentlichung.
 

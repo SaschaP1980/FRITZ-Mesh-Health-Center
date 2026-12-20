@@ -44,7 +44,7 @@ async function run(lan){
  try{
   const bin=path.join(root,'fmhc'),data=path.join(root,'data'),profile=path.join(root,'chrome');
   await fs.copyFile(executable,bin);await fs.chmod(bin,0o700);
-  let password='Synthetic browser passphrase 01';
+  let password='x';
   const port=await freePort();
   await fs.writeFile(path.join(root,'fmhc.ini'),'[Server]\nLocalhostOnly='+(!lan)+'\nPort='+port+'\n');
   const cli=(...args)=>spawnSync(bin,[...args,'--data-dir',data],{encoding:'utf8',timeout:15000,input:''});
@@ -116,9 +116,13 @@ async function run(lan){
   const mutation=await send('Runtime.evaluate',{expression:"request('/api/monitor/stop','POST',{}).then(()=>200,e=>e.httpStatus)",awaitPromise:true,returnByValue:true});
   assert.notEqual(mutation.result.value,403,'authorized browser mutation');
   assert.notEqual(mutation.result.value,401,'authorized browser mutation');
+  // Exercise browser-generated privacy-suppressed Origin as well.
+  const privacyMutation=await send('Runtime.evaluate',{expression:"fetch('/api/monitor/stop',{method:'POST',mode:'same-origin',credentials:'same-origin',referrerPolicy:'no-referrer',headers:{'X-FMHC-Token':token,'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)",awaitPromise:true,returnByValue:true});
+  assert.notEqual(privacyMutation.result.value,403,'privacy-policy browser mutation');
+  assert.notEqual(privacyMutation.result.value,401,'privacy-policy browser mutation');
   await evaluate("meshNav('settings');true");
   assert.equal(await evaluate("document.getElementById('admin-security').hidden"),false);
-  const next='Synthetic browser passphrase 02';
+  const next='y'.repeat(1500);
   await evaluate("document.getElementById('admin-password-current').value="+JSON.stringify(password)+";document.getElementById('admin-password-new').value="+JSON.stringify(next)+";document.getElementById('admin-password-repeat').value="+JSON.stringify(next)+";document.getElementById('admin-password-repeat').dispatchEvent(new Event('input'));document.getElementById('admin-password-save').click();true");
   await until(async()=>await evaluate("document.getElementById('admin-password-relogin')?.hidden===false"),'Password change UI');
   assert.equal(statuses.get('/api/admin/password'),200);
@@ -130,7 +134,7 @@ async function run(lan){
   assert.equal(statuses.get('/api/logout'),200);
   console.log('FMHC_BROWSER_ADMIN_PASSWORD_CHANGE=PASS');
   await stop(server);
-  assert.equal(cli('--reset-password','--password','Synthetic offline reset passphrase').status,0,'offline reset');
+  assert.equal(cli('--reset-password','--password','z').status,0,'offline reset');
  }finally{
   if(ws)ws.close();
   await stop(browser);await stop(server);await fs.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});

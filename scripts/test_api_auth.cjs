@@ -18,6 +18,7 @@ assert.ok(transport.startsWith('async function request(')&&bootstrap.startsWith(
   assert.equal(options.credentials,'same-origin','FMHC-53 keep browser session cookie for same-origin APIs');
   assert.equal(options.mode,'same-origin','FMHC-53 prevent cross-origin API transport');
   assert.equal(options.cache,'no-store');
+  assert.equal(options.referrerPolicy,'same-origin');
   assert.equal(options.headers['X-FMHC-Token'],'fixture-token');
  }
  assert.equal(calls[1].options.headers['X-FMHC-Run-ID'],'fixture-run');

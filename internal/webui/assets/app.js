@@ -28,9 +28,9 @@ function renderAdminPassword(mode){
  if(!panel||!feedback||!submit)return;
  panel.hidden=false;
  const current=$('admin-password-current'),next=$('admin-password-new'),repeat=$('admin-password-repeat');
- const validate=()=>{const value=next.value;const valid=current.value&&Array.from(value).length>=12&&new TextEncoder().encode(value).length<=256&&!/[\u0000-\u001f\u007f]/.test(value)&&value===repeat.value&&current.value!==value;submit.disabled=adminChanging||!valid;return valid};
+ const validate=()=>{const value=next.value;const valid=current.value&&value.length>0&&value===repeat.value&&current.value!==value;submit.disabled=adminChanging||!valid;return valid};
  for(const [name,field] of [['current',current],['new',next],['repeat',repeat]]){
-  field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Mindestens 12 Zeichen, neues Passwort muss sich unterscheiden; Bestätigung muss übereinstimmen.'};
+  field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Passwort darf nicht leer sein, muss sich unterscheiden und mit der Bestätigung übereinstimmen.'};
   const toggle=$('admin-toggle-'+name);
   toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
  }
@@ -288,7 +288,7 @@ const startErrors={
 async function request(path,method='GET',body,runID=''){
  const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
  // Cookie session and per-session CSRF stay on the same origin.
- const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin'};
+ const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
  const r=await fetch(path,options);
  if(!r.ok){

@@ -18,7 +18,7 @@ document.getElementById('login-form').onsubmit=async event=>{
  if(pending||Date.now()<deadline)return;
  pending=true;submit.disabled=true;
  try{
-  const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:input.value}),credentials:'same-origin',mode:'same-origin',cache:'no-store'});
+  const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json','X-FMHC-Login':'1'},body:JSON.stringify({password:input.value}),credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store'});
   input.value='';
   if(response.ok){location.replace('/');return}
   if(response.status===401||response.status===429){

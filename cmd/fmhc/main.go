@@ -120,7 +120,7 @@ func configurePassword(override, password string, provided, reset bool) error {
 		}
 	}
 	if !webui.ValidPassword(password) {
-		return fmt.Errorf("Passwort: mindestens 12 Zeichen, maximal 256 UTF-8-Bytes, keine Steuerzeichen")
+		return fmt.Errorf("Passwort darf nicht leer sein und muss gültiges UTF-8 sein")
 	}
 	return webui.ConfigureAuth(dir, password, reset)
 }

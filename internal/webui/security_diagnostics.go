@@ -19,6 +19,8 @@ type securityEvent struct {
 	OS        string    `json:"os"`
 	Status    int       `json:"status"`
 	Reason    string    `json:"reason"`
+	Origin    string    `json:"origin_category"`
+	FetchSite string    `json:"fetch_site_category"`
 }
 
 type securityRing struct {
@@ -184,6 +186,32 @@ func clientFamily(ua string) (string, string) {
 	return browser, os
 }
 
+// Never include raw header values in the export: a foreign Origin or
+// Fetch-Site header can contain arbitrary attacker-controlled text.
+func originCategory(r *http.Request) string {
+	switch r.Header.Get("Origin") {
+	case "":
+		return "missing"
+	case "null":
+		return "null"
+	case requestOrigin("http", r.Host):
+		return "matching"
+	default:
+		return "other"
+	}
+}
+
+func fetchSiteCategory(r *http.Request) string {
+	switch site := r.Header.Get("Sec-Fetch-Site"); site {
+	case "":
+		return "missing"
+	case "same-origin", "same-site", "cross-site", "none":
+		return site
+	default:
+		return "other"
+	}
+}
+
 func (s *Server) securityDeny(w http.ResponseWriter, r *http.Request, status int, reason string) {
 	id, _ := randomToken()
 	browser, os := clientFamily(r.UserAgent())
@@ -191,7 +219,7 @@ func (s *Server) securityDeny(w http.ResponseWriter, r *http.Request, status int
 	if method != "GET" && method != "POST" && method != "HEAD" && method != "OPTIONS" {
 		method = "other"
 	}
-	s.security.add(securityEvent{Time: time.Now().UTC(), RequestID: id, Method: method, Endpoint: safeEndpoint(r.URL.Path), SourceIP: sourceIP(r), Browser: browser, OS: os, Status: status, Reason: reason})
+	s.security.add(securityEvent{Time: time.Now().UTC(), RequestID: id, Method: method, Endpoint: safeEndpoint(r.URL.Path), SourceIP: sourceIP(r), Browser: browser, OS: os, Status: status, Reason: reason, Origin: originCategory(r), FetchSite: fetchSiteCategory(r)})
 	w.Header().Set("X-FMHC-Request-ID", id)
 	w.Header().Set("X-FMHC-Reason", reason)
 	http.Error(w, reason, status)

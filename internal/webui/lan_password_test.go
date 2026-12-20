@@ -196,12 +196,72 @@ func TestExponentialAuthBackoffAndDiagnostics(t *testing.T) {
 }
 
 func TestPasswordValidation(t *testing.T) {
-	for _, p := range []string{"", "short", strings.Repeat("x", 257), "long password\n"} {
+	for _, p := range []string{"", string([]byte{0xff})} {
 		if ValidPassword(p) {
 			t.Fatal("invalid password accepted")
 		}
 	}
-	if !ValidPassword("zwölfzeichen") {
-		t.Fatal("Unicode password rejected")
+	for _, p := range []string{"x", " ", "zwölfzeichen", strings.Repeat("x", 1500), "long password\n", "\x00"} {
+		if !ValidPassword(p) {
+			t.Fatal("nonempty UTF-8 password rejected")
+		}
+	}
+}
+
+func TestBrowserOriginCompatibility(t *testing.T) {
+	s, _ := authFixture(t)
+	if w := authRequest(s, "GET", "/", "", nil, ""); w.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("same-origin browser POST origin must not be suppressed")
+	}
+	c, token := loginFixture(t, s, samplePassword)
+	for _, tc := range []struct {
+		name, path, origin, site, marker, csrf string
+		want                                   int
+	}{
+		{"null-login", "/api/login", "null", "", "1", "", 200},
+		{"null-login-same-origin", "/api/login", "null", "same-origin", "1", "", 200},
+		{"null-login-no-marker", "/api/login", "null", "", "", "", 403},
+		{"foreign-origin", "/api/login", "http://synthetic-secret.test", "", "1", "", 403},
+		{"cross-site", "/api/login", "null", "cross-site", "1", "", 403},
+		{"same-site-cross-port", "/api/login", "null", "same-site", "1", "", 403},
+		{"unknown-site", "/api/login", "null", "synthetic-secret", "1", "", 403},
+		{"null-mutation", "/api/monitor/stop", "null", "", "", token, 200},
+		{"null-mutation-wrong-token", "/api/monitor/stop", "null", "", "", "bad", 403},
+		{"null-mutation-no-token", "/api/monitor/stop", "null", "", "", "", 403},
+		{"foreign-mutation", "/api/monitor/stop", "http://synthetic-secret.test", "", "", token, 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "{}"
+			if tc.path == "/api/login" {
+				body = `{"password":"` + samplePassword + `"}`
+			}
+			r := httptest.NewRequest("POST", "http://localhost:8080"+tc.path, strings.NewReader(body))
+			r.RemoteAddr = "127.0.0.1:12345"
+			r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}))
+			if tc.path != "/api/login" {
+				r.AddCookie(c)
+			}
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", tc.origin)
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+			r.Header.Set("X-FMHC-Login", tc.marker)
+			r.Header.Set("X-FMHC-Token", tc.csrf)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+			if tc.name == "null-mutation" {
+				if w.Code == 401 || w.Code == 403 {
+					t.Fatalf("authorized mutation rejected: %d", w.Code)
+				}
+			} else if w.Code != tc.want {
+				t.Fatalf("status %d want %d", w.Code, tc.want)
+			}
+			if w.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Fatal("unexpected CORS permission")
+			}
+		})
+	}
+	raw, _ := json.Marshal(s.security.snapshot())
+	if strings.Contains(string(raw), "synthetic-secret") || !strings.Contains(string(raw), `"origin_category":"null"`) || !strings.Contains(string(raw), `"fetch_site_category":"cross-site"`) {
+		t.Fatal("header diagnosis category/redaction")
 	}
 }

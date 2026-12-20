@@ -2,6 +2,7 @@
 
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
+- CP6: Browser-Origin-Kompatibilität für HTTP-POSTs, begrenzte Origin-/Fetch-Site-Diagnosekategorien, Passwortpolicy nur nicht leer (gültiges UTF-8); keine passwortspezifische Längen-/Zeichenklassenbegrenzung. Native iPhone-Wiederholungsprüfung ausstehend.
 - CP5: konsolidierter HTTP-MVS ersetzt die nachfolgenden historischen HTTPS-Checkpoints. Offline-Ersteinrichtung und Passwort-Reset (Parameter oder verdeckt interaktiv), neuer separater PBKDF2-Verifier ohne Passwortmigration, Passwort-only-Anmeldung und Abmeldung, serverseitige RAM-Sitzungen, individuelle CSRF-Tokens, Passwortrotation ohne Monitoring-Neustart, gestaffelte IP-Sperre und begrenzte API-Sicherheitsdiagnose. Keine automatische Firewall-/Gerätemutation; bestehende Mesh-Daten bleiben bestehen. Native Abnahme ausstehend.
 
 Historische Entwicklungsstände (durch CP5 ersetzt, nicht aktiver Zugriffspfad):

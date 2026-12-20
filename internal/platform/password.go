@@ -34,12 +34,12 @@ func ReadPassword() (string, error) {
 	reader := bufio.NewReaderSize(os.Stdin, 1024)
 	read := func(prompt string) (string, error) {
 		fmt.Fprint(os.Stderr, prompt)
-		line, err := reader.ReadSlice('\n')
+		line, err := reader.ReadString('\n')
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return "", errors.New("password input incomplete or too long")
+			return "", errors.New("password input incomplete")
 		}
-		return strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r"), nil
+		return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), nil
 	}
 	first, err := read("Passwort: ")
 	if err != nil {

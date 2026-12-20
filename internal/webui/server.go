@@ -170,11 +170,28 @@ func (s *Server) SetBuildIdentity(version, commit string) {
 	s.buildVersion, s.buildCommit = version, commit
 }
 
+// A browser may serialize the origin as null under a privacy policy.
+// Only allow that on POSTs with a non-safelisted header (and no CORS
+// permission); protected API handlers still require a valid session/token.
+func allowedBrowserOrigin(r *http.Request, origin string) bool {
+	if origin == "" || origin == requestOrigin("http", r.Host) {
+		return true
+	}
+	if origin != "null" || r.Method != "POST" {
+		return false
+	}
+	if r.URL.Path == "/api/login" {
+		return r.Header.Get("X-FMHC-Login") == "1" && r.Header.Get("Content-Type") == "application/json"
+	}
+	return r.Header.Get("X-FMHC-Token") != ""
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// no-referrer can force Origin: null on same-origin POSTs in browsers.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	csrf := s.token
 	if s.auth != nil {
@@ -188,7 +205,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
-		if (site != "" && site != "same-origin" && site != "none") || (origin != "" && origin != requestOrigin("http", r.Host)) {
+		if (site != "" && site != "same-origin" && site != "none") || !allowedBrowserOrigin(r, origin) {
 			s.securityDeny(w, r, 403, "ORIGIN_NOT_ALLOWED")
 			return
 		}
