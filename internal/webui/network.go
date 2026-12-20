@@ -121,14 +121,12 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 		}
 		at := snap.AcquiredAt
 		row := watchRow{Profile: p, AcquiredAt: &at, RunID: s.networkRunID}
-		if counts[r.ID] == 1 && r.WatchEligible {
+		if counts[r.ID] == 1 && r.ReconnectEligible {
 			row.Observation = &discovery.WatchObservation{ClientID: r.ID, State: r.State, APID: r.APID, Band: r.Band, Medium: r.Medium, AssociationID: r.AssociationID}
 		}
 		row.Reconnect = s.reconnectRowLocked(row)
 		if row.Reconnect.Allowed {
 			switch {
-			case !r.TestReady:
-				row.Reconnect.Allowed, row.Reconnect.Reason = false, "client_address_unqualified"
 			case !app.ReconnectRouteQualified(r.Readiness):
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, r.Readiness
 				if r.Readiness == "" {

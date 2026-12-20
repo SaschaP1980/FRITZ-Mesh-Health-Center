@@ -2,6 +2,8 @@
 
 ## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
 
+- CP2: Reconnect ohne vollständige TR-064-Assoziationszählung; frische lokale Stationsliste und Einzelstationsnachweis bleiben verpflichtend. Bei direktem Master entfällt ein redundanter vollständiger Vorprüfungsdurchlauf. Keine Abhängigkeit von Watch-/Ping-Eignung; fehlende Client-IPv4 allein blockiert nicht, widersprüchliche Adressdaten weiterhin. Konfigurationsschutz, Remote-AP-Korrelation, Einmal-Reservierung, DELETE und Nachprüfung bleiben erhalten. Diagnoseexport enthält Geräteinformationen. Native Qualifikation ausstehend.
+
 - WLAN-Reconnect: starre Modell- und Firmware-Allowlist in Geräteübersicht und Vorprüfung entfernt. Authentifizierter DeviceInfo-Abgleich, AP-/Stationsidentität und alle übrigen Ausführungsprüfungen bleiben verpflichtend; Firmware nur Diagnoseinformation. Keine neue Modell-/Versionsfreigabeliste oder Änderung des Disconnect-Verfahrens. Neue Diagnose unterscheidet Geräteinformation/Identität von Transportfehlern. Reale Modell-/Firmwarekompatibilität und Owner-Abnahme ausstehend.
 
 ## 0.5.0 – in Entwicklung (FMHC-53)

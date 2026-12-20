@@ -63,7 +63,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-55: Work-Branch `work/FMHC-55`; technische Qualifikation und native Owner-Abnahme der modell-/firmwareunabhängigen Reconnect-Vorprüfung. #57 und #47 bleiben ausgeschlossen.
+FMHC-55: Work-Branch `work/FMHC-55`; CP2 vereinfachte Reconnect-Vorprüfung mit lokalem Stationsnachweis, optionaler Client-IPv4 bei eindeutiger Identität und unveränderten Konfigurationsschutz-Gates; technische Qualifikation und native Owner-Abnahme erforderlich. #57 und #47 bleiben ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 
@@ -72,3 +72,4 @@ Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder va
 ## Einstieg für neue Chats/Agenten
 
 Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuelle Issue-/Ref-/CI-Evidenz gemäß dortigem Gate rekonstruieren. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.
+

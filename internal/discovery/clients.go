@@ -60,6 +60,7 @@ type ClientRow struct {
 	TestReady         bool          `json:"test_ready,omitempty"`
 	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
 	WatchEligible     bool          `json:"watch_eligible,omitempty"`
+	ReconnectEligible bool          `json:"-"`
 }
 
 // Fixed vocabularies only: never copy MACs, raw errors or manufacturer objects.
@@ -518,6 +519,12 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			if rows[i].WatchEligible || selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
 			}
+			// Reconnect is MAC/association scoped, not a ping or watch operation.
+			// A genuinely absent IPv4 is acceptable; conflicting or excluded
+			// address evidence must not be reinterpreted as absence.
+			rows[i].ReconnectEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 &&
+				rows[i].State == "observed" && rows[i].Medium == "WLAN" && rows[i].QueryReady && rows[i].Query.MAC == mac &&
+				(rows[i].DiagnosticAddress.IsValid() || reconnectIPv4Absent(n))
 			if selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].TestReady = rows[i].DiagnosticAddress.IsValid()
 			}
@@ -616,4 +623,28 @@ func diagnosticClientAddress(n meshNode, owners map[string]int) netip.Addr {
 		return a
 	}
 	return netip.Addr{}
+}
+
+
+// Only absence (including IPv6-only) permits address-independent reconnect.
+// An unqualified supplied IPv4 or an excluded network remains a blocker.
+func reconnectIPv4Absent(n meshNode) bool {
+	for _, a := range n.Addresses {
+		for _, attr := range a.Attributes {
+			if attr == "GUEST" || attr == "UNKNOWN_NETWORK" || attr == "MANAGEMENT" {
+				return false
+			}
+		}
+		if a.Value == "" {
+			continue
+		}
+		ip, err := netip.ParseAddr(a.Value)
+		if prefix, prefixErr := netip.ParsePrefix(a.Value); prefixErr == nil {
+			ip, err = prefix.Addr(), nil
+		}
+		if err != nil || !ip.Is6() || ip.Is4In6() {
+			return false
+		}
+	}
+	return true
 }

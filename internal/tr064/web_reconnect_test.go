@@ -270,9 +270,9 @@ func TestReadOnlyReconnectTrace(t *testing.T) {
 	})}}, sid: "0123456789abcdef"}
 	trace := &ReconnectTrace{}
 	ctx := WithReconnectTrace(context.Background(), trace, "master")
-	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, true)
-	if err != nil {
-		t.Fatalf("fixture qualification failed: %v", err)
+	p, err := s.QualifyReconnectClient(ctx, mac, netip.Addr{}, false, true)
+	if err != nil || p == nil || p.ip != ip {
+		t.Fatalf("fixture qualification without Mesh IPv4 failed: %v", err)
 	}
 	out := s.CheckReconnect(WithReconnectTrace(ctx, trace, "local_recheck"), p, true)
 	if out.Reason != "reconnect_diagnostic_ready" || out.Attempted || s.reconnectUsed || calls != 12 {
@@ -427,5 +427,38 @@ func TestReconnectHostUIDTracePrivacy(t *testing.T) {
 	raw, _ := json.Marshal(trace)
 	if strings.Contains(string(raw), "available") || !strings.Contains(string(raw), `"host_uids":{"total":3,"active":1,"inactive":1,"unknown":1,"active_present":true}`) {
 		t.Fatalf("unexpected anonymous host UID projection: %s", raw)
+	}
+}
+
+
+func TestReconnectHostWithoutMeshIPv4(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const uid = "wlan" + mac
+	host := func(address string) reconnectObject {
+		return reconnectObject{"UID": "landevice1", "mac": mac, "ip": address, "wlan_UIDs": []any{uid}, "active": "1", "wlan_station_type": "default", "static_dhcp": "0", "blocked": "0", "forwardrules_UIDs": "", "ipv6firewallrules_UIDs": ""}
+	}
+	for _, address := range []string{"", "10.123.0.22"} {
+		row := host(address)
+		other := host("")
+		other["UID"], other["mac"], other["wlan_UIDs"] = "landevice2", "02:11:22:33:44:66", []any{"wlan02:11:22:33:44:66"}
+		if _, err := reconnectHost([]reconnectObject{row, other}, mac, uid, netip.Addr{}, true); err != nil {
+			t.Fatalf("unique MAC/station rejected without Mesh IPv4: %v", err)
+		}
+		other["wlan_UIDs"] = []any{uid}
+		if _, err := reconnectHost([]reconnectObject{row, other}, mac, uid, netip.Addr{}, true); err == nil {
+			t.Fatal("conflicting station reference accepted")
+		}
+		other["wlan_UIDs"], other["ip"] = []any{"wlan02:11:22:33:44:66"}, address
+		if address != "" {
+			if _, err := reconnectHost([]reconnectObject{other, row}, mac, uid, netip.Addr{}, true); err == nil {
+				t.Fatal("competing known host address accepted")
+			}
+		}
+	}
+	if _, err := reconnectHost([]reconnectObject{host("invalid")}, mac, uid, netip.Addr{}, true); err == nil {
+		t.Fatal("invalid address treated as absent")
+	}
+	if _, err := reconnectHost([]reconnectObject{host("")}, mac, uid, netip.MustParseAddr("10.123.0.22"), true); err == nil {
+		t.Fatal("known address mismatch accepted")
 	}
 }

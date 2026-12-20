@@ -527,12 +527,12 @@ func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.
 		for _, id := range ids {
 			linked = linked || id == uid || history[id]
 		}
-		if reconnectMAC(r["mac"]) != mac && !reconnectContainsMAC(r["maclist"], mac) && !linked && reconnectString(r["ip"]) != ip.String() {
+		if reconnectMAC(r["mac"]) != mac && !reconnectContainsMAC(r["maclist"], mac) && !linked && (!ip.IsValid() || reconnectString(r["ip"]) != ip.String()) {
 			continue
 		}
 		// Record only bounded counts, and only for the first relevant host
 		// with exact MAC/IP and syntactically valid reference evidence.
-		if stats != nil && !stats.available && valid && len(ids) <= 512 && reconnectMAC(r["mac"]) == mac && reconnectString(r["ip"]) == ip.String() {
+		if stats != nil && !stats.available && valid && len(ids) <= 512 && reconnectMAC(r["mac"]) == mac && (!ip.IsValid() || reconnectString(r["ip"]) == ip.String()) {
 			stats.available = true
 			stats.Total = len(ids)
 			for _, id := range ids {
@@ -552,7 +552,7 @@ func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.
 			return nil, preflightReject("host_ambiguous")
 		case reconnectMAC(r["mac"]) != mac:
 			return nil, preflightReject("host_mac_mismatch")
-		case reconnectString(r["ip"]) != ip.String():
+		case ip.IsValid() && reconnectString(r["ip"]) != ip.String():
 			return nil, preflightReject("host_ipv4_mismatch")
 		case !valid:
 			return nil, preflightReject("host_wlan_uid_format")
@@ -595,6 +595,23 @@ func reconnectHostWithHistory(rows []reconnectObject, mac, uid string, ip netip.
 	}
 	if found == nil {
 		return nil, preflightReject("host_not_found")
+	}
+	// If Mesh did not supply an address, validate any address reported by
+	// the uniquely correlated host, and reject competing claims as before.
+	if !ip.IsValid() {
+		if raw := reconnectString(found["ip"]); raw != "" {
+			observed, err := netip.ParseAddr(raw)
+			if err != nil || !observed.Is4() || !localAddress(observed) {
+				return nil, preflightReject("host_ipv4_mismatch")
+			}
+			for _, other := range rows {
+				if reconnectString(other["UID"]) != reconnectString(found["UID"]) && reconnectString(other["ip"]) == raw {
+					return nil, preflightReject("host_ambiguous")
+				}
+			}
+		} else if found["ip"] != nil && found["ip"] != "" || reconnectFlag(found["static_dhcp"], "1") {
+			return nil, preflightReject("host_ipv4_mismatch")
+		}
 	}
 	return found, nil
 }
@@ -830,7 +847,7 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 // explicitly accept this residual risk before any operation is requested.
 func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip netip.Addr, remote, strict bool) (proof *ReconnectProof, failure error) {
 	defer func() { TraceReconnect(ctx, "qualification", failure) }()
-	if reconnectMAC(mac) != mac || !ip.Is4() || !localAddress(ip) {
+	if reconnectMAC(mac) != mac || ip.IsValid() && (!ip.Is4() || !localAddress(ip)) {
 		return nil, ErrTarget
 	}
 	raw, err := s.ReadLANDevices(ctx)
@@ -904,6 +921,11 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 	dev, digest, err := s.reconnectSettings(ctx, host, mac, strict)
 	if err != nil {
 		return nil, err
+	}
+	// Keep the observed address in the proof if available so a later
+	// recheck cannot silently switch addresses or lose known evidence.
+	if !ip.IsValid() {
+		ip, _ = netip.ParseAddr(reconnectString(host["ip"]))
 	}
 	return &ReconnectProof{session: s, mac: mac, uid: uid, hostUID: reconnectString(host["UID"]), ip: ip, remote: remote, settings: digest, host: host, hosts: hosts, device: dev}, nil
 }
@@ -1232,6 +1254,12 @@ func (p *ReconnectProof) MatchesDHCP(q *ReconnectProof) bool {
 	}
 	return reconnectFlag(a, "1") && reconnectFlag(b, "1") &&
 		reconnectFlag(p.host["static_dhcp"], "1") && reconnectFlag(q.host["static_dhcp"], "1")
+}
+
+// AddressCompatible rejects conflicting known addresses, but neither a
+// Master nor a local AP has to provide an address for station dispatch.
+func (p *ReconnectProof) AddressCompatible(q *ReconnectProof) bool {
+	return p != nil && q != nil && p.mac == q.mac && (!p.ip.IsValid() || !q.ip.IsValid() || p.ip == q.ip)
 }
 
 func (p *ReconnectProof) Matches(q *ReconnectProof) bool {

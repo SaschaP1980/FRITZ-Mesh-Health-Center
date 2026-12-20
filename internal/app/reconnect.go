@@ -107,7 +107,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	}()
 	out.State = "reconnect_selection_changed"
 	row := snap.Selected(selection)
-	if row == nil || !row.WatchEligible || !row.TestReady || !row.DiagnosticAddress.Is4() || row.ID != discovery.Pseudonym(e.Key, "client_mac", row.Query.MAC) || plan == nil || plan.Reserve == nil {
+	if row == nil || !row.ReconnectEligible || row.ID != discovery.Pseudonym(e.Key, "client_mac", row.Query.MAC) || plan == nil || plan.Reserve == nil {
 		tr064.TraceReconnectCheck(ctx, "selection", false)
 		return
 	}
@@ -162,7 +162,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		stationDiagnostic(err, "master")
 		return
 	}
-	w, proof, local, localDesc := mw, mp, m, desc
+	w, proof, local := mw, mp, m
 	var parentMACs map[string]bool
 	var parentConflicts int
 	parentCanonical := func(mac string) bool { return discovery.Pseudonym(e.Key, "mac", mac) == row.APID }
@@ -200,7 +200,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			tr064.TraceReconnectCheck(ctx, "device_info", false)
 			return
 		}
-		localDesc, _, err = local.Describe(ctx)
+		localDesc, _, err := local.Describe(ctx)
 		if failure := reconnectAPDescriptionGate(ctx, err, func() error {
 			if discovery.Product(localDesc.Model) != row.APModel {
 				return tr064.ErrResponse
@@ -233,27 +233,28 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			stationDiagnostic(err, "ap")
 			return
 		}
+		if !mp.AddressCompatible(proof) {
+			out.State = "reconnect_preflight_changed"
+			return
+		}
 	}
-	// DHCP assignment belongs to the network infrastructure. Each proof
-	// retains its own protected settings for before/after verification.
-	stage("association_preflight")
-	if !local.ReconnectAssociationCoverage(ctx, localDesc, row.Query.MAC) {
-		tr064.TraceReconnectCheck(ctx, "association_coverage", false)
-		out.State = "reconnect_association_coverage_unqualified"
-		return
+	// The authenticated local list and item identify the exact station.
+	// SOAP service enumeration is not a station identity proof: one
+	// association can be published by multiple WLANConfiguration services.
+	// For a remote operation independently recheck the Master route and
+	// protected settings. For a local operation the final local proof
+	// below performs this same recheck, without an extra full read.
+	if remote {
+		ctx = tr064.WithReconnectTrace(ctx, trace, "master_recheck")
+		fresh, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, true, true)
+		if err != nil || !mp.Matches(fresh) || !fresh.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
+			tr064.TraceReconnectCheck(ctx, "master_proof_match", false)
+			out.State = "reconnect_preflight_changed"
+			stationDiagnostic(err, "master_recheck")
+			return
+		}
+		tr064.TraceReconnectCheck(ctx, "master_proof_match", true)
 	}
-	tr064.TraceReconnectCheck(ctx, "association_coverage", true)
-	// Recheck Master settings and all three parent references immediately
-	// before the final AP proof and durable one-attempt reservation.
-	ctx = tr064.WithReconnectTrace(ctx, trace, "master_recheck")
-	fresh, err := mw.QualifyReconnectClient(ctx, row.Query.MAC, row.DiagnosticAddress, remote, true)
-	if err != nil || !mp.Matches(fresh) || remote && !fresh.VerifyParentMACsTraced(ctx, local.Address(), parentMACs, parentConflicts, parentCanonical) {
-		tr064.TraceReconnectCheck(ctx, "master_proof_match", false)
-		out.State = "reconnect_preflight_changed"
-		stationDiagnostic(err, "master_recheck")
-		return
-	}
-	tr064.TraceReconnectCheck(ctx, "master_proof_match", true)
 	ctx = tr064.WithReconnectTrace(ctx, trace, "local_recheck")
 	stage("dispatch_preflight")
 	if plan.DiagnoseOnly {
@@ -301,7 +302,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	}
 	count := 0
 	for _, v := range after.Rows {
-		if v.ID == selection.ID && v.WatchEligible && v.QueryReady && v.Medium == "WLAN" && v.DiagnosticAddress == row.DiagnosticAddress {
+		if v.ID == selection.ID && v.ReconnectEligible && (!row.DiagnosticAddress.IsValid() || v.DiagnosticAddress == row.DiagnosticAddress) {
 			out.AfterAP, out.AfterBand = v.APID, v.Band
 			count++
 		}
