@@ -15,6 +15,12 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 )
 
+// New is only available to isolated handler tests; no production caller can
+// construct a web server without the configured administrator access.
+func New(host string, run RunFunc, exit func()) (*Server, error) {
+	return newServer(host, run, exit)
+}
+
 func TestHTTPBoundary(t *testing.T) {
 	calls := make(chan bool, 1)
 	s, e := New("127.0.0.1:12345", func(context.Context, app.Config, func(app.Progress)) app.Result {

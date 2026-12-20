@@ -197,3 +197,43 @@ Standardmäßig sichtbare, separat gekennzeichnete Endgeräte-Knoten ausschließ
 Dashboard: Start/Stopp, einmaliger Abruf, Topologie, Export und kompakte grafische Soll-/Ist-Details. Allgemeine Verbindungslisten und technische Evidenz eingeklappt. Endgeräteaufnahme, AD01/AD02 und Discovery im Mesh-Management; Monitoringparameter und V2-Aufbewahrung in Einstellungen. Keine Änderung der Messbudgets, Health- oder History-Semantik.
 
 Monitoring-Parameter lassen sich ausdrücklich in den Einstellungen geschützt speichern; die Anwendung startet nach Neustart weiterhin nicht automatisch. Bereits gespeicherte Endgeräteprofile können ohne neue Erkennung bearbeitet werden, sofern derselbe lokale Zielkontext besteht; neue AP-Vorgaben benötigen belegte Erkennung, bisherige oder leere AP-Vorgabe bleibt editierbar.
+
+
+## FMHC-53 – Webserver und LAN-Zugriff (v0.5.0)
+
+Beim regulären Start liest FMHC die Datei `fmhc.ini` neben der tatsächlichen ausführbaren Datei, unabhängig vom aktuellen Arbeitsverzeichnis. Fehlt sie, wird sie einmalig erstellt:
+
+```ini
+[Server]
+LocalhostOnly=true
+Port=8080
+```
+
+`true` bindet ausschließlich 127.0.0.1, `false` alle IPv4-Schnittstellen. Beide Modi verwenden HTTP mit FMHC-eigener Anmeldung. IPv6 und lokale DNS-Namen (außer localhost am Loopback) sind nicht freigegeben. Port 1–65535, sofern verfügbar und bindbar. Kein Ausweichport. Änderungen gelten nach Neustart; bestehende INI bei Updates erhalten.
+
+### Administratorzugang einmalig einrichten
+
+1. FMHC vollständig beenden. Im Terminal unter demselben Betriebssystemkonto ausführen: `FRITZ-Mesh-Health-Center.exe --init-lan` (PowerShell: `.\FRITZ-Mesh-Health-Center.exe --init-lan`; OpenWrt/Linux: `./fmhc --init-lan`, per SSH mit PTY). Das eigene Passwort verdeckt eingeben und wiederholen. Alternativ `--init-lan --password "<eigenes Passwort>"`; der Parameter kann in Prozessliste und Shell-Historie sichtbar sein, daher bevorzugt interaktiv.
+2. Passwort darf nicht leer sein (gültiges UTF-8), keine spezifische Mindest-/Maximallänge oder Zeichenklassenpflicht. Allgemeine HTTP-JSON-Requestgrenze (64 KiB), Betriebssystem- und Eingabegrenzen gelten weiterhin; ein langes, eindeutiges Passwort ist empfohlen. Kein vom System erzeugtes Passwort oder Browser-Setup. Eine explizit leere Eingabe ist ungültig. Bei explizitem Datenverzeichnis dieselbe absolute `--data-dir`-Angabe wie später beim Start verwenden.
+3. FMHC starten. Für LAN-Zugriff `LocalhostOnly=false` in der INI setzen und neu starten. `--no-browser` für headless. Auf Smartphone oder PC die angezeigte HTTP-Adresse öffnen; allein das FMHC-Passwort eingeben. Keine CA-Installation oder Basic-Auth-Anmeldung. HTTP überträgt Passwort, Cookies und Daten unverschlüsselt; ausschließlich in einem vertrauenswürdigen privaten Netz verwenden.
+4. Bei Firewall-Blockade nur bewusst und auf die konkrete EXE, privaten TCP-Port und das lokale Subnetz beschränkt freigeben. Keine WAN-/Router-Portweiterleitung. FMHC ändert keine Firewall-Regeln.
+
+Beispiel für einen bewusst manuell eingerichteten Windows-Zugriff (administrative PowerShell, Pfad und Port anpassen):
+
+```powershell
+New-NetFirewallRule -Name 'FMHC-LAN-8080' -DisplayName 'FMHC LAN 8080' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -Program 'C:\Pfad\FRITZ-Mesh-Health-Center.exe' -Profile Private -RemoteAddress LocalSubnet
+```
+
+Nach Deaktivierung oder Portwechsel die eigene alte Regel entfernen: `Remove-NetFirewallRule -Name 'FMHC-LAN-8080'`. Keine globalen Firewall-Einstellungen verändern; die App zeigt nur an, dass Firewall-Konfiguration manuell und nicht verifiziert ist. OpenWrt: nur im vorgesehenen internen LAN erlauben, keine WAN-Freigabe; procd-Installation und geschützter Router-Credential-Provider sind separate Hardware-/Deployment-Qualifikation (#11/#52).
+
+Der Webserver prüft die tatsächliche Socket-Zieladresse und direkt angeschlossene private IPv4-Netze, keine Forwarded-Header; Host-/Origin- und individuelle CSRF-Prüfungen schützen die APIs. Die gewählte HTTP-Verbindung betrifft ausschließlich die Browser-Oberfläche, nicht den TLS-Schutz der FRITZ!-Gerätezugriffe. Router-Credentials bleiben serverseitig geschützt; Legacy-Profil-Laden ist bei LAN-Bindung weiterhin gesperrt.
+
+### Passwort, Sitzungen und Diagnose
+
+Einstellungen → Sicherheit → Administratorzugang: aktuelles Passwort, neues Passwort und Wiederholung; Anzeigen/Verbergen, unmittelbare Änderung. Alle Sitzungen werden ungültig, Monitoring und Historie laufen unverändert weiter. Die Abmeldung beendet nur die eigene Sitzung. Reload und Browser-Wiederöffnung behalten die Sitzung, soweit das Browser-Cookie erhalten ist. Kein serverseitiger Zeitablauf; ein Neustart verwirft alle RAM-Sitzungen. Browser können die Cookie-Lebensdauer begrenzen.
+
+Passwort vergessen: FMHC vollständig beenden und `--reset-password` (verdeckt mit Wiederholung) beziehungsweise `--reset-password --password "<neues Passwort>"` verwenden. Kein Netzwerk-Reset. Die exklusive Betriebssystemsperre schützt die Authentifizierungsdatei während des Serverbetriebs. `http-auth-v1/admin.json` enthält den versionierten, individuell gesalzenen PBKDF2-SHA256-Verifier (600.000 Iterationen), keinen Klartext. Alter `lan-v1`-Zustand wird nicht übernommen; bestehende Anwendungsdaten bleiben erhalten. Frühere FMHC-CA bei Nichtnutzung aus den Clients entfernen. Keine Rückmigration.
+
+Fehlversuche pro Quell-IP: 1, 2, 4, 8, 16, 32, 64, 128, 256, maximal 300 Sekunden; während der Sperre kein weiterer Passworttest und keine Verlängerung. Eine Passwortprüfung gleichzeitig. Die technischen RAM-Grenzen sind 128 parallele Sitzungen und 1024 IP-Einträge; bei Platzmangel können nur bereits abgelaufene IP-Sperreinträge verdrängt werden. Einstellungen → Sicherheit → API-Sicherheitsdiagnose exportieren: zuletzt 256 strukturierte Ablehnungen im RAM, keine Secrets, keine dauernden Flash-Schreibvorgänge; Quell-IP und Browser-/OS-Kategorie sind private lokale Diagnoseinformationen. Origin und Fetch-Site werden nur als feste Kategorien erfasst, nie als rohe Headerwerte.
+
+Native Smartphone-/Fire-TV-Abnahme, tatsächliche Firewall-Wirkung und OpenWrt-Hardwarebetrieb bleiben getrennte Abnahmeschritte. 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,18 +29,25 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
+	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
+	resetPassword := flag.Bool("reset-password", false, "Offline: replace administrator password")
+	password := flag.String("password", "", "Administrator password (prefer interactive input)")
 	backup := flag.String("history-backup", "", "Offline: save history to a new absolute directory")
 	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
 	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
 	flag.Parse()
 	maintenance := false
+	passwordGiven := false
 	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "password" {
+			passwordGiven = true
+		}
 		if f.Name == "history-backup" || f.Name == "history-restore" || f.Name == "history-restore-to" {
 			maintenance = true
 		}
 	})
 	if maintenance {
-		if *versionFlag || *selfTest || flag.NArg() != 0 {
+		if *versionFlag || *selfTest || *initLAN || *resetPassword || passwordGiven || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
 			os.Exit(1)
 		}
@@ -48,6 +56,22 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if *initLAN || *resetPassword {
+		if *versionFlag || *selfTest || (*initLAN && *resetPassword) || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "password operation flags invalid")
+			os.Exit(1)
+		}
+		if err := configurePassword(*dataDir, *password, passwordGiven, *resetPassword); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("Administratorpasswort gespeichert. FMHC kann jetzt gestartet werden.")
+		return
+	}
+	if passwordGiven || flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "password parameter requires --init-lan or --reset-password")
+		os.Exit(1)
 	}
 	if *versionFlag {
 		fmt.Printf("FMHC %s %s\n", version, commit)
@@ -72,8 +96,58 @@ func main() {
 	}
 }
 
+func configurePassword(override, password string, provided, reset bool) error {
+	dir, err := platform.DataDirectory(override)
+	if err != nil {
+		return err
+	}
+	lock, err := platform.LockServer(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if _, err := platform.LoadOrCreateServerConfig(executable); err != nil {
+		return err
+	}
+	if !provided {
+		password, err = platform.ReadPassword()
+		if err != nil {
+			return err
+		}
+	}
+	if !webui.ValidPassword(password) {
+		return fmt.Errorf("Passwort darf nicht leer sein und muss gültiges UTF-8 sein")
+	}
+	return webui.ConfigureAuth(dir, password, reset)
+}
+
 func serve(noBrowser bool, override string) error {
+	executable, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	cfg, e := platform.LoadOrCreateServerConfig(executable)
+	if e != nil {
+		return e
+	}
+	bind, e := cfg.ListenAddress()
+	if e != nil {
+		return e
+	}
 	dir, e := platform.DataDirectory(override)
+	if e != nil {
+		return e
+	}
+	lock, e := platform.LockServer(dir)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	access, e := webui.LoadAuth(dir)
 	if e != nil {
 		return e
 	}
@@ -81,16 +155,16 @@ func serve(noBrowser bool, override string) error {
 	if e != nil {
 		return e
 	}
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
+	l, e := net.Listen("tcp4", bind)
 	if e != nil {
-		return fmt.Errorf("loopback listener unavailable")
+		return fmt.Errorf("server listener %s unavailable: %w", bind, e)
 	}
 	defer l.Close()
-	host := l.Addr().String()
+	host := net.JoinHostPort("127.0.0.1", fmt.Sprint(cfg.Port))
 	ctx, stop := platform.Lifecycle(context.Background())
 	defer stop()
 	engine := app.NewEngine(key, version, commit)
-	ui, e := webui.New(host, engine.Run, stop)
+	ui, e := webui.NewAuthenticated(host, engine.Run, stop, access, cfg.LocalhostOnly)
 	if e != nil {
 		return e
 	}
@@ -107,7 +181,14 @@ func serve(noBrowser bool, override string) error {
 	go func() { fail <- srv.Serve(l) }()
 	address := "http://" + host + "/"
 	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")
+	fmt.Println("Bind:", bind, "LocalhostOnly:", cfg.LocalhostOnly)
 	fmt.Println("Local UI:", address)
+	if !cfg.LocalhostOnly {
+		fmt.Println("LAN: HTTP unverschluesselt; nur vertrauenswuerdiges privates Netz. Firewall manuell (nicht verifiziert).")
+		for _, url := range webui.LANURLs(fmt.Sprint(cfg.Port)) {
+			fmt.Println("LAN UI:", url)
+		}
+	}
 	fmt.Println("Zum Beenden die Schaltfläche in der Oberfläche oder Ctrl+C verwenden.")
 	if !noBrowser {
 		if e := platform.OpenBrowser(address); e != nil {
@@ -118,7 +199,7 @@ func serve(noBrowser bool, override string) error {
 	case <-ctx.Done():
 	case e := <-fail:
 		if e != http.ErrServerClosed {
-			return fmt.Errorf("local server stopped unexpectedly")
+			return fmt.Errorf("server stopped unexpectedly: %w", e)
 		}
 	}
 	ui.Stop()
@@ -135,18 +216,41 @@ func smoke() error {
 	}
 	defer l.Close()
 	host := l.Addr().String()
-	ui, e := webui.New(host, func(context.Context, app.Config, func(app.Progress)) app.Result {
-		return app.Result{Report: model.Report{CompletionStatus: "complete"}}
-	}, nil)
+	dir, e := os.MkdirTemp("", "fmhc-auth-smoke-")
 	if e != nil {
 		return e
 	}
+	defer os.RemoveAll(dir)
+	const fixturePassword = "synthetic-smoke-password"
+	if e = webui.ConfigureAuth(dir, fixturePassword, false); e != nil {
+		return e
+	}
+	access, e := webui.LoadAuth(dir)
+	if e != nil {
+		return e
+	}
+	ui, e := webui.NewAuthenticated(host, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		return app.Result{Report: model.Report{CompletionStatus: "complete"}}
+	}, nil, access, true)
+	if e != nil {
+		return e
+	}
+	ui.SetDataDirectory(dir)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 3 * time.Second}
 	go srv.Serve(l)
 	defer srv.Close()
 	defer ui.Stop()
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{Proxy: nil}, Jar: jar}
 	base := "http://" + host
+	login, e := client.Post(base+"/api/login", "application/json", strings.NewReader(`{"password":"`+fixturePassword+`"}`))
+	if e != nil {
+		return e
+	}
+	login.Body.Close()
+	if login.StatusCode != 200 {
+		return fmt.Errorf("login smoke failed")
+	}
 	res, e := client.Get(base + "/")
 	if e != nil {
 		return e

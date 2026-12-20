@@ -426,7 +426,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 	p, err := loadManaged(store)
 	if r.Method == "GET" {
 		if err == nil {
-			writeJSON(w, p.view())
+			writeJSON(w, s.managedViewForClient(p.view()))
 		} else if errors.Is(err, os.ErrNotExist) {
 			cfg, legacyErr := s.profile.load()
 			if legacyErr == nil {
@@ -480,7 +480,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "managed_save_failed", 400)
 			return
 		}
-		writeJSON(w, p.view())
+		writeJSON(w, s.managedViewForClient(p.view()))
 	case "/api/managed/edit":
 		var req managedEdit
 		if err != nil || decode(w, r, &req) != nil {
@@ -512,7 +512,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		s.state.ManagedView, s.state.InventoryUpdate = nil, ""
 		s.state.Diagnostics = nil
-		writeJSON(w, next.view())
+		writeJSON(w, s.managedViewForClient(next.view()))
 	case "/api/managed/forget":
 		var req struct {
 			Confirmed bool   `json:"confirmed"`
@@ -559,4 +559,12 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]any{"started": true, "run_id": id})
 	}
+}
+
+// Managed LAN views never return the stored router login name.
+func (s *Server) managedViewForClient(v managedView) managedView {
+	if s.lanPort != "" {
+		v.CommonUsername = ""
+	}
+	return v
 }

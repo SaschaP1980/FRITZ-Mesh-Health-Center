@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 – in Entwicklung (FMHC-53)
+
+- CP6: Browser-Origin-Kompatibilität für HTTP-POSTs, begrenzte Origin-/Fetch-Site-Diagnosekategorien, Passwortpolicy nur nicht leer (gültiges UTF-8); keine passwortspezifische Längen-/Zeichenklassenbegrenzung. Native iPhone-Wiederholungsprüfung ausstehend.
+- CP5: konsolidierter HTTP-MVS ersetzt die nachfolgenden historischen HTTPS-Checkpoints. Offline-Ersteinrichtung und Passwort-Reset (Parameter oder verdeckt interaktiv), neuer separater PBKDF2-Verifier ohne Passwortmigration, Passwort-only-Anmeldung und Abmeldung, serverseitige RAM-Sitzungen, individuelle CSRF-Tokens, Passwortrotation ohne Monitoring-Neustart, gestaffelte IP-Sperre und begrenzte API-Sicherheitsdiagnose. Keine automatische Firewall-/Gerätemutation; bestehende Mesh-Daten bleiben bestehen. Native Abnahme ausstehend.
+
+Historische Entwicklungsstände (durch CP5 ersetzt, nicht aktiver Zugriffspfad):
+
+- CP4: eigenes FMHC-Administratorpasswort im HTTPS-LAN-Modus mit aktuellem Passwort und Bestätigung ändern; Initialhinweis, sichere v1→v2-Verifier-Migration mit Salt/PBKDF2 und sofortige Neuanmeldung, bestehende CA und Monitoring unberührt. Keine Klartextspeicherung und kein Downgrade auf ältere LAN-Builds. Native Abnahme ausstehend.
+
+- CP3: Browser-API-Aufrufe nutzen die vorhandene same-origin HTTP-Authentifizierung auch nach der HTTPS-Admin-Anmeldung. Initialisierungsfehler ersetzen die sichtbare Ladeanzeige; TLS-, Passwort-, Host-/Origin- und Sitzungsprüfungen bleiben unverändert. Regressionstests für Transport und tatsächlichen Chromium-Start in beiden Servermodi.
+
+- CP2: sichere Standard-INI beim Erststart, fester IPv4-Port, expliziter LAN-Modus mit offline initialisiertem separatem Admin-Passwort, eigener HTTPS-CA und IP-gebundenen Leaf-Zertifikaten, zusätzliche Socket-/Subnetz-/Origin-Prüfungen; vorhandene Token- und Recovery-Grenzen bleiben bestehen. Keine automatische Firewall-Änderung. Webserver-Diagnose und kopierbare URLs in Einstellungen; native Abnahme ausstehend.
+
+- CP1: Plattformneutraler, strikter Parser für `fmhc.ini` neben dem tatsächlichen Programm, mit genau zwei Servereinstellungen, expliziter IPv4-Bindungsabbildung und Tests für gültige/ungültige Konfigurationen. Noch nicht mit dem laufenden Webserver verbunden; kein LAN-Zugriff, keine Änderung der bisherigen Loopback-Sicherheitsgrenzen. Weitere Sicherheits- und Startentscheidungen sowie vollständige Qualifikation ausstehend.
+
 ## 0.4.0 – in Entwicklung (FMHC-50)
 
 - CP6: AP-Sollauswahl aus qualifizierter Erkennung und Monitoring nach vollständiger ID dedupliziert; historische Ersatzoption erst nach Abgleich beider Quellen, Entwurf unverändert. AP-Ausschnitt mit eigenem Endgerätefilter (überwachte / alle direkt verbundenen / keine), eigenem Auto-/5-%-Zoom, vertikal zentrierten Vorfahren und ohne begrenzten vertikalen Karten-Scrollbereich. Mesh-Übersicht und Bewertungs-/Speicherlogik unverändert.

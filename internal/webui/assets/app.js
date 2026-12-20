@@ -22,6 +22,49 @@ let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
 // The binary/session is the only version authority. Unknown builds do not
 // get a fabricated version; development builds are explicitly marked.
+let adminChanging=false;
+function renderAdminPassword(mode){
+ const panel=$('admin-security'),feedback=$('admin-password-status'),submit=$('admin-password-save');
+ if(!panel||!feedback||!submit)return;
+ panel.hidden=false;
+ const current=$('admin-password-current'),next=$('admin-password-new'),repeat=$('admin-password-repeat');
+ const validate=()=>{const value=next.value;const valid=current.value&&value.length>0&&value===repeat.value&&current.value!==value;submit.disabled=adminChanging||!valid;return valid};
+ for(const [name,field] of [['current',current],['new',next],['repeat',repeat]]){
+  field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Passwort darf nicht leer sein, muss sich unterscheiden und mit der Bestätigung übereinstimmen.'};
+  const toggle=$('admin-toggle-'+name);
+  toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
+ }
+ $('admin-password-relogin').onclick=()=>location.replace('/');
+ $('auth-logout').onclick=async()=>{try{await request('/api/logout','POST');location.replace('/')}catch(e){feedback.textContent=e.message}};
+ $('security-export').onclick=async()=>{
+  try{const response=await request('/api/export/security'),blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='fmhc-api-security.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){feedback.textContent=e.message}
+ };
+ submit.onclick=async()=>{
+  if(!validate())return;
+  adminChanging=true;submit.disabled=true;
+  const body={current:current.value,password:next.value,confirmation:repeat.value};
+  current.value=next.value=repeat.value='';
+  try{
+   const result=await(await request('/api/admin/password','POST',body)).json();
+   if(result.changed!==true)throw Error('Keine eindeutige Speicherbestätigung.');
+   feedback.textContent='Passwort geändert. Bitte mit dem neuen Passwort erneut anmelden.';
+   $('admin-password-relogin').hidden=false;
+  }catch(e){
+   adminChanging=false;validate();
+   feedback.textContent=e.httpStatus===401?'Aktuelles Passwort stimmt nicht.':e.httpStatus===429?'Bitte nach der Sperrzeit erneut versuchen.':e.message;
+  }
+ };
+}
+function renderServerMode(mode){
+ const panel=document.getElementById('server-settings'),status=document.getElementById('server-mode'),url=document.getElementById('server-url'),copy=document.getElementById('server-url-copy'),feedback=document.getElementById('server-copy-status');
+ if(!mode||!panel||!status||!url||!copy||!feedback)return;
+ panel.hidden=false;
+ renderAdminPassword(mode);
+ status.textContent=(mode.localhost_only?'Nur lokal · HTTP':'LAN · HTTP · Administratorpasswort')+' · '+mode.bind+(mode.localhost_only?'':' · Firewall manuell, nicht geprüft');
+ const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
+ for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
+ copy.onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('copy');await navigator.clipboard.writeText(url.value);feedback.textContent='Adresse kopiert.'}catch(e){feedback.textContent=url.value}};
+}
 function renderBuildVersion(version){
  const el=$('build-version');
  const known=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version);
@@ -244,11 +287,15 @@ const startErrors={
 };
 async function request(path,method='GET',body,runID=''){
  const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
- const options={method,headers,cache:'no-store',credentials:'omit'};
+ // Cookie session and per-session CSRF stay on the same origin.
+ const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
  const r=await fetch(path,options);
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
+  const reason=r.headers?.get?.('X-FMHC-Reason');
+  if(reason)message+=' '+reason;
+  if((reason==='AUTH_REQUIRED'||reason==='SESSION_INVALID')&&typeof location!=='undefined')location.replace('/');
   if(path==='/api/aliases/edit'){const code=(await r.text()).trim();const messages={alias_name_collision:'Dieser Alias ist bereits einem anderen Gerät zugeordnet.',alias_name_invalid:'Der Name ist ungültig (maximal 100 UTF-8-Bytes, keine Steuerzeichen).',alias_identity_unverified:'Die Geräteidentität ist nicht eindeutig belegt.',alias_stale_or_unconfirmed:'Die Zuordnung ist veraltet. Erneut abrufen und bestätigen.',alias_profile_changed:'Das verwaltete Profil hat sich geändert. Neue Mesh-Telemetrie abrufen.',alias_save_failed:'Der geschützte Alias-Speicher konnte nicht geschrieben werden.'};if(Object.hasOwn(messages,code))message=messages[code]}
   if(path==='/api/clients/watch'||path==='/api/manual-targets/edit'){const c=(await r.text()).trim(),labels={watch_scope_or_revision_changed:'Profilrevision oder Vorgang geändert. Aktuellen Stand prüfen; zwischen Monitoringzyklen speichern.',watch_identity_unqualified:'Identität, bevorzugter AP oder Erkennung nicht mehr eindeutig / aktuell. Erneut erkennen bzw. aktuellen Zyklus abwarten.',watch_save_failed:'Geschützter Profilspeicher konnte nicht geschrieben werden.',watch_readback_failed:'Speicherinhalt konnte nicht bestätigt werden. Änderungen gesperrt.',watch_not_selected:'Überwachungsprofil nicht mehr vorhanden.',watch_invalid:'Ungültige Sollvorgaben.',manual_scope_or_revision_changed:'Verbindung, Snapshot, Revision oder Vorgang geändert. Aktuellen Stand prüfen; zwischen Monitoringzyklen speichern.',manual_save_failed:'Geschützter Sollwertspeicher konnte nicht geschrieben werden.',manual_readback_failed:'Speicherinhalt konnte nicht bestätigt werden. Änderungen gesperrt.',manual_invalid:'Ungültige Sollwerte.'};if(Object.hasOwn(labels,c))message=labels[c]}
   if(path==='/api/clients/reconnect'){const c=(await r.text()).trim(),labels={reconnect_invalid:'Bestätigung oder Ziel ungültig.',reconnect_stale:'Auswahl veraltet. Neuen Abruf abwarten.',reconnect_not_eligible:'Reconnect derzeit nicht zulässig. Sperrgrund prüfen.'};if(Object.hasOwn(labels,c))message=labels[c]}
@@ -1321,7 +1368,7 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
-async function poll(){if(stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
+async function poll(){if(adminChanging||stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
   if(stopped||startPending||monitorPending||at!==epoch)return;
@@ -1577,4 +1624,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){err('Sitzung konnte nicht initialisiert werden.')}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();
