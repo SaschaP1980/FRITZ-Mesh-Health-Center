@@ -69,6 +69,11 @@ func TestReconnectHTTPReservationAndRestart(t *testing.T) {
 	s.monitor.wake = make(chan struct{}, 1)
 	s.watchLatest = &discovery.WatchSnapshot{MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.WatchObservation{{ClientID: id, State: "observed", APID: ap, Medium: "WLAN", Band: "5 GHz", AssociationID: "dev-3123456789abcdef01234567"}}}
 	s.watchTargetID, s.watchLatestRunID = p.Devices[0].ID, s.monitor.status.LastRunID
+	legacy := reconnectEntry{ID: strings.Repeat("a", 32), Identity: identity, Target: p.Devices[0].ID, At: time.Now().UTC().Add(-time.Hour), State: "uncertain", Result: app.ReconnectResult{Attempted: true, Incomplete: true}}
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: []reconnectEntry{legacy}}) {
+		t.Fatal("legacy audit fixture not persisted")
+	}
+	s.initReconnectLocked()
 	s.mu.Unlock()
 	q := map[string]any{"confirmed": true, "risk_acknowledged": true, "revision": strings.Repeat("b", 32), "run_id": strings.Repeat("d", 32), "identity": identity}
 	body := func() string { b, _ := json.Marshal(q); return string(b) }
@@ -99,7 +104,7 @@ func TestReconnectHTTPReservationAndRestart(t *testing.T) {
 	s.mu.Lock()
 	b, err := loadReconnect(s.reconnectStore())
 	s.mu.Unlock()
-	if err != nil || len(b.Entries) != 1 || b.Entries[0].State != "reserved" {
+	if err != nil || len(b.Entries) != 2 || b.Entries[1].State != "reserved" {
 		t.Fatal("reservation not durable")
 	}
 	// Release the fake runner and await the terminal state.
@@ -111,10 +116,16 @@ func TestReconnectHTTPReservationAndRestart(t *testing.T) {
 		if !active {
 			s.initReconnectLocked()
 			reason := s.reconnectAuditReasonLocked(time.Now().UTC())
+			entries := s.reconnectBook.Entries
+			if len(entries) != 2 || entries[0].ID != legacy.ID || entries[0].State != "uncertain" || entries[1].State != "uncertain" || !entries[1].Result.Attempted {
+				s.mu.Unlock()
+				t.Fatal("uncertain evidence did not survive reload")
+			}
+			expired := s.reconnectAuditReasonLocked(entries[1].At.Add(reconnectCooldown))
 			s.monitor.status.Active = false
 			s.mu.Unlock()
-			if reason != "previous_outcome_uncertain" {
-				t.Fatal("uncertain outcome did not survive reload")
+			if reason != "cooldown" || expired != "" {
+				t.Fatalf("uncertain outcome imposed wrong cooldown: %q / %q", reason, expired)
 			}
 			break
 		}

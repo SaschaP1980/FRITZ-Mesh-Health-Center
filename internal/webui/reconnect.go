@@ -74,6 +74,7 @@ type reconnectView struct {
 	BeforeAP     string                   `json:"before_ap,omitempty"`
 	LastCheck    string                   `json:"last_check,omitempty"`
 	Allowed      bool                     `json:"allowed"`
+	CanDiagnose  bool                     `json:"can_diagnose,omitempty"`
 	Reason       string                   `json:"reason,omitempty"`
 	Stage        string                   `json:"stage,omitempty"`
 	Result       *app.ReconnectResult     `json:"result,omitempty"`
@@ -178,10 +179,12 @@ func (s *Server) reconnectAuditReasonLocked(now time.Time) string {
 	if s.reconnectBlocked || s.reconnectBook.Version != 1 || !s.historyReadyLocked() {
 		return "audit_unavailable"
 	}
+	// Audit outcomes describe past attempts, not the eligibility of a new
+	// explicitly confirmed operation. Even an interrupted reservation only
+	// imposes the same bounded cooldown. Never rewrite historical evidence.
+	// Current identity, preflight, exclusivity and durable reservation still
+	// have to pass before every new dispatch.
 	for _, e := range s.reconnectBook.Entries {
-		if e.State != "verified" {
-			return "previous_outcome_uncertain"
-		}
 		if now.Sub(e.At) < reconnectCooldown {
 			return "cooldown"
 		}
@@ -258,6 +261,7 @@ func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
 		}
 	}
 	v.Allowed = v.Reason == ""
+	v.CanDiagnose = v.Allowed || v.Reason == "cooldown"
 	return v
 }
 
@@ -285,7 +289,7 @@ func (s *Server) reconnectRequest(w http.ResponseWriter, r *http.Request) {
 		rows = s.networkReconnectRowsLocked()
 	}
 	for _, row := range rows {
-		if row.Profile.WatchIdentity != req.Identity || row.RunID != req.RunID || !row.Reconnect.Allowed {
+		if row.Profile.WatchIdentity != req.Identity || row.RunID != req.RunID || (!row.Reconnect.Allowed && !(req.DiagnoseOnly && row.Reconnect.CanDiagnose)) {
 			continue
 		}
 		p, err := loadManaged(s.managedStore())

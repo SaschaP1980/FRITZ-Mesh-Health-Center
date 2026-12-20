@@ -166,7 +166,7 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 			row.Observation = &discovery.WatchObservation{ClientID: r.ID, State: r.State, APID: r.APID, Band: r.Band, Medium: r.Medium, AssociationID: r.AssociationID}
 		}
 		row.Reconnect = s.reconnectRowLocked(row)
-		if row.Reconnect.Allowed {
+		if row.Reconnect.Allowed || row.Reconnect.CanDiagnose {
 			switch {
 			case !app.ReconnectRouteQualified(r.Readiness):
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, r.Readiness
@@ -182,6 +182,7 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 		if row.Reconnect.Reason == "wlan_required" && (counts[r.ID] != 1 || r.Medium == "WLAN") {
 			row.Reconnect.Reason = "association_unqualified"
 		}
+		row.Reconnect.CanDiagnose = row.Reconnect.Allowed || row.Reconnect.Reason == "cooldown"
 		rows = append(rows, row)
 	}
 	return rows

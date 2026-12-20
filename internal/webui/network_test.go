@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +190,98 @@ func TestReconnectLaterMonitoringReturn(t *testing.T) {
 	got := s.reconnectBook.Entries[0]
 	if got.Followup == nil || got.Result.Return || got.State != "uncertain" || !got.projectResult().ActionVerified() || got.projectResult().SettingsUnchanged || s.reconnectLast.Result == nil || !s.reconnectLast.Result.ActionVerified() {
 		t.Fatalf("incorrect delayed return or security audit: %+v", got)
+	}
+}
+
+func TestReconnectHistoricalOutcomesDoNotBlockMesh(t *testing.T) {
+	id := func(c string) string { return "dev-" + strings.Repeat(c, 24) }
+	token := func(c string) string { return strings.Repeat(c, 32) }
+	master, ap := id("a"), id("b")
+	s, p, _ := monitorFixture(t, func(_ context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		if cfg.ClientReconnect == nil || !cfg.ClientReconnect.DiagnoseOnly || cfg.ClientReconnect.Reserve() {
+			t.Fatal("diagnosis attempted a reservation")
+		}
+		return app.Result{Reconnect: &app.ReconnectResult{State: "reconnect_diagnostic_ready", DiagnoseOnly: true}}
+	})
+	s.mu.Lock()
+	s.watchState = "ready"
+	s.watchBook = watchBook{Version: 1, Revision: token("a")}
+	run := token("b")
+	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: token("c"), ProfileRevision: p.Revision, LastRunID: run, IntervalSeconds: 60}
+	s.monitor.wake = make(chan struct{}, 1)
+	s.networkRunID, s.networkTarget, s.networkRevision = run, p.Devices[0].ID, p.Revision
+	now := time.Now().UTC()
+	s.networkLatest = &discovery.ClientSnapshot{State: "ready", MasterID: master, AcquiredAt: now, Rows: []discovery.ClientRow{
+		{ID: id("c"), Medium: "WLAN", Band: "5 GHz", APID: ap, Readiness: "eligible_bound", State: "observed", ReconnectEligible: true, AssociationID: id("e")},
+		{ID: id("d"), Medium: "WLAN", Band: "2.4 GHz", APID: ap, Readiness: "eligible_bound", State: "observed", ReconnectEligible: true, AssociationID: id("f")},
+	}}
+	identity := discovery.WatchIdentity{MasterID: master, ClientID: id("c")}
+	// Legacy entries lack CP4 session/completion fields. Keep their exact
+	// evidence, including an abandoned durable reservation after a crash.
+	old := []reconnectEntry{
+		{ID: token("d"), Identity: identity, Target: p.Devices[0].ID, At: now.Add(-time.Hour), State: "uncertain", Result: app.ReconnectResult{Attempted: true, HTTPStatus: 200, Loss: true, Incomplete: true}},
+		{ID: token("e"), Identity: identity, Target: p.Devices[0].ID, At: now.Add(-30 * time.Minute), State: "reserved"},
+		{ID: token("f"), Identity: identity, Target: p.Devices[0].ID, At: now.Add(-10 * time.Minute), State: "verified"},
+	}
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: old}) {
+		t.Fatal("legacy audit fixture not persisted")
+	}
+	s.initReconnectLocked()
+	for _, row := range s.networkReconnectRowsLocked() {
+		if !row.Reconnect.Allowed {
+			t.Fatalf("historical result blocked %s: %s", row.Profile.ClientID, row.Reconnect.Reason)
+		}
+	}
+	// A new uncertain result still imposes global cooldown; read-only
+	// diagnostics are allowed without the ability to dispatch or reserve.
+	recent := old[0]
+	recent.ID, recent.At = token("1"), now.Add(-time.Minute)
+	entries := append(append([]reconnectEntry{}, old...), recent)
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries}) {
+		t.Fatal("recent audit fixture not persisted")
+	}
+	s.initReconnectLocked()
+	for _, row := range s.networkReconnectRowsLocked() {
+		if row.Reconnect.Allowed || row.Reconnect.Reason != "cooldown" || !row.Reconnect.CanDiagnose {
+			t.Fatalf("incorrect cooldown/diagnostic gate: %+v", row.Reconnect)
+		}
+	}
+	s.networkLatest.Rows[1].Readiness = "ap_binding_conflict"
+	if row := s.networkReconnectRowsLocked()[1]; row.Reconnect.CanDiagnose || row.Reconnect.Allowed {
+		t.Fatal("cooldown masked route conflict")
+	}
+	s.networkLatest.Rows[1].Readiness = "eligible_bound"
+	s.mu.Unlock()
+	post := func(client string, diagnose bool) int {
+		q, _ := json.Marshal(map[string]any{"confirmed": true, "risk_acknowledged": !diagnose, "diagnose_only": diagnose, "revision": token("a"), "run_id": run, "identity": discovery.WatchIdentity{MasterID: master, ClientID: client}})
+		return monitorPost(s, "/api/clients/reconnect", string(q)).Code
+	}
+	if post(id("d"), false) != 409 || post(id("d"), true) != 200 || post(id("c"), true) != 409 {
+		t.Fatal("mutation cooldown, read-only admission or exclusivity failed")
+	}
+	s.mu.Lock()
+	job := s.reconnectPending
+	s.reconnectActive, s.reconnectPending = job, nil
+	s.monitor.status.Phase = "reconnecting"
+	s.mu.Unlock()
+	s.runReconnect(context.Background(), job)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.monitor.status.Active = false
+	s.initReconnectLocked()
+	if len(s.reconnectBook.Entries) != len(entries) || len(s.reconnectBook.Diagnostics) != 1 || s.reconnectBook.Diagnostics[0].State != "diagnostic_ready" {
+		t.Fatal("diagnosis changed reservations or was not saved")
+	}
+	for i, entry := range entries {
+		if !reflect.DeepEqual(s.reconnectBook.Entries[i], entry) {
+			t.Fatal("historical evidence rewritten")
+		}
+	}
+	if got := s.reconnectAuditReasonLocked(recent.At.Add(reconnectCooldown)); got != "" {
+		t.Fatalf("cooldown did not expire: %s", got)
+	}
+	s.reconnectBlocked = true
+	if got := s.reconnectAuditReasonLocked(now.Add(time.Hour)); got != "audit_unavailable" {
+		t.Fatalf("audit integrity failure ignored: %s", got)
 	}
 }

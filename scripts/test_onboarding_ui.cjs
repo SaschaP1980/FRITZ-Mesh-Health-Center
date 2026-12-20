@@ -936,11 +936,14 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(cp10Body().hidden===false&&adText($('mesh2-detail')).includes('Technische Fehlerdetails'),'CP10 preflight failure initially expanded');
   const failedEvidence=cp10Evidence();cp10Toggle().onclick();cp10Set({...failed,reason:'busy'});
   check(cp10Body().hidden===true&&cp10Evidence()===failedEvidence,'CP10 failure dismissal survives polling and preserves result');
-  const uncertain={...success,operation_id:'e'.repeat(32),stage:'uncertain',reason:'previous_outcome_uncertain',result:{...success.result,state:'reconnect_unverified',return:false}};
+  const uncertain={...success,operation_id:'e'.repeat(32),stage:'uncertain',allowed:true,reason:'',result:{...success.result,state:'reconnect_unverified',return:false}};
   cp10Set(uncertain);
-  check(!cp10Toggle()&&!cp10Body()&&adText($('mesh2-detail')).includes('Nicht wiederholen')&&rcButton().disabled,'CP10 uncertain cannot dismiss or bypass lock');
-  cp10Set({...uncertain,stage:'reserved',result:null});
-  check(!cp10Toggle()&&adText($('mesh2-detail')).includes('Keine weiteren Versuche')&&rcButton().disabled,'CP10 reserved cannot dismiss');
+  check(!cp10Toggle()&&!cp10Body()&&adText($('mesh2-detail')).includes('kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 historical uncertain remains visible but does not block a fresh operation');
+  cp10Set({...uncertain,stage:'reserved',result:null,allowed:false,reason:'cooldown',can_diagnose:true});
+  check(!cp10Toggle()&&adText($('mesh2-detail')).includes('Kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 reserved warning visible, diagnostic dialog accessible during cooldown');
+  rcButton().onclick();rcRisk().checked=true;rcRisk().onchange();
+  check(rcSubmit().disabled&&!rcDiagnose().disabled,'CP5 cooldown allows only read-only diagnosis even with risk acknowledgement');
+  rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
   cp10Set({...recentActive,operation_id:'f'.repeat(32)});
   check(!cp10Toggle()&&adText($('mesh2-detail')).includes('Sicherheitsprüfung'),'CP10 new active operation cannot inherit dismissal');
   Date.now=realNow;

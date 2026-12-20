@@ -2,6 +2,8 @@
 
 ## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
 
+- CP5: historische ungeklärte oder unterbrochene Reconnect-Reservierungen sperren nicht länger dauerhaft das Mesh. Der bisherige globale Fünf-Minuten-Abstand ab Reservierung gilt unabhängig vom Ergebnis; lesende Diagnose ist währenddessen bei ansonsten qualifiziertem Ziel möglich. Persistente Audit-Evidenz, frische Vorprüfung, Einmal-Reservierung sowie exklusive Ausführung bleiben erhalten; keine automatische Wiederholung und keine Migration/Umdeutung historischer Ergebnisse. Native Abnahme ausstehend.
+
 - CP4: Reconnect-Rückkehr anhand frischer, eindeutiger Mesh-Identität unabhängig von AP, Band und vorheriger WLAN-Stations-UID; Ausführungswirkung, Konfigurationsschutz und Soll getrennt. Bis fünf Minuten nach Abschluss kann ein frischer Monitoring-Zyklus dieselbe reservierte Aktion vervollständigen; ursprünglicher Versuch bleibt im Audit unverändert. Kein weiterer Trennversuch. Native Abnahme ausstehend.
 
 - CP3: historische IPv4-Mehrfachbelegung nur bei explizit inaktivem Fremd-Host, gültiger fremder Identität und vollständig bestätigten inaktiven Stationsreferenzen als Historie behandeln; aktive, unbekannte oder widersprüchliche Identität bleibt blockiert.
