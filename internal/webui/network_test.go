@@ -33,6 +33,13 @@ func TestNetworkReconnectWithoutWatchProfile(t *testing.T) {
 		{ID: "dev-4123456789abcdef01234567", Medium: "LAN", State: "observed"},
 	}}
 	view := s.networkViewLocked()
+	for _, model := range []string{"FRITZ!Repeater 1200 AX", "FRITZ!Box 7590", "FRITZ!Repeater 9999"} {
+		s.networkLatest.Rows[0].APModel = model
+		if got := s.networkViewLocked().Rows[0].Reconnect; !got.Allowed {
+			t.Errorf("eligible WLAN target blocked solely by AP model %q: %s", model, got.Reason)
+		}
+	}
+	s.networkLatest.Rows[0].APModel = "FRITZ!Repeater 6000"
 	s.mu.Unlock()
 	if len(view.Rows) != 2 || !view.Rows[0].Reconnect.Allowed || view.Rows[0].Profile != nil || view.Rows[1].Reconnect.Allowed {
 		t.Fatalf("unexpected inventory: %+v", view.Rows)
