@@ -340,11 +340,6 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && stored && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
 			p.Revision = req.Revision
 			s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision = result.NetworkClients, id, p.Devices[0].ID, req.Revision
-			for _, d := range result.Report.Devices {
-				if d.ID == result.NetworkClients.MasterID {
-					s.networkMasterModel = d.Model
-				}
-			}
 			s.networkAPs = s.observeWatchEnrollmentLocked(p, result.NetworkClients, result.Identities)
 		}
 		s.finishNetworkFollowupLocked(id)

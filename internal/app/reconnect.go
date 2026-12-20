@@ -32,19 +32,14 @@ type ReconnectResult struct {
 	DiagnosticScope   string                           `json:"diagnostic_scope,omitempty"`
 	DiagnoseOnly      bool                             `json:"diagnose_only,omitempty"`
 	Trace             *tr064.ReconnectTrace            `json:"preflight_trace,omitempty"`
+	MasterDeviceInfo  *ReconnectDeviceInfo             `json:"master_device_info,omitempty"`
+	APDeviceInfo      *ReconnectDeviceInfo             `json:"ap_device_info,omitempty"`
 }
 
-const (
-	reconnectMasterModel = "FRITZ!Box 5690 Pro"
-	reconnectMasterFW    = "279.08.51"
-	reconnectAPModel     = "FRITZ!Repeater 6000"
-	reconnectAPFW        = "253.08.51"
-)
-
-// These are the same model/route gates used in fresh preflight. A positive
-// snapshot candidate still needs independent firmware and station checks.
-func ReconnectModelsQualified(master, ap string, remote bool) bool {
-	return master == reconnectMasterModel && (!remote || ap == reconnectAPModel)
+// ReconnectDeviceInfo is sanitized diagnostic evidence, not an allowlist.
+type ReconnectDeviceInfo struct {
+	Model    string `json:"model"`
+	Firmware string `json:"firmware"`
 }
 
 func ReconnectRouteQualified(route string) bool {
@@ -71,26 +66,43 @@ func reconnectFailure(err error) string {
 	}
 }
 
-// reconnectAPDescriptionGate reports the preflight failure, or an empty
-// state when both the AP description and the firmware proof are valid.
-func reconnectAPDescriptionGate(ctx context.Context, describeErr error, firmwareQualified func() bool) string {
+// Preserve the independent authenticated DeviceInfo read and report its
+// actual error instead of classifying all failures as firmware mismatches.
+func reconnectDeviceInfoFailure(err error) string {
+	if errors.Is(err, tr064.ErrResponse) {
+		return "reconnect_device_info_unqualified"
+	}
+	return reconnectFailure(err)
+}
+
+func reconnectAPDescriptionGate(ctx context.Context, describeErr error, deviceInfo func() error) string {
 	tr064.TraceReconnect(ctx, "ap_describe", describeErr)
 	if describeErr != nil {
 		return reconnectFailure(describeErr)
 	}
-	if !firmwareQualified() {
-		tr064.TraceReconnectCheck(ctx, "firmware", false)
-		return "reconnect_firmware_unqualified"
+	err := deviceInfo()
+	tr064.TraceReconnect(ctx, "device_info", err)
+	if err != nil {
+		return reconnectDeviceInfoFailure(err)
 	}
-	tr064.TraceReconnectCheck(ctx, "firmware", true)
 	return ""
+}
+
+func readReconnectDeviceInfo(ctx context.Context, c *tr064.Client, desc tr064.DeviceDescription) (*ReconnectDeviceInfo, error) {
+	model, firmware, err := c.ReconnectDeviceInfo(ctx, desc)
+	if model == "" && firmware == "" {
+		return nil, err
+	}
+	return &ReconnectDeviceInfo{Model: discovery.Product(model), Firmware: discovery.Firmware(firmware)}, err
 }
 
 func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, meshRaw []byte, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
 	trace := &tr064.ReconnectTrace{}
+	var masterInfo, apInfo *ReconnectDeviceInfo
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master")
 	defer func() {
 		out.Trace = trace
+		out.MasterDeviceInfo, out.APDeviceInfo = masterInfo, apInfo
 		out.DiagnoseOnly = plan != nil && plan.DiagnoseOnly
 	}()
 	out.State = "reconnect_selection_changed"
@@ -106,12 +118,18 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		}
 	}
 	m, ok := master.(*tr064.Client)
-	out.State = "reconnect_firmware_unqualified"
-	if !ok || !ReconnectModelsQualified(discovery.Product(desc.Model), "", false) || !m.ReconnectFirmware(ctx, desc, reconnectMasterModel, reconnectMasterFW) {
-		tr064.TraceReconnectCheck(ctx, "firmware", false)
+	out.State = "reconnect_preflight_unavailable"
+	if !ok {
+		tr064.TraceReconnectCheck(ctx, "device_info", false)
 		return
 	}
-	tr064.TraceReconnectCheck(ctx, "firmware", true)
+	var err error
+	masterInfo, err = readReconnectDeviceInfo(ctx, m, desc)
+	tr064.TraceReconnect(ctx, "device_info", err)
+	if err != nil {
+		out.State = reconnectDeviceInfoFailure(err)
+		return
+	}
 	stage("master_preflight")
 	remote := selection.APID != snap.MasterID
 	mw, err := tr064.OpenWebSession(ctx, m)
@@ -153,7 +171,7 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		stage("ap_preflight")
 		target, route := resolveClientAP(snap, row, mesh, apPlan)
 		out.State = route
-		if target == nil || !clientRouteEligible(route) || !ReconnectModelsQualified(discovery.Product(desc.Model), row.APModel, true) {
+		if target == nil || !clientRouteEligible(route) {
 			tr064.TraceReconnectCheck(ctx, "ap_route", false)
 			return
 		}
@@ -177,14 +195,19 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		}
 		tr064.TraceReconnectCheck(ctx, "ap_identity", true)
 		local, ok = c.(*tr064.Client)
-		out.State = "reconnect_firmware_unqualified"
+		out.State = "reconnect_preflight_unavailable"
 		if !ok {
-			tr064.TraceReconnectCheck(ctx, "firmware", false)
+			tr064.TraceReconnectCheck(ctx, "device_info", false)
 			return
 		}
 		localDesc, _, err = local.Describe(ctx)
-		if failure := reconnectAPDescriptionGate(ctx, err, func() bool {
-			return discovery.Product(localDesc.Model) == reconnectAPModel && local.ReconnectFirmware(ctx, localDesc, reconnectAPModel, reconnectAPFW)
+		if failure := reconnectAPDescriptionGate(ctx, err, func() error {
+			if discovery.Product(localDesc.Model) != row.APModel {
+				return tr064.ErrResponse
+			}
+			var infoErr error
+			apInfo, infoErr = readReconnectDeviceInfo(ctx, local, localDesc)
+			return infoErr
 		}); failure != "" {
 			out.State = failure
 			return

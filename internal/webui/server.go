@@ -89,7 +89,6 @@ type Server struct {
 	networkRunID       string
 	networkTarget      string
 	networkRevision    string
-	networkMasterModel string
 	networkFollowup    *networkFollowup
 	networkAPs         map[string]string
 	watchEnrollment    watchEnrollment

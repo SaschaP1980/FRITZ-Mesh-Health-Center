@@ -27,7 +27,6 @@ func TestNetworkReconnectWithoutWatchProfile(t *testing.T) {
 	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: strings.Repeat("c", 32), ProfileRevision: p.Revision, LastRunID: run, IntervalSeconds: 60}
 	s.monitor.wake = make(chan struct{}, 1)
 	s.networkRunID, s.networkTarget, s.networkRevision = run, p.Devices[0].ID, p.Revision
-	s.networkMasterModel = "FRITZ!Box 5690 Pro"
 	s.networkLatest = &discovery.ClientSnapshot{State: "ready", MasterID: master, AcquiredAt: time.Now().UTC(), Rows: []discovery.ClientRow{
 		{ID: client, Name: "Fixture", Medium: "WLAN", Band: "5 GHz", APID: ap, APModel: "FRITZ!Repeater 6000", Readiness: "eligible_bound", State: "observed", WatchEligible: true, TestReady: true, AssociationID: "dev-3123456789abcdef01234567"},
 		{ID: "dev-4123456789abcdef01234567", Medium: "LAN", State: "observed"},

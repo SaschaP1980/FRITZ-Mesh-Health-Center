@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
+
+- WLAN-Reconnect: starre Modell- und Firmware-Allowlist in Geräteübersicht und Vorprüfung entfernt. Authentifizierter DeviceInfo-Abgleich, AP-/Stationsidentität und alle übrigen Ausführungsprüfungen bleiben verpflichtend; Firmware nur Diagnoseinformation. Keine neue Modell-/Versionsfreigabeliste oder Änderung des Disconnect-Verfahrens. Neue Diagnose unterscheidet Geräteinformation/Identität von Transportfehlern. Reale Modell-/Firmwarekompatibilität und Owner-Abnahme ausstehend.
+
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
 - CP6: Browser-Origin-Kompatibilität für HTTP-POSTs, begrenzte Origin-/Fetch-Site-Diagnosekategorien, Passwortpolicy nur nicht leer (gültiges UTF-8); keine passwortspezifische Längen-/Zeichenklassenbegrenzung. Native iPhone-Wiederholungsprüfung ausstehend.

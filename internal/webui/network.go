@@ -85,7 +85,6 @@ func (s *Server) finishNetworkFollowupLocked(run string) {
 
 func (s *Server) clearNetworkLocked() {
 	s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision, s.networkAPs = nil, "", "", "", nil
-	s.networkMasterModel = ""
 }
 
 func (s *Server) reconnectRunCurrentLocked(job *reconnectJob) bool {
@@ -130,8 +129,6 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 			switch {
 			case !r.TestReady:
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, "client_address_unqualified"
-			case !app.ReconnectModelsQualified(s.networkMasterModel, r.APModel, r.APID != snap.MasterID):
-				row.Reconnect.Allowed, row.Reconnect.Reason = false, "reconnect_model_unqualified"
 			case !app.ReconnectRouteQualified(r.Readiness):
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, r.Readiness
 				if r.Readiness == "" {
