@@ -18,26 +18,30 @@ type ReconnectPlan struct {
 }
 
 type ReconnectResult struct {
-	State             string                           `json:"state"`
-	Attempted         bool                             `json:"attempted"`
-	HTTPStatus        int                              `json:"http_status,omitempty"`
-	Loss              bool                             `json:"loss"`
-	Return            bool                             `json:"return"`
-	DispatchState     string                           `json:"dispatch_state,omitempty"`
-	SettingsState     string                           `json:"settings_state,omitempty"`
-	ReturnSource      string                           `json:"return_source,omitempty"`
-	IdentityConflict  bool                             `json:"identity_conflict,omitempty"`
-	SettingsUnchanged bool                             `json:"settings_unchanged"`
-	OtherMissing      bool                             `json:"other_missing"`
-	Incomplete        bool                             `json:"incomplete"`
-	AfterAP           string                           `json:"after_ap,omitempty"`
-	AfterBand         string                           `json:"after_band,omitempty"`
-	Diagnostic        *tr064.StationQualificationError `json:"station_diagnostic,omitempty"`
-	DiagnosticScope   string                           `json:"diagnostic_scope,omitempty"`
-	DiagnoseOnly      bool                             `json:"diagnose_only,omitempty"`
-	Trace             *tr064.ReconnectTrace            `json:"preflight_trace,omitempty"`
-	MasterDeviceInfo  *ReconnectDeviceInfo             `json:"master_device_info,omitempty"`
-	APDeviceInfo      *ReconnectDeviceInfo             `json:"ap_device_info,omitempty"`
+	State               string                           `json:"state"`
+	Attempted           bool                             `json:"attempted"`
+	HTTPStatus          int                              `json:"http_status,omitempty"`
+	Loss                bool                             `json:"loss"`
+	Return              bool                             `json:"return"`
+	DispatchState       string                           `json:"dispatch_state,omitempty"`
+	SettingsState       string                           `json:"settings_state,omitempty"`
+	MeshEvidence        string                           `json:"mesh_postflight,omitempty"`
+	MeshObservedAt      *time.Time                       `json:"mesh_observed_at,omitempty"`
+	MasterSettingsState string                           `json:"master_settings_state,omitempty"`
+	SourceSettingsState string                           `json:"source_settings_state,omitempty"`
+	ReturnSource        string                           `json:"return_source,omitempty"`
+	IdentityConflict    bool                             `json:"identity_conflict,omitempty"`
+	SettingsUnchanged   bool                             `json:"settings_unchanged"`
+	OtherMissing        bool                             `json:"other_missing"`
+	Incomplete          bool                             `json:"incomplete"`
+	AfterAP             string                           `json:"after_ap,omitempty"`
+	AfterBand           string                           `json:"after_band,omitempty"`
+	Diagnostic          *tr064.StationQualificationError `json:"station_diagnostic,omitempty"`
+	DiagnosticScope     string                           `json:"diagnostic_scope,omitempty"`
+	DiagnoseOnly        bool                             `json:"diagnose_only,omitempty"`
+	Trace               *tr064.ReconnectTrace            `json:"preflight_trace,omitempty"`
+	MasterDeviceInfo    *ReconnectDeviceInfo             `json:"master_device_info,omitempty"`
+	APDeviceInfo        *ReconnectDeviceInfo             `json:"ap_device_info,omitempty"`
 }
 
 // ReconnectDeviceInfo is sanitized diagnostic evidence, not an allowlist.
@@ -324,31 +328,48 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	} else {
 		out.SettingsState = "unverified"
 	}
+	out.SourceSettingsState, out.MasterSettingsState = observed.SettingsState, masterSettings
 	out.SettingsUnchanged = out.SettingsState == "unchanged"
 	out.State = "reconnect_unverified"
 	out.Return = false
-	if observed.DispatchState == "rejected" || observed.IdentityConflict {
+	if observed.DispatchState == "rejected" {
+		out.MeshEvidence = "dispatch_rejected"
+		return
+	}
+	if observed.IdentityConflict {
+		out.MeshEvidence = "identity_conflict"
 		return
 	}
 	raw, err := m.ReadMesh(ctx, meshService)
 	if err != nil {
+		out.MeshEvidence = "mesh_read_failed"
 		return
 	}
 	at := time.Now().UTC()
 	afterMesh, err := discovery.ParseMesh(raw, e.Key, at)
 	if err != nil {
+		out.MeshEvidence = "mesh_parse_failed"
 		return
 	}
 	after, err := discovery.ParseClients(raw, e.Key, afterMesh, selection.MasterID, at)
 	if err != nil {
+		out.MeshEvidence = "client_parse_failed"
 		return
 	}
+	out.MeshObservedAt = &at
 	current, ok := ReconnectReturnRow(after, selection.MasterID, selection.ID)
-	if !ok || current.Query.MAC != row.Query.MAC {
+	if !ok {
+		out.MeshEvidence = "identity_not_qualified"
+		return
+	}
+	if current.Query.MAC != row.Query.MAC {
+		out.MeshEvidence, out.IdentityConflict = "identity_conflict", true
 		return
 	}
 	out.AfterAP, out.AfterBand = current.APID, current.Band
+	out.MeshEvidence = "observed_without_loss"
 	if out.Loss {
+		out.MeshEvidence = "observed_after_loss"
 		out.Return, out.ReturnSource = true, "mesh_snapshot"
 	}
 	if out.ActionVerified() {

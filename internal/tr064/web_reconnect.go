@@ -926,6 +926,7 @@ func (s *WebSession) reconnectSettings(ctx context.Context, host reconnectObject
 	// the current association, not the configuration being protected.
 	if len(protection) == 1 && protection[0] != nil {
 		delete(fields, "host.wlan_UIDs")
+		delete(fields, "host.wlan_station_type")
 		if reconnectFlag(dhcp, "0") {
 			delete(fields, "host.ip")
 		}
@@ -1398,9 +1399,25 @@ func (s *WebSession) VerifyProtectedSettings(ctx context.Context, before *Reconn
 	if host == nil {
 		return "unverified"
 	}
-	var protected [32]byte
-	if _, _, err := s.reconnectSettings(ctx, host, before.mac, strict, &protected); err != nil {
+	// Loss of previously available configuration fields is not evidence
+	// that the configuration itself changed.
+	for _, key := range []string{"friendly_name", "name", "static_dhcp", "blocked", "forwardrules_UIDs", "ipv6firewallrules_UIDs", "dhcp", "allow_pcp_and_upnp", "auto_wakeup"} {
+		if before.host[key] != nil && host[key] == nil {
+			return "unverified"
+		}
+	}
+	if reconnectFlag(before.host["static_dhcp"], "1") && host["ip"] == nil {
 		return "unverified"
+	}
+	var protected [32]byte
+	dev, _, err := s.reconnectSettings(ctx, host, before.mac, strict, &protected)
+	if err != nil {
+		return "unverified"
+	}
+	for _, key := range []string{"name.displayName", "name.dnsName", "ipv4.portForwarding.allowForwarding", "netAccess.connectionAssignment.use", "netAccess.kisi.profiles.selected", "netAccess.portRules.ipv6.exposedHost"} {
+		if reconnectPath(before.device, key) != nil && reconnectPath(dev, key) == nil {
+			return "unverified"
+		}
 	}
 	if protected != before.protected {
 		return "changed"
