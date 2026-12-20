@@ -16,7 +16,8 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 )
 
-const reconnectCooldown = 5 * time.Minute
+const reconnectCooldown = 30 * time.Second
+const reconnectReturnWindow = 5 * time.Minute
 const reconnectAuditLimit = 128
 
 type reconnectJob struct {
@@ -119,7 +120,7 @@ func loadReconnect(store *profileStore) (reconnectBook, error) {
 			(e.State != "reserved" && e.State != "verified" && e.State != "uncertain") {
 			return reconnectBook{}, errors.New("invalid")
 		}
-		if f := e.Followup; f != nil && (e.CompletedAt == nil || !e.Result.Attempted || e.Result.Return || !e.Result.Loss || e.Result.HTTPStatus != 200 || e.Result.IdentityConflict || !managedIDValid(f.Run) || f.Run == e.BeforeRun || !f.At.After(*e.CompletedAt) || f.At.After(e.CompletedAt.Add(reconnectCooldown)) || f.AP == "" || f.Band == "") {
+		if f := e.Followup; f != nil && (e.CompletedAt == nil || !e.Result.Attempted || e.Result.Return || !e.Result.Loss || e.Result.HTTPStatus != 200 || e.Result.IdentityConflict || !managedIDValid(f.Run) || f.Run == e.BeforeRun || !f.At.After(*e.CompletedAt) || f.At.After(e.CompletedAt.Add(reconnectReturnWindow)) || f.AP == "" || f.Band == "") {
 			return reconnectBook{}, errors.New("invalid follow-up")
 		}
 		ids[e.ID] = true
@@ -175,7 +176,7 @@ func (s *Server) saveReconnectLocked(b reconnectBook) bool {
 	return true
 }
 
-func (s *Server) reconnectAuditReasonLocked(now time.Time) string {
+func (s *Server) reconnectAuditReasonLocked(now time.Time, identity discovery.WatchIdentity) string {
 	if s.reconnectBlocked || s.reconnectBook.Version != 1 || !s.historyReadyLocked() {
 		return "audit_unavailable"
 	}
@@ -185,7 +186,7 @@ func (s *Server) reconnectAuditReasonLocked(now time.Time) string {
 	// Current identity, preflight, exclusivity and durable reservation still
 	// have to pass before every new dispatch.
 	for _, e := range s.reconnectBook.Entries {
-		if now.Sub(e.At) < reconnectCooldown {
+		if e.Identity == identity && now.Sub(e.At) < reconnectCooldown {
 			return "cooldown"
 		}
 	}
@@ -257,7 +258,7 @@ func (s *Server) reconnectRowLocked(row watchRow) reconnectView {
 		if !sel.Valid() {
 			v.Reason = "association_unqualified"
 		} else {
-			v.Reason = s.reconnectAuditReasonLocked(now)
+			v.Reason = s.reconnectAuditReasonLocked(now, row.Profile.WatchIdentity)
 		}
 	}
 	v.Allowed = v.Reason == ""
@@ -379,7 +380,7 @@ retry:
 			defer s.mu.Unlock()
 			if job.DiagnoseOnly || reserved || trustRevision != job.Managed || ctx.Err() != nil || s.stopping || s.reconnectActive != job || !s.monitor.status.Active || s.monitor.status.SessionID != job.Session ||
 				s.monitor.status.Phase != "reconnecting" || s.watchBook.Revision != job.Revision || !s.reconnectRunCurrentLocked(job) ||
-				s.reconnectAuditReasonLocked(time.Now().UTC()) != "" {
+				s.reconnectAuditReasonLocked(time.Now().UTC(), job.Profile.WatchIdentity) != "" {
 				return false
 			}
 			current, err := loadManaged(s.managedStore())

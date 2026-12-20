@@ -232,18 +232,22 @@ func TestReconnectHistoricalOutcomesDoNotBlockMesh(t *testing.T) {
 			t.Fatalf("historical result blocked %s: %s", row.Profile.ClientID, row.Reconnect.Reason)
 		}
 	}
-	// A new uncertain result still imposes global cooldown; read-only
+	// A new uncertain result imposes cooldown on its own identity; read-only
 	// diagnostics are allowed without the ability to dispatch or reserve.
 	recent := old[0]
-	recent.ID, recent.At = token("1"), now.Add(-time.Minute)
+	recent.ID, recent.At = token("1"), now.Add(-10 * time.Second)
 	entries := append(append([]reconnectEntry{}, old...), recent)
 	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries}) {
 		t.Fatal("recent audit fixture not persisted")
 	}
 	s.initReconnectLocked()
 	for _, row := range s.networkReconnectRowsLocked() {
-		if row.Reconnect.Allowed || row.Reconnect.Reason != "cooldown" || !row.Reconnect.CanDiagnose {
-			t.Fatalf("incorrect cooldown/diagnostic gate: %+v", row.Reconnect)
+		if row.Profile.WatchIdentity == identity {
+			if row.Reconnect.Allowed || row.Reconnect.Reason != "cooldown" || !row.Reconnect.CanDiagnose {
+				t.Fatalf("incorrect same-client cooldown: %+v", row.Reconnect)
+			}
+		} else if !row.Reconnect.Allowed || !row.Reconnect.CanDiagnose {
+			t.Fatalf("other client blocked: %+v", row.Reconnect)
 		}
 	}
 	s.networkLatest.Rows[1].Readiness = "ap_binding_conflict"
@@ -256,7 +260,15 @@ func TestReconnectHistoricalOutcomesDoNotBlockMesh(t *testing.T) {
 		q, _ := json.Marshal(map[string]any{"confirmed": true, "risk_acknowledged": !diagnose, "diagnose_only": diagnose, "revision": token("a"), "run_id": run, "identity": discovery.WatchIdentity{MasterID: master, ClientID: client}})
 		return monitorPost(s, "/api/clients/reconnect", string(q)).Code
 	}
-	if post(id("d"), false) != 409 || post(id("d"), true) != 200 || post(id("c"), true) != 409 {
+	if post(id("c"), false) != 409 || post(id("d"), false) != 200 || post(id("c"), true) != 409 {
+		t.Fatal("per-client mutation cooldown or exclusive queue failed")
+	}
+	// Cancel the synthetic queued mutation before executing a read-only diagnosis.
+	s.mu.Lock()
+	s.reconnectPending = nil
+	s.monitor.status.Phase = "waiting"
+	s.mu.Unlock()
+	if post(id("c"), true) != 200 || post(id("d"), true) != 409 {
 		t.Fatal("mutation cooldown, read-only admission or exclusivity failed")
 	}
 	s.mu.Lock()
@@ -277,11 +289,11 @@ func TestReconnectHistoricalOutcomesDoNotBlockMesh(t *testing.T) {
 			t.Fatal("historical evidence rewritten")
 		}
 	}
-	if got := s.reconnectAuditReasonLocked(recent.At.Add(reconnectCooldown)); got != "" {
+	if got := s.reconnectAuditReasonLocked(recent.At.Add(reconnectCooldown), identity); got != "" {
 		t.Fatalf("cooldown did not expire: %s", got)
 	}
 	s.reconnectBlocked = true
-	if got := s.reconnectAuditReasonLocked(now.Add(time.Hour)); got != "audit_unavailable" {
+	if got := s.reconnectAuditReasonLocked(now.Add(time.Hour), identity); got != "audit_unavailable" {
 		t.Fatalf("audit integrity failure ignored: %s", got)
 	}
 }

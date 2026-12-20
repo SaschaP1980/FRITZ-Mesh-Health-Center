@@ -97,7 +97,9 @@ type Server struct {
 	watchLatestRunID  string
 	watchHistory      watchHistoryBook
 	watchHistoryState string
-	monitorPreference monitorPreference
+
+	monitorPreference       monitorPreference
+	monitorStartupAttempted bool
 
 	reconnectBook       reconnectBook
 	reconnectBlocked    bool

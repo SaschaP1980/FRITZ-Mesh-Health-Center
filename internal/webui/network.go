@@ -81,7 +81,7 @@ func (s *Server) reconcileReconnectReturnLocked(run string) {
 		!r.Attempted || r.HTTPStatus != 200 || !r.Loss || r.Return || r.IdentityConflict ||
 		!s.monitor.status.Active || last.Session != s.monitor.status.SessionID || last.Managed != s.networkRevision ||
 		last.Managed != s.monitor.status.ProfileRevision || last.WatchRevision != s.watchBook.Revision || last.Target != s.networkTarget ||
-		run == last.BeforeRun || !managedIDValid(run) || !at.After(*last.CompletedAt) || at.After(last.CompletedAt.Add(reconnectCooldown)) || at.After(time.Now().UTC()) {
+		run == last.BeforeRun || !managedIDValid(run) || !at.After(*last.CompletedAt) || at.After(last.CompletedAt.Add(reconnectReturnWindow)) || at.After(time.Now().UTC()) {
 		return
 	}
 	row, ok := app.ReconnectReturnRow(s.networkLatest, last.Identity.MasterID, last.Identity.ClientID)
