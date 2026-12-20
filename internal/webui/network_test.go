@@ -235,7 +235,7 @@ func TestReconnectHistoricalOutcomesDoNotBlockMesh(t *testing.T) {
 	// A new uncertain result imposes cooldown on its own identity; read-only
 	// diagnostics are allowed without the ability to dispatch or reserve.
 	recent := old[0]
-	recent.ID, recent.At = token("1"), now.Add(-10 * time.Second)
+	recent.ID, recent.At = token("1"), now.Add(-10*time.Second)
 	entries := append(append([]reconnectEntry{}, old...), recent)
 	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries}) {
 		t.Fatal("recent audit fixture not persisted")
