@@ -13,7 +13,7 @@ func maskPasswordInput(f *os.File) (func(), error) {
 		return nil, errors.New("interactive password requires a console")
 	}
 	setMode := syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleMode")
-	ok, _, _ := setMode.Call(uintptr(h), uintptr(old &^ 4))
+	ok, _, _ := setMode.Call(uintptr(h), uintptr(old&^4))
 	if ok == 0 {
 		return nil, errors.New("cannot disable console echo")
 	}
