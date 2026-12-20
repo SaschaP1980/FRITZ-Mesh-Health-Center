@@ -625,7 +625,6 @@ func diagnosticClientAddress(n meshNode, owners map[string]int) netip.Addr {
 	return netip.Addr{}
 }
 
-
 // Only absence (including IPv6-only) permits address-independent reconnect.
 // An unqualified supplied IPv4 or an excluded network remains a blocker.
 func reconnectIPv4Absent(n meshNode) bool {

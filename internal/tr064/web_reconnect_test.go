@@ -430,7 +430,6 @@ func TestReconnectHostUIDTracePrivacy(t *testing.T) {
 	}
 }
 
-
 func TestReconnectHostWithoutMeshIPv4(t *testing.T) {
 	const mac = "02:11:22:33:44:55"
 	const uid = "wlan" + mac
