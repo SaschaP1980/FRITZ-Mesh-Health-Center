@@ -513,6 +513,85 @@ func reconnectStationStrict(rows []reconnectObject, mac string, remote, historic
 	return found, nil
 }
 
+// A retained inactive host may share a DHCP address with its new owner.
+// Only discard an IP-only historical claim when independent fresh WLAN
+// evidence establishes that all of its station references are inactive.
+// The actual target is still selected and qualified by reconnectHost.
+func reconnectHistoricalIPHosts(hosts, stations []reconnectObject, mac, uid string, ip netip.Addr, history map[string]bool) ([]reconnectObject, int) {
+	var owner reconnectObject
+	for _, h := range hosts {
+		if reconnectMAC(h["mac"]) == mac && reconnectFlag(h["active"], "1") {
+			if owner != nil {
+				return hosts, 0
+			}
+			owner = h
+		}
+	}
+	if owner == nil {
+		return hosts, 0
+	}
+	address, err := netip.ParseAddr(reconnectString(owner["ip"]))
+	if err != nil || !address.Is4() || !localAddress(address) || ip.IsValid() && address != ip {
+		return hosts, 0
+	}
+	filtered := make([]reconnectObject, 0, len(hosts))
+	for _, h := range hosts {
+		if reconnectString(h["ip"]) == address.String() && reconnectInactiveIPHost(h, stations, mac, uid, history) {
+			continue
+		}
+		filtered = append(filtered, h)
+	}
+	return filtered, len(hosts) - len(filtered)
+}
+
+func reconnectInactiveIPHost(h reconnectObject, stations []reconnectObject, mac, uid string, history map[string]bool) bool {
+	other := reconnectMAC(h["mac"])
+	if other == "" || other == mac || !stationInactive(h["active"]) {
+		return false
+	}
+	match, state := parentMACList(h["maclist"], map[string]bool{mac: true})
+	if match || state != "valid" {
+		return false
+	}
+	ids, valid := reconnectIDs(h["wlan_UIDs"], reconnectWLANUID)
+	if !valid || len(ids) == 0 || len(ids) > 512 {
+		return false
+	}
+	refs := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == uid || history[id] || reconnectMAC(id[4:21]) == mac {
+			return false
+		}
+		refs[id] = false
+	}
+	for _, station := range stations {
+		id, smac := reconnectString(station["UID"]), reconnectMAC(station["mac"])
+		_, linked := refs[id]
+		if !linked && smac != other && !reconnectContainsMAC(h["maclist"], smac) &&
+			!reconnectContainsMAC(h["maclist"], reconnectMAC(station["mld_mac_addr"])) {
+			continue
+		}
+		if smac == "" || smac == mac || !stationInactive(station["state"]) {
+			return false
+		}
+		if _, err := reconnectStationStrict([]reconnectObject{station}, smac, false, true); err != nil {
+			return false
+		}
+		if linked {
+			if refs[id] {
+				return false
+			}
+			refs[id] = true
+		}
+	}
+	for _, seen := range refs {
+		if !seen {
+			return false
+		}
+	}
+	return true
+}
+
 func reconnectHost(rows []reconnectObject, mac, uid string, ip netip.Addr, strict bool) (reconnectObject, error) {
 	return reconnectHostWithHistory(rows, mac, uid, ip, strict, nil, nil)
 }
@@ -887,7 +966,11 @@ func (s *WebSession) QualifyReconnectClient(ctx context.Context, mac string, ip 
 		return nil, stationSource(stationError("local_uid", "local_without_suffix", "remote_suffix"), "wlan_list")
 	}
 	uidCounts := &HostUIDCounts{}
-	host, err := reconnectHostWithHistory(hosts, mac, uid, ip, strict, history, uidCounts)
+	candidates, historical := reconnectHistoricalIPHosts(hosts, rows, mac, uid, ip, history)
+	if historical > 0 {
+		traceReconnect(ctx, "host_inactive_ip_history", nil, 0, &historical, nil)
+	}
+	host, err := reconnectHostWithHistory(candidates, mac, uid, ip, strict, history, uidCounts)
 	traceHostUIDs(ctx, err, uidCounts)
 	if err != nil {
 		return nil, err
