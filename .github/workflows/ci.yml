@@ -36,6 +36,7 @@ jobs:
           changed="$(gofmt -l .)"
           if [ -n "$changed" ]; then
             printf '%s\n' "$changed"
+            gofmt -d .
             exit 1
           fi
       - name: Static analysis
@@ -57,12 +58,13 @@ jobs:
       - name: Browser API authentication transport contract
         if: always()
         run: node scripts/test_api_auth.cjs
-      - name: FMHC startup and HTTPS Basic Auth (real Chromium)
+      - name: FMHC startup and HTTP session (real Chromium)
         timeout-minutes: 3
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           go build -trimpath -o "$RUNNER_TEMP/fmhc-browser" ./cmd/fmhc
+          python3 scripts/test_auth_pty.py "$RUNNER_TEMP/fmhc-browser"
           node --experimental-websocket scripts/lan_browser.cjs "$RUNNER_TEMP/fmhc-browser"
       - name: Dashboard layout contract (real Chromium)
         if: matrix.os == 'ubuntu-latest'

@@ -2,45 +2,58 @@ package webui
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
 
-const lanPasswordIterations = 600000
-const lanPasswordMaxBytes = 256
+const passwordIterations = 600000
+const passwordMaxBytes = 256
+const sessionCookie = "fmhc_session"
+const maxSessions = 128
+const maxAttemptIPs = 1024
 
-var errLANPasswordInvalid = errors.New("lan_password_invalid")
-var errLANPasswordCurrent = errors.New("lan_password_current")
-var errLANPasswordSave = errors.New("lan_password_save")
-
-func validLANVerifier(state lanState) bool {
-	if len(state.Verifier) != sha256.Size {
-		return false
-	}
-	switch state.Version {
-	case 1:
-		return len(state.Salt) == 0 && state.Iterations == 0
-	case 2:
-		return len(state.Salt) == 32 && state.Iterations == lanPasswordIterations
-	default:
-		return false
-	}
+type passwordState struct {
+	Version    int    `json:"version"`
+	Salt       []byte `json:"salt"`
+	Iterations int    `json:"iterations"`
+	Verifier   []byte `json:"verifier"`
 }
 
-func validLANPassword(password string) bool {
-	if !utf8.ValidString(password) || len(password) > lanPasswordMaxBytes || utf8.RuneCountInString(password) < 12 {
+type attemptState struct {
+	failures int
+	until    time.Time
+}
+
+// AuthAccess has a single expensive operation slot. Reads of existing sessions
+// do not wait for PBKDF2; sessions, retries and diagnostics never touch disk.
+type AuthAccess struct {
+	path      string
+	raw       []byte
+	state     passwordState
+	kdf       sync.Mutex
+	mu        sync.Mutex
+	sessions  map[string]string
+	attempts  map[string]attemptState
+	attemptMu sync.Mutex
+}
+
+func ValidPassword(password string) bool {
+	if !utf8.ValidString(password) || len(password) > passwordMaxBytes || utf8.RuneCountInString(password) < 12 {
 		return false
 	}
 	for _, c := range password {
@@ -51,123 +64,102 @@ func validLANPassword(password string) bool {
 	return true
 }
 
-func (a *LANAccess) initialPassword() bool {
-	a.authMu.Lock()
-	defer a.authMu.Unlock()
-	return a.state.Version == 1
+func makePasswordState(password string) (passwordState, error) {
+	if !ValidPassword(password) {
+		return passwordState{}, errors.New("password_invalid")
+	}
+	s := passwordState{Version: 1, Iterations: passwordIterations, Salt: make([]byte, 32)}
+	if _, err := rand.Read(s.Salt); err != nil {
+		return s, err
+	}
+	var err error
+	s.Verifier, err = pbkdf2.Key(sha256.New, password, s.Salt, s.Iterations, 32)
+	return s, err
 }
 
-// Cache only a keyed proof of the successful credential in memory. An invalid
-// password never becomes a fast offline password verifier on disk.
-func (a *LANAccess) passwordProof(password string) [32]byte {
-	h := hmac.New(sha256.New, a.cacheKey[:])
-	h.Write([]byte(password))
-	var result [32]byte
-	copy(result[:], h.Sum(nil))
-	return result
-}
-
-// Caller holds authMu. Failed expensive verification is globally throttled,
-// while already verified credentials bypass the KDF for polling and assets.
-func (a *LANAccess) verifyPasswordLocked(password string) bool {
-	if len(password) == 0 || len(password) > lanPasswordMaxBytes {
+func (s passwordState) matches(password string) bool {
+	if !ValidPassword(password) {
 		return false
 	}
-	proof := a.passwordProof(password)
-	if a.cached && subtle.ConstantTimeCompare(proof[:], a.cachedProof[:]) == 1 {
-		return true
-	}
-	var candidate []byte
-	if a.state.Version == 1 {
-		initial := sha256.Sum256([]byte(password))
-		candidate = initial[:]
-	} else {
-		if time.Now().Before(a.nextAttempt) {
-			return false
-		}
-		var err error
-		candidate, err = pbkdf2.Key(sha256.New, password, a.state.Salt, a.state.Iterations, sha256.Size)
-		if err != nil {
-			return false
-		}
-	}
-	defer clear(candidate)
-	if subtle.ConstantTimeCompare(candidate, a.state.Verifier) != 1 {
-		if a.state.Version == 2 {
-			a.nextAttempt = time.Now().Add(time.Second)
-		}
-		return false
-	}
-	a.cachedProof = proof
-	a.cached = true
-	return true
+	key, err := pbkdf2.Key(sha256.New, password, s.Salt, s.Iterations, 32)
+	defer clear(key)
+	return err == nil && subtle.ConstantTimeCompare(key, s.Verifier) == 1
 }
 
-func (a *LANAccess) authorized(r *http.Request) bool {
-	user, password, ok := r.BasicAuth()
-	if !ok || user != "admin" {
+func authPath(dir string) string { return filepath.Join(dir, "http-auth-v1", "admin.json") }
+
+func secureAuthFile(path string, directory bool) bool {
+	info, err := os.Lstat(path)
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
 		return false
 	}
-	a.authMu.Lock()
-	defer a.authMu.Unlock()
-	return a.verifyPasswordLocked(password)
+	if directory {
+		return info.IsDir()
+	}
+	return info.Mode().IsRegular() && info.Size() <= 4096
 }
 
-// changePassword reauthenticates under the same lock as verification, so
-// concurrent changes using the previous password cannot both succeed.
-func (a *LANAccess) changePassword(authPassword, current, next, confirmation string) error {
-	if !validLANPassword(next) || next != confirmation || next == current || len(current) > lanPasswordMaxBytes {
-		return errLANPasswordInvalid
+func LoadAuth(dir string) (*AuthAccess, error) {
+	path := authPath(dir)
+	if !secureAuthFile(filepath.Dir(path), true) || !secureAuthFile(path, false) {
+		return nil, errors.New("SETUP_REQUIRED: run --init-lan offline (or check auth state permissions)")
 	}
-	a.authMu.Lock()
-	defer a.authMu.Unlock()
-	if subtle.ConstantTimeCompare([]byte(authPassword), []byte(current)) != 1 || !a.verifyPasswordLocked(current) {
-		return errLANPasswordCurrent
-	}
-	salt := make([]byte, 32)
-	if _, err := rand.Read(salt); err != nil {
-		return errLANPasswordSave
-	}
-	verifier, err := pbkdf2.Key(sha256.New, next, salt, lanPasswordIterations, sha256.Size)
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return errLANPasswordSave
+		return nil, errors.New("auth_state_unreadable")
 	}
-	state := a.state
-	state.Version = 2
-	state.Salt = salt
-	state.Iterations = lanPasswordIterations
-	state.Verifier = verifier
-	raw, err := json.Marshal(state)
-	if err != nil || a.persistPasswordState(raw) != nil {
-		clear(verifier)
-		return errLANPasswordSave
+	var state passwordState
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&state) != nil || d.Decode(new(any)) != io.EOF || state.Version != 1 || state.Iterations != passwordIterations || len(state.Salt) != 32 || len(state.Verifier) != 32 {
+		return nil, errors.New("auth_state_invalid")
 	}
-	// The successful replacement is the commit point. Do not retain the old
-	// password proof or require a restart. The CA and leaf cache are unchanged.
-	clear(a.state.Verifier)
-	a.state = state
-	a.stateBytes = raw
-	a.cachedProof = a.passwordProof(next)
-	a.cached = true
-	a.nextAttempt = time.Time{}
-	return nil
+	return &AuthAccess{path: path, raw: raw, state: state, sessions: make(map[string]string), attempts: make(map[string]attemptState)}, nil
 }
 
-func (a *LANAccess) persistPasswordState(raw []byte) error {
-	info, err := os.Lstat(a.statePath)
-	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return errLANPasswordSave
+// ConfigureAuth is called only under the process-wide data-directory lock.
+func ConfigureAuth(dir, password string, reset bool) error {
+	path := authPath(dir)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
 	}
-	f, err := os.Open(a.statePath)
+	if !secureAuthFile(filepath.Dir(path), true) {
+		return errors.New("auth_directory_invalid")
+	}
+	var old []byte
+	if reset {
+		a, err := LoadAuth(dir)
+		if err != nil {
+			return err
+		}
+		old = a.raw
+	} else if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return errors.New("auth_already_initialized_or_inaccessible")
+	}
+	state, err := makePasswordState(password)
 	if err != nil {
 		return err
 	}
-	old, err := io.ReadAll(io.LimitReader(f, 64<<10+1))
-	closeErr := f.Close()
-	if err != nil || closeErr != nil || !bytes.Equal(old, a.stateBytes) {
-		return errLANPasswordSave
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(a.statePath), ".admin-state-*")
+	return persistAuth(path, old, raw)
+}
+
+func persistAuth(path string, old, raw []byte) error {
+	if old != nil {
+		if !secureAuthFile(path, false) {
+			return errors.New("auth_state_invalid")
+		}
+		current, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(current, old) {
+			return errors.New("auth_state_changed")
+		}
+	} else if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return errors.New("auth_state_exists")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".admin-*")
 	if err != nil {
 		return err
 	}
@@ -176,20 +168,173 @@ func (a *LANAccess) persistPasswordState(raw []byte) error {
 	if err == nil {
 		err = tmp.Sync()
 	}
-	closeErr = tmp.Close()
+	closeErr := tmp.Close()
 	if err != nil || closeErr != nil {
-		return errLANPasswordSave
+		return errors.New("auth_state_write_failed")
 	}
 	check, err := os.ReadFile(tmp.Name())
 	if err != nil || !bytes.Equal(check, raw) {
-		return errLANPasswordSave
+		return errors.New("auth_state_readback_failed")
 	}
-	return os.Rename(tmp.Name(), a.statePath)
+	return os.Rename(tmp.Name(), path)
+}
+
+func randomToken() (string, error) {
+	var b [32]byte
+	_, err := rand.Read(b[:])
+	return hex.EncodeToString(b[:]), err
+}
+
+func retryDelay(failures int) time.Duration {
+	if failures >= 10 {
+		return 300 * time.Second
+	}
+	return time.Second << (failures - 1)
+}
+
+func (a *AuthAccess) retryRemaining(ip string, now time.Time) int {
+	a.attemptMu.Lock()
+	defer a.attemptMu.Unlock()
+	v := a.attempts[ip]
+	if now.Before(v.until) {
+		return int((v.until.Sub(now) + time.Second - 1) / time.Second)
+	}
+	return 0
+}
+
+// Under capacity pressure, retire only an expired entry. Active IP locks
+// cannot be bypassed by filling the table; all entries are otherwise retained
+// until successful authentication or restart.
+func (a *AuthAccess) reserveAttempt(ip string, now time.Time) bool {
+	a.attemptMu.Lock()
+	defer a.attemptMu.Unlock()
+	if _, ok := a.attempts[ip]; ok || len(a.attempts) < maxAttemptIPs {
+		return true
+	}
+	var oldest string
+	var at time.Time
+	for k, v := range a.attempts {
+		if !now.Before(v.until) && (oldest == "" || v.until.Before(at)) {
+			oldest, at = k, v.until
+		}
+	}
+	if oldest == "" {
+		return false
+	}
+	delete(a.attempts, oldest)
+	return true
+}
+
+func (a *AuthAccess) clearAttempts(ip string) {
+	a.attemptMu.Lock()
+	defer a.attemptMu.Unlock()
+	delete(a.attempts, ip)
+}
+
+func (a *AuthAccess) failed(ip string) int {
+	a.attemptMu.Lock()
+	defer a.attemptMu.Unlock()
+	v := a.attempts[ip]
+	if v.failures < 10 {
+		v.failures++
+	}
+	wait := retryDelay(v.failures)
+	v.until = time.Now().Add(wait)
+	a.attempts[ip] = v
+	return int(wait / time.Second)
+}
+
+func sourceIP(r *http.Request) string {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		if ip := net.ParseIP(h); ip != nil {
+			return ip.String()
+		}
+	}
+	return "unknown"
+}
+
+func (a *AuthAccess) session(r *http.Request) (string, string, string) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return "", "", "AUTH_REQUIRED"
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	csrf, ok := a.sessions[c.Value]
+	if !ok {
+		return "", "", "SESSION_INVALID"
+	}
+	return c.Value, csrf, ""
+}
+
+func setSessionCookie(w http.ResponseWriter, id string) {
+	age := 400 * 24 * 60 * 60 // Browser lifetime limit, not a server timeout.
+	if id == "" {
+		age = -1
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
+}
+
+func (s *Server) rateLimited(w http.ResponseWriter, r *http.Request, seconds int) {
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	s.securityDeny(w, r, 429, "AUTH_RATE_LIMITED")
+}
+
+func (s *Server) loginRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+	}
+	if decode(w, r, &req) != nil {
+		http.Error(w, "invalid_login_request", 400)
+		return
+	}
+	a := s.auth
+	ip := sourceIP(r)
+	if !a.kdf.TryLock() {
+		s.rateLimited(w, r, max(1, a.retryRemaining(sourceIP(r), time.Now())))
+		return
+	}
+	defer a.kdf.Unlock()
+	// Slow MIPS hosts may need more than the ordinary HTTP write deadline.
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
+	if wait := a.retryRemaining(ip, time.Now()); wait > 0 {
+		s.rateLimited(w, r, wait)
+		return
+	}
+	if !a.reserveAttempt(ip, time.Now()) {
+		s.rateLimited(w, r, 300)
+		return
+	}
+	if !a.state.matches(req.Password) {
+		w.Header().Set("Retry-After", strconv.Itoa(a.failed(ip)))
+		s.securityDeny(w, r, 401, "INVALID_CREDENTIALS")
+		return
+	}
+	a.clearAttempts(ip)
+	id, err := randomToken()
+	csrf, err2 := randomToken()
+	if err != nil || err2 != nil {
+		http.Error(w, "session_random_unavailable", 500)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if old, err := r.Cookie(sessionCookie); err == nil {
+		delete(a.sessions, old.Value)
+	}
+	if len(a.sessions) >= maxSessions {
+		http.Error(w, "session_capacity", 503)
+		return
+	}
+	a.sessions[id] = csrf
+	setSessionCookie(w, id)
+	writeJSON(w, map[string]bool{"authenticated": true})
 }
 
 func (s *Server) adminPasswordRequest(w http.ResponseWriter, r *http.Request) {
-	if s.lan == nil {
-		http.Error(w, "lan_admin_unavailable", http.StatusForbidden)
+	if s.auth == nil {
+		http.Error(w, "SETUP_REQUIRED", 403)
 		return
 	}
 	var req struct {
@@ -197,20 +342,52 @@ func (s *Server) adminPasswordRequest(w http.ResponseWriter, r *http.Request) {
 		Password     string `json:"password"`
 		Confirmation string `json:"confirmation"`
 	}
-	if decode(w, r, &req) != nil {
-		http.Error(w, "lan_password_invalid", http.StatusBadRequest)
+	if decode(w, r, &req) != nil || !ValidPassword(req.Password) || req.Password != req.Confirmation || req.Password == req.Current {
+		http.Error(w, "password_invalid", 400)
 		return
 	}
-	_, authPassword, _ := r.BasicAuth()
-	switch s.lan.changePassword(authPassword, req.Current, req.Password, req.Confirmation) {
-	case nil:
-		writeJSON(w, map[string]bool{"changed": true})
-	case errLANPasswordInvalid:
-		http.Error(w, "lan_password_invalid", http.StatusBadRequest)
-	case errLANPasswordCurrent:
-		// 403 deliberately avoids a browser Basic Auth challenge for invalid form data.
-		http.Error(w, "lan_password_current", http.StatusForbidden)
-	default:
-		http.Error(w, "lan_password_save", http.StatusInternalServerError)
+	a := s.auth
+	if !a.kdf.TryLock() {
+		s.rateLimited(w, r, max(1, a.retryRemaining(sourceIP(r), time.Now())))
+		return
 	}
+	defer a.kdf.Unlock()
+	// Slow MIPS hosts may need more than the ordinary HTTP write deadline.
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
+	if _, _, reason := a.session(r); reason != "" {
+		s.securityDeny(w, r, 401, reason)
+		return
+	}
+	ip := sourceIP(r)
+	if wait := a.retryRemaining(ip, time.Now()); wait > 0 {
+		s.rateLimited(w, r, wait)
+		return
+	}
+	if !a.reserveAttempt(ip, time.Now()) {
+		s.rateLimited(w, r, 300)
+		return
+	}
+	if !a.state.matches(req.Current) {
+		w.Header().Set("Retry-After", strconv.Itoa(a.failed(ip)))
+		s.securityDeny(w, r, 401, "INVALID_CREDENTIALS")
+		return
+	}
+	state, err := makePasswordState(req.Password)
+	if err != nil {
+		http.Error(w, "password_save_failed", 500)
+		return
+	}
+	raw, err := json.Marshal(state)
+	if err != nil || persistAuth(a.path, a.raw, raw) != nil {
+		http.Error(w, "password_save_failed", 500)
+		return
+	}
+	clear(a.state.Verifier)
+	a.state, a.raw = state, raw
+	a.clearAttempts(ip)
+	a.mu.Lock()
+	clear(a.sessions)
+	a.mu.Unlock()
+	setSessionCookie(w, "")
+	writeJSON(w, map[string]bool{"changed": true})
 }

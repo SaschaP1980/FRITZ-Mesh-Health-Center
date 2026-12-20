@@ -563,7 +563,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 
 // Managed LAN views never return the stored router login name.
 func (s *Server) managedViewForClient(v managedView) managedView {
-	if s.lan != nil {
+	if s.lanPort != "" {
 		v.CommonUsername = ""
 	}
 	return v

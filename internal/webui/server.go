@@ -55,7 +55,8 @@ type state struct {
 
 type Server struct {
 	host               string
-	lan                *LANAccess
+	auth               *AuthAccess
+	security           securityRing
 	lanPort            string
 	token              string
 	run                RunFunc
@@ -112,7 +113,8 @@ type Server struct {
 	buildCommit  string
 }
 
-func New(host string, run RunFunc, exit func()) (*Server, error) {
+// newServer allocates shared engine state. Production uses NewAuthenticated.
+func newServer(host string, run RunFunc, exit func()) (*Server, error) {
 	h, p, err := net.SplitHostPort(host)
 	if err != nil || h != "127.0.0.1" || p == "" || p == "0" || run == nil {
 		return nil, errors.New("loopback_required")
@@ -122,6 +124,22 @@ func New(host string, run RunFunc, exit func()) (*Server, error) {
 		return nil, errors.New("session_random_unavailable")
 	}
 	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
+}
+
+// NewAuthenticated is the only production web-server constructor.
+func NewAuthenticated(host string, run RunFunc, exit func(), access *AuthAccess, localhostOnly bool) (*Server, error) {
+	if access == nil {
+		return nil, errors.New("SETUP_REQUIRED")
+	}
+	s, err := newServer(host, run, exit)
+	if err != nil {
+		return nil, err
+	}
+	s.auth = access
+	if !localhostOnly {
+		_, s.lanPort, _ = net.SplitHostPort(host)
+	}
+	return s, nil
 }
 
 // SetDataDirectory resolves V1 and V2 through the same provider and root.
@@ -158,36 +176,77 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-	host, _, e := net.SplitHostPort(r.RemoteAddr)
-	validHost := e == nil && host == "127.0.0.1" && (r.Host == s.host || (s.host == "127.0.0.1:80" && r.Host == "127.0.0.1"))
-	scheme := "http"
-	if s.lan != nil {
-		validHost = lanRequestHost(r, s.lanPort)
-		scheme = "https"
-	}
-	if !validHost || r.URL.RawQuery != "" {
-		http.Error(w, "Forbidden", http.StatusForbidden)
-		return
-	}
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-		http.Error(w, "Forbidden", 403)
-		return
-	}
-	origin := r.Header.Get("Origin")
-	if (r.Method == "POST" || (s.lan != nil && origin != "")) && origin != requestOrigin(scheme, r.Host) {
-		http.Error(w, "Forbidden", 403)
-		return
-	}
-	if s.lan != nil {
-		if !s.lan.authorized(r) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="FMHC", charset="UTF-8"`)
-			http.Error(w, "Authentication required", http.StatusUnauthorized)
+	csrf := s.token
+	if s.auth != nil {
+		_, port, _ := net.SplitHostPort(s.host)
+		if reason := requestBoundary(r, port, s.lanPort == ""); reason != "" {
+			s.securityDeny(w, r, 403, reason)
 			return
 		}
-		// Legacy profile loading returns persisted router credentials.
-		// Never deliver that payload over the LAN transport, even to admin.
-		if r.URL.Path == "/api/profile/load" {
-			http.Error(w, "Legacy profile loading requires LocalhostOnly=true", http.StatusForbidden)
+		if r.URL.RawQuery != "" {
+			s.securityDeny(w, r, 403, "HOST_NOT_ALLOWED")
+			return
+		}
+		site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
+		if (site != "" && site != "same-origin" && site != "none") || (origin != "" && origin != requestOrigin("http", r.Host)) {
+			s.securityDeny(w, r, 403, "ORIGIN_NOT_ALLOWED")
+			return
+		}
+		if r.Method == "POST" && r.URL.Path == "/api/login" {
+			s.loginRequest(w, r)
+			return
+		}
+		if r.Method == "GET" {
+			switch r.URL.Path {
+			case "/login.js":
+				s.asset(w, "login.js", "text/javascript; charset=utf-8")
+				return
+			case "/style.css":
+				s.asset(w, "style.css", "text/css; charset=utf-8")
+				return
+			}
+		}
+		id, sessionCSRF, reason := s.auth.session(r)
+		if reason != "" {
+			if r.Method == "GET" && r.URL.Path == "/" {
+				s.asset(w, "login.html", "text/html; charset=utf-8")
+				return
+			}
+			s.securityDeny(w, r, 401, reason)
+			return
+		}
+		csrf = sessionCSRF
+		if r.Method == "POST" && r.URL.Path == "/api/logout" {
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(csrf)) != 1 {
+				s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
+				return
+			}
+			s.auth.mu.Lock()
+			delete(s.auth.sessions, id)
+			s.auth.mu.Unlock()
+			setSessionCookie(w, "")
+			writeJSON(w, map[string]bool{"logged_out": true})
+			return
+		}
+		// In LAN mode preserve the existing router credential boundary even
+		// for a browser running on the server itself.
+		if s.lanPort != "" && r.URL.Path == "/api/profile/load" {
+			s.securityDeny(w, r, 403, "NETWORK_NOT_ALLOWED")
+			return
+		}
+	} else {
+		// Existing unit tests exercise the mesh handlers with an isolated token.
+		host, _, e := net.SplitHostPort(r.RemoteAddr)
+		if e != nil || host != "127.0.0.1" || (r.Host != s.host && !(s.host == "127.0.0.1:80" && r.Host == "127.0.0.1")) || r.URL.RawQuery != "" {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
+		if r.Method == "POST" && r.Header.Get("Origin") != requestOrigin("http", r.Host) {
+			http.Error(w, "Forbidden", 403)
 			return
 		}
 	}
@@ -218,14 +277,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			bind := s.host
 			firewall := "not_needed"
 			var lanURLs []string
-			initialPassword := false
-			if s.lan != nil {
+			if s.lanPort != "" {
 				bind = "0.0.0.0:" + s.lanPort
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
-				initialPassword = s.lan.initialPassword()
 			}
-			writeJSON(w, map[string]any{"token": s.token, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lan == nil, "bind": bind, "url": scheme + "://" + r.Host + "/", "firewall": firewall, "https": s.lan != nil, "lan_urls": lanURLs, "initial_password": initialPassword}})
+			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs}})
 			return
 		}
 	}
@@ -233,11 +290,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(s.token)) != 1 {
-		http.Error(w, "Forbidden", 403)
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(csrf)) != 1 {
+		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
+	case "GET /api/export/security":
+		b, _ := json.Marshal(s.security.snapshot())
+		download(w, "fmhc-api-security.json", "application/json", b)
 	case "POST /api/admin/password":
 		s.adminPasswordRequest(w, r)
 	case "GET /api/managed", "POST /api/managed/enable", "POST /api/managed/edit", "POST /api/managed/start", "POST /api/managed/forget", "POST /api/managed/trust-policy":
@@ -273,7 +333,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/status":
 		s.mu.Lock()
 		v := s.state
-		if s.lan != nil && v.ManagedView != nil {
+		if s.lanPort != "" && v.ManagedView != nil {
 			view := s.managedViewForClient(*v.ManagedView)
 			v.ManagedView = &view
 		}

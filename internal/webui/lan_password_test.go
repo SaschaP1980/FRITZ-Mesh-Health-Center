@@ -1,12 +1,8 @@
 package webui
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,179 +15,193 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 )
 
-func TestLANPasswordRotation(t *testing.T) {
+const samplePassword = "Synthetic passphrase 01"
+const nextPassword = "Synthetic passphrase 02"
+
+func authFixture(t *testing.T) (*Server, string) {
+	t.Helper()
 	dir := t.TempDir()
-	initial, certPath, err := InitLAN(dir)
+	if err := os.Mkdir(filepath.Join(dir, "lan-v1"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAuth(dir); err == nil {
+		t.Fatal("old state activated")
+	}
+	if err := ConfigureAuth(dir, samplePassword, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureAuth(dir, nextPassword, false); err == nil {
+		t.Fatal("initialization overwrote state")
+	}
+	a, err := LoadAuth(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := LoadLAN(dir)
-	if err != nil || !access.initialPassword() {
-		t.Fatal("initial password state missing", err)
-	}
-	ca, err := os.ReadFile(certPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
-		t.Fatal("invalid CA")
-	}
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	port := l.Addr().(*net.TCPAddr).Port
-	ui, err := NewLAN(port, func(context.Context, app.Config, func(app.Progress)) app.Result {
-		t.Error("unexpected mesh operation")
+	s, err := NewAuthenticated("127.0.0.1:8080", func(context.Context, app.Config, func(app.Progress)) app.Result {
 		return app.Result{}
-	}, nil, access)
+	}, nil, a, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ui.Stop()
-	server := &http.Server{Handler: ui, TLSConfig: access.TLSConfig()}
-	go server.ServeTLS(l, "", "")
-	defer server.Close()
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	defer client.CloseIdleConnections()
-	base := fmt.Sprintf("https://127.0.0.1:%d", port)
-	call := func(method, path, password, token, origin string, body any) (int, map[string]any) {
-		t.Helper()
-		raw, _ := json.Marshal(body)
-		r, err := http.NewRequest(method, base+path, bytes.NewReader(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if password != "" {
-			r.SetBasicAuth("admin", password)
-		}
-		r.Header.Set("X-FMHC-Token", token)
-		r.Header.Set("Origin", origin)
+	s.SetDataDirectory(dir)
+	return s, dir
+}
+
+func authRequest(s *Server, method, path, body string, c *http.Cookie, token string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:12345"
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}))
+	if c != nil {
+		r.AddCookie(c)
+	}
+	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
-		res, err := client.Do(r)
-		if err != nil {
-			t.Fatal(err)
+	}
+	r.Header.Set("X-FMHC-Token", token)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
+func loginFixture(t *testing.T, s *Server, password string) (*http.Cookie, string) {
+	t.Helper()
+	w := authRequest(s, "POST", "/api/login", `{"password":"`+password+`"}`, nil, "")
+	if w.Code != 200 {
+		t.Fatalf("login: %d %s", w.Code, w.Body)
+	}
+	c := w.Result().Cookies()[0]
+	if !c.HttpOnly || c.Secure || c.SameSite != http.SameSiteStrictMode || c.MaxAge <= 0 || len(c.Value) != 64 {
+		t.Fatal("cookie contract")
+	}
+	w = authRequest(s, "GET", "/api/session", "", c, "")
+	var session struct {
+		Token string `json:"token"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &session) != nil || len(session.Token) != 64 || c.Value == session.Token {
+		t.Fatal("session contract")
+	}
+	return c, session.Token
+}
+
+func TestHTTPSessionLifecycle(t *testing.T) {
+	s, dir := authFixture(t)
+	if w := authRequest(s, "GET", "/", "", nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "login-password") || strings.Contains(w.Body.String(), "managed-dashboard") {
+		t.Fatal("anonymous document")
+	}
+	if w := authRequest(s, "GET", "/api/status", "", nil, ""); w.Code != 401 || w.Header().Get("X-FMHC-Reason") != "AUTH_REQUIRED" {
+		t.Fatal("anonymous API")
+	}
+	one, tokenOne := loginFixture(t, s, samplePassword)
+	two, tokenTwo := loginFixture(t, s, samplePassword)
+	if one.Value == two.Value || tokenOne == tokenTwo {
+		t.Fatal("shared session")
+	}
+	// Missing optional browser headers must not break authorized writes.
+	if w := authRequest(s, "POST", "/api/monitor/stop", "{}", one, tokenOne); w.Code == 401 || w.Code == 403 {
+		t.Fatalf("authorized mutation rejected: %d %s", w.Code, w.Body)
+	}
+	for _, endpoint := range []string{"/api/monitor/start", "/api/managed/edit", "/api/clients/watch", "/api/clients/reconnect", "/api/profile/save"} {
+		w := authRequest(s, "POST", endpoint, `{"confirmed":false}`, one, tokenOne)
+		if w.Code == 401 || w.Code == 403 {
+			t.Fatalf("authorized request %s rejected by authentication: %d", endpoint, w.Code)
 		}
-		defer res.Body.Close()
-		var result map[string]any
-		if res.StatusCode == http.StatusOK {
-			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return res.StatusCode, result
 	}
-	code, session := call("GET", "/api/session", initial, "", "", nil)
-	if code != 200 || session["server_mode"].(map[string]any)["initial_password"] != true {
-		t.Fatal("initial session flag missing")
+	r := httptest.NewRequest("POST", "http://localhost:8080/api/monitor/stop", strings.NewReader("{}"))
+	r.RemoteAddr = "127.0.0.1:12345"
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}))
+	r.AddCookie(one)
+	r.Header.Set("X-FMHC-Token", tokenOne)
+	r.Header.Set("Origin", "http://evil.test")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 403 || w.Header().Get("X-FMHC-Reason") != "ORIGIN_NOT_ALLOWED" {
+		t.Fatal("foreign origin accepted")
 	}
-	token := session["token"].(string)
-	next := "Synthetic passphrase 01"
-	body := func(current, password, confirmation string) map[string]string {
-		return map[string]string{"current": current, "password": password, "confirmation": confirmation}
+	if w := authRequest(s, "POST", "/api/monitor/stop", "{}", one, tokenTwo); w.Code != 403 || w.Header().Get("X-FMHC-Reason") != "CSRF_TOKEN_INVALID" {
+		t.Fatal("cross-session CSRF accepted")
 	}
-	path := "/api/admin/password"
-	for _, tc := range []struct {
-		password, token, origin string
-		body                    any
-		want                    int
-	}{
-		{"", token, base, body(initial, next, next), 401},
-		{initial, "", base, body(initial, next, next), 403},
-		{initial, token, "https://foreign.invalid", body(initial, next, next), 403},
-		{initial, token, base, body("wrong", next, next), 403},
-		{initial, token, base, body(initial, "short", "short"), 400},
-		{initial, token, base, body(initial, next, "mismatch"), 400},
-		{initial, token, base, body(initial, initial, initial), 400},
-		{initial, token, base, body(initial, strings.Repeat("x", 257), strings.Repeat("x", 257)), 400},
-	} {
-		if code, _ := call("POST", path, tc.password, tc.token, tc.origin, tc.body); code != tc.want {
-			t.Fatalf("rejected change: got %d want %d", code, tc.want)
-		}
+	if w := authRequest(s, "POST", "/api/logout", "", one, tokenOne); w.Code != 200 {
+		t.Fatal("logout")
 	}
-	// Simulated persistence conflict: never exchange the live verifier on failure.
-	statePath := filepath.Join(dir, lanDirectory, lanStateFile)
-	original, err := os.ReadFile(statePath)
+	if w := authRequest(s, "GET", "/api/status", "", one, tokenOne); w.Code != 401 {
+		t.Fatal("logged-out session")
+	}
+	if w := authRequest(s, "GET", "/api/status", "", two, tokenTwo); w.Code != 200 {
+		t.Fatal("second session invalidated")
+	}
+	three, tokenThree := loginFixture(t, s, samplePassword)
+	if w := authRequest(s, "POST", "/api/admin/password", `{"current":"`+samplePassword+`","password":"`+nextPassword+`","confirmation":"`+nextPassword+`"}`, two, tokenTwo); w.Code != 200 {
+		t.Fatalf("password rotation %d %s", w.Code, w.Body)
+	}
+	if w := authRequest(s, "GET", "/api/status", "", three, tokenThree); w.Code != 401 {
+		t.Fatal("other session survived password rotation")
+	}
+	if w := authRequest(s, "GET", "/api/status", "", two, tokenTwo); w.Code != 401 {
+		t.Fatal("current session survived password rotation")
+	}
+	four, tokenFour := loginFixture(t, s, nextPassword)
+	if w := authRequest(s, "GET", "/api/export/security", "", four, tokenFour); w.Code != 200 || strings.Contains(w.Body.String(), tokenOne) || strings.Contains(w.Body.String(), samplePassword) || !strings.Contains(w.Body.String(), "CSRF_TOKEN_INVALID") {
+		t.Fatal("security export contract")
+	}
+	restart, err := LoadAuth(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(statePath, append(append([]byte(nil), original...), ' '), 0600); err != nil {
+	s.auth = restart
+	if w := authRequest(s, "GET", "/api/status", "", four, tokenFour); w.Code != 401 {
+		t.Fatal("session survived restart")
+	}
+	loginFixture(t, s, nextPassword)
+	if err := ConfigureAuth(dir, samplePassword, true); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ = call("POST", path, initial, token, base, body(initial, next, next)); code != 500 {
-		t.Fatal("storage conflict not rejected", code)
-	}
-	if code, _ = call("GET", "/api/session", initial, "", "", nil); code != 200 {
-		t.Fatal("failed change invalidated old password")
-	}
-	if err = os.WriteFile(statePath, original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if code, session = call("POST", path, initial, token, base, body(initial, next, next)); code != 200 || session["changed"] != true {
-		t.Fatal("rotation failed", code)
-	}
-	if code, session = call("GET", "/api/session", next, "", "", nil); code != 200 || session["server_mode"].(map[string]any)["initial_password"] != false {
-		t.Fatal("new password not immediately active")
-	}
-	if code, _ = call("GET", "/api/session", initial, "", "", nil); code != 401 {
-		t.Fatal("old password still accepted")
-	}
-	if code, _ = call("GET", "/api/status", next, token, "", nil); code != 200 {
-		t.Fatal("new password lost authorized API access")
-	}
-	reloaded, err := LoadLAN(dir)
-	if err != nil || reloaded.initialPassword() {
-		t.Fatal("reload of changed verifier failed", err)
-	}
-	req, _ := http.NewRequest("GET", base, nil)
-	req.SetBasicAuth("admin", next)
-	if !reloaded.authorized(req) {
-		t.Fatal("new password not persistent")
-	}
-	req.SetBasicAuth("admin", initial)
-	if reloaded.authorized(req) {
-		t.Fatal("old password accepted after restart")
-	}
-	raw, err := os.ReadFile(statePath)
+	s.auth, err = LoadAuth(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var saved lanState
-	if json.Unmarshal(raw, &saved) != nil || saved.Version != 2 || !validLANVerifier(saved) || bytes.Contains(raw, []byte(next)) || bytes.Contains(raw, []byte(initial)) {
-		t.Fatal("invalid persisted password state")
+	loginFixture(t, s, samplePassword)
+}
+
+func TestExponentialAuthBackoffAndDiagnostics(t *testing.T) {
+	s, _ := authFixture(t)
+	a := s.auth
+	for i, seconds := range []int{1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300} {
+		w := authRequest(s, "POST", "/api/login", `{"password":"wrong"}`, nil, "")
+		if w.Code != 401 || retryDelay(i+1) != time.Duration(seconds)*time.Second {
+			t.Fatalf("attempt %d, status %d", i, w.Code)
+		}
+		old := a.attempts["127.0.0.1"]
+		if remaining := a.retryRemaining("127.0.0.1", time.Now()); remaining != seconds {
+			t.Fatalf("backoff got %d want %d", remaining, seconds)
+		}
+		w = authRequest(s, "POST", "/api/login", `{"password":"wrong"}`, nil, "")
+		if w.Code != 429 || a.attempts["127.0.0.1"] != old {
+			t.Fatal("lock was not enforced or extended")
+		}
+		old.until = time.Now().Add(-time.Second)
+		a.attempts["127.0.0.1"] = old
 	}
-	caAfter, err := os.ReadFile(certPath)
-	if err != nil || !bytes.Equal(ca, caAfter) || !bytes.Equal(reloaded.ca.Raw, access.ca.Raw) {
-		t.Fatal("CA changed during password rotation")
+	loginFixture(t, s, samplePassword)
+	if len(a.attempts) != 0 {
+		t.Fatal("successful login did not clear counter")
 	}
-	second := "Second synthetic passphrase"
-	if code, _ = call("POST", path, next, token, base, body(next, second, second)); code != 200 {
-		t.Fatal("second rotation failed", code)
+	for i := 0; i < securityCapacity+5; i++ {
+		authRequest(s, "GET", "/api/synthetic-secret?password=synthetic-secret", "", nil, "")
 	}
-	if code, _ = call("GET", "/api/session", next, "", "", nil); code != 401 {
-		t.Fatal("previous custom password accepted")
-	}
-	if code, _ = call("GET", "/api/session", second, "", "", nil); code != 200 {
-		t.Fatal("second password not active")
+	got := s.security.snapshot()
+	raw, _ := json.Marshal(got)
+	if len(got) != securityCapacity || strings.Contains(string(raw), "synthetic-secret") {
+		t.Fatal("ring bounds or secret redaction")
 	}
 }
 
-func TestLANPasswordChangeUnavailableOnHTTP(t *testing.T) {
-	ui, err := New("127.0.0.1:8080", func(context.Context, app.Config, func(app.Progress)) app.Result { return app.Result{} }, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestPasswordValidation(t *testing.T) {
+	for _, p := range []string{"", "short", strings.Repeat("x", 257), "long password\n"} {
+		if ValidPassword(p) {
+			t.Fatal("invalid password accepted")
+		}
 	}
-	defer ui.Stop()
-	req := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/admin/password", strings.NewReader("{}"))
-	req.RemoteAddr = "127.0.0.1:20000"
-	req.Header.Set("Origin", "http://127.0.0.1:8080")
-	req.Header.Set("X-FMHC-Token", ui.token)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	ui.ServeHTTP(rec, req)
-	if rec.Code != 403 {
-		t.Fatal("administrator change exposed in HTTP mode", rec.Code)
+	if !ValidPassword("zwölfzeichen") {
+		t.Fatal("Unicode password rejected")
 	}
 }

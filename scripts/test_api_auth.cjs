@@ -15,7 +15,7 @@ assert.ok(transport.startsWith('async function request(')&&bootstrap.startsWith(
  await vm.runInContext("request('/api/session')",ctx);
  await vm.runInContext("request('/api/managed/edit','POST',{confirmed:true},'fixture-run')",ctx);
  for(const {options} of calls){
-  assert.equal(options.credentials,'same-origin','FMHC-53 keep cached browser HTTP authentication for same-origin APIs');
+  assert.equal(options.credentials,'same-origin','FMHC-53 keep browser session cookie for same-origin APIs');
   assert.equal(options.mode,'same-origin','FMHC-53 prevent cross-origin API transport');
   assert.equal(options.cache,'no-store');
   assert.equal(options.headers['X-FMHC-Token'],'fixture-token');

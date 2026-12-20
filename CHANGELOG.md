@@ -2,6 +2,10 @@
 
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
+- CP5: konsolidierter HTTP-MVS ersetzt die nachfolgenden historischen HTTPS-Checkpoints. Offline-Ersteinrichtung und Passwort-Reset (Parameter oder verdeckt interaktiv), neuer separater PBKDF2-Verifier ohne Passwortmigration, Passwort-only-Anmeldung und Abmeldung, serverseitige RAM-Sitzungen, individuelle CSRF-Tokens, Passwortrotation ohne Monitoring-Neustart, gestaffelte IP-Sperre und begrenzte API-Sicherheitsdiagnose. Keine automatische Firewall-/Gerätemutation; bestehende Mesh-Daten bleiben bestehen. Native Abnahme ausstehend.
+
+Historische Entwicklungsstände (durch CP5 ersetzt, nicht aktiver Zugriffspfad):
+
 - CP4: eigenes FMHC-Administratorpasswort im HTTPS-LAN-Modus mit aktuellem Passwort und Bestätigung ändern; Initialhinweis, sichere v1→v2-Verifier-Migration mit Salt/PBKDF2 und sofortige Neuanmeldung, bestehende CA und Monitoring unberührt. Keine Klartextspeicherung und kein Downgrade auf ältere LAN-Builds. Native Abnahme ausstehend.
 
 - CP3: Browser-API-Aufrufe nutzen die vorhandene same-origin HTTP-Authentifizierung auch nach der HTTPS-Admin-Anmeldung. Initialisierungsfehler ersetzen die sichtbare Ladeanzeige; TLS-, Passwort-, Host-/Origin- und Sitzungsprüfungen bleiben unverändert. Regressionstests für Transport und tatsächlichen Chromium-Start in beiden Servermodi.

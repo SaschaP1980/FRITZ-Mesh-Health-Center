@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,19 +29,25 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
-	initLAN := flag.Bool("init-lan", false, "Offline: initialize dedicated LAN HTTPS CA and administrator password")
+	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
+	resetPassword := flag.Bool("reset-password", false, "Offline: replace administrator password")
+	password := flag.String("password", "", "Administrator password (prefer interactive input)")
 	backup := flag.String("history-backup", "", "Offline: save history to a new absolute directory")
 	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
 	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
 	flag.Parse()
 	maintenance := false
+	passwordGiven := false
 	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "password" {
+			passwordGiven = true
+		}
 		if f.Name == "history-backup" || f.Name == "history-restore" || f.Name == "history-restore-to" {
 			maintenance = true
 		}
 	})
 	if maintenance {
-		if *versionFlag || *selfTest || *initLAN || flag.NArg() != 0 {
+		if *versionFlag || *selfTest || *initLAN || *resetPassword || passwordGiven || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
 			os.Exit(1)
 		}
@@ -51,37 +57,21 @@ func main() {
 		}
 		return
 	}
-	if *initLAN {
-		if *versionFlag || *selfTest || flag.NArg() != 0 {
-			fmt.Fprintln(os.Stderr, "LAN initialization flags invalid")
+	if *initLAN || *resetPassword {
+		if *versionFlag || *selfTest || (*initLAN && *resetPassword) || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "password operation flags invalid")
 			os.Exit(1)
 		}
-		executable, err := os.Executable()
-		if err == nil {
-			_, err = platform.LoadOrCreateServerConfig(executable)
-		}
-		if err != nil {
+		if err := configurePassword(*dataDir, *password, passwordGiven, *resetPassword); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		dir, err := platform.DataDirectory(*dataDir)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		password, cert, err := webui.InitLAN(dir)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Println("FMHC LAN administrator: admin")
-		fmt.Println("Einmaliges Passwort (sicher verwahren, nicht weitergeben):", password)
-		fmt.Println("Oeffentliches CA-Zertifikat zur Vertrauensinstallation:", cert)
-		if public, err := os.ReadFile(cert); err == nil {
-			fmt.Printf("CA-Datei SHA-256: %x\n", sha256.Sum256(public))
-		}
-		fmt.Println("fmhc.ini: LocalhostOnly=false setzen, danach FMHC neu starten.")
+		fmt.Println("Administratorpasswort gespeichert. FMHC kann jetzt gestartet werden.")
 		return
+	}
+	if passwordGiven || flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "password parameter requires --init-lan or --reset-password")
+		os.Exit(1)
 	}
 	if *versionFlag {
 		fmt.Printf("FMHC %s %s\n", version, commit)
@@ -106,6 +96,35 @@ func main() {
 	}
 }
 
+func configurePassword(override, password string, provided, reset bool) error {
+	dir, err := platform.DataDirectory(override)
+	if err != nil {
+		return err
+	}
+	lock, err := platform.LockServer(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if _, err := platform.LoadOrCreateServerConfig(executable); err != nil {
+		return err
+	}
+	if !provided {
+		password, err = platform.ReadPassword()
+		if err != nil {
+			return err
+		}
+	}
+	if !webui.ValidPassword(password) {
+		return fmt.Errorf("Passwort: mindestens 12 Zeichen, maximal 256 UTF-8-Bytes, keine Steuerzeichen")
+	}
+	return webui.ConfigureAuth(dir, password, reset)
+}
+
 func serve(noBrowser bool, override string) error {
 	executable, e := os.Executable()
 	if e != nil {
@@ -123,12 +142,14 @@ func serve(noBrowser bool, override string) error {
 	if e != nil {
 		return e
 	}
-	var lan *webui.LANAccess
-	if !cfg.LocalhostOnly {
-		lan, e = webui.LoadLAN(dir)
-		if e != nil {
-			return e
-		}
+	lock, e := platform.LockServer(dir)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	access, e := webui.LoadAuth(dir)
+	if e != nil {
+		return e
 	}
 	key, e := app.LoadIdentityKey(dir)
 	if e != nil {
@@ -143,12 +164,7 @@ func serve(noBrowser bool, override string) error {
 	ctx, stop := platform.Lifecycle(context.Background())
 	defer stop()
 	engine := app.NewEngine(key, version, commit)
-	var ui *webui.Server
-	if cfg.LocalhostOnly {
-		ui, e = webui.New(host, engine.Run, stop)
-	} else {
-		ui, e = webui.NewLAN(cfg.Port, engine.Run, stop, lan)
-	}
+	ui, e := webui.NewAuthenticated(host, engine.Run, stop, access, cfg.LocalhostOnly)
 	if e != nil {
 		return e
 	}
@@ -162,20 +178,13 @@ func serve(noBrowser bool, override string) error {
 	ui.SetExtendedHistory(extendedStore)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
-	scheme := "http"
-	if lan != nil {
-		scheme = "https"
-		srv.TLSConfig = lan.TLSConfig()
-		go func() { fail <- srv.ServeTLS(l, "", "") }()
-	} else {
-		go func() { fail <- srv.Serve(l) }()
-	}
-	address := scheme + "://" + host + "/"
+	go func() { fail <- srv.Serve(l) }()
+	address := "http://" + host + "/"
 	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")
 	fmt.Println("Bind:", bind, "LocalhostOnly:", cfg.LocalhostOnly)
 	fmt.Println("Local UI:", address)
-	if lan != nil {
-		fmt.Println("LAN: HTTPS + Administratorpasswort; Firewall manuell zu konfigurieren (nicht verifiziert).")
+	if !cfg.LocalhostOnly {
+		fmt.Println("LAN: HTTP unverschluesselt; nur vertrauenswuerdiges privates Netz. Firewall manuell (nicht verifiziert).")
 		for _, url := range webui.LANURLs(fmt.Sprint(cfg.Port)) {
 			fmt.Println("LAN UI:", url)
 		}
@@ -207,18 +216,41 @@ func smoke() error {
 	}
 	defer l.Close()
 	host := l.Addr().String()
-	ui, e := webui.New(host, func(context.Context, app.Config, func(app.Progress)) app.Result {
-		return app.Result{Report: model.Report{CompletionStatus: "complete"}}
-	}, nil)
+	dir, e := os.MkdirTemp("", "fmhc-auth-smoke-")
 	if e != nil {
 		return e
 	}
+	defer os.RemoveAll(dir)
+	const fixturePassword = "synthetic-smoke-password"
+	if e = webui.ConfigureAuth(dir, fixturePassword, false); e != nil {
+		return e
+	}
+	access, e := webui.LoadAuth(dir)
+	if e != nil {
+		return e
+	}
+	ui, e := webui.NewAuthenticated(host, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		return app.Result{Report: model.Report{CompletionStatus: "complete"}}
+	}, nil, access, true)
+	if e != nil {
+		return e
+	}
+	ui.SetDataDirectory(dir)
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 3 * time.Second}
 	go srv.Serve(l)
 	defer srv.Close()
 	defer ui.Stop()
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{Proxy: nil}, Jar: jar}
 	base := "http://" + host
+	login, e := client.Post(base+"/api/login", "application/json", strings.NewReader(`{"password":"`+fixturePassword+`"}`))
+	if e != nil {
+		return e
+	}
+	login.Body.Close()
+	if login.StatusCode != 200 {
+		return fmt.Errorf("login smoke failed")
+	}
 	res, e := client.Get(base + "/")
 	if e != nil {
 		return e

@@ -22,7 +22,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
-- FMHC-53 CP4: Native CP3a-LAN-IP-Anmeldung vom Owner bestätigt. Freigegebene Passwortänderung im HTTPS-LAN-Modus, bestehende CA erhalten; technische und native CP4-Qualifikation sowie Smartphone-/CA-Vertrauen noch offen. Exakten Work-SHA und CI im Rolling Ledger prüfen.
+- FMHC-53 CP5: Owner hat HTTP-only, CLI-Initialisierung/Reset ohne Passwortmigration, Passwort-Login und serverseitige Sitzungen, exponentielle IP-Sperre und API-Diagnose freigegeben. CP4a ist historisch; exakten Work-SHA/CI im Rolling Ledger prüfen. Native Smartphone-/OpenWrt-Abnahme ausstehend.
 
 - Aktiver autorisierter Work-Path: [FMHC-53 Sicherer LAN-Zugriff](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53), Zielversion `0.5.0` (Minor gegenüber `0.4.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53#issuecomment-7872231366). #50 integriert via PR #54, geschlossen; [Main-CI 50519483070](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/50519483070) erfolgreich, Work-Branch nicht mehr vorhanden. Keine Veröffentlichung.
 
@@ -63,7 +63,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-53: Work-Branch `work/FMHC-53`; CP2: bestätigte Standard-INI, fester Listener, offline initialisierter HTTPS-/Administratorzugang und LAN-Diagnose. Technische Qualifikation und native Eigentümerabnahme ausstehend. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
+FMHC-53: Work-Branch `work/FMHC-53`; CP5 neuer HTTP-MVS, technische Qualifikation und native Eigentümerabnahme gemäß #53. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 
