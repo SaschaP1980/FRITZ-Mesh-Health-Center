@@ -1,9 +1,13 @@
 # Changelog
 
-## 0.6.0 – FMHC-11 CP1 (Entwicklung, native OpenWrt-Abnahme offen)
+## 0.6.0 – FMHC-11 CP2 (Entwicklung, native CP2-Abnahme offen)
+
+- CP2: explizite Linux-OpenWrt-Credential-Aktivierung über `--openwrt-credentials` mit privatem Verzeichnis `/etc/fmhc`, zufälligem 256-Bit-Schlüssel, AES-GCM mit zufälligem Nonce und authentifiziertem Dateinamen. Separates Daten-Dateisystem erforderlich; fehlende/falsche Schlüssel bei vorhandenen Chiffraten, falsche Rechte und manipulierte Dateien sperren den Start. Kein Klartext-Fallback; Windows DPAPI und HTTP unverändert. Native synthetische Credential-Smoke-Prüfung ergänzt.
+
+## 0.6.0 – FMHC-11 CP1 (Entwicklung, native OpenWrt-Smoke-Abnahme PASS)
 
 - Einheitlich PBKDF2-SHA256 mit 20.000 Iterationen für neue Admin-Verifier (Version 2); bestehende Version 1 mit 600.000 Iterationen unverändert lesbar. Mindestlänge neuer Passwörter 15 Unicode-Zeichen, keine stillschweigende Migration. HTTP-LAN-Schutz, Sitzungen, CSRF, Sperren bleiben erhalten.
-- Privater Linux/mips-softfloat-Testbuild; Linux-Gerätezugangsdaten weiterhin nicht produktiv freigegeben.
+- Privater Linux/mips-softfloat-Testbuild; Linux-Gerätezugangsdaten in CP1 nicht produktiv freigegeben; native CP1-Smoke-Abnahme PASS (2,59 s).
 
 ## Repository-Nutzungsentscheidung (21.12.2026, kein Produktversionssprung)
 

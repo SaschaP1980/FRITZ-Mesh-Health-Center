@@ -101,7 +101,13 @@ func (s *profileStore) writeProtected(raw []byte) error {
 	if !s.available() || len(raw) < 1 || len(raw) > maxProfileBytes {
 		return errors.New("profile_unavailable")
 	}
-	sealed, err := s.protector.Protect(raw)
+	protect := s.protector.Protect
+	if p, ok := s.protector.(interface {
+		protectFor(string, []byte) ([]byte, error)
+	}); ok {
+		protect = func(b []byte) ([]byte, error) { return p.protectFor(filepath.Base(s.path), b) }
+	}
+	sealed, err := protect(raw)
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
 		return errors.New("profile_protection_failed")
 	}
@@ -131,7 +137,13 @@ func (s *profileStore) readProtected() ([]byte, error) {
 	if !s.available() {
 		return nil, errors.New("profile_unavailable")
 	}
-	f, err := os.Open(s.path)
+	open := os.Open
+	if provider, ok := s.protector.(interface {
+		openProfile(string) (*os.File, error)
+	}); ok {
+		open = provider.openProfile
+	}
+	f, err := open(s.path)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +152,13 @@ func (s *profileStore) readProtected() ([]byte, error) {
 	if err != nil || len(sealed) < 1 || len(sealed) > maxProfileBytes {
 		return nil, errors.New("profile_invalid")
 	}
-	raw, err := s.protector.Unprotect(sealed)
+	unprotect := s.protector.Unprotect
+	if p, ok := s.protector.(interface {
+		unprotectFor(string, []byte) ([]byte, error)
+	}); ok {
+		unprotect = func(b []byte) ([]byte, error) { return p.unprotectFor(filepath.Base(s.path), b) }
+	}
+	raw, err := unprotect(sealed)
 	if err != nil || len(raw) < 1 || len(raw) > maxProfileBytes {
 		clear(raw)
 		return nil, errors.New("profile_decryption_failed")

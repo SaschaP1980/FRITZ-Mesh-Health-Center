@@ -146,9 +146,14 @@ func NewAuthenticated(host string, run RunFunc, exit func(), access *AuthAccess,
 // SetDataDirectory resolves V1 and V2 through the same provider and root.
 // Call only during startup, before serving HTTP.
 func (s *Server) SetDataDirectory(dir string) {
+	s.SetDataDirectoryWithProtector(dir, nativeCredentialProtector())
+}
+
+// SetDataDirectoryWithProtector installs the explicitly selected provider before serving.
+func (s *Server) SetDataDirectoryWithProtector(dir string, protector CredentialProtector) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.profile = profileStoreAt(dir, 1, nativeCredentialProtector())
+	s.profile = profileStoreAt(dir, 1, protector)
 }
 
 // SetHistory installs the local store before the server starts serving.

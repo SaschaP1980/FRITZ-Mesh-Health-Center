@@ -28,6 +28,7 @@ func main() {
 	versionFlag := flag.Bool("version", false, "Print version and source commit")
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
+	openwrtCredentials := flag.Bool("openwrt-credentials", false, "Use /etc/fmhc key and separate external data directory (Linux root only)")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
 	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
 	resetPassword := flag.Bool("reset-password", false, "Offline: replace administrator password")
@@ -46,6 +47,10 @@ func main() {
 			maintenance = true
 		}
 	})
+	if *openwrtCredentials && (*dataDir == "" || maintenance || *versionFlag || *selfTest || *initLAN || *resetPassword || passwordGiven || flag.NArg() != 0) {
+		fmt.Fprintln(os.Stderr, "openwrt_credentials_require_explicit_data_dir_and_server_start")
+		os.Exit(1)
+	}
 	if maintenance {
 		if *versionFlag || *selfTest || *initLAN || *resetPassword || passwordGiven || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "history_maintenance_invalid_flags")
@@ -86,11 +91,17 @@ func main() {
 			fmt.Fprintln(os.Stderr, "HISTORY SMOKE FAIL:", e)
 			os.Exit(1)
 		}
+		if tested, err := webui.OpenWrtCredentialSelfTest(); err != nil {
+			fmt.Fprintln(os.Stderr, "CREDENTIAL SMOKE FAIL:", err)
+			os.Exit(1)
+		} else if tested {
+			fmt.Println("FMHC_NATIVE_CREDENTIAL_SMOKE=PASS")
+		}
 		fmt.Println("FMHC_NATIVE_HISTORY_BACKUP_SMOKE=PASS")
 		fmt.Println("FMHC_NATIVE_SMOKE=PASS")
 		return
 	}
-	if e := serve(*noBrowser, *dataDir); e != nil {
+	if e := serve(*noBrowser, *dataDir, *openwrtCredentials); e != nil {
 		fmt.Fprintln(os.Stderr, "FMHC:", e)
 		os.Exit(1)
 	}
@@ -125,7 +136,7 @@ func configurePassword(override, password string, provided, reset bool) error {
 	return webui.ConfigureAuth(dir, password, reset)
 }
 
-func serve(noBrowser bool, override string) error {
+func serve(noBrowser bool, override string, openwrtCredentials bool) error {
 	executable, e := os.Executable()
 	if e != nil {
 		return e
@@ -142,6 +153,11 @@ func serve(noBrowser bool, override string) error {
 	if e != nil {
 		return e
 	}
+	if openwrtCredentials {
+		if e = webui.ValidateOpenWrtDataDir(dir); e != nil {
+			return e
+		}
+	}
 	lock, e := platform.LockServer(dir)
 	if e != nil {
 		return e
@@ -150,6 +166,13 @@ func serve(noBrowser bool, override string) error {
 	access, e := webui.LoadAuth(dir)
 	if e != nil {
 		return e
+	}
+	var protector webui.CredentialProtector
+	if openwrtCredentials {
+		protector, e = webui.NewOpenWrtCredentialProtector(dir)
+		if e != nil {
+			return e
+		}
 	}
 	key, e := app.LoadIdentityKey(dir)
 	if e != nil {
@@ -171,7 +194,11 @@ func serve(noBrowser bool, override string) error {
 	historyStore := history.Open(filepath.Join(dir, "history-v1"))
 	defer historyStore.Close()
 	ui.SetBuildIdentity(version, commit)
-	ui.SetDataDirectory(dir)
+	if protector != nil {
+		ui.SetDataDirectoryWithProtector(dir, protector)
+	} else {
+		ui.SetDataDirectory(dir)
+	}
 	ui.SetHistory(historyStore)
 	extendedStore := history.OpenExtended(filepath.Join(dir, "history-v2"))
 	defer extendedStore.Close()
