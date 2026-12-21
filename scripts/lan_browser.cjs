@@ -44,7 +44,7 @@ async function run(lan){
  try{
   const bin=path.join(root,'fmhc'),data=path.join(root,'data'),profile=path.join(root,'chrome');
   await fs.copyFile(executable,bin);await fs.chmod(bin,0o700);
-  let password='x';
+  let password='Synthetic test password';
   const port=await freePort();
   await fs.writeFile(path.join(root,'fmhc.ini'),'[Server]\nLocalhostOnly='+(!lan)+'\nPort='+port+'\n');
   const cli=(...args)=>spawnSync(bin,[...args,'--data-dir',data],{encoding:'utf8',timeout:15000,input:''});
@@ -134,7 +134,7 @@ async function run(lan){
   assert.equal(statuses.get('/api/logout'),200);
   console.log('FMHC_BROWSER_ADMIN_PASSWORD_CHANGE=PASS');
   await stop(server);
-  assert.equal(cli('--reset-password','--password','z').status,0,'offline reset');
+  assert.equal(cli('--reset-password','--password','Synthetic reset password').status,0,'offline reset');
  }finally{
   if(ws)ws.close();
   await stop(browser);await stop(server);await fs.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 – FMHC-11 CP1 (Entwicklung, native OpenWrt-Abnahme offen)
+
+- Einheitlich PBKDF2-SHA256 mit 20.000 Iterationen für neue Admin-Verifier (Version 2); bestehende Version 1 mit 600.000 Iterationen unverändert lesbar. Mindestlänge neuer Passwörter 15 Unicode-Zeichen, keine stillschweigende Migration. HTTP-LAN-Schutz, Sitzungen, CSRF, Sperren bleiben erhalten.
+- Privater Linux/mips-softfloat-Testbuild; Linux-Gerätezugangsdaten weiterhin nicht produktiv freigegeben.
+
 ## Repository-Nutzungsentscheidung (21.12.2026, kein Produktversionssprung)
 
 - Öffentliche Repository-Einsicht genehmigt, keine Open-Source-Lizenz oder öffentliche Binär-Release-Freigabe. `LICENSE` ersetzt die bisherige private Nutzungserklärung; ZIP-Vertrag und Prüfungen synchronisiert. Die technische Release-Sperre für öffentliche Repositories bleibt bestehen.

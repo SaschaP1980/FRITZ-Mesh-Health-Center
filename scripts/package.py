@@ -34,7 +34,7 @@ def portable_readme():
     return ("FRITZ!Mesh Health Center - Windows x64\n\n"
             "Extract this ZIP. Vor dem ersten Start bei beendetem FMHC PowerShell im Programmordner öffnen: "
             r".\FRITZ-Mesh-Health-Center.exe --init-lan" "\n"
-            "Eigenes Passwort verdeckt eingeben und wiederholen (nicht leer). Alternativ --password mit Wert; dabei Vorsicht vor Prozessliste/Shell-Historie. "
+            "Eigenes Passwort verdeckt eingeben und wiederholen (mindestens 15 Zeichen, nicht nur Leerraum). Alternativ --password mit Wert; dabei Vorsicht vor Prozessliste/Shell-Historie. "
             "Danach EXE starten und im Browser anmelden. fmhc.ini: LocalhostOnly=true, Port=8080; false für bewusst freigegebenen LAN-Zugriff. "
             "HTTP ist unverschlüsselt, nur in vertrauenswürdigem privatem Netz nutzen. Keine CA oder Basic Auth. "
             "Passwort ändern unter Einstellungen > Sicherheit, Passwort vergessen: beendetem FMHC --reset-password. Alte FMHC-Passwörter werden nicht übernommen; Mesh-Daten bleiben erhalten. "

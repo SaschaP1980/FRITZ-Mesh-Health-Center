@@ -119,8 +119,8 @@ func configurePassword(override, password string, provided, reset bool) error {
 			return err
 		}
 	}
-	if !webui.ValidPassword(password) {
-		return fmt.Errorf("Passwort darf nicht leer sein und muss gültiges UTF-8 sein")
+	if !webui.ValidNewPassword(password) {
+		return fmt.Errorf("Neues Passwort: mindestens 15 Zeichen, gültiges UTF-8, nicht nur Leerraum")
 	}
 	return webui.ConfigureAuth(dir, password, reset)
 }

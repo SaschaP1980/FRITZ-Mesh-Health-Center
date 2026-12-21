@@ -16,12 +16,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 )
 
-const passwordIterations = 600000
+const passwordIterations = 20000
+const legacyPasswordIterations = 600000
+const minNewPasswordRunes = 15
 const sessionCookie = "fmhc_session"
 const maxSessions = 128
 const maxAttemptIPs = 1024
@@ -55,11 +58,17 @@ func ValidPassword(password string) bool {
 	return password != "" && utf8.ValidString(password)
 }
 
+// ValidNewPassword applies only to newly configured passwords. Legacy login
+// must continue to accept previously valid passwords.
+func ValidNewPassword(password string) bool {
+	return ValidPassword(password) && utf8.RuneCountInString(password) >= minNewPasswordRunes && strings.TrimSpace(password) != ""
+}
+
 func makePasswordState(password string) (passwordState, error) {
-	if !ValidPassword(password) {
+	if !ValidNewPassword(password) {
 		return passwordState{}, errors.New("password_invalid")
 	}
-	s := passwordState{Version: 1, Iterations: passwordIterations, Salt: make([]byte, 32)}
+	s := passwordState{Version: 2, Iterations: passwordIterations, Salt: make([]byte, 32)}
 	if _, err := rand.Read(s.Salt); err != nil {
 		return s, err
 	}
@@ -102,7 +111,7 @@ func LoadAuth(dir string) (*AuthAccess, error) {
 	var state passwordState
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&state) != nil || d.Decode(new(any)) != io.EOF || state.Version != 1 || state.Iterations != passwordIterations || len(state.Salt) != 32 || len(state.Verifier) != 32 {
+	if d.Decode(&state) != nil || d.Decode(new(any)) != io.EOF || !((state.Version == 1 && state.Iterations == legacyPasswordIterations) || (state.Version == 2 && state.Iterations == passwordIterations)) || len(state.Salt) != 32 || len(state.Verifier) != 32 {
 		return nil, errors.New("auth_state_invalid")
 	}
 	return &AuthAccess{path: path, raw: raw, state: state, sessions: make(map[string]string), attempts: make(map[string]attemptState)}, nil
@@ -333,7 +342,7 @@ func (s *Server) adminPasswordRequest(w http.ResponseWriter, r *http.Request) {
 		Password     string `json:"password"`
 		Confirmation string `json:"confirmation"`
 	}
-	if decode(w, r, &req) != nil || !ValidPassword(req.Password) || req.Password != req.Confirmation || req.Password == req.Current {
+	if decode(w, r, &req) != nil || !ValidNewPassword(req.Password) || req.Password != req.Confirmation || req.Password == req.Current {
 		http.Error(w, "password_invalid", 400)
 		return
 	}
