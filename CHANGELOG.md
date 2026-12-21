@@ -1,5 +1,9 @@
 # Changelog
 
+## Repository-Nutzungsentscheidung (21.12.2026, kein Produktversionssprung)
+
+- Öffentliche Repository-Einsicht genehmigt, keine Open-Source-Lizenz oder öffentliche Binär-Release-Freigabe. `LICENSE` ersetzt die bisherige private Nutzungserklärung; ZIP-Vertrag und Prüfungen synchronisiert. Die technische Release-Sperre für öffentliche Repositories bleibt bestehen.
+
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
 - CP6: Browser-Origin-Kompatibilität für HTTP-POSTs, begrenzte Origin-/Fetch-Site-Diagnosekategorien, Passwortpolicy nur nicht leer (gültiges UTF-8); keine passwortspezifische Längen-/Zeichenklassenbegrenzung. Native iPhone-Wiederholungsprüfung ausstehend.

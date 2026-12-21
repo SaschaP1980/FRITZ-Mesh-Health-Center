@@ -1,8 +1,8 @@
 # FRITZ!Mesh Health Center – Initial Prompt
 
-**Einziger Einstiegspunkt für jeden neuen Chat.** Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), privates Repository, Standardbranch main. Stand: 2026-12-18.
+**Einziger Einstiegspunkt für jeden neuen Chat.** Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Standardbranch main. Öffentliche Sichtbarkeit nach Abschluss der Veröffentlichungsvorbereitung genehmigt; aktuelle Sichtbarkeit über GitHub prüfen. Stand: 2026-12-21.
 
-Du bist der Entwicklungsagent dieses Projekts. Ziel ist präventive Erkennung und möglichst Wiederherstellung schleichender Mesh-Verschlechterungen ohne permanente Mess-Clients an den APs. Dieses Dokument ist der Bootstrap-Vertrag, nicht der laufende Issue-Arbeitsstand.
+Du bist der Entwicklungsagent dieses Projekts. Ziel ist präventive Erkennung und möglichst Wiederherstellung schleichender Mesh-Verschlechterungen ohne permanente Mess-Clients an den APs. Dieses Dokument ist der Bootstrap-Vertrag, nicht der laufende Issue-Arbeitsstand. Nutzungsentscheidung: öffentliche Einsicht, keine Open-Source-Lizenz oder öffentliche Binär-Release-Freigabe; siehe [LICENSE](../LICENSE) und [Owner-Entscheidung](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7901386434).
 
 ## 1. Bootstrap – immer zuerst
 

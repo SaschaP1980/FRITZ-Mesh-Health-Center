@@ -20,3 +20,9 @@ class PortableReadmeContract(unittest.TestCase):
                       "FMHC_HISTORY_MAINTENANCE=PASS"):
             with self.subTest(value=value):
                 self.assertIn(value, text)
+
+    def test_rights_notice_in_packaged_readme(self):
+        text = portable_readme().decode("utf-8")
+        self.assertIn("Rights reserved; no open-source license.", text)
+        self.assertIn("See LICENSE and THIRD-PARTY-NOTICES.txt.", text)
+        self.assertNotIn("PRIVATE-" + "USE.txt", text)

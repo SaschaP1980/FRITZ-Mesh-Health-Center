@@ -58,6 +58,6 @@ def verify_notice_entries(archive, expected):
     for name, data in expected.items():
         if archive.read(name) != data:
             raise ValueError("Package notice content mismatch: " + name)
-    for name in ("PRIVATE-USE.txt", "THIRD-PARTY-NOTICES.txt"):
+    for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
         if not archive.read(name).strip():
-            raise ValueError("Missing private-use or third-party notice")
+            raise ValueError("Missing FMHC rights notice or third-party notice")
