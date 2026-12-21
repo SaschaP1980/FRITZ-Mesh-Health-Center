@@ -186,3 +186,31 @@ func TestAD01LocalAddressBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectEligibilityWithoutIPv4(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		addresses string
+		want      bool
+	}{
+		{"missing", "[]", true},
+		{"IPv6 only", `[{"value":"fd00::2"}]`, true},
+		{"valid IPv4", `[{"value":"10.123.0.2"}]`, true},
+		{"conflicting IPv4", `[{"value":"10.123.0.2"},{"value":"10.123.0.3"}]`, false},
+		{"management", `[{"value":"10.123.0.2","attributes":["MANAGEMENT"]}]`, false},
+		{"guest", `[{"value":"fd00::2","attributes":["GUEST"]}]`, false},
+		{"invalid", `[{"value":"invalid"}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Replace(clientFixture, `"device_mac_address":"02:00:00:00:00:02"`, `"device_mac_address":"02:00:00:00:00:12"`, 1)
+			raw = strings.Replace(raw, `[{"value":"10.123.0.2"}]`, tc.addresses, 1)
+			s := parseClientFixture(t, raw)
+			if len(s.Rows) != 1 || s.Rows[0].ReconnectEligible != tc.want {
+				t.Fatalf("unexpected reconnect eligibility: %+v", s.Rows)
+			}
+			if tc.name == "missing" && s.Rows[0].TestReady {
+				t.Fatal("missing IP enabled ping testing")
+			}
+		})
+	}
+}

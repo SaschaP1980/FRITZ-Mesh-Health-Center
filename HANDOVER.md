@@ -1,6 +1,6 @@
 # Handover – FRITZ!Mesh Health Center
 
-Stand: 2026-12-19
+Stand: 2026-12-20
 Projektphase: erste Monitoring-Version in Entwicklung; M01–M07, PAL und bisherige M07a-Teilstände sowie manueller Client-Reconnect qualifiziert in main integriert. M08 und Health Engine 2.0 offen.
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main; öffentliche Sichtbarkeit nach Abschluss der Veröffentlichungsvorbereitung genehmigt.
 
@@ -22,9 +22,9 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
-- FMHC-53 CP5: Owner hat HTTP-only, CLI-Initialisierung/Reset ohne Passwortmigration, Passwort-Login und serverseitige Sitzungen, exponentielle IP-Sperre und API-Diagnose freigegeben. CP4a ist historisch; exakten Work-SHA/CI im Rolling Ledger prüfen. CP5a native iPhone-Anmeldung scheiterte am Origin-Gate; CP6 korrigiert Referrer-Policy und Null-Origin-Kompatibilität, führt sichere Header-Kategorien und Owner-Passwortpolicy nicht leer ein. Native Wiederholungsprüfung und OpenWrt-Abnahme ausstehend.
+- FMHC-53 integriert via PR #56, geschlossen; Main `9300e6d0598d9ba7999b0b8563db4e6aa9805cb8`, CI 50617450328 4/4 PASS, Work-Branch gelöscht. Owner bestätigte iPhone-Login; vollständige native Aktionsmatrix/OpenWrt nicht qualifiziert. Reconnect-Einschränkung separat #55.
 
-- Aktiver autorisierter Work-Path: [FMHC-53 Sicherer LAN-Zugriff](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53), Zielversion `0.5.0` (Minor gegenüber `0.4.0`). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/53#issuecomment-7872231366). #50 integriert via PR #54, geschlossen; [Main-CI 50519483070](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/50519483070) erfolgreich, Work-Branch nicht mehr vorhanden. Keine Veröffentlichung.
+- Aktiver autorisierter Work-Path: [FMHC-55 WLAN-Reconnect](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/55), Ziel 0.5.1 (Patch). [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/55#issuecomment-7886084971). #57 dynamische Capability-Architektur bleibt separate Planung.
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md). Aktuellen main-SHA und tatsächliche Issue-/CI-Zustände beim Bootstrap prüfen.
 - Konsolidierung: [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26), [Abschluss-Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26#issuecomment-7794712891). Qualifizierter **Produktstand** `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS; native Eigentümer-Bestandsabnahme A–F 6/6 PASS, 16/16 Work-Refs vollständig integriert. Version 0.1.0, kein veröffentlichtes Release. Dieser nachgelagerte Indexcommit verändert keine Produktdatei oder Paketinputs. Tatsächlicher Abschlussstatus der Issues per GitHub, nicht aus alten Ledger-Revisionen ableiten.
@@ -63,7 +63,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-53: Work-Branch `work/FMHC-53`; CP5 neuer HTTP-MVS, technische Qualifikation und native Eigentümerabnahme gemäß #53. #47 Infrastruktur-Neustart bleibt ausgeschlossen.
+FMHC-55: Work-Branch `work/FMHC-55`; CP4 Mesh-weite Rückkehrbewertung nach einmaliger Trennung, getrennte Soll- und Konfigurationsbewertung sowie begrenzte Monitoring-Nachverifikation; CP2/CP3 Vorprüfungen bleiben erhalten; technische Qualifikation und native Owner-Abnahme erforderlich. #57 und #47 bleiben ausgeschlossen.
 
 ## Offene Punkte und Grenzen
 
@@ -72,3 +72,4 @@ Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder va
 ## Einstieg für neue Chats/Agenten
 
 Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuelle Issue-/Ref-/CI-Evidenz gemäß dortigem Gate rekonstruieren. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.
+

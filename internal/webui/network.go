@@ -67,7 +67,48 @@ func (s *Server) beginNetworkFollowupLocked(job *reconnectJob) {
 		Before: networkLinks(s.networkLatest, job.Profile.ClientID), State: "waiting"}
 }
 
+// Reconciliation is a read-only continuation of the last reserved action.
+// A later observation cannot repair missing loss or configuration evidence.
+func (s *Server) reconcileReconnectReturnLocked(run string) {
+	if s.reconnectActive != nil || s.reconnectPending != nil || s.reconnectBlocked || s.networkLatest == nil || s.networkRunID != run || len(s.reconnectBook.Entries) == 0 {
+		return
+	}
+	entries := append([]reconnectEntry{}, s.reconnectBook.Entries...)
+	last := &entries[len(entries)-1]
+	r := last.Result
+	at := s.networkLatest.AcquiredAt
+	if last.State != "uncertain" || last.Followup != nil || last.ID != s.reconnectLast.OperationID || last.CompletedAt == nil ||
+		!r.Attempted || r.HTTPStatus != 200 || !r.Loss || r.Return || r.IdentityConflict ||
+		!s.monitor.status.Active || last.Session != s.monitor.status.SessionID || last.Managed != s.networkRevision ||
+		last.Managed != s.monitor.status.ProfileRevision || last.WatchRevision != s.watchBook.Revision || last.Target != s.networkTarget ||
+		run == last.BeforeRun || !managedIDValid(run) || !at.After(*last.CompletedAt) || at.After(last.CompletedAt.Add(reconnectReturnWindow)) || at.After(time.Now().UTC()) {
+		return
+	}
+	row, ok := app.ReconnectReturnRow(s.networkLatest, last.Identity.MasterID, last.Identity.ClientID)
+	if !ok {
+		return
+	}
+	last.Followup = &reconnectReturnEvidence{Run: run, At: at, AP: row.APID, Band: row.Band}
+	projected := last.projectResult()
+	if projected.AuditVerified() {
+		last.State = "verified"
+	}
+	profile := watchProfile{}
+	for _, p := range s.watchBook.Entries {
+		if p.WatchIdentity == last.Identity && p.TargetID == last.Target {
+			profile = p
+			break
+		}
+	}
+	last.Band, last.AP = reconnectSoll(profile, projected)
+	if s.saveReconnectLocked(reconnectBook{Version: 1, Entries: entries, Diagnostics: s.reconnectBook.Diagnostics}) {
+		v := &s.reconnectLast
+		v.Stage, v.Result, v.Followup, v.Band, v.AP = last.State, &projected, last.Followup, last.Band, last.AP
+	}
+}
+
 func (s *Server) finishNetworkFollowupLocked(run string) {
+	s.reconcileReconnectReturnLocked(run)
 	f := s.networkFollowup
 	if f == nil || f.State != "waiting" || f.BeforeRun == run || s.reconnectLast.OperationID != f.OperationID || s.reconnectActive != nil || s.reconnectPending != nil {
 		return
@@ -85,7 +126,6 @@ func (s *Server) finishNetworkFollowupLocked(run string) {
 
 func (s *Server) clearNetworkLocked() {
 	s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision, s.networkAPs = nil, "", "", "", nil
-	s.networkMasterModel = ""
 }
 
 func (s *Server) reconnectRunCurrentLocked(job *reconnectJob) bool {
@@ -122,16 +162,12 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 		}
 		at := snap.AcquiredAt
 		row := watchRow{Profile: p, AcquiredAt: &at, RunID: s.networkRunID}
-		if counts[r.ID] == 1 && r.WatchEligible {
+		if counts[r.ID] == 1 && r.ReconnectEligible {
 			row.Observation = &discovery.WatchObservation{ClientID: r.ID, State: r.State, APID: r.APID, Band: r.Band, Medium: r.Medium, AssociationID: r.AssociationID}
 		}
 		row.Reconnect = s.reconnectRowLocked(row)
-		if row.Reconnect.Allowed {
+		if row.Reconnect.Allowed || row.Reconnect.CanDiagnose {
 			switch {
-			case !r.TestReady:
-				row.Reconnect.Allowed, row.Reconnect.Reason = false, "client_address_unqualified"
-			case !app.ReconnectModelsQualified(s.networkMasterModel, r.APModel, r.APID != snap.MasterID):
-				row.Reconnect.Allowed, row.Reconnect.Reason = false, "reconnect_model_unqualified"
 			case !app.ReconnectRouteQualified(r.Readiness):
 				row.Reconnect.Allowed, row.Reconnect.Reason = false, r.Readiness
 				if r.Readiness == "" {
@@ -146,6 +182,7 @@ func (s *Server) networkReconnectRowsLocked() []watchRow {
 		if row.Reconnect.Reason == "wlan_required" && (counts[r.ID] != 1 || r.Medium == "WLAN") {
 			row.Reconnect.Reason = "association_unqualified"
 		}
+		row.Reconnect.CanDiagnose = row.Reconnect.Allowed || row.Reconnect.Reason == "cooldown"
 		rows = append(rows, row)
 	}
 	return rows

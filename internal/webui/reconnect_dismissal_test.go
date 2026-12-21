@@ -33,7 +33,7 @@ func TestReconnectDismissalPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	audit := s.reconnectAuditReasonLocked(time.Now().UTC())
+	audit := s.reconnectAuditReasonLocked(time.Now().UTC(), identity)
 	path := "/api/clients/reconnect/dismiss"
 	body := func(op string, who discovery.WatchIdentity, target string) string {
 		b, _ := json.Marshal(map[string]any{"operation_id": op, "identity": who, "target_id": target})
@@ -65,7 +65,7 @@ func TestReconnectDismissalPersistence(t *testing.T) {
 	}
 	check(s, true)
 	after, err := os.ReadFile(s.reconnectStore().path)
-	if err != nil || string(before) != string(after) || audit != s.reconnectAuditReasonLocked(time.Now().UTC()) {
+	if err != nil || string(before) != string(after) || audit != s.reconnectAuditReasonLocked(time.Now().UTC(), identity) {
 		t.Fatal("audit or safety changed")
 	}
 	restart, err := New("127.0.0.1:23456", s.run, nil)
@@ -112,7 +112,7 @@ func TestReconnectDismissalPersistence(t *testing.T) {
 	s.initReconnectDismissalsLocked()
 	check(s, false)
 	after, err = os.ReadFile(s.reconnectStore().path)
-	if err != nil || string(before) != string(after) || audit != s.reconnectAuditReasonLocked(time.Now().UTC()) {
+	if err != nil || string(before) != string(after) || audit != s.reconnectAuditReasonLocked(time.Now().UTC(), identity) {
 		t.Fatal("corrupt presentation affected safety")
 	}
 	if monitorPost(s, path, request).Code != 409 {

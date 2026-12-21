@@ -4,6 +4,20 @@
 
 - Öffentliche Repository-Einsicht genehmigt, keine Open-Source-Lizenz oder öffentliche Binär-Release-Freigabe. `LICENSE` ersetzt die bisherige private Nutzungserklärung; ZIP-Vertrag und Prüfungen synchronisiert. Die technische Release-Sperre für öffentliche Repositories bleibt bestehen.
 
+## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
+
+- CP6: 30 Sekunden Sicherheitsabstand je stabiler Mesh-Endgeräteidentität ab dauerhafter Reservierung; andere Endgeräte bleiben bei freiem Ausführungspfad verfügbar. Unverändertes Fünf-Minuten-Fenster für spätere Rückkehrnachweise. Monitoring startet beim Prozessstart mit gespeicherten Einstellungen und bestehenden Startprüfungen, unabhängig von Browser/Anmeldung; manuelles Stoppen/Starten bleibt möglich. Fehlende Voraussetzungen blockieren den Autostart mit Statusgrund; kein automatischer Wiederholungsversuch. Native Abnahme ausstehend.
+
+- CP5: historische ungeklärte oder unterbrochene Reconnect-Reservierungen sperren nicht länger dauerhaft das Mesh. Der bisherige globale Fünf-Minuten-Abstand ab Reservierung gilt unabhängig vom Ergebnis; lesende Diagnose ist währenddessen bei ansonsten qualifiziertem Ziel möglich. Persistente Audit-Evidenz, frische Vorprüfung, Einmal-Reservierung sowie exklusive Ausführung bleiben erhalten; keine automatische Wiederholung und keine Migration/Umdeutung historischer Ergebnisse. Native Abnahme ausstehend.
+
+- CP4: Reconnect-Rückkehr anhand frischer, eindeutiger Mesh-Identität unabhängig von AP, Band und vorheriger WLAN-Stations-UID; Ausführungswirkung, Konfigurationsschutz und Soll getrennt. Bis fünf Minuten nach Abschluss kann ein frischer Monitoring-Zyklus dieselbe reservierte Aktion vervollständigen; ursprünglicher Versuch bleibt im Audit unverändert. Kein weiterer Trennversuch. Native Abnahme ausstehend.
+
+- CP3: historische IPv4-Mehrfachbelegung nur bei explizit inaktivem Fremd-Host, gültiger fremder Identität und vollständig bestätigten inaktiven Stationsreferenzen als Historie behandeln; aktive, unbekannte oder widersprüchliche Identität bleibt blockiert.
+
+- CP2: Reconnect ohne vollständige TR-064-Assoziationszählung; frische lokale Stationsliste und Einzelstationsnachweis bleiben verpflichtend. Bei direktem Master entfällt ein redundanter vollständiger Vorprüfungsdurchlauf. Keine Abhängigkeit von Watch-/Ping-Eignung; fehlende Client-IPv4 allein blockiert nicht, widersprüchliche Adressdaten weiterhin. Konfigurationsschutz, Remote-AP-Korrelation, Einmal-Reservierung, DELETE und Nachprüfung bleiben erhalten. Diagnoseexport enthält Geräteinformationen. Native Qualifikation ausstehend.
+
+- WLAN-Reconnect: starre Modell- und Firmware-Allowlist in Geräteübersicht und Vorprüfung entfernt. Authentifizierter DeviceInfo-Abgleich, AP-/Stationsidentität und alle übrigen Ausführungsprüfungen bleiben verpflichtend; Firmware nur Diagnoseinformation. Keine neue Modell-/Versionsfreigabeliste oder Änderung des Disconnect-Verfahrens. Neue Diagnose unterscheidet Geräteinformation/Identität von Transportfehlern. Reale Modell-/Firmwarekompatibilität und Owner-Abnahme ausstehend.
+
 ## 0.5.0 – in Entwicklung (FMHC-53)
 
 - CP6: Browser-Origin-Kompatibilität für HTTP-POSTs, begrenzte Origin-/Fetch-Site-Diagnosekategorien, Passwortpolicy nur nicht leer (gültiges UTF-8); keine passwortspezifische Längen-/Zeichenklassenbegrenzung. Native iPhone-Wiederholungsprüfung ausstehend.

@@ -270,9 +270,9 @@ func TestReadOnlyReconnectTrace(t *testing.T) {
 	})}}, sid: "0123456789abcdef"}
 	trace := &ReconnectTrace{}
 	ctx := WithReconnectTrace(context.Background(), trace, "master")
-	p, err := s.QualifyReconnectClient(ctx, mac, ip, false, true)
-	if err != nil {
-		t.Fatalf("fixture qualification failed: %v", err)
+	p, err := s.QualifyReconnectClient(ctx, mac, netip.Addr{}, false, true)
+	if err != nil || p == nil || p.ip != ip {
+		t.Fatalf("fixture qualification without Mesh IPv4 failed: %v", err)
 	}
 	out := s.CheckReconnect(WithReconnectTrace(ctx, trace, "local_recheck"), p, true)
 	if out.Reason != "reconnect_diagnostic_ready" || out.Attempted || s.reconnectUsed || calls != 12 {
@@ -427,5 +427,80 @@ func TestReconnectHostUIDTracePrivacy(t *testing.T) {
 	raw, _ := json.Marshal(trace)
 	if strings.Contains(string(raw), "available") || !strings.Contains(string(raw), `"host_uids":{"total":3,"active":1,"inactive":1,"unknown":1,"active_present":true}`) {
 		t.Fatalf("unexpected anonymous host UID projection: %s", raw)
+	}
+}
+
+func TestReconnectHostWithoutMeshIPv4(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const uid = "wlan" + mac
+	host := func(address string) reconnectObject {
+		return reconnectObject{"UID": "landevice1", "mac": mac, "ip": address, "wlan_UIDs": []any{uid}, "active": "1", "wlan_station_type": "default", "static_dhcp": "0", "blocked": "0", "forwardrules_UIDs": "", "ipv6firewallrules_UIDs": ""}
+	}
+	for _, address := range []string{"", "10.123.0.22"} {
+		row := host(address)
+		other := host("")
+		other["UID"], other["mac"], other["wlan_UIDs"] = "landevice2", "02:11:22:33:44:66", []any{"wlan02:11:22:33:44:66"}
+		if _, err := reconnectHost([]reconnectObject{row, other}, mac, uid, netip.Addr{}, true); err != nil {
+			t.Fatalf("unique MAC/station rejected without Mesh IPv4: %v", err)
+		}
+		other["wlan_UIDs"] = []any{uid}
+		if _, err := reconnectHost([]reconnectObject{row, other}, mac, uid, netip.Addr{}, true); err == nil {
+			t.Fatal("conflicting station reference accepted")
+		}
+		other["wlan_UIDs"], other["ip"] = []any{"wlan02:11:22:33:44:66"}, address
+		if address != "" {
+			if _, err := reconnectHost([]reconnectObject{other, row}, mac, uid, netip.Addr{}, true); err == nil {
+				t.Fatal("competing known host address accepted")
+			}
+		}
+	}
+	if _, err := reconnectHost([]reconnectObject{host("invalid")}, mac, uid, netip.Addr{}, true); err == nil {
+		t.Fatal("invalid address treated as absent")
+	}
+	if _, err := reconnectHost([]reconnectObject{host("")}, mac, uid, netip.MustParseAddr("10.123.0.22"), true); err == nil {
+		t.Fatal("known address mismatch accepted")
+	}
+}
+
+func TestReconnectHistoricalIPReuse(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	const old = "02:11:22:33:44:66"
+	const uid = "wlan" + mac
+	const oldUID = "wlan" + old
+	const oldRemoteUID = oldUID + "-01234567"
+	ip := netip.MustParseAddr("10.123.0.22")
+	owner := reconnectObject{"UID": "landevice1", "mac": mac, "ip": ip.String(), "wlan_UIDs": uid, "active": "1", "wlan_station_type": "default", "static_dhcp": "0", "blocked": "0", "forwardrules_UIDs": "", "ipv6firewallrules_UIDs": ""}
+	for _, tc := range []struct {
+		name       string
+		hostActive string
+		state      string
+		refs       string
+		maclist    string
+		want       bool
+	}{
+		{"inactive history", "0", "0", oldUID + "," + oldRemoteUID, old, true},
+		{"active host", "1", "0", oldUID + "," + oldRemoteUID, old, false},
+		{"active station", "0", "5", oldUID + "," + oldRemoteUID, old, false},
+		{"unknown station state", "0", "unknown", oldUID, old, false},
+		{"missing station evidence", "0", "0", oldUID + "-89abcdef", old, false},
+		{"target reference", "0", "0", uid, old, false},
+		{"target MAC alias", "0", "0", oldUID, old + "," + mac, false},
+		{"malformed MAC list", "0", "0", oldUID, "invalid", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stale := reconnectObject{"UID": "landevice2", "mac": old, "maclist": tc.maclist, "ip": ip.String(), "active": tc.hostActive, "wlan_UIDs": tc.refs}
+			stations := []reconnectObject{
+				{"UID": oldUID, "mac": old, "state": tc.state, "is_ap": "0", "is_repeater": "0", "is_remote": "0"},
+				{"UID": oldRemoteUID, "mac": old, "state": "0", "is_ap": "0", "is_repeater": "0", "is_remote": "0"},
+				{"UID": uid, "mac": mac, "state": "5", "is_ap": "0", "is_repeater": "0", "is_remote": "0"},
+			}
+			for _, hosts := range [][]reconnectObject{{owner, stale}, {stale, owner}} {
+				filtered, ignored := reconnectHistoricalIPHosts(hosts, stations, mac, uid, ip, nil)
+				_, err := reconnectHost(filtered, mac, uid, ip, true)
+				if tc.want != (ignored == 1 && err == nil) || !tc.want && err == nil {
+					t.Fatalf("unexpected historical IP decision: ignored=%d err=%v", ignored, err)
+				}
+			}
+		})
 	}
 }

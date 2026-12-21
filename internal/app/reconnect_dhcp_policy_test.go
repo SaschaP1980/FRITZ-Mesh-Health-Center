@@ -17,3 +17,13 @@ func TestReconnectNoCrossComponentDHCPGate(t *testing.T) {
 		}
 	}
 }
+
+func TestReconnectDoesNotRequireSOAPAssociationCoverage(t *testing.T) {
+	raw, err := os.ReadFile("reconnect.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), ".ReconnectAssociationCoverage(") {
+		t.Fatal("reconnect still depends on redundant SOAP association lists")
+	}
+}

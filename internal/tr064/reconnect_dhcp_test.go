@@ -172,6 +172,8 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 		{"dns_name", "synthetic-before", "synthetic-after"},
 		{"ip", "10.123.0.22", "10.123.0.23"},
 		{"dhcp", "1", "0"},
+		{"dynamic_ip", "10.123.0.22", "10.123.0.23"},
+		{"station_uid", "wlan02:11:22:33:44:55", "wlan02:11:22:33:44:55-12345678"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base, _ := url.Parse("https://10.123.0.1:443")
@@ -195,24 +197,37 @@ func TestReconnectReservedSettingsDigest(t *testing.T) {
 						body = strings.Replace(body, `"dns"`, `"`+value+`"`, 1)
 					case "dhcp":
 						body = strings.Replace(body, `"alwaysSameIp":"1"`, `"alwaysSameIp":"`+value+`"`, 1)
+					case "dynamic_ip":
+						body = strings.Replace(body, `"alwaysSameIp":"1"`, `"alwaysSameIp":"0"`, 1)
 					}
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 			})}}, sid: "0123456789abcdef"}
 			host := reconnectObject{"UID": "landevice1", "static_dhcp": "1", "ip": "10.123.0.22"}
-			_, before, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true)
+			if tc.name == "dynamic_ip" {
+				host["static_dhcp"] = "0"
+			}
+			if tc.name == "station_uid" {
+				host["wlan_UIDs"] = []any{value}
+			}
+			var protectedBefore, protectedAfter [32]byte
+			_, before, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true, &protectedBefore)
 			if err != nil {
 				t.Fatal(err)
 			}
 			value = tc.after
-			if tc.name == "ip" {
+			if tc.name == "ip" || tc.name == "dynamic_ip" {
 				host["ip"] = value
 			}
 			if tc.name == "dhcp" {
 				host["static_dhcp"] = value
 			}
-			_, after, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true)
-			if err != nil || before == after || s.reconnectUsed {
+			if tc.name == "station_uid" {
+				host["wlan_UIDs"] = []any{value}
+			}
+			_, after, err := s.reconnectSettings(context.Background(), host, "02:11:22:33:44:55", true, &protectedAfter)
+			runtimeOnly := tc.name == "dynamic_ip" || tc.name == "station_uid"
+			if err != nil || before == after || (protectedBefore == protectedAfter) != runtimeOnly || s.reconnectUsed {
 				t.Fatalf("protected settings change not detected: %v", err)
 			}
 		})

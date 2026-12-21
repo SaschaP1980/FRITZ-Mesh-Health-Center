@@ -393,3 +393,83 @@ func TestQ24LiveEnrollmentExclusiveReader(t *testing.T) {
 		t.Fatal("enrollment changed monitor history or session")
 	}
 }
+
+func TestMonitorStartupUsesPreferencesAndDoesNotRestartAfterStop(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		name := "defaults"
+		if saved {
+			name = "saved"
+		}
+		t.Run(name, func(t *testing.T) {
+			entered := make(chan app.Config, 2)
+			s, p, _ := monitorFixture(t, func(ctx context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+				entered <- cfg
+				<-ctx.Done()
+				return syntheticMonitorResult("cancelled")
+			})
+			minutes, peer := 1, false
+			if saved {
+				minutes, peer = 3, true
+				b, _ := json.Marshal(monitorPreferenceEdit{Confirmed: true, Revision: s.monitorPreference.Revision, IntervalMinutes: minutes, PeerReads: peer})
+				if monitorPost(s, "/api/monitor/preferences", string(b)).Code != 200 {
+					t.Fatal("preference save failed")
+				}
+				s.mu.Lock()
+				s.initMonitorPreferenceLocked()
+				s.mu.Unlock()
+			}
+			s.StartMonitoringOnStartup()
+			select {
+			case cfg := <-entered:
+				if cfg.CollectPeers != peer || !cfg.MeshOnly {
+					t.Fatal("startup ignored saved preferences")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("startup did not collect without browser request")
+			}
+			v := monitorView(s)
+			if !v.Active || v.IntervalSeconds != minutes*60 || v.PeerReadsEnabled != peer || v.ProbeEnabled || v.ProfileRevision != p.Revision {
+				t.Fatalf("incorrect startup session: %+v", v)
+			}
+			s.StartMonitoringOnStartup()
+			if monitorView(s).SessionID != v.SessionID || monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 409 {
+				t.Fatal("startup lost exclusivity")
+			}
+			if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+v.SessionID+`"}`).Code != 200 {
+				t.Fatal("manual stop failed")
+			}
+			waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+			s.StartMonitoringOnStartup()
+			if monitorView(s).Active {
+				t.Fatal("startup restarted a manually stopped session")
+			}
+			if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
+				t.Fatal("manual restart failed")
+			}
+		})
+	}
+}
+
+func TestMonitorStartupBlockedWithoutPrerequisites(t *testing.T) {
+	for _, reason := range []string{"monitor_preferences_unavailable", "managed_stale", "monitor_history_unavailable"} {
+		t.Run(reason, func(t *testing.T) {
+			s, _, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+				t.Error("blocked startup invoked collector")
+				return app.Result{}
+			})
+			switch reason {
+			case "monitor_preferences_unavailable":
+				s.monitorPreference.State = "blocked"
+			case "managed_stale":
+				s.profile = nil
+			case "monitor_history_unavailable":
+				s.history = nil
+			}
+			s.StartMonitoringOnStartup()
+			v := monitorView(s)
+			if v.Active || v.Phase != "blocked" || v.Reason != reason {
+				t.Fatalf("incorrect startup block: %+v", v)
+			}
+		})
+	}
+}

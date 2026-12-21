@@ -3,11 +3,13 @@ package tr064
 import (
 	"context"
 	"strconv"
+	"strings"
 )
 
-// ReconnectFirmware is read independently on the current authenticated
-// target. Only the exact research-qualified versions are admitted by the app.
-func (c *Client) ReconnectFirmware(ctx context.Context, d DeviceDescription, model, firmware string) bool {
+// ReconnectDeviceInfo independently reads DeviceInfo on the current target.
+// The returned model must agree with the live description; firmware is
+// diagnostic evidence only and never a version gate.
+func (c *Client) ReconnectDeviceInfo(ctx context.Context, d DeviceDescription) (model, firmware string, err error) {
 	var service Service
 	count := 0
 	for _, s := range d.AllServices() {
@@ -16,20 +18,35 @@ func (c *Client) ReconnectFirmware(ctx context.Context, d DeviceDescription, mod
 			count++
 		}
 	}
-	if count != 1 || d.UDN == "" {
-		return false
+	if count != 1 || d.UDN == "" || reconnectModelIdentity(d.Model) == "" {
+		return "", "", ErrResponse
 	}
 	actions, _, err := c.DescribeService(ctx, service)
 	if err != nil {
-		return false
+		return "", "", err
 	}
 	service.Actions = actions
 	v, _, err := c.Read(ctx, service, "GetInfo")
-	return err == nil && v["NewModelName"] == model && v["NewSoftwareVersion"] == firmware
+	if err != nil {
+		return "", "", err
+	}
+	model, firmware = v["NewModelName"], v["NewSoftwareVersion"]
+	if reconnectModelIdentity(model) != reconnectModelIdentity(d.Model) {
+		return model, firmware, ErrResponse
+	}
+	return model, firmware, nil
+}
+
+// Normalize only the same presentation variants accepted in discovery.
+// This compares two live identities, not an allowlist of products.
+func reconnectModelIdentity(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.TrimPrefix(s, "AVM ")
+	return strings.TrimSuffix(s, " (UI)")
 }
 
 // The separate recovery-only association contract covers every advertised
-// WLAN service of a research-qualified device, including service type 4.
+// WLAN service of the current device, including service type 4.
 // It does not change ReadAllowed, controlAllowed or the peer collector.
 func reconnectWLANService(s Service) bool {
 	switch s.Type {

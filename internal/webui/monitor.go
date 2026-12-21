@@ -11,7 +11,7 @@ import (
 )
 
 // One session owns the existing global run boundary, including the idle
-// interval. The browser only observes it. No session is restored on startup.
+// interval. The browser only observes it. Startup creates a fresh session.
 type monitorStatus struct {
 	Active           bool          `json:"active"`
 	SessionID        string        `json:"session_id,omitempty"`
@@ -113,34 +113,71 @@ func (s *Server) monitorRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "monitor_invalid", 400)
 		return
 	}
+	if reason, code := s.tryStartMonitorLocked(req); reason != "" {
+		http.Error(w, reason, code)
+		return
+	}
+	writeJSON(w, s.monitorViewLocked())
+}
+
+// StartMonitoringOnStartup is called once by the process after loading local
+// configuration and history. It never retries or restarts a manually stopped session.
+func (s *Server) StartMonitoringOnStartup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.monitorStartupAttempted {
+		return
+	}
+	s.monitorStartupAttempted = true
 	if s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
-		http.Error(w, "run_busy", 409)
+		return
+	}
+	block := func(reason string) {
+		s.monitor.status = monitorStatus{Phase: "blocked", Reason: reason}
+	}
+	if !validMonitorPreference(s.monitorPreference) {
+		block("monitor_preferences_unavailable")
 		return
 	}
 	p, err := loadManaged(s.managedStore())
-	if err != nil || p.Revision != req.Revision {
-		http.Error(w, "managed_stale", 409)
+	if err != nil {
+		block("managed_stale")
 		return
+	}
+	pref := s.monitorPreference
+	req := monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: pref.IntervalMinutes * 60, Probe: pref.Probe, PeerReads: pref.PeerReads}
+	if reason, _ := s.tryStartMonitorLocked(req); reason != "" {
+		block(reason)
+	}
+}
+
+// Shared start gates for authenticated manual requests and one-time startup.
+func (s *Server) tryStartMonitorLocked(req monitorStart) (string, int) {
+	if !validMonitorStart(req) {
+		return "monitor_invalid", 400
+	}
+	if s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
+		return "run_busy", 409
+	}
+	p, err := loadManaged(s.managedStore())
+	if err != nil || p.Revision != req.Revision {
+		return "managed_stale", 409
 	}
 	if _, err := managedConfig(p, managedRun{Confirmed: true, Revision: req.Revision, Kind: "telemetry"}); err != nil {
-		http.Error(w, "monitor_master_invalid", 400)
-		return
+		return "monitor_master_invalid", 400
 	}
 	if req.Probe && len(p.Devices) < 2 {
-		http.Error(w, "monitor_probe_no_target", 400)
-		return
+		return "monitor_probe_no_target", 400
 	}
 	if !s.historyReadyLocked() {
-		http.Error(w, "monitor_history_unavailable", 409)
-		return
+		return "monitor_history_unavailable", 409
 	}
 	id, err := newManagedID()
 	if err != nil {
-		http.Error(w, "run_id_unavailable", 500)
-		return
+		return "run_id_unavailable", 500
 	}
 	s.startMonitorLocked(req, id, time.Duration(req.IntervalSeconds)*time.Second)
-	writeJSON(w, s.monitorViewLocked())
+	return "", 200
 }
 
 // interval is injected only by internal tests; HTTP validates the real limits.
@@ -157,7 +194,7 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 	s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 	s.clearNetworkLocked()
 	s.networkFollowup = nil
-	// A new explicitly started session does not compare across the stopped gap.
+	// A newly started session does not compare across the stopped gap.
 	s.previousTelemetry = nil
 	s.previousTelemetryRevision = ""
 	go s.monitorLoop(ctx, req, interval, done, cancel)
@@ -340,11 +377,6 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && stored && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
 			p.Revision = req.Revision
 			s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision = result.NetworkClients, id, p.Devices[0].ID, req.Revision
-			for _, d := range result.Report.Devices {
-				if d.ID == result.NetworkClients.MasterID {
-					s.networkMasterModel = d.Model
-				}
-			}
 			s.networkAPs = s.observeWatchEnrollmentLocked(p, result.NetworkClients, result.Identities)
 		}
 		s.finishNetworkFollowupLocked(id)

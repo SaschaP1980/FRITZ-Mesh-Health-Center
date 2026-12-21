@@ -83,22 +83,23 @@ type Server struct {
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
 
-	watchBook          watchBook
-	watchState         string
-	networkLatest      *discovery.ClientSnapshot
-	networkRunID       string
-	networkTarget      string
-	networkRevision    string
-	networkMasterModel string
-	networkFollowup    *networkFollowup
-	networkAPs         map[string]string
-	watchEnrollment    watchEnrollment
-	watchLatest        *discovery.WatchSnapshot
-	watchTargetID      string
-	watchLatestRunID   string
-	watchHistory       watchHistoryBook
-	watchHistoryState  string
-	monitorPreference  monitorPreference
+	watchBook         watchBook
+	watchState        string
+	networkLatest     *discovery.ClientSnapshot
+	networkRunID      string
+	networkTarget     string
+	networkRevision   string
+	networkFollowup   *networkFollowup
+	networkAPs        map[string]string
+	watchEnrollment   watchEnrollment
+	watchLatest       *discovery.WatchSnapshot
+	watchTargetID     string
+	watchLatestRunID  string
+	watchHistory      watchHistoryBook
+	watchHistoryState string
+
+	monitorPreference       monitorPreference
+	monitorStartupAttempted bool
 
 	reconnectBook       reconnectBook
 	reconnectBlocked    bool
