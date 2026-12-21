@@ -57,7 +57,7 @@ def main():
         shutil.copy2(sys.argv[1], binary)
         data = root / "data"
         password = b"synthetic terminal password" * 50
-        other = b"synthetic different password"
+        other = b"xy"
         assert interact(str(binary), ["--init-lan"], data, password, other) != 0
         assert not (data / "http-auth-v1" / "admin.json").exists()
         assert interact(str(binary), ["--init-lan"], data, password, password) == 0

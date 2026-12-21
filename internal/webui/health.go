@@ -18,7 +18,7 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 	if s.history == nil {
 		return
 	}
-	raw, err := s.history.ExportRecent()
+	raw, err := s.history.ExportRecentContext(s.lifecycleContext())
 	if err != nil {
 		return
 	}
@@ -28,11 +28,17 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 	}
 	batches := make([]telemetry.Batch, 0, len(exported.Records))
 	for _, record := range exported.Records {
+		if s.lifecycleContext().Err() != nil {
+			return
+		}
 		var r history.Record
 		if json.Unmarshal(record, &r) != nil || r.Version != history.SchemaVersion {
 			return
 		}
 		batches = append(batches, r.Batch)
+	}
+	if s.lifecycleContext().Err() != nil {
+		return
 	}
 	out := health.Evaluate(batches, exported.Truncated, pause)
 	if expectedRun != "" && out.RunID != expectedRun {

@@ -5,6 +5,7 @@ package history
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -94,19 +95,26 @@ type Store struct {
 
 // Open never silently recreates a damaged or newer history. A blocked store
 // exposes a fixed diagnostic code but does not prevent read-only collection.
-func Open(dir string) *Store { return open(dir, DefaultLimits(), time.Now) }
+func Open(dir string) *Store { return OpenContext(context.Background(), dir) }
+func OpenContext(ctx context.Context, dir string) *Store {
+	return openWithArchiveContext(ctx, dir, DefaultLimits(), time.Now, SchemaVersion, "")
+}
 
 func open(dir string, limits Limits, now func() time.Time) *Store {
 	return openVersion(dir, limits, now, SchemaVersion)
 }
 
 // OpenExtended owns an independent directory and does not migrate V1.
-func OpenExtended(dir string) *Store {
+func OpenExtended(dir string) *Store { return OpenExtendedContext(context.Background(), dir) }
+func OpenExtendedContext(ctx context.Context, dir string) *Store {
+	if ctx.Err() != nil {
+		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_startup_cancelled", limits: DefaultLimits(), now: time.Now}
+	}
 	limits, err := loadRawPolicy(filepath.Join(filepath.Dir(dir), policyName))
 	if err != nil {
 		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_policy_invalid", limits: DefaultLimits(), now: time.Now}
 	}
-	return openWithArchive(dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
+	return openWithArchiveContext(ctx, dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
 }
 
 func openVersion(dir string, limits Limits, now func() time.Time, schema int) *Store {
@@ -114,6 +122,9 @@ func openVersion(dir string, limits Limits, now func() time.Time, schema int) *S
 }
 
 func openWithArchive(dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
+	return openWithArchiveContext(context.Background(), dir, limits, now, schema, archiveDir)
+}
+func openWithArchiveContext(ctx context.Context, dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
 	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema}
 	fail := func(code string) *Store {
 		s.state, s.code = "blocked", code
@@ -125,6 +136,9 @@ func openWithArchive(dir string, limits Limits, now func() time.Time, schema int
 			s.archive.close()
 		}
 		return s
+	}
+	if ctx.Err() != nil {
+		return fail("history_startup_cancelled")
 	}
 	if limits.Days < 1 || limits.Records < 1 || limits.Bytes < 1 {
 		return fail("history_limits_invalid")
@@ -157,6 +171,9 @@ func openWithArchive(dir string, limits Limits, now func() time.Time, schema int
 	}
 	var pendingExists bool
 	for _, file := range list {
+		if ctx.Err() != nil {
+			return fail("history_startup_cancelled")
+		}
 		name := file.Name()
 		info, err := file.Info()
 		if err != nil || !info.Mode().IsRegular() {
@@ -183,6 +200,9 @@ func openWithArchive(dir string, limits Limits, now func() time.Time, schema int
 		}
 		s.entries = append(s.entries, entry{id: id, digest: digest, at: rec.StoredAt, observed: observedAt(rec), size: info.Size()})
 	}
+	if ctx.Err() != nil {
+		return fail("history_startup_cancelled")
+	}
 	s.sort()
 	if pendingExists {
 		// Only the reserved uncommitted file is discarded, after all committed
@@ -192,10 +212,13 @@ func openWithArchive(dir string, limits Limits, now func() time.Time, schema int
 		}
 	}
 	if archiveDir != "" {
-		s.archive = openRollup(archiveDir)
+		s.archive = openRollupContext(ctx, archiveDir)
+	}
+	if ctx.Err() != nil {
+		return fail("history_startup_cancelled")
 	}
 	s.state = "ready"
-	if err := s.prune(now().UTC()); err != nil {
+	if err := s.pruneContext(ctx, now().UTC()); err != nil {
 		return fail(err.Error())
 	}
 	return s
@@ -454,10 +477,17 @@ func (s *Store) appendRecord(record Record) error {
 	return nil
 }
 
-func (s *Store) prune(now time.Time) error {
+func (s *Store) prune(now time.Time) error { return s.pruneContext(context.Background(), now) }
+func (s *Store) pruneContext(ctx context.Context, now time.Time) error {
 	cut := now.AddDate(0, 0, -s.limits.Days)
 	changed := false
 	for len(s.entries) > 0 && (s.entries[0].at.Before(cut) || len(s.entries) > s.limits.Records || s.total > s.limits.Bytes) {
+		if ctx.Err() != nil {
+			if changed && syncDirectory(s.dir) != nil {
+				return errors.New("history_directory_sync_failed")
+			}
+			return ctx.Err()
+		}
 		e := s.entries[0]
 		// Check the exact record again before destructive retention. A changed
 		// or corrupted file is preserved and blocks further writes.
@@ -493,7 +523,8 @@ type Export struct {
 
 // ExportRecent is explicitly bounded by record count and encoded size.
 // Retained records are verified again before being returned.
-func (s *Store) ExportRecent() ([]byte, error) {
+func (s *Store) ExportRecent() ([]byte, error) { return s.ExportRecentContext(context.Background()) }
+func (s *Store) ExportRecentContext(ctx context.Context) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state != "ready" {
@@ -502,6 +533,9 @@ func (s *Store) ExportRecent() ([]byte, error) {
 	out := Export{SchemaVersion: s.schema, Status: s.statusLocked(), Records: []json.RawMessage{}}
 	used := 4096 // conservative allowance for fixed status metadata
 	for i := len(s.entries) - 1; i >= 0 && len(out.Records) < exportLimit; i-- {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		e := s.entries[i]
 		r, err := s.verify(e)
 		if err != nil {

@@ -129,7 +129,7 @@ func (s *Server) StartMonitoringOnStartup() {
 		return
 	}
 	s.monitorStartupAttempted = true
-	if s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
+	if s.lifecycleContext().Err() != nil || s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
 		return
 	}
 	block := func(reason string) {
@@ -156,7 +156,7 @@ func (s *Server) tryStartMonitorLocked(req monitorStart) (string, int) {
 	if !validMonitorStart(req) {
 		return "monitor_invalid", 400
 	}
-	if s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
+	if s.lifecycleContext().Err() != nil || s.monitor.status.Active || s.state.Running || s.stopping || s.observing {
 		return "run_busy", 409
 	}
 	p, err := loadManaged(s.managedStore())
@@ -183,7 +183,7 @@ func (s *Server) tryStartMonitorLocked(req monitorStart) (string, int) {
 // interval is injected only by internal tests; HTTP validates the real limits.
 // Call with the server lock held after all start gates have passed.
 func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.Duration) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.lifecycleContext())
 	done := make(chan struct{})
 	s.monitor = monitorSession{
 		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads},
@@ -324,14 +324,21 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		result.Report.TargetScope.Authorization = "explicit_monitoring_session"
 		result.Report = report.Sanitize(result.Report)
 		s.mu.Lock()
+		if s.lifecycleContext().Err() != nil {
+			s.state.Running = false
+			s.mu.Unlock()
+			return
+		}
 		if result.Collector != nil && result.Collector.PeerState == "blocked" {
 			v.PeerReadsBlocked = true
 		}
-		s.recordTelemetry(req.Revision, result.Report)
-		s.observeAliasesLocked(req.Revision, result)
+		s.recordTelemetryDeferredHealth(req.Revision, result.Report)
 		v.ProfileRevision = req.Revision
-		s.publishTrustView(before, req.Revision)
-		s.publishDiagnostics(req.Revision, cfg, result.Report)
+		if s.lifecycleContext().Err() == nil {
+			s.observeAliasesLocked(req.Revision, result)
+			s.publishTrustView(before, req.Revision)
+			s.publishDiagnostics(req.Revision, cfg, result.Report)
+		}
 		available := s.state.normalized != nil && s.state.normalized.Snapshot.Status == "available"
 		s.watchLatest, s.watchTargetID, s.watchLatestRunID = nil, "", ""
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && validWatchSnapshot(result.WatchedClients, cfg.ClientWatch) {
@@ -356,7 +363,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		status := s.history.Status()
 		stored := status.State == "ready" && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
-		if stored && s.watchLatest != nil {
+		if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
 			s.recordWatchHistoryLocked(*v)
 		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
@@ -389,6 +396,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			v.LastProbe = probe
 		}
 		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+		if stored && s.lifecycleContext().Err() == nil {
+			s.refreshHealthLocked(v.IntervalSeconds, id)
+		}
 		end := time.Now()
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()

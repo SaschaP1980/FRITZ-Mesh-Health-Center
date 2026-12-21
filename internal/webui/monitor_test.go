@@ -473,3 +473,55 @@ func TestMonitorStartupBlockedWithoutPrerequisites(t *testing.T) {
 		})
 	}
 }
+
+// A process signal can arrive while a history/status operation holds the mutex.
+// Cancellation must reach the collector before the shutdown code acquires it.
+func TestProcessShutdownCancelsBeforeMutexAndDrains(t *testing.T) {
+	entered, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s, p, h := monitorFixture(t, func(ctx context.Context, _ app.Config, _ func(app.Progress)) app.Result {
+		close(entered)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return syntheticMonitorResult("cancelled")
+	})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
+		t.Fatal("start")
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("collector not started")
+	}
+	s.mu.Lock()
+	drained := make(chan struct{})
+	go func() { s.Stop(); close(drained) }()
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		s.mu.Unlock()
+		t.Fatal("cancellation waited for state lock")
+	}
+	s.mu.Unlock()
+	select {
+	case <-drained:
+		t.Fatal("shutdown returned before worker finished")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-drained:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not drain")
+	}
+	if h.Status().Records != 0 {
+		t.Fatal("shutdown wrote cancelled acquisition")
+	}
+}

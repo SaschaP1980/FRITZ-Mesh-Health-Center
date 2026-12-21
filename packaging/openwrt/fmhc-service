@@ -1,0 +1,52 @@
+#!/bin/sh
+# Called by procd. The executable and data are never copied to flash.
+set -eu
+[ "$#" = 3 ] || { [ "$#" = 4 ] && [ "$4" = "--check" ]; } || exit 1
+check_only=${4:-}
+for tool in awk block readlink sleep; do
+    command -v "$tool" >/dev/null || { echo "FMHC: missing command $tool" >&2; exit 1; }
+done
+mount=$1
+uuid=$2
+release=$3
+case "$mount" in /mnt/*) ;; *) exit 1;; esac
+case "$mount" in *[!a-zA-Z0-9_./-]*|*/../*|*/./*|*/|*/..|*/.) exit 1;; esac
+case "$uuid" in ''|*[!a-fA-F0-9-]*) exit 1;; esac
+case "$release" in ''|.|..|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+check_mount() {
+    device="$(awk -v m="$mount" '$2==m { n++; if ($3=="ext4" && $4 ~ /(^|,)rw(,|$)/) d=$1 } END { if (n!=1 || d=="") exit 1; print d }' /proc/mounts)" || return 1
+    [ -b "$device" ] || return 1
+    info="$(block info "$device")" || return 1
+    [ -n "$info" ] || return 1
+    printf "%s\n" "$info" | awk -v u="$uuid" '
+        { for(i=1;i<=NF;i++) if(tolower($i)==tolower("UUID=\"" u "\"")) ok=1 }
+        END { exit !ok }'
+    # Propagate the pipeline result (including missing UUID).
+}
+# Delay asynchronously, not in the boot script. Bounded retries by procd.
+attempt=0
+while ! check_mount; do
+    if [ "$check_only" = "--check" ] || [ "$attempt" -ge 24 ]; then
+        echo "FMHC: expected writable USB filesystem unavailable; not starting" >&2
+        exit 1
+    fi
+    attempt=$((attempt+1))
+    sleep 5
+done
+# Ensure the binary, config and data exist on the intended filesystem.
+dir="$mount/$release"
+data="$mount/fmhc-data"
+[ "$(readlink -f "$dir")" = "$dir" ] && [ "$(readlink -f "$data")" = "$data" ] &&
+[ -d "$data" ] && [ -x "$dir/fmhc" ] && [ ! -L "$dir/fmhc" ] &&
+[ -f "$dir/fmhc.ini" ] && [ ! -L "$dir/fmhc.ini" ] || {
+    echo "FMHC: release, configuration or existing data unavailable" >&2
+    exit 1
+}
+# Native Go guard validates release, actual executable, INI and data filesystem
+# before opening any persistent state. No shell stat or empty-value comparison.
+if [ "$check_only" = "--check" ]; then
+    exec "$dir/fmhc" --no-browser --openwrt-credentials --data-dir "$data" \
+        --openwrt-service-mount "$mount" --openwrt-service-device "$device" --openwrt-service-check
+fi
+exec "$dir/fmhc" --no-browser --openwrt-credentials --data-dir "$data" \
+    --openwrt-service-mount "$mount" --openwrt-service-device "$device"

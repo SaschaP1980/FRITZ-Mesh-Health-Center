@@ -16,7 +16,7 @@ import (
 )
 
 const samplePassword = "Synthetic passphrase 01"
-const nextPassword = "Synthetic passphrase 02"
+const nextPassword = "x"
 
 func authFixture(t *testing.T) (*Server, string) {
 	t.Helper()

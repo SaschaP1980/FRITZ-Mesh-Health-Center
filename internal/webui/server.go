@@ -61,6 +61,8 @@ type Server struct {
 	token              string
 	run                RunFunc
 	exit               func()
+	lifecycle          context.Context
+	cancelLifecycle    context.CancelFunc
 	mu                 sync.Mutex
 	state              state
 	cancel             context.CancelFunc
@@ -124,7 +126,8 @@ func newServer(host string, run RunFunc, exit func()) (*Server, error) {
 	if _, err = rand.Read(b); err != nil {
 		return nil, errors.New("session_random_unavailable")
 	}
-	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore()}, nil
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Server{host: host, token: hex.EncodeToString(b), run: run, exit: exit, profile: defaultProfileStore(), lifecycle: ctx, cancelLifecycle: cancel}, nil
 }
 
 // NewAuthenticated is the only production web-server constructor.
@@ -143,12 +146,31 @@ func NewAuthenticated(host string, run RunFunc, exit func(), access *AuthAccess,
 	return s, nil
 }
 
+// SetLifecycle binds all workers to the process signal context before startup.
+func (s *Server) SetLifecycle(parent context.Context) {
+	if s.cancelLifecycle != nil {
+		s.cancelLifecycle()
+	}
+	s.lifecycle, s.cancelLifecycle = context.WithCancel(parent)
+}
+func (s *Server) lifecycleContext() context.Context {
+	if s.lifecycle == nil {
+		return context.Background()
+	}
+	return s.lifecycle
+}
+
 // SetDataDirectory resolves V1 and V2 through the same provider and root.
 // Call only during startup, before serving HTTP.
 func (s *Server) SetDataDirectory(dir string) {
+	s.SetDataDirectoryWithProtector(dir, nativeCredentialProtector())
+}
+
+// SetDataDirectoryWithProtector installs the explicitly selected provider before serving.
+func (s *Server) SetDataDirectoryWithProtector(dir string, protector CredentialProtector) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.profile = profileStoreAt(dir, 1, nativeCredentialProtector())
+	s.profile = profileStoreAt(dir, 1, protector)
 }
 
 // SetHistory installs the local store before the server starts serving.
@@ -657,7 +679,7 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 			s.attachManagedTrust(&cfg, p, &revision)
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.lifecycleContext())
 	s.cancel = cancel
 	s.done = done
 	s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: len(cfg.Targets), Phase: "starting"}}
@@ -676,6 +698,13 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 		}
 		r.Report.TargetScope.Authorization = "explicit_start_request"
 		s.mu.Lock()
+		if s.lifecycleContext().Err() != nil {
+			s.state.Running = false
+			s.cancel = nil
+			close(s.done)
+			s.mu.Unlock()
+			return
+		}
 		if cfg.MeshOnly && !cfg.PeerQualification {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
@@ -705,6 +734,10 @@ func (s *Server) result(id string) *app.Result {
 	return s.state.Result
 }
 func (s *Server) Stop() {
+	// Cancellation must not wait for the state mutex (history IO may hold it).
+	if s.cancelLifecycle != nil {
+		s.cancelLifecycle()
+	}
 	s.mu.Lock()
 	s.stopping = true
 	done := s.done
@@ -717,10 +750,7 @@ func (s *Server) Stop() {
 	}
 	s.mu.Unlock()
 	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(4 * time.Second):
-		}
+		<-done // do not release store locks while a worker can still write
 	}
 }
 

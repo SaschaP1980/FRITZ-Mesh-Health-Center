@@ -104,8 +104,13 @@ func (a *rollupStore) block(code string) error {
 	return errors.New(code)
 }
 
-func openRollup(dir string) *rollupStore {
+func openRollup(dir string) *rollupStore { return openRollupContext(context.Background(), dir) }
+func openRollupContext(ctx context.Context, dir string) *rollupStore {
 	a := &rollupStore{dir: dir, state: "blocked", files: map[string]rollupEntry{}, runs: map[string]string{}}
+	if ctx.Err() != nil {
+		a.block("history_startup_cancelled")
+		return a
+	}
 	if os.MkdirAll(dir, 0700) != nil {
 		a.block("history_archive_directory")
 		return a
@@ -133,6 +138,11 @@ func openRollup(dir string) *rollupStore {
 	}
 	tmp := false
 	for _, file := range list {
+		if ctx.Err() != nil {
+			a.block("history_startup_cancelled")
+			a.close()
+			return a
+		}
 		info, err := file.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			a.block("history_archive_corrupt")
@@ -155,6 +165,11 @@ func openRollup(dir string) *rollupStore {
 			a.block("history_archive_corrupt_or_limit")
 			return a
 		}
+	}
+	if ctx.Err() != nil {
+		a.block("history_startup_cancelled")
+		a.close()
+		return a
 	}
 	if tmp && os.Remove(filepath.Join(dir, pending)) != nil {
 		a.block("history_archive_pending_cleanup")
