@@ -119,12 +119,12 @@ jobs:
           $unpack = Join-Path $env:RUNNER_TEMP 'fmhc-unpack'
           Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpack
           $roots = @(Get-ChildItem -LiteralPath $unpack | ForEach-Object Name | Sort-Object)
-          $expectedRoots = @('BUILD-INFO.json','CHANGELOG.md','FRITZ-Mesh-Health-Center.exe','licenses','PRIVATE-USE.txt','README.md','THIRD-PARTY-NOTICES.txt') | Sort-Object
+          $expectedRoots = @('BUILD-INFO.json','CHANGELOG.md','FRITZ-Mesh-Health-Center.exe','licenses','LICENSE','README.md','THIRD-PARTY-NOTICES.txt') | Sort-Object
           if (Compare-Object $roots $expectedRoots) { throw 'Unexpected portable ZIP root entries' }
           $meta = Get-Content (Join-Path $unpack 'BUILD-INFO.json') -Raw | ConvertFrom-Json
           if ($meta.source_commit -ne $env:GITHUB_SHA -or $meta.toolchain -ne 'go1.27.5' -or $meta.goarch -ne 'amd64' -or $meta.goos -ne 'windows') { throw 'Wrong build metadata' }
-          if ($meta.usage_policy -ne 'private_personal_use_only' -or $meta.goexperiment -ne '' -or $meta.cgo_enabled -ne $false) { throw 'Wrong build policy' }
-          foreach ($name in @('PRIVATE-USE.txt', 'THIRD-PARTY-NOTICES.txt')) {
+          if ($meta.usage_policy -ne 'rights_reserved' -or $meta.goexperiment -ne '' -or $meta.cgo_enabled -ne $false) { throw 'Wrong build policy' }
+          foreach ($name in @('LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
             if (!(Test-Path -LiteralPath (Join-Path $unpack $name) -PathType Leaf)) { throw "Missing policy: $name" }
           }
           $notices = @($meta.third_party_notices.PSObject.Properties)

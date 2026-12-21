@@ -52,7 +52,7 @@ Der bereinigte JSON-/Markdown-Bericht ist getrennt von lokaler Roh-Evidenz (ausg
 
 ## Betrieb und Datenschutz
 
-Ein zentraler, dauerhaft erreichbarer Monitoring-Host ist vorgesehen; seine Hardware und der endgültige Technologie-Stack für den Dauerbetrieb sind noch nicht beschlossen. Keine Zugangsdaten, unbereinigten Supportdaten, privaten Gerätekennungen oder realen Messdaten in Git speichern. Das Repository bleibt privat. Ausschließlich private Eigennutzung ist ausdrücklich freigegeben; keine öffentliche Weiterverbreitung und keine Open-Source-Freigabe des FMHC-Quellcodes. Siehe [PRIVATE-USE.txt](PRIVATE-USE.txt) und [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Die Original-Lizenz-/Patentdateien der festgelegten Go-Toolchain werden beim Packaging geprüft und im Binär-ZIP mit SHA-256-Manifest eingebunden.
+Ein zentraler, dauerhaft erreichbarer Monitoring-Host ist vorgesehen; seine Hardware und der endgültige Technologie-Stack für den Dauerbetrieb sind noch nicht beschlossen. Keine Zugangsdaten, unbereinigten Supportdaten, privaten Gerätekennungen oder realen Messdaten in Git speichern. Die öffentliche Einsicht in das Repository ist nach Abschluss der Veröffentlichungsvorbereitung genehmigt; keine Open-Source-Lizenz oder zusätzliche Weiterverbreitungsrechte am eigenen FMHC-Code. Offizielle öffentliche Binär-Releases bedürfen gesonderter Freigabe. Siehe [LICENSE](LICENSE) und [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Die Original-Lizenz-/Patentdateien der festgelegten Go-Toolchain werden beim Packaging geprüft und im Binär-ZIP mit SHA-256-Manifest eingebunden.
 
 Herstellerreferenz: [FRITZ! Interfaces](https://fritz.com/en/pages/interfaces).
 

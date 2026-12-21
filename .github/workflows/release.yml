@@ -41,7 +41,7 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$SOURCE" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
-          test -s PRIVATE-USE.txt
+          test -s LICENSE
           test -s THIRD-PARTY-NOTICES.txt
           test "$VERSION" = "$(cat VERSION)"
           test "$SOURCE" = "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)"

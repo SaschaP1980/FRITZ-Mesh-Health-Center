@@ -47,10 +47,10 @@ class GoNoticeTests(unittest.TestCase):
 
     def test_zip_content_and_policy(self):
         expected = collect_notices(self.root, self.expected)
-        for missing in ("", "PRIVATE-USE.txt", "licenses/go/LICENSE"):
+        for missing in ("", "LICENSE", "licenses/go/LICENSE"):
             with self.subTest(missing=missing):
                 buf = io.BytesIO()
-                entries = dict(expected, **{"PRIVATE-USE.txt": b"private", "THIRD-PARTY-NOTICES.txt": b"notices"})
+                entries = dict(expected, **{"LICENSE": b"rights reserved", "THIRD-PARTY-NOTICES.txt": b"notices"})
                 if missing:
                     del entries[missing]
                 with zipfile.ZipFile(buf, "w") as archive:
@@ -69,7 +69,7 @@ class GoNoticeTests(unittest.TestCase):
         with zipfile.ZipFile(buf, "w") as archive:
             for name, data in expected.items():
                 archive.writestr(name, b"wrong" if name.endswith("/PATENTS") else data)
-            archive.writestr("PRIVATE-USE.txt", b"private")
+            archive.writestr("LICENSE", b"rights reserved")
             archive.writestr("THIRD-PARTY-NOTICES.txt", b"notices")
         with zipfile.ZipFile(buf) as archive:
             with self.assertRaises(ValueError):

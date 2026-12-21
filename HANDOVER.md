@@ -2,7 +2,7 @@
 
 Stand: 2026-12-20
 Projektphase: erste Monitoring-Version in Entwicklung; M01–M07, PAL und bisherige M07a-Teilstände sowie manueller Client-Reconnect qualifiziert in main integriert. M08 und Health Engine 2.0 offen.
-Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main, privat.
+Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main; öffentliche Sichtbarkeit nach Abschluss der Veröffentlichungsvorbereitung genehmigt.
 
 ## Bestätigter Ausgangspunkt
 
@@ -67,7 +67,7 @@ FMHC-55: Work-Branch `work/FMHC-55`; CP4 Mesh-weite Rückkehrbewertung nach einm
 
 ## Offene Punkte und Grenzen
 
-Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder validierten Warnschwellen. Clientpfade ohne verbundene Clients nicht direkt messbar. Semantik/Aktualität der Telemetrie, Messstandort, Storage, Host, Intervalle, Zielversion und Abnahmekriterien der neuen Version im Epic konkretisieren. Bisherige Architektur-/Toolchain-Freigaben galten FMHC-1, Fortgeltung für neue Issues abstimmen. Private Eigennutzung bleibt verbindlich. V1-Migration, Batch-Zertifikatsimport, historische Topologie nach Neustart, lokaler Rohdatenexport und Empfänger-Goodput nicht ausdrücklich abgenommen; kein festgestellter Blocker für passive Überwachung.
+Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder validierten Warnschwellen. Clientpfade ohne verbundene Clients nicht direkt messbar. Semantik/Aktualität der Telemetrie, Messstandort, Storage, Host, Intervalle, Zielversion und Abnahmekriterien der neuen Version im Epic konkretisieren. Bisherige Architektur-/Toolchain-Freigaben galten FMHC-1, Fortgeltung für neue Issues abstimmen. Die aktualisierte Nutzungsentscheidung vom 21.12.2026 erlaubt öffentliche Einsicht, jedoch keine Open-Source-Freigabe oder gesondert nicht autorisierte öffentliche Binär-Releases. Siehe LICENSE und https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/1#issuecomment-7901386434. V1-Migration, Batch-Zertifikatsimport, historische Topologie nach Neustart, lokaler Rohdatenexport und Empfänger-Goodput nicht ausdrücklich abgenommen; kein festgestellter Blocker für passive Überwachung.
 
 ## Einstieg für neue Chats/Agenten
 

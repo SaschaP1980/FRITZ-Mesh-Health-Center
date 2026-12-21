@@ -48,7 +48,7 @@ def portable_readme():
             "The private local evidence export may contain IP/MAC addresses and must not be shared. The sanitized report is separate. "
             "Close the application via its Beenden control. A browser tab alone does not stop the process. "
             "The tool is independent of the FRITZ! manufacturer; device support is not guaranteed. "
-            "Private personal use only; see PRIVATE-USE.txt and THIRD-PARTY-NOTICES.txt.\n\n"
+            "Rights reserved; no open-source license. See LICENSE and THIRD-PARTY-NOTICES.txt.\n\n"
             "History Engine 2.0 - Offline-Sicherung und Aufbewahrung\n\n"
             "Anwendung vollständig beenden. Im entpackten Programmordner PowerShell öffnen. "
             "Beispiel: Beide Zielordner dürfen noch nicht existieren; den Namen bei Wiederholung ändern.\n\n"
@@ -88,9 +88,9 @@ def main():
     source = cmd("git", "archive", "--format=zip", head)
     with zipfile.ZipFile(io.BytesIO(source)) as z:
         assert z.testzip() is None
-        assert {"go.mod", "PRIVATE-USE.txt", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
+        assert {"go.mod", "LICENSE", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
     build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
-    metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "private_personal_use_only"}, indent=2, sort_keys=True).encode()+b"\n"
+    metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}, indent=2, sort_keys=True).encode()+b"\n"
     readme = portable_readme()
     builds = []
     with tempfile.TemporaryDirectory() as temp:
@@ -107,12 +107,12 @@ def main():
                 raise SystemExit("invalid Windows binary")
             entries = {"FRITZ-Mesh-Health-Center.exe": data, "README.md": readme, "CHANGELOG.md": (work/"CHANGELOG.md").read_bytes(), "BUILD-INFO.json": metadata}
             entries.update(notices)
-            for name in ("PRIVATE-USE.txt", "THIRD-PARTY-NOTICES.txt"):
+            for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
                 entries[name] = (work / name).read_bytes()
             packaged = zip_bytes(entries)
             with zipfile.ZipFile(io.BytesIO(packaged)) as z:
                 verify_notice_entries(z, notices)
-                for name in ("PRIVATE-USE.txt", "THIRD-PARTY-NOTICES.txt"):
+                for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
                     assert z.read(name) == entries[name]
             builds.append((data, packaged))
     if builds[0] != builds[1]:

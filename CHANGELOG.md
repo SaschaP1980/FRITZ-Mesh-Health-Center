@@ -1,5 +1,9 @@
 # Changelog
 
+## Repository-Nutzungsentscheidung (21.12.2026, kein Produktversionssprung)
+
+- Öffentliche Repository-Einsicht genehmigt, keine Open-Source-Lizenz oder öffentliche Binär-Release-Freigabe. `LICENSE` ersetzt die bisherige private Nutzungserklärung; ZIP-Vertrag und Prüfungen synchronisiert. Die technische Release-Sperre für öffentliche Repositories bleibt bestehen.
+
 ## 0.5.1 – FMHC-55 (Entwicklung, nicht veröffentlicht)
 
 - CP6: 30 Sekunden Sicherheitsabstand je stabiler Mesh-Endgeräteidentität ab dauerhafter Reservierung; andere Endgeräte bleiben bei freiem Ausführungspfad verfügbar. Unverändertes Fünf-Minuten-Fenster für spätere Rückkehrnachweise. Monitoring startet beim Prozessstart mit gespeicherten Einstellungen und bestehenden Startprüfungen, unabhängig von Browser/Anmeldung; manuelles Stoppen/Starten bleibt möglich. Fehlende Voraussetzungen blockieren den Autostart mit Statusgrund; kein automatischer Wiederholungsversuch. Native Abnahme ausstehend.
