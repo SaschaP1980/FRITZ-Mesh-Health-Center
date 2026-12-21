@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 – FMHC-11 CP3 (Entwicklung, native Dienstabnahme offen)
+
+- OpenWrt: optionaler procd-Dienst mit UUID-/ext4-/RW-Prüfung, begrenztem Warten und Respawn, unverändertem USB-Datenpfad und internem Credential-Key. Dienstmodus hält ein offenes Verzeichnis-Handle; bei Mountwechsel/Read-only stoppt der Prozess, kein Pfad-Fallback auf Flash. Monitoring-Autostart aus #55 unverändert. Kein Eingriff in Netzwerk, Firewall oder Mount-Konfiguration.
+- Regression der CP1-Passwort-Mindestlänge auf Owner-Freigabe zurückgenommen: nur nicht leer und gültiges UTF-8. CLI/API/UI synchronisiert; PBKDF2, bestehende Verifier, Login-Sperren und CSRF unverändert.
+
 ## 0.6.0 – FMHC-11 CP2 (Entwicklung, native CP2-Abnahme offen)
 
 - CP2: explizite Linux-OpenWrt-Credential-Aktivierung über `--openwrt-credentials` mit privatem Verzeichnis `/etc/fmhc`, zufälligem 256-Bit-Schlüssel, AES-GCM mit zufälligem Nonce und authentifiziertem Dateinamen. Separates Daten-Dateisystem erforderlich; fehlende/falsche Schlüssel bei vorhandenen Chiffraten, falsche Rechte und manipulierte Dateien sperren den Start. Kein Klartext-Fallback; Windows DPAPI und HTTP unverändert. Native synthetische Credential-Smoke-Prüfung ergänzt.

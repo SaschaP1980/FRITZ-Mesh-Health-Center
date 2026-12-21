@@ -1,0 +1,42 @@
+#!/bin/sh
+# Called by procd. The executable and data are never copied to flash.
+set -eu
+mount=$1
+uuid=$2
+release=$3
+case "$mount" in /mnt/*) ;; *) exit 1;; esac
+case "$mount" in *[!a-zA-Z0-9_./-]*|*/../*|*/./*|*/|*/..|*/.) exit 1;; esac
+case "$uuid" in ''|*[!a-fA-F0-9-]*) exit 1;; esac
+case "$release" in ''|.|..|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+check_mount() {
+    device="$(awk -v m="$mount" '$2==m && $3=="ext4" && $4 ~ /(^|,)rw(,|$)/ { print $1 }' /proc/mounts)"
+    [ -b "$device" ] || return 1
+    block info "$device" | awk -v u="$uuid" '
+        { for(i=1;i<=NF;i++) if(tolower($i)==tolower("UUID=\"" u "\"")) ok=1 }
+        END { exit !ok }'
+    # Propagate the pipeline result (including missing UUID).
+}
+# Delay asynchronously, not in the boot script. Bounded retries by procd.
+attempt=0
+while ! check_mount; do
+    if [ "$attempt" -ge 24 ]; then
+        echo "FMHC: expected writable USB filesystem unavailable; not starting" >&2
+        exit 1
+    fi
+    attempt=$((attempt+1))
+    sleep 5
+done
+# Ensure the binary, config and data exist on the intended filesystem.
+dir="$mount/$release"
+data="$mount/fmhc-data"
+[ "$(readlink -f "$dir")" = "$dir" ] && [ "$(readlink -f "$data")" = "$data" ] &&
+[ -d "$data" ] && [ -x "$dir/fmhc" ] && [ ! -L "$dir/fmhc" ] &&
+[ -f "$dir/fmhc.ini" ] && [ ! -L "$dir/fmhc.ini" ] || {
+    echo "FMHC: release, configuration or existing data unavailable" >&2
+    exit 1
+}
+[ "$(stat -c %d "$mount")" = "$(stat -c %d "$dir")" ] &&
+[ "$(stat -c %d "$mount")" = "$(stat -c %d "$dir/fmhc")" ] &&
+[ "$(stat -c %d "$mount")" = "$(stat -c %d "$dir/fmhc.ini")" ] || exit 1
+exec "$dir/fmhc" --no-browser --openwrt-credentials --data-dir "$data" \
+    --openwrt-service-mount "$mount" --openwrt-service-device "$device"

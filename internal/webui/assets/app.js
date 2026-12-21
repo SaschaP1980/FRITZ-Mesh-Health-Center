@@ -28,9 +28,9 @@ function renderAdminPassword(mode){
  if(!panel||!feedback||!submit)return;
  panel.hidden=false;
  const current=$('admin-password-current'),next=$('admin-password-new'),repeat=$('admin-password-repeat');
- const validate=()=>{const value=next.value;const valid=current.value&&[...value].length>=15&&value.trim()!==""&&value===repeat.value&&current.value!==value;submit.disabled=adminChanging||!valid;return valid};
+ const validate=()=>{const value=next.value;const valid=current.value&&value.length>0&&value===repeat.value&&current.value!==value;submit.disabled=adminChanging||!valid;return valid};
  for(const [name,field] of [['current',current],['new',next],['repeat',repeat]]){
-  field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Neues Passwort: mindestens 15 Zeichen, nicht nur Leerraum, muss sich unterscheiden und mit der Bestätigung übereinstimmen.'};
+  field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Neues Passwort: nicht leer, muss sich unterscheiden und mit der Bestätigung übereinstimmen.'};
   const toggle=$('admin-toggle-'+name);
   toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
  }

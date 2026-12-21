@@ -67,9 +67,19 @@ func TestEmbeddedLegacyVerifier(t *testing.T) {
 }
 
 func TestEmbeddedNewPasswordPolicy(t *testing.T) {
-	for _, p := range []string{"short", "12345678901234", "               "} {
+	for _, p := range []string{"x", "short", " ", "ä", "12345678901234"} {
+		dir := t.TempDir()
+		if err := ConfigureAuth(dir, p, false); err != nil {
+			t.Fatal(err)
+		}
+		auth, err := LoadAuth(dir)
+		if err != nil || !auth.state.matches(p) {
+			t.Fatal("valid nonempty password rejected")
+		}
+	}
+	for _, p := range []string{"", string([]byte{0xff})} {
 		if err := ConfigureAuth(t.TempDir(), p, false); err == nil {
-			t.Fatal("weak new password accepted")
+			t.Fatal("invalid password accepted")
 		}
 	}
 }

@@ -24,7 +24,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 - FMHC-53 integriert via PR #56, geschlossen; Main `9300e6d0598d9ba7999b0b8563db4e6aa9805cb8`, CI 50617450328 4/4 PASS, Work-Branch gelöscht. Owner bestätigte iPhone-Login; vollständige native Aktionsmatrix/OpenWrt nicht qualifiziert. Reconnect-Einschränkung separat #55.
 
-- Aktiver autorisierter Work-Path: [FMHC-11 OpenWrt](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11), Ziel 0.6.0 CP2. [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11#issuecomment-7910024790). #55 per PR #59 integriert und geschlossen; #57 separate Planung.
+- Aktiver autorisierter Work-Path: [FMHC-11 OpenWrt](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11), Ziel 0.6.0 CP3. [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/11#issuecomment-7910024790). #55 per PR #59 integriert und geschlossen; #57 separate Planung.
 
 - Einstieg: [docs/INITIAL_PROMPT.md](docs/INITIAL_PROMPT.md). Aktuellen main-SHA und tatsächliche Issue-/CI-Zustände beim Bootstrap prüfen.
 - Konsolidierung: [FMHC-26](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26), [Abschluss-Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/26#issuecomment-7794712891). Qualifizierter **Produktstand** `6afa323b09718abc60669cebf9dd787bf9ee5124`, [Main-CI 49977148702](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/49977148702) 4/4 PASS; native Eigentümer-Bestandsabnahme A–F 6/6 PASS, 16/16 Work-Refs vollständig integriert. Version 0.1.0, kein veröffentlichtes Release. Dieser nachgelagerte Indexcommit verändert keine Produktdatei oder Paketinputs. Tatsächlicher Abschlussstatus der Issues per GitHub, nicht aus alten Ledger-Revisionen ableiten.
@@ -63,7 +63,7 @@ CP-17: private qualifizierte Windows-Portable-Pakete, Go 1.27.5, lokales Webinte
 
 ## Nächster Schritt
 
-FMHC-11: Work-Branch `work/FMHC-11`; CP1 native Smoke-Abnahme PASS. CP2 freigegeben: Linux-Credential-Schutz AES-GCM mit internem Schlüssel; bestehendes HTTP vorläufig unverändert. Native CP2-Abnahme, produktiver Betrieb und Dienstintegration offen; kein Klartext-Fallback.
+FMHC-11: Work-Branch `work/FMHC-11`; CP1 native Smoke-Abnahme PASS. CP2 freigegeben: Linux-Credential-Schutz AES-GCM mit internem Schlüssel; bestehendes HTTP vorläufig unverändert. CP2: nativer Smoke, Erkennung/Authentifizierung und Monitoring im Owner-Test bestätigt; Restart-Persistenz offen. CP3: optionaler procd-Dienst und Rücknahme der Passwort-Mindestlänge implementiert; native Dienst-/Neustartabnahme offen; kein Klartext-Fallback.
 
 ## Offene Punkte und Grenzen
 

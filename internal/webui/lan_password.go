@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -24,7 +23,6 @@ import (
 
 const passwordIterations = 20000
 const legacyPasswordIterations = 600000
-const minNewPasswordRunes = 15
 const sessionCookie = "fmhc_session"
 const maxSessions = 128
 const maxAttemptIPs = 1024
@@ -61,7 +59,7 @@ func ValidPassword(password string) bool {
 // ValidNewPassword applies only to newly configured passwords. Legacy login
 // must continue to accept previously valid passwords.
 func ValidNewPassword(password string) bool {
-	return ValidPassword(password) && utf8.RuneCountInString(password) >= minNewPasswordRunes && strings.TrimSpace(password) != ""
+	return ValidPassword(password)
 }
 
 func makePasswordState(password string) (passwordState, error) {

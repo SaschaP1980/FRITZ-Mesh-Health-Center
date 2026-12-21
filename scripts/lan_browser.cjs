@@ -122,7 +122,7 @@ async function run(lan){
   assert.notEqual(privacyMutation.result.value,401,'privacy-policy browser mutation');
   await evaluate("meshNav('settings');true");
   assert.equal(await evaluate("document.getElementById('admin-security').hidden"),false);
-  const next='y'.repeat(1500);
+  const next='y';
   await evaluate("document.getElementById('admin-password-current').value="+JSON.stringify(password)+";document.getElementById('admin-password-new').value="+JSON.stringify(next)+";document.getElementById('admin-password-repeat').value="+JSON.stringify(next)+";document.getElementById('admin-password-repeat').dispatchEvent(new Event('input'));document.getElementById('admin-password-save').click();true");
   await until(async()=>await evaluate("document.getElementById('admin-password-relogin')?.hidden===false"),'Password change UI');
   assert.equal(statuses.get('/api/admin/password'),200);

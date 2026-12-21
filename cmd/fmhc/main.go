@@ -29,6 +29,8 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser")
 	dataDir := flag.String("data-dir", "", "Absolute data directory (default: user config/FMHC)")
 	openwrtCredentials := flag.Bool("openwrt-credentials", false, "Use /etc/fmhc key and separate external data directory (Linux root only)")
+	serviceMount := flag.String("openwrt-service-mount", "", "OpenWrt service: verified external mount root")
+	serviceDevice := flag.String("openwrt-service-device", "", "OpenWrt service: verified block device")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
 	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
 	resetPassword := flag.Bool("reset-password", false, "Offline: replace administrator password")
@@ -47,6 +49,10 @@ func main() {
 			maintenance = true
 		}
 	})
+	if (*serviceMount != "" || *serviceDevice != "") && (!*openwrtCredentials || *serviceMount == "" || *serviceDevice == "" || !*noBrowser) {
+		fmt.Fprintln(os.Stderr, "openwrt_service_requires_mount_device_credentials_and_no_browser")
+		os.Exit(1)
+	}
 	if *openwrtCredentials && (*dataDir == "" || maintenance || *versionFlag || *selfTest || *initLAN || *resetPassword || passwordGiven || flag.NArg() != 0) {
 		fmt.Fprintln(os.Stderr, "openwrt_credentials_require_explicit_data_dir_and_server_start")
 		os.Exit(1)
@@ -101,7 +107,7 @@ func main() {
 		fmt.Println("FMHC_NATIVE_SMOKE=PASS")
 		return
 	}
-	if e := serve(*noBrowser, *dataDir, *openwrtCredentials); e != nil {
+	if e := serve(*noBrowser, *dataDir, *openwrtCredentials, *serviceMount, *serviceDevice); e != nil {
 		fmt.Fprintln(os.Stderr, "FMHC:", e)
 		os.Exit(1)
 	}
@@ -131,17 +137,22 @@ func configurePassword(override, password string, provided, reset bool) error {
 		}
 	}
 	if !webui.ValidNewPassword(password) {
-		return fmt.Errorf("Neues Passwort: mindestens 15 Zeichen, gültiges UTF-8, nicht nur Leerraum")
+		return fmt.Errorf("Neues Passwort: nicht leer, gültiges UTF-8")
 	}
 	return webui.ConfigureAuth(dir, password, reset)
 }
 
-func serve(noBrowser bool, override string, openwrtCredentials bool) error {
+func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMount, serviceDevice string) error {
 	executable, e := os.Executable()
 	if e != nil {
 		return e
 	}
-	cfg, e := platform.LoadOrCreateServerConfig(executable)
+	var cfg platform.ServerConfig
+	if serviceMount != "" {
+		cfg, e = platform.LoadServerConfig(executable)
+	} else {
+		cfg, e = platform.LoadOrCreateServerConfig(executable)
+	}
 	if e != nil {
 		return e
 	}
@@ -153,7 +164,15 @@ func serve(noBrowser bool, override string, openwrtCredentials bool) error {
 	if e != nil {
 		return e
 	}
-	if openwrtCredentials {
+	var guard *webui.ServiceData
+	if serviceMount != "" {
+		guard, e = webui.OpenServiceData(dir, serviceMount, serviceDevice)
+		if e != nil {
+			return e
+		}
+		defer guard.Close()
+		dir = guard.Path()
+	} else if openwrtCredentials {
 		if e = webui.ValidateOpenWrtDataDir(dir); e != nil {
 			return e
 		}
@@ -169,7 +188,11 @@ func serve(noBrowser bool, override string, openwrtCredentials bool) error {
 	}
 	var protector webui.CredentialProtector
 	if openwrtCredentials {
-		protector, e = webui.NewOpenWrtCredentialProtector(dir)
+		if guard != nil {
+			protector, e = guard.Protector()
+		} else {
+			protector, e = webui.NewOpenWrtCredentialProtector(dir)
+		}
 		if e != nil {
 			return e
 		}
@@ -204,6 +227,27 @@ func serve(noBrowser bool, override string, openwrtCredentials bool) error {
 	defer extendedStore.Close()
 	ui.SetExtendedHistory(extendedStore)
 	defer ui.Stop()
+	if guard != nil {
+		if e = guard.Check(); e != nil {
+			return e
+		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := guard.Check(); err != nil {
+						fmt.Fprintln(os.Stderr, "FMHC storage guard:", err)
+						stop()
+						return
+					}
+				}
+			}
+		}()
+	}
 	ui.StartMonitoringOnStartup()
 	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)

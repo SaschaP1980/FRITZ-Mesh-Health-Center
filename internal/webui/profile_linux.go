@@ -101,6 +101,10 @@ func openLinuxProtector(keyDir, dataDir string, separate bool) (CredentialProtec
 	if err != nil {
 		return nil, err
 	}
+	return openLinuxProtectorValidated(keyDir, dataDir, d, separate)
+}
+
+func openLinuxProtectorValidated(keyDir, dataDir string, d os.FileInfo, separate bool) (CredentialProtector, error) {
 	if separate {
 		parent, err := os.Stat(filepath.Dir(keyDir))
 		if err != nil || parent.Sys().(*syscall.Stat_t).Dev == d.Sys().(*syscall.Stat_t).Dev {
