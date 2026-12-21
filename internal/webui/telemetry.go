@@ -11,6 +11,14 @@ import (
 // accepted snapshot in RAM; never compare across configuration revisions or
 // failed acquisitions. The normalized export is bound to the current run.
 func (s *Server) recordTelemetry(revision string, r model.Report) {
+	s.recordTelemetryDeferredHealth(revision, r)
+	if s.history != nil && revision != "" && (s.history.Status().LastWrite == "saved" || s.history.Status().LastWrite == "duplicate") {
+		s.refreshHealthLocked(s.monitor.status.IntervalSeconds, s.state.normalized.Snapshot.RunID)
+	}
+}
+
+// Monitor completes the V1/V2 pair before expensive history projection.
+func (s *Server) recordTelemetryDeferredHealth(revision string, r model.Report) {
 	current := telemetry.Normalize(report.Sanitize(r))
 	prior := s.previousTelemetry
 	if revision == "" || revision != s.previousTelemetryRevision {
@@ -27,8 +35,6 @@ func (s *Server) recordTelemetry(revision string, r model.Report) {
 		if err := s.history.Append(batch); err != nil {
 			s.healthReport = health.Unavailable("history_write_failed", s.monitor.status.IntervalSeconds)
 			s.dashboard = dashboardUnavailable()
-		} else {
-			s.refreshHealthLocked(s.monitor.status.IntervalSeconds, current.RunID)
 		}
 	}
 	s.previousTelemetry = nil

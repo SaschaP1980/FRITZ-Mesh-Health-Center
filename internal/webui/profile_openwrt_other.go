@@ -2,7 +2,10 @@
 
 package webui
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 func ValidateOpenWrtDataDir(string) error { return errors.New("openwrt_credentials_linux_only") }
 
@@ -21,5 +24,9 @@ func (*ServiceData) Path() string { return "" }
 func (*ServiceData) Close() error { return nil }
 func (*ServiceData) Check() error { return errors.New("openwrt_service_linux_only") }
 func (*ServiceData) Protector() (CredentialProtector, error) {
+	return nil, errors.New("openwrt_service_linux_only")
+}
+
+func (*ServiceData) OpenReleaseConfig(string) (*os.File, error) {
 	return nil, errors.New("openwrt_service_linux_only")
 }

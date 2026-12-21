@@ -52,3 +52,35 @@ func TestServiceDataRejectsUnqualifiedMount(t *testing.T) {
 		t.Fatal("absent mount accepted")
 	}
 }
+
+func TestServiceConfigRejectsSymlinkAndWrongDevice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fmhc.ini")
+	if err := os.WriteFile(path, []byte("[Server]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openServiceRegular(path, deviceNumber(i)); err != nil {
+		t.Fatal(err)
+	} else {
+		f.Close()
+	}
+	if f, err := openServiceRegular(path, deviceNumber(i)^1); err == nil {
+		f.Close()
+		t.Fatal("wrong filesystem accepted")
+	}
+	link := path + ".link"
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openServiceRegular(link, deviceNumber(i)); err == nil {
+		f.Close()
+		t.Fatal("symlink accepted")
+	}
+	if f, err := openServiceRegular(filepath.Dir(path), deviceNumber(i)); err == nil {
+		f.Close()
+		t.Fatal("directory accepted")
+	}
+}

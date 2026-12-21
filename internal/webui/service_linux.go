@@ -65,6 +65,62 @@ func OpenServiceData(data, mount, device string) (*ServiceData, error) {
 	return g, nil
 }
 
+// OpenReleaseConfig verifies the actual running executable (not merely its pathname),
+// its direct release directory and the opened INI before any product state is touched.
+func (g *ServiceData) OpenReleaseConfig(executable string) (*os.File, error) {
+	if err := g.Check(); err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(executable) || filepath.Dir(filepath.Dir(executable)) != g.mount || filepath.Base(executable) != "fmhc" {
+		return nil, errors.New("service_release_path_invalid")
+	}
+	canonical, err := filepath.EvalSymlinks(executable)
+	if err != nil || canonical != executable {
+		return nil, errors.New("service_release_path_invalid")
+	}
+	release, err := os.OpenFile(filepath.Dir(executable), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer release.Close()
+	ri, err := release.Stat()
+	if err != nil || deviceNumber(ri) != deviceNumber(g.mountInfo) {
+		return nil, errors.New("service_release_filesystem_mismatch")
+	}
+	// Use the open directory as parent, not the original path.
+	anchored := fmt.Sprintf("/proc/self/fd/%d", release.Fd())
+	binary, err := os.Lstat(filepath.Join(anchored, "fmhc"))
+	if err != nil || !binary.Mode().IsRegular() || deviceNumber(binary) != deviceNumber(ri) {
+		return nil, errors.New("service_executable_filesystem_mismatch")
+	}
+	actual, err := os.Stat("/proc/self/exe")
+	if err != nil || !os.SameFile(binary, actual) {
+		return nil, errors.New("service_executable_identity_mismatch")
+	}
+	f, err := openServiceRegular(filepath.Join(anchored, "fmhc.ini"), deviceNumber(ri))
+	if err != nil {
+		return nil, err
+	}
+	if err = g.Check(); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func openServiceRegular(path string, device uint64) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || deviceNumber(info) != device {
+		f.Close()
+		return nil, errors.New("service_config_filesystem_mismatch")
+	}
+	return f, nil
+}
+
 func (g *ServiceData) Check() error {
 	m, err := os.Stat(g.mount)
 	if err != nil || !os.SameFile(m, g.mountInfo) {
@@ -79,7 +135,7 @@ func (g *ServiceData) Check() error {
 		return errors.New("service_block_device_changed")
 	}
 	var fs syscall.Statfs_t
-	if err := syscall.Fstatfs(int(g.file.Fd()), &fs); err != nil || fs.Flags&1 != 0 {
+	if err := syscall.Fstatfs(int(g.file.Fd()), &fs); err != nil || fs.Flags&1 != 0 || fs.Type != 0xef53 {
 		return errors.New("service_storage_unavailable_or_read_only")
 	}
 	return nil

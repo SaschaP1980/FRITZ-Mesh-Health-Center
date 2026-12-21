@@ -61,7 +61,7 @@ func (s *Server) startAD01(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := hex.EncodeToString(nonce[:])
-	ctx, cancel := context.WithTimeout(context.Background(), adaptive.Budget)
+	ctx, cancel := context.WithTimeout(s.lifecycleContext(), adaptive.Budget)
 	s.observing, s.cancel, s.done = true, cancel, done
 	s.ad01 = clientAD01View{ID: id, State: "running", Total: adaptive.Cycles, Revision: revision}
 	initial := s.ad01

@@ -31,6 +31,7 @@ func main() {
 	openwrtCredentials := flag.Bool("openwrt-credentials", false, "Use /etc/fmhc key and separate external data directory (Linux root only)")
 	serviceMount := flag.String("openwrt-service-mount", "", "OpenWrt service: verified external mount root")
 	serviceDevice := flag.String("openwrt-service-device", "", "OpenWrt service: verified block device")
+	serviceCheck := flag.Bool("openwrt-service-check", false, "Validate verified mount and configuration without starting or writing data")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
 	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
 	resetPassword := flag.Bool("reset-password", false, "Offline: replace administrator password")
@@ -49,7 +50,7 @@ func main() {
 			maintenance = true
 		}
 	})
-	if (*serviceMount != "" || *serviceDevice != "") && (!*openwrtCredentials || *serviceMount == "" || *serviceDevice == "" || !*noBrowser) {
+	if (*serviceMount != "" || *serviceDevice != "" || *serviceCheck) && (!*openwrtCredentials || *serviceMount == "" || *serviceDevice == "" || !*noBrowser) {
 		fmt.Fprintln(os.Stderr, "openwrt_service_requires_mount_device_credentials_and_no_browser")
 		os.Exit(1)
 	}
@@ -107,7 +108,7 @@ func main() {
 		fmt.Println("FMHC_NATIVE_SMOKE=PASS")
 		return
 	}
-	if e := serve(*noBrowser, *dataDir, *openwrtCredentials, *serviceMount, *serviceDevice); e != nil {
+	if e := serve(*noBrowser, *dataDir, *openwrtCredentials, *serviceMount, *serviceDevice, *serviceCheck); e != nil {
 		fmt.Fprintln(os.Stderr, "FMHC:", e)
 		os.Exit(1)
 	}
@@ -142,21 +143,15 @@ func configurePassword(override, password string, provided, reset bool) error {
 	return webui.ConfigureAuth(dir, password, reset)
 }
 
-func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMount, serviceDevice string) error {
+func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMount, serviceDevice string, serviceCheck bool) (retErr error) {
+	ctx, stop := platform.Lifecycle(context.Background())
+	defer stop()
+	defer func() {
+		if ctx.Err() != nil && retErr == nil {
+			fmt.Println("FMHC_SHUTDOWN=PASS")
+		}
+	}()
 	executable, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	var cfg platform.ServerConfig
-	if serviceMount != "" {
-		cfg, e = platform.LoadServerConfig(executable)
-	} else {
-		cfg, e = platform.LoadOrCreateServerConfig(executable)
-	}
-	if e != nil {
-		return e
-	}
-	bind, e := cfg.ListenAddress()
 	if e != nil {
 		return e
 	}
@@ -164,18 +159,49 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if e != nil {
 		return e
 	}
+	var cfg platform.ServerConfig
 	var guard *webui.ServiceData
 	if serviceMount != "" {
+		fmt.Println("FMHC_STARTUP=mount_validation")
 		guard, e = webui.OpenServiceData(dir, serviceMount, serviceDevice)
 		if e != nil {
 			return e
 		}
 		defer guard.Close()
-		dir = guard.Path()
-	} else if openwrtCredentials {
-		if e = webui.ValidateOpenWrtDataDir(dir); e != nil {
+		f, err := guard.OpenReleaseConfig(executable)
+		if err != nil {
+			return err
+		}
+		cfg, e = platform.ParseServerConfig(f)
+		f.Close()
+		if e != nil {
 			return e
 		}
+		if _, e = cfg.ListenAddress(); e != nil {
+			return e
+		}
+		fmt.Println("FMHC_MOUNT_GUARD=PASS")
+		if serviceCheck {
+			return nil
+		}
+		dir = guard.Path()
+	} else {
+		cfg, e = platform.LoadOrCreateServerConfig(executable)
+		if e != nil {
+			return e
+		}
+		if openwrtCredentials {
+			if e = webui.ValidateOpenWrtDataDir(dir); e != nil {
+				return e
+			}
+		}
+	}
+	bind, e := cfg.ListenAddress()
+	if e != nil {
+		return e
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	lock, e := platform.LockServer(dir)
 	if e != nil {
@@ -197,6 +223,9 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 			return e
 		}
 	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	key, e := app.LoadIdentityKey(dir)
 	if e != nil {
 		return e
@@ -207,15 +236,20 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}
 	defer l.Close()
 	host := net.JoinHostPort("127.0.0.1", fmt.Sprint(cfg.Port))
-	ctx, stop := platform.Lifecycle(context.Background())
-	defer stop()
 	engine := app.NewEngine(key, version, commit)
 	ui, e := webui.NewAuthenticated(host, engine.Run, stop, access, cfg.LocalhostOnly)
 	if e != nil {
 		return e
 	}
-	historyStore := history.Open(filepath.Join(dir, "history-v1"))
+	ui.SetLifecycle(ctx)
+	fmt.Println("FMHC_STARTUP=history_v1_validation")
+	historyStore := history.OpenContext(ctx, filepath.Join(dir, "history-v1"))
 	defer historyStore.Close()
+	statusV1 := historyStore.Status()
+	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s\n", statusV1.State, statusV1.Records, statusV1.Error)
+	if ctx.Err() != nil {
+		return nil
+	}
 	ui.SetBuildIdentity(version, commit)
 	if protector != nil {
 		ui.SetDataDirectoryWithProtector(dir, protector)
@@ -223,15 +257,27 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 		ui.SetDataDirectory(dir)
 	}
 	ui.SetHistory(historyStore)
-	extendedStore := history.OpenExtended(filepath.Join(dir, "history-v2"))
+	if ctx.Err() != nil {
+		return nil
+	}
+	fmt.Println("FMHC_STARTUP=history_v2_validation")
+	extendedStore := history.OpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
 	defer extendedStore.Close()
+	statusV2 := extendedStore.Status()
+	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s\n", statusV2.State, statusV2.Records, statusV2.Error)
+	if ctx.Err() != nil {
+		return nil
+	}
 	ui.SetExtendedHistory(extendedStore)
 	defer ui.Stop()
 	if guard != nil {
 		if e = guard.Check(); e != nil {
 			return e
 		}
+		guardDone := make(chan struct{})
+		defer func() { stop(); <-guardDone }()
 		go func() {
+			defer close(guardDone)
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -248,8 +294,11 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 			}
 		}()
 	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	ui.StartMonitoringOnStartup()
-	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: ui, BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
 	go func() { fail <- srv.Serve(l) }()
 	address := "http://" + host + "/"
@@ -268,17 +317,23 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 			fmt.Println("Browser bitte manuell über die lokale Adresse öffnen.")
 		}
 	}
+	fmt.Println("FMHC_STARTUP=ready")
 	select {
 	case <-ctx.Done():
 	case e := <-fail:
 		if e != http.ErrServerClosed {
-			return fmt.Errorf("server stopped unexpectedly: %w", e)
+			retErr = fmt.Errorf("server stopped unexpectedly: %w", e)
 		}
 	}
+	stop() // all HTTP and worker contexts are cancelled before waiting for locks.
+	fmt.Println("FMHC_SHUTDOWN=draining_http")
+	if err := srv.Shutdown(context.Background()); err != nil && retErr == nil {
+		retErr = err
+	}
+	fmt.Println("FMHC_SHUTDOWN=draining_workers")
 	ui.Stop()
-	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutdown)
+	fmt.Println("FMHC_SHUTDOWN=closing_stores")
+	return retErr
 }
 
 // Native smoke uses an actual loopback listener but no FRITZ! device or network target.

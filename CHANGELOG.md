@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 – FMHC-11 CP4 (Entwicklung, native OpenWrt-Abnahme offen)
+
+- CP3 native Findings: fehlendes BusyBox-stat, leere Rückgaben konnten den Dienststart fälschlich freigeben, procd musste bei einem Stop SIGKILL verwenden. CP4 entfernt stat aus dem Launcher und prüft Mount, Blockgerät, Release, tatsächlich laufendes Binary, INI und Daten-FD nativ vor Produktdatenzugriffen; UUID-Prüfung prüft auch den Rückgabestatus von block. Schreibgeschütztes oder unpassendes Dateisystem blockiert. Read-only Service-Preflight und expliziter Upgrade-Pfad für deaktivierten Dienst mit Sicherung der Dienstdateien ergänzt.
+- SIGTERM-Kontext ab Server-Einstieg, abbrechbare History-/Archivvalidierung und Dashboard-Export, Worker-Cancellation vor Mutex, kontrolliertes Warten auf HTTP und Worker vor Store-Schließung. Abgebrochene Prozess-Akquisition startet keine neue History-Paarung; begonnene Schreibpfade werden nicht durch einen ignorierten internen Timeout verlassen. V1/V2 vor Dashboard-Refresh. Diagnosestufen Startup/Shutdown. 30-s-procd-Timeout unverändert; tatsächliche CP3-SIGKILL-Ursache und native CP4-Zeit bleiben zu verifizieren.
+
 ## 0.6.0 – FMHC-11 CP3 (Entwicklung, native Dienstabnahme offen)
 
 - OpenWrt: optionaler procd-Dienst mit UUID-/ext4-/RW-Prüfung, begrenztem Warten und Respawn, unverändertem USB-Datenpfad und internem Credential-Key. Dienstmodus hält ein offenes Verzeichnis-Handle; bei Mountwechsel/Read-only stoppt der Prozess, kein Pfad-Fallback auf Flash. Monitoring-Autostart aus #55 unverändert. Kein Eingriff in Netzwerk, Firewall oder Mount-Konfiguration.
