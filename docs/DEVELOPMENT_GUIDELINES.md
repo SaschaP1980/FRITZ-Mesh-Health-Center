@@ -1,6 +1,6 @@
 # Development Guidelines
 
-Stand 2026-12-18. Normativer Engineering-Vertrag, adaptiert aus [Lenovo Boot Selector Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md) und [Initial Prompt](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/INITIAL_PROMPT.md). FRITZ!-Sicherheitsinvarianten in [AGENTS.md](../AGENTS.md) bleiben uneingeschränkt wirksam.
+Stand 2026-12-22. Normativer Engineering-Vertrag, adaptiert aus [Lenovo Boot Selector Development Guidelines](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/DEVELOPMENT_GUIDELINES.md) und [Initial Prompt](https://github.com/SaschaP1980/LenovoBootSelector/blob/fe1c8d2ed65bb3a0052ab858054a9d004dbac9e8/docs/INITIAL_PROMPT.md). FRITZ!-Sicherheitsinvarianten in [AGENTS.md](../AGENTS.md) bleiben uneingeschränkt wirksam.
 
 ## Scope und Freigabe
 
@@ -38,6 +38,19 @@ Clean Code, SOLID und pragmatisches DRY: kleine kohäsive Module, Domänennamen,
 Gleiche Verantwortung und gleiche Regel zentralisieren; ähnliche Syntax allein ist kein Grund für eine gemeinsame Abstraktion. Unterschiedliche Sicherheitsgrenzen, Lebenszyklen, Failure-Semantik oder Änderungsgründe getrennt halten. Kleine explizite Duplikation ist besser als falsche Kopplung. Keine stilistische Refaktorierung, die Safety oder deterministische Builds schwächt.
 
 Stabile Geräte-/Schema-/Konfigurationsidentitäten und Migrationen explizit berücksichtigen. Neue persistierte Felder: Default, Validierung, Altbestand, Upgrade/Rollback, Diagnose und Datenintegrität prüfen. Keine unbekannte Messgröße als Null oder Gesund interpretieren. Keine Rohdaten/Secrets ins Repository oder in Issue-Kommentare.
+
+## Verbindliches Performance-Prinzip: Resource-Constrained First (22.12.2026)
+
+Eigentümervorgabe: Performance-Awareness ist für sämtliche FMHC-Entwicklung verbindlich, bereits bei Planung, Architektur und Algorithmenwahl. Die FRITZ!Box 7362 SL unter OpenWrt ist die maßgebliche ressourcenbeschränkte Referenzplattform; Windows bleibt ebenfalls zu qualifizieren. CPU-Zeit und RAM sind knapp, USB-Kapazität vergleichsweise großzügig, interner Flash ist zu schonen. Zwei VPEs sind keine zwei unabhängigen physischen Kerne.
+
+- Vor Implementierung Auswirkungen auf CPU-Zeit, RAM/Peak, I/O, Schreibvolumen, Netzwerkabfragen, Start-/Stop-Zeit, Zyklusdauer und UI-/Abfragelatenz risikogerecht bewerten. Zeit- und Speicherkomplexität bei wachsendem Datenbestand berücksichtigen. Budgets und Abnahmeschwellen anhand nativer Baselines und Eigentümerentscheidung festlegen, nicht erfinden.
+- Daten möglichst einmal erfassen und aufbereiten; redundante Geräteabfragen, Serialisierung, Dekompression, Validierung und Speicherung vermeiden, sofern fachliche Gleichwertigkeit nachgewiesen ist. V1/V2-Konsolidierung erst nach vollständigem Schema-/Consumer-Vergleich, Integritäts-, Migrations- und Rollback-Nachweis; keine implizite Löschfreigabe.
+- Inkrementelle Validierung/Aggregation, selektive Zeitbereichsabfragen, Streaming, begrenzte Batches, Queues, Caches und Parallelität bevorzugt prüfen. Keine ungebundenen Vollscans oder vollständige RAM-Materialisierung wachsender Historien. Indizes, Kompression, Caching und Parallelisierung nur bei gemessenem Gesamtnutzen einschließlich Pflege-, Speicher- und Recovery-Kosten einsetzen.
+- Monitoring und sichere Lifecycle-Arbeit haben Vorrang vor optionaler Archivierung, Exporten und Hintergrundanalysen. Arbeit begrenzen, abbrechbar gestalten, Backpressure und sichere Wiederaufnahme berücksichtigen; keine Busy-Loops, Retry-Stürme oder unnötigen UI-/API-Pollingverkehr. Interne Flash-Schreibzugriffe minimieren; Mount-/Storage-Sicherheitsgrenzen erhalten.
+- Performance-relevante Änderungen benötigen vergleichbare Vorher-/Nachher-Messungen am exakten Quell-/Buildstand auf der nativen OpenWrt-Referenzplattform sowie relevante Windows-Regressionsnachweise. Messumgebung, Datenumfang, Lastprofil, Messmethode, CPU/RSS/Peak/MemAvailable, I/O und relevante Latenzen dokumentieren; bei Historienänderungen Skalierung über mehrere repräsentative Bestandsgrößen prüfen. Hosted CI und synthetische Benchmarks ersetzen keine erforderliche native Qualifikation. Nicht anwendbare Messungen begründen; fehlende Pflichtnachweise als BLOCKED/NOT RUN ausweisen.
+- Performance ist ein verbindliches Akzeptanzgate: relevante Regressionen vor Abschluss beheben oder ausdrücklich durch den Eigentümer mit dokumentierter Auswirkung und Begründung akzeptieren lassen. Keine Optimierung durch Abschalten notwendiger Integritäts-, Authentifizierungs-, Safety- oder Recovery-Prüfungen, stillen Datenverlust, falsche Freshness oder schwächere Messsemantik. Destruktive Tests und produktive Lasttests bleiben gesondert freigabepflichtig.
+
+Referenzevidenz: [#61 Dauerbetrieb](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/61), [#60 Startperformance/Skalierbarkeit](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/60), [#34 Historienabfragen](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/34), [#33 Aufbewahrung/Rotation](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/33). Aufbewahrungsgrenzen erst nach nachgewiesener Verarbeitungskapazität und sicherem Archiv-/Backup-Konzept erweitern. Diese Regel autorisiert keine Implementierung, Policy-Änderung, Geräteaktion oder Release.
 
 ## Work-Path und Checkpoints
 
