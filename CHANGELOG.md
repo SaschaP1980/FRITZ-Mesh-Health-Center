@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 – FMHC-68 (CI-Bugfix)
+
+- Linux-PTY-Regressionstest prüft das persistierte Auth-JSON strukturiert, die Base64-Felder und PBKDF2-SHA256-Verifier unabhängig für neues und vorheriges Passwort. Zufällige Teilstring-Kollisionen mit kurzen Passwörtern erzeugen keinen Fehlalarm mehr; deterministischer synthetischer Regressionsvektor und negative Format-/Verifier-Fälle ergänzt. Terminal-Echo-Kontrolle unverändert; keine Änderung produktiver Authentifizierung, Datenformate oder Geräteoperationen.
+
 ## 0.6.0 – FMHC-11 CP4 (Entwicklung, native OpenWrt-Abnahme offen)
 
 - CP3 native Findings: fehlendes BusyBox-stat, leere Rückgaben konnten den Dienststart fälschlich freigeben, procd musste bei einem Stop SIGKILL verwenden. CP4 entfernt stat aus dem Launcher und prüft Mount, Blockgerät, Release, tatsächlich laufendes Binary, INI und Daten-FD nativ vor Produktdatenzugriffen; UUID-Prüfung prüft auch den Rückgabestatus von block. Schreibgeschütztes oder unpassendes Dateisystem blockiert. Read-only Service-Preflight und expliziter Upgrade-Pfad für deaktivierten Dienst mit Sicherung der Dienstdateien ergänzt.
