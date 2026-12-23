@@ -47,7 +47,25 @@ func TestDiagnosticSnapshotAuthAndRejectedClient(t *testing.T) {
 		Network    networkView         `json:"network"`
 		Enrollment map[string][]string `json:"enrollment_reasons"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || len(v.Network.Rows) != 1 || v.Network.Rows[0].CanEnroll || len(v.Enrollment[id]) == 0 {
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || len(v.Network.Rows) != 1 || v.Network.Rows[0].CanEnroll || len(v.Network.Rows[0].ObservedIPv4) != 1 || v.Network.Rows[0].IPv4 != "" || len(v.Enrollment[id]) == 0 {
 		t.Fatal("enrollment evidence inconsistent")
+	}
+}
+
+func TestDiagnosticLastObservationNeverQualifiesMissingAssociation(t *testing.T) {
+	s := &Server{networkRunID: "first", networkTarget: "target", networkRevision: "revision", networkLatest: &discovery.ClientSnapshot{MasterID: "master", AcquiredAt: time.Now(), Rows: []discovery.ClientRow{
+		{ID: "client", Name: "TV", APID: "ap", State: "observed", Medium: "WLAN", Band: "5 GHz", DiagnosticWatchChecks: []discovery.ClientCheck{{Check: "unique_node_mac", State: "pass"}}},
+	}}}
+	s.rememberNetworkAssociationsLocked()
+	s.networkRunID = "second"
+	s.networkLatest.Rows = []discovery.ClientRow{{ID: "client", State: "association_missing"}}
+	s.rememberNetworkAssociationsLocked()
+	if old := s.lastNetworkAssociations.Rows["client"]; old.APID != "ap" || old.RunID != "first" || s.networkLatest.Rows[0].APID != "" {
+		t.Fatalf("historical observation lost or promoted: %+v", old)
+	}
+	s.networkRevision = "new"
+	s.rememberNetworkAssociationsLocked()
+	if len(s.lastNetworkAssociations.Rows) != 0 {
+		t.Fatal("previous configuration association carried into new scope")
 	}
 }

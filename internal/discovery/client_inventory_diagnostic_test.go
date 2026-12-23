@@ -12,6 +12,9 @@ func TestPrivateInventoryRetainsRejectedAssociation(t *testing.T) {
 	if len(s.Rows) != 1 || s.Rows[0].State != "association_missing" || s.Rows[0].WatchEligible || s.Rows[0].ReconnectEligible || s.Rows[0].DiagnosticAddress.IsValid() {
 		t.Fatalf("diagnostic evidence must not qualify a rejected device: %+v", s.Rows)
 	}
+	if len(s.Rows[0].DiagnosticWatchChecks) == 0 || len(s.Rows[0].DiagnosticReconnectChecks) == 0 {
+		t.Fatal("missing action predicates")
+	}
 	d := s.Diagnostic
 	if d == nil || d.Limited || len(d.Nodes) != 2 || len(d.Links) != 1 || d.Links[0].Reason != "not_connected" || s.Rows[0].DiagnosticNodeUID != "c" {
 		t.Fatalf("missing source evidence: %+v", d)

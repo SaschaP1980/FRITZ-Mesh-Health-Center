@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
@@ -20,13 +21,15 @@ type networkView struct {
 }
 
 type networkDevice struct {
-	ID        string                `json:"id"`
-	Name      string                `json:"name,omitempty"`
-	IPv4      string                `json:"ipv4,omitempty"`
-	Links     []discovery.ClientRow `json:"links"`
-	Profile   *watchProfile         `json:"profile,omitempty"`
-	CanEnroll bool                  `json:"can_enroll"`
-	Reconnect reconnectView         `json:"reconnect"`
+	ID                string                `json:"id"`
+	Name              string                `json:"name,omitempty"`
+	IPv4              string                `json:"ipv4,omitempty"`
+	ObservedIPv4      []string              `json:"observed_ipv4,omitempty"`
+	EnrollmentReasons []string              `json:"enrollment_reasons"`
+	Links             []discovery.ClientRow `json:"links"`
+	Profile           *watchProfile         `json:"profile,omitempty"`
+	CanEnroll         bool                  `json:"can_enroll"`
+	Reconnect         reconnectView         `json:"reconnect"`
 }
 
 // Keep only the latest operation's before/first-following-cycle evidence in
@@ -206,12 +209,36 @@ func (s *Server) networkViewLocked() networkView {
 	at := snap.AcquiredAt
 	v.State, v.RunID, v.Revision, v.MasterID, v.AcquiredAt, v.APs = "ready", s.networkRunID, s.networkRevision, snap.MasterID, &at, s.networkAPs
 	positions := map[string]int{}
+	observed := map[string][]string{}
+	if snap.Diagnostic != nil {
+		for _, node := range snap.Diagnostic.Nodes {
+			if node.UID == "" {
+				continue
+			}
+			seen := map[string]bool{}
+			for _, a := range node.Addresses {
+				ip, err := netip.ParseAddr(a.Address)
+				if err != nil {
+					if prefix, e := netip.ParsePrefix(a.Address); e == nil {
+						ip, err = prefix.Addr(), nil
+					}
+				}
+				if err == nil && ip.Is4() {
+					value := ip.String()
+					if !seen[value] {
+						seen[value] = true
+						observed[node.UID] = append(observed[node.UID], value)
+					}
+				}
+			}
+		}
+	}
 	for _, r := range snap.Rows {
 		i, ok := positions[r.ID]
 		if !ok {
 			i = len(v.Rows)
 			positions[r.ID] = i
-			v.Rows = append(v.Rows, networkDevice{ID: r.ID, Name: r.Name})
+			v.Rows = append(v.Rows, networkDevice{ID: r.ID, Name: r.Name, ObservedIPv4: observed[r.DiagnosticNodeUID]})
 		}
 		d := &v.Rows[i]
 		// Copy the list subset; raw query/address are never serialized.
@@ -232,7 +259,8 @@ func (s *Server) networkViewLocked() networkView {
 				break
 			}
 		}
-		d.CanEnroll = len(s.networkEnrollmentReasonsLocked(*d, snap, at)) == 0
+		d.EnrollmentReasons = s.networkEnrollmentReasonsLocked(*d, snap, at)
+		d.CanEnroll = len(d.EnrollmentReasons) == 0
 	}
 	return v
 }

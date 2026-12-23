@@ -3,6 +3,7 @@
 ## 0.7.0 – FMHC-70 (Entwicklung, Qualifikation offen)
 
 - Diagnose-ZIP aus vorhandenen Backend- und UI-Daten: originale Gerätenamen, Netzwerkidentitäten, beobachtete Adressen, Assoziationsprüfungen, Monitoring-Aufnahmegründe und Reconnect-Evidenz. Authentifizierungsgeheimnisse und Rohpayloads ausgeschlossen; keine zusätzlichen Geräteabfragen.
+- Beobachtete IPv4 separat sichtbar, Aufnahmegründe im UI, Last-observed-AP-Cache (max. 512, prozesslokal) und exakte noch gespeicherte Historien-Eingaben nach Run-ID; fehlende Quellen werden ausdrücklich gekennzeichnet.
 
 ## 0.6.1 – FMHC-68 (CI-Bugfix)
 

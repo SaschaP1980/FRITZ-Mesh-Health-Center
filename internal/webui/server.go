@@ -85,20 +85,21 @@ type Server struct {
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
 
-	watchBook         watchBook
-	watchState        string
-	networkLatest     *discovery.ClientSnapshot
-	networkRunID      string
-	networkTarget     string
-	networkRevision   string
-	networkFollowup   *networkFollowup
-	networkAPs        map[string]string
-	watchEnrollment   watchEnrollment
-	watchLatest       *discovery.WatchSnapshot
-	watchTargetID     string
-	watchLatestRunID  string
-	watchHistory      watchHistoryBook
-	watchHistoryState string
+	watchBook               watchBook
+	watchState              string
+	networkLatest           *discovery.ClientSnapshot
+	networkRunID            string
+	networkTarget           string
+	networkRevision         string
+	networkFollowup         *networkFollowup
+	networkAPs              map[string]string
+	lastNetworkAssociations diagnosticAssociationCache
+	watchEnrollment         watchEnrollment
+	watchLatest             *discovery.WatchSnapshot
+	watchTargetID           string
+	watchLatestRunID        string
+	watchHistory            watchHistoryBook
+	watchHistoryState       string
 
 	monitorPreference       monitorPreference
 	monitorStartupAttempted bool
@@ -337,6 +338,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/export/diagnostics":
 		s.diagnosticSnapshotRequest(w)
+	case "POST /api/export/diagnostic-history":
+		s.diagnosticHistoryRequest(w, r)
 	case "GET /api/export/security":
 		b, _ := json.Marshal(s.security.snapshot())
 		download(w, "fmhc-api-security.json", "application/json", b)

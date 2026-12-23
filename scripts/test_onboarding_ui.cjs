@@ -1032,14 +1032,15 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   await syncDashboard(liveH,epoch,{monitor:ms,running:false,run_id:dashID,history:cycleHistory});
   const inv={state:'ready',master_id:deviceA,run_id:dashID,acquired_at:live.acquired_at,profile_revision:ms.profile_revision,rows:[
    {id:'dev-0123456789abcdef01234567',name:'Fixture WLAN',links:[{medium:'WLAN',band:'5 GHz',ap_id:deviceA,fields:[]}],can_enroll:true,reconnect:{allowed:true}},
-   {id:'dev-1123456789abcdef01234567',name:'Fixture LAN',links:[{medium:'LAN',ap_id:deviceA,fields:[]}],can_enroll:false,reconnect:{allowed:false,reason:'wlan_required'}}
+   {id:'dev-1123456789abcdef01234567',name:'Fixture LAN',observed_ipv4:['192.168.178.42'],enrollment_reasons:['enrollment_identity_not_qualified'],links:[{medium:'LAN',ap_id:deviceA,fields:[]}],can_enroll:false,reconnect:{allowed:false,reason:'wlan_required'}}
   ]};
   dashboard2.setContext({monitor:ms,network:inv});
   const inventory=$('mesh2-network-rows'),reconnects=inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect');
   check(reconnects.length===2&&reconnects.filter(b=>b.disabled).length===1,'FMHC-46 visible reconnect for WLAN and LAN, one disabled');
   const privateDiagnostic=dashboard2.diagnosticEvidence(),wlanDiagnostic=privateDiagnostic.network_actions.find(r=>r.name==='Fixture WLAN'),lanDiagnostic=privateDiagnostic.network_actions.find(r=>r.name==='Fixture LAN');
-  check(wlanDiagnostic?.can_enroll===true&&wlanDiagnostic.reconnect_button_enabled===true&&lanDiagnostic?.can_enroll===false&&lanDiagnostic.reconnect_button_enabled===false&&lanDiagnostic.server_reason==='wlan_required','FMHC-70 export matches original names and action state');
+  check(wlanDiagnostic?.can_enroll===true&&wlanDiagnostic.reconnect_button_enabled===true&&lanDiagnostic?.can_enroll===false&&lanDiagnostic.reconnect_button_enabled===false&&lanDiagnostic.server_reason==='wlan_required'&&lanDiagnostic.observed_ipv4[0]==='192.168.178.42'&&lanDiagnostic.enrollment_reasons[0]==='enrollment_identity_not_qualified','FMHC-70 export matches original names and action state');
 
+  check(adText(inventory).includes('192.168.178.42 (nur beobachtet)'),'FMHC-70 unqualified observed address displayed');
   check(inventory.querySelectorAll('button').every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
   check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
   $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();

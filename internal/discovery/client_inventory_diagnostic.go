@@ -117,7 +117,7 @@ func inventoryDiagnostic(nodes map[string]meshNode, ifaces map[[2]string][]clien
 			occurrences[i.UID]++
 			if index < len(vs) {
 				v := vs[index]
-				d.Interfaces = append(d.Interfaces, DiagnosticInterface{UID: diagnosticUID(i.UID), MAC: v.mac, MACOccurrences: interfaceMACs[v.mac], Type: diagnosticEnum(i.Type, "LAN|WLAN|PLC"), Mode: diagnosticEnum(i.Mode, "AP|AP_UNSPECIFIED|AP_OWE|STATION"), Channel: i.Channel})
+				d.Interfaces = append(d.Interfaces, DiagnosticInterface{UID: diagnosticUID(i.UID), MAC: v.mac, MACOccurrences: interfaceMACs[v.mac], Type: diagnosticEnum(i.Type, "LAN|WLAN|PLC"), Mode: diagnosticEnum(i.Mode, "AP|AP_GUEST|ATACLIENT|WDS_REPEATER|REPEATER|HS_2.0|AP_OWE|AP_GUEST_OWE|HS_2.0_OWE|STATION|AP_UNSPECIFIED|AP_UNSPECIFIED_MLD|AP_MLD|AP_GUEST_MLD|AP_HOTSPOT_MLD|STATION_MLD|REPEATER_MLD"), Channel: i.Channel})
 			}
 		}
 		out.Nodes = append(out.Nodes, d)
@@ -147,7 +147,18 @@ func inventoryDiagnostic(nodes map[string]meshNode, ifaces map[[2]string][]clien
 		case infraID(l.Node1) == "" && infraID(l.Node2) == "":
 			reason = "infrastructure_identity_unqualified"
 		}
-		out.Links = append(out.Links, DiagnosticLink{UID: diagnosticUID(uid), Node1: diagnosticUID(l.Node1), Node2: diagnosticUID(l.Node2), Interface1: diagnosticUID(l.Interface1), Interface2: diagnosticUID(l.Interface2), Type: diagnosticEnum(l.Type, "LAN|WLAN|PLC"), State: diagnosticEnum(l.State, "CONNECTED|DISCONNECTED"), Reason: reason})
+		out.Links = append(out.Links, describeDiagnosticLink(l, reason))
 	}
 	return out
+}
+
+func diagnosticCheck(name string, ok bool, reason string) ClientCheck {
+	if ok {
+		return ClientCheck{Check: name, State: "pass"}
+	}
+	return ClientCheck{Check: name, State: "blocked", Reason: reason}
+}
+
+func describeDiagnosticLink(l meshLink, reason string) DiagnosticLink {
+	return DiagnosticLink{UID: diagnosticUID(l.UID), Node1: diagnosticUID(l.Node1), Node2: diagnosticUID(l.Node2), Interface1: diagnosticUID(l.Interface1), Interface2: diagnosticUID(l.Interface2), Type: diagnosticEnum(l.Type, "LAN|WLAN|PLC"), State: diagnosticEnum(l.State, "CONNECTED|DISCONNECTED"), Reason: reason}
 }
