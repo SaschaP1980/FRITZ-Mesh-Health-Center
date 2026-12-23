@@ -96,6 +96,10 @@ def main():
     version = (ROOT / "VERSION").read_text().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise SystemExit("version invalid")
+    checkpoint_path = ROOT / "BUILD_CHECKPOINT"
+    checkpoint = checkpoint_path.read_text().strip() if checkpoint_path.exists() else "0"
+    if not re.fullmatch(r"[0-9]+", checkpoint):
+        raise SystemExit("checkpoint invalid")
     names = {}
     targets = [sys.argv[2]] if len(sys.argv) == 3 else list(TARGETS)
     for target in targets:
@@ -112,7 +116,7 @@ def main():
             assert z.testzip() is None
             assert {"go.mod", "LICENSE", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
         build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
-        metadata = {"version": version, "source_commit": head, "toolchain": GO, "goos": goos, "goarch": goarch, "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}
+        metadata = {"version": version, "checkpoint": int(checkpoint), "source_commit": head, "toolchain": GO, "goos": goos, "goarch": goarch, "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}
         metadata.update({k.lower(): v for k, v in arch_env.items()})
         builds = []
         with tempfile.TemporaryDirectory() as temp:
