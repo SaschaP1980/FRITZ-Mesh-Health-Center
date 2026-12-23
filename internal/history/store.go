@@ -335,13 +335,19 @@ func readRecordVersion(path, id string, schema int) (Record, string, error) {
 	var version struct {
 		Version int `json:"version"`
 	}
-	if json.Unmarshal(env.Payload, &version) != nil {
+	// Decode the full record once on the normal path. Only fall back to
+	// a version probe for incompatible or invalid records to preserve
+	// the distinction between corruption and an unsupported schema.
+	if err := strictDecode(env.Payload, &r); err != nil {
+		if json.Unmarshal(env.Payload, &version) == nil && version.Version != schema {
+			return r, "", errors.New("history_schema_unsupported")
+		}
 		return r, "", bad
 	}
-	if version.Version != schema {
+	if r.Version != schema {
 		return r, "", errors.New("history_schema_unsupported")
 	}
-	if strictDecode(env.Payload, &r) != nil || r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validRecord(r, schema) {
+	if r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validRecord(r, schema) {
 		return r, "", bad
 	}
 	return r, recordDigest(r), nil

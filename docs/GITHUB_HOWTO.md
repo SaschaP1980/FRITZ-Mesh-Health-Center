@@ -26,6 +26,10 @@ Ein ausdrücklicher Nutzerauftrag, ein Issue zu schließen bzw. abzuschließen, 
 
 Quelle zur Repository-Einstellung: [GitHub – automatische Löschung von Branches](https://docs.github.com/de/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 
+## Gemeinsames Working Issue (23.12.2026)
+
+Bei Eigentümerfreigabe einer Bündelung separate fachliche Issues offen halten und ein nummeriertes Working Issue für die Umsetzung, Zielversion und individuelle Abnahme erstellen. Bidirektionale Referenzen bereits bei Erstellung setzen. Nur das Working Issue erhält den gemeinsamen Work-Branch und das aktive Rolling Ledger. Gemeinsamen PR mit normalen #Nummer-Referenzen auf das Working Issue und alle Fachissues erstellen; native Verknüpfungen ergänzen, sofern möglich ohne vorzeitige Schließung. Keine Closing-Keywords. Nach allen verifizierten Abschlussgates in jedem Fachissue einen Abschlussnachweis mit Working Issue, PR, Zielversion, individuellem Abnahmeergebnis, exakter Main-CI und Branch-Bereinigung hinterlegen. Jedes als completed schließen und rücklesen; Working Issue anschließend ebenfalls als completed schließen. Nicht umgesetzte Restpunkte bleiben offen.
+
 ## Work-Path Rolling Comment
 
 Normative Struktur und Statusdefinitionen: [Template](templates/WORK_PATH_ROLLING_COMMENT.md). Genau ein aktives Rolling Comment pro Work-Path-Issue (Marker FMHC_ROLLING_LEDGER_V1), ursprüngliche Comment-ID behalten. Work-Chat-ID je Ausführungschat. Aktive und historische Evidenz nicht nur als Chattext halten. Heartbeat ca. alle 3 Minuten bei ACTIVE; ab ca. 3 Minuten missed, ab ca. 5 Minuten ohne direkt verifiziert laufenden Actions-Run als unterbrochen behandeln. Checkpoints separat auf Work-Branch.

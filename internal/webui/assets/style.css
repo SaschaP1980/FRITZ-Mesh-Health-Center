@@ -306,3 +306,5 @@ button.mesh2-endpoint-nav:hover,button.mesh2-lane-nav:hover{background:#e8eff7}
 .password-row{display:flex;align-items:center;gap:.5rem}
 .password-row input{min-width:0;flex:1}
 .password-row button{flex:none}
+
+.mesh2-connectivity-icon{color:var(--muted)}.mesh2-client[data-connectivity=online] .mesh2-connectivity-icon{color:var(--mesh-color)}

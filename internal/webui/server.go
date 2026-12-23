@@ -77,6 +77,7 @@ type Server struct {
 	previousTelemetryRevision string
 	history                   *history.Store
 	historyExtended           *history.Store
+	historyStartupPhase       string
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -174,7 +175,14 @@ func (s *Server) SetDataDirectoryWithProtector(dir string, protector CredentialP
 	s.profile = profileStoreAt(dir, 1, protector)
 }
 
-// SetHistory installs the local store before the server starts serving.
+// SetHistoryStartupPhase publishes validation state without exposing partial stores.
+func (s *Server) SetHistoryStartupPhase(phase string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.historyStartupPhase = phase
+}
+
+// SetHistory installs the fully validated local store.
 func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -335,6 +343,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
 		return
 	}
+	// During startup allow authenticated reads and shutdown, but never let
+	// state-changing operations race with initialization of protected stores.
+	s.mu.Lock()
+	loading := s.historyStartupPhase != ""
+	s.mu.Unlock()
+	if loading && r.Method == "POST" && r.URL.Path != "/api/shutdown" {
+		http.Error(w, "history_startup_validating", http.StatusConflict)
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/export/diagnostics":
 		s.diagnosticSnapshotRequest(w)
@@ -391,6 +408,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.historyExtended != nil {
 			status := s.historyExtended.Status()
 			v.HistoryExtended = &status
+		}
+		if s.historyStartupPhase != "" {
+			if v.History == nil {
+				v.History = &history.Status{State: "validating", Error: s.historyStartupPhase}
+			}
+			if v.HistoryExtended == nil {
+				v.HistoryExtended = &history.Status{State: "validating", Error: s.historyStartupPhase}
+			}
 		}
 		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
 		v.Health = &healthView

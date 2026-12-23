@@ -353,8 +353,16 @@ function createDashboard2(ui){
    return {id,profile,row,observation:matched?o:null,ap:matched?o.ap_id:null};
   }).sort((a,b)=>String(a.profile.name||'').localeCompare(String(b.profile.name||''),'de')||compareId(a.id,b.id));
  }
+ function clientConnectivity(e){
+  const o=e.row?.observation;
+  const current=!!p?.snapshot_run_id&&p.run_id===p.snapshot_run_id&&e.row?.run_id===p.snapshot_run_id&&watched?.active&&mapIsCurrent();
+  if(!current)return ['unknown','Zuordnung unbekannt'];
+  if(e.observation&&o?.connectivity==='online')return ['online','Online'];
+  if(!e.observation&&o?.connectivity==='offline')return ['offline','Offline'];
+  return ['unknown','Zuordnung unbekannt'];
+ }
  function clientTag(e){
-  if(!e.observation)return ['unknown','Zuordnung unbekannt'];
+  if(!e.observation)return ['unknown',clientConnectivity(e)[1]];
   if(e.row.reconnect?.active===true&&reconnectPaused())return ['unknown','Reconnect läuft'];
   if(!watched.active||!hasSollSnapshot())return ['unknown','Historische Zuordnung'];
   const matches=[e.row.band_match,e.row.ap_match];
@@ -577,7 +585,15 @@ function createDashboard2(ui){
    const b=pos.get('client|'+e.id);if(!b)continue;
    const {x,y}=b,tag=mapDisplayTag(e.network?tags.unknown:clientTag(e)),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
    g.setAttribute('data-client-id',e.id);g.setAttribute('data-assignment',e.ap?'observed':'unknown');
+   const [connectivity,connectivityLabel]=clientConnectivity(e);
+   g.setAttribute('data-connectivity',connectivity);
+   g.setAttribute('aria-label',name+' · '+connectivityLabel+' · '+tag[1]);
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-client-card'}),...nodeName(x-87,y,name,151),svgText(x-87,y+9,e.network&&!e.device?.profile?'Endgerät': 'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),'mesh2-node-sub'),svgText(x-87,y+26,tag[1],'mesh2-node-state'));
+   const statusIcon=svg('g',{transform:'translate('+(x+73)+' '+(y+12)+')',class:'mesh2-connectivity-icon',role:'img','aria-label':connectivityLabel});
+   const statusTitle=svg('title',{});statusTitle.textContent=connectivityLabel;statusIcon.append(statusTitle);
+   const path=connectivity==='offline'?'M2 14a4 4 0 0 1 1-8 6 6 0 0 1 11-2 5 5 0 0 1 4 10 M0 0L20 20':connectivity==='online'?'M2 10l5 5 11-12':'M4 5a6 6 0 0 1 12 0c0 3-6 4-6 8 M10 17v1';
+   statusIcon.append(svg('path',{d:path,fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+   g.append(statusIcon);
    graph.append(g);drawMapEdit(graph,clientEditor(e),'client-edit|'+e.id,x+88,y-23);
   }
  }

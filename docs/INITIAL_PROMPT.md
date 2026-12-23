@@ -30,6 +30,7 @@ Vor Analyse, Planung, Backlog-Erfassung, Issue-Triage oder Implementierung:
 | 2 | [docs/templates/WORK_PATH_ROLLING_COMMENT.md](templates/WORK_PATH_ROLLING_COMMENT.md) | Vor Work-Chat-ID, Erstellung/Update/Recovery des Ledgers vollständig lesen |
 | 2 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | Topologie, Architektur-, Mess- oder Recovery-Änderungen |
 | 2 | [docs/CAPABILITY-DISCOVERY.md](CAPABILITY-DISCOVERY.md) | Phase 0, Schnittstellen und Messgrenzen |
+| 2 | [docs/DIAGNOSTIC_BUNDLE.md](DIAGNOSTIC_BUNDLE.md) | Diagnoseexport und Evidence-Verträge |
 | 2 | [docs/BUILD_DEPLOYMENT_REPORTING.md](BUILD_DEPLOYMENT_REPORTING.md) | Build-/Release-/Deployment-Berichte und Acceptance |
 | 3 | [README.md](../README.md) | Produktüberblick |
 | 3 | [ROADMAP.md](../ROADMAP.md) | Phasen und nächste Planung |
@@ -59,6 +60,10 @@ Bei jedem Bootstrap als zwingenden Prozessvertrag anwenden, nicht als Empfehlung
 ### Verbindliche Versionsentscheidung
 
 Bei jedem Bootstrap und ausführbaren Auftrag die [Produktversionierung](DEVELOPMENT_GUIDELINES.md#verbindliche-produktversionierung-18122026) und den [Release Process](RELEASE_PROCESS.md) anwenden: neues Feature = Minor, reine Fehlerkorrekturen = Patch, Major ausschließlich explizit durch den Owner festgelegt. Zielversion vor Produktänderung im Issue/Ledger festhalten, `VERSION` auf dem Work-Branch pflegen, Checkpoints sind keine separaten Versionen oder Releases. Documentation-only bleibt ohne Versionsänderung. FMHC-44: `0.1.0` → `0.2.0`.
+
+### Gebündelte Working Issues
+
+Bei ausdrücklich freigegebener Bündelung fachliche Issues getrennt erhalten und gemeinsam in einem Working Issue mit einem Work-Branch, einer Zielversion, einem Ledger und einem PR-/CI-Zyklus umsetzen. Einzelne Abnahmen und bidirektionale Referenzen sind verpflichtend; Abschluss als completed erst nach allen Gates gemäß [Development Guidelines](DEVELOPMENT_GUIDELINES.md) und [GitHub How-To](GITHUB_HOWTO.md).
 
 ## 3. Fortsetzung und Chat-Wechsel
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 – FMHC-74 (Entwicklung, Qualifikation offen)
+
+- HTTP/Login bereits während Historienvalidierung erreichbar; blockierte Schreibaktionen und Validierungsphase explizit angezeigt. Redundanter JSON-Schemadurchlauf im normalen Validierungspfad vermieden (#60; Monitoring-Entkopplung, Fortschrittsmessung und natives Performanceziel noch offen).
+- Endgerätekacheln unterscheiden qualifiziert verbunden, explizit getrennt und nicht belegte Zuordnung. Kein neuer Geräteabruf und keine Statusfreigabe für Reconnect (#72; Teilstand).
+- Passive Monitoring-Qualifikation für eindeutig belegten regulären AP mit explizit zugehörigem AP_MLD-MAC-Duplikat; lesende Aktions- und Reconnect-Sperren bleiben bestehen (#71; native Evidenz offen).
+- Fachliche Issues werden im gemeinsamen Working Issue bei unveränderten Qualitäts-, PR- und Abnahmegates gebündelt (#73).
+
 ## 0.7.0 – FMHC-70 (Entwicklung, Qualifikation offen)
 
 - Diagnose-ZIP aus vorhandenen Backend- und UI-Daten: originale Gerätenamen, Netzwerkidentitäten, beobachtete Adressen, Assoziationsprüfungen, Monitoring-Aufnahmegründe und Reconnect-Evidenz. Authentifizierungsgeheimnisse und Rohpayloads ausgeschlossen; keine zusätzlichen Geräteabfragen.

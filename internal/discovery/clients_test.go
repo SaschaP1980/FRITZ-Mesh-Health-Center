@@ -214,3 +214,36 @@ func TestReconnectEligibilityWithoutIPv4(t *testing.T) {
 		})
 	}
 }
+
+func TestClientMLDMonitoringScope(t *testing.T) {
+	regular := strings.Replace(clientFixture, `"opmode":"AP","current_channel"`, `"opmode":"AP","mld_mac_address":"02:00:00:00:00:11","link_id":0,"current_channel"`, 1)
+	aggregate := `,{"uid":"aggregate","type":"WLAN","mac_address":"02:00:00:00:00:11","opmode":"AP_MLD"}`
+	raw := strings.Replace(regular, "\n  ]},", aggregate+"\n  ]},", 1)
+	for _, tc := range []struct {
+		name, raw string
+		want      bool
+	}{
+		{"explicit same-node affiliation", raw, true},
+		{"missing affiliation", strings.Replace(raw, `"mld_mac_address":"02:00:00:00:00:11",`, "", 1), false},
+		{"wrong affiliation", strings.Replace(raw, `"mld_mac_address":"02:00:00:00:00:11"`, `"mld_mac_address":"02:00:00:00:00:99"`, 1), false},
+		{"two ordinary APs", strings.Replace(raw, "AP_MLD", "AP", 1), false},
+		{"duplicate UID", strings.Replace(raw, `"uid":"aggregate"`, `"uid":"a"`, 1), false},
+		{"client MLO", strings.Replace(raw, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1), false},
+		{"guest", strings.Replace(raw, `"value":"10.123.0.2"`, `"value":"10.123.0.2","attributes":["GUEST"]`, 1), false},
+		{"no connected link", strings.Replace(raw, "CONNECTED", "DISCONNECTED", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := parseClientFixture(t, tc.raw)
+			if len(s.Rows) != 1 {
+				t.Fatal("unexpected candidate count")
+			}
+			row := s.Rows[0]
+			if row.WatchEligible != tc.want {
+				t.Fatalf("watch eligibility %v want %v", row.WatchEligible, tc.want)
+			}
+			if row.QueryReady || row.ReconnectEligible {
+				t.Fatal("MLD association unexpectedly authorizes query or reconnect")
+			}
+		})
+	}
+}
