@@ -335,6 +335,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
+	case "GET /api/export/diagnostics":
+		s.diagnosticSnapshotRequest(w)
 	case "GET /api/export/security":
 		b, _ := json.Marshal(s.security.snapshot())
 		download(w, "fmhc-api-security.json", "application/json", b)

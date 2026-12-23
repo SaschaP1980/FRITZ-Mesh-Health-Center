@@ -13,19 +13,20 @@ import (
 // ClientSnapshot is a transient, explicitly requested local view. It is not
 // part of Mesh, report.Report, either history store, or infrastructure health.
 type ClientSnapshot struct {
-	SchemaVersion int              `json:"schema_version"`
-	State         string           `json:"state"`
-	MasterID      string           `json:"master_id"`
-	Schema        string           `json:"mesh_schema"`
-	AcquiredAt    time.Time        `json:"acquired_at"`
-	Rows          []ClientRow      `json:"rows"`
-	SelectedState string           `json:"selected_state"`
-	Operations    int              `json:"operations"`
-	SelectedScope *ClientSelection `json:"selected_scope,omitempty"`
-	SelectedRoute string           `json:"selected_route,omitempty"`
-	BindingState  string           `json:"binding_state,omitempty"`
-	ReadSteps     []ClientReadStep `json:"read_steps,omitempty"`
-	Timing        *ClientTiming    `json:"client_timing,omitempty"`
+	SchemaVersion int                        `json:"schema_version"`
+	State         string                     `json:"state"`
+	MasterID      string                     `json:"master_id"`
+	Schema        string                     `json:"mesh_schema"`
+	AcquiredAt    time.Time                  `json:"acquired_at"`
+	Rows          []ClientRow                `json:"rows"`
+	SelectedState string                     `json:"selected_state"`
+	Operations    int                        `json:"operations"`
+	SelectedScope *ClientSelection           `json:"selected_scope,omitempty"`
+	SelectedRoute string                     `json:"selected_route,omitempty"`
+	BindingState  string                     `json:"binding_state,omitempty"`
+	ReadSteps     []ClientReadStep           `json:"read_steps,omitempty"`
+	Timing        *ClientTiming              `json:"client_timing,omitempty"`
+	Diagnostic    *ClientInventoryDiagnostic `json:"-"`
 }
 
 // ClientTiming describes local acquisition latency, not manufacturer measurement age.
@@ -61,6 +62,7 @@ type ClientRow struct {
 	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
 	WatchEligible     bool          `json:"watch_eligible,omitempty"`
 	ReconnectEligible bool          `json:"-"`
+	DiagnosticNodeUID string        `json:"-"`
 }
 
 // Fixed vocabularies only: never copy MACs, raw errors or manufacturer objects.
@@ -266,6 +268,9 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			return id
 		}
 		return ""
+	}
+	if selected == nil {
+		s.Diagnostic = inventoryDiagnostic(typed, ifaces, edges, nodeMACs, interfaceMACs, owners, infraID)
 	}
 	for uid, n := range typed {
 		// v8.7 defines only unknown/master/slave and makes mesh_role
@@ -508,6 +513,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			rows = append(rows, r)
 		}
 		for i := range rows {
+			rows[i].DiagnosticNodeUID = diagnosticUID(uid)
 			if rows[i].Medium == "WLAN" {
 				rows[i].check("single_association", len(rows) == 1 && associationCount == 1, "multiple_or_unqualified_associations")
 			}

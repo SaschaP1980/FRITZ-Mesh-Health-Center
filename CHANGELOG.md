@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 – FMHC-70 (Entwicklung, Qualifikation offen)
+
+- Diagnose-ZIP aus vorhandenen Backend- und UI-Daten: originale Gerätenamen, Netzwerkidentitäten, beobachtete Adressen, Assoziationsprüfungen, Monitoring-Aufnahmegründe und Reconnect-Evidenz. Authentifizierungsgeheimnisse und Rohpayloads ausgeschlossen; keine zusätzlichen Geräteabfragen.
+
 ## 0.6.1 – FMHC-68 (CI-Bugfix)
 
 - Linux-PTY-Regressionstest prüft das persistierte Auth-JSON strukturiert, die Base64-Felder und PBKDF2-SHA256-Verifier unabhängig für neues und vorheriges Passwort. Zufällige Teilstring-Kollisionen mit kurzen Passwörtern erzeugen keinen Fehlalarm mehr; deterministischer synthetischer Regressionsvektor und negative Format-/Verifier-Fälle ergänzt. Terminal-Echo-Kontrolle unverändert; keine Änderung produktiver Authentifizierung, Datenformate oder Geräteoperationen.

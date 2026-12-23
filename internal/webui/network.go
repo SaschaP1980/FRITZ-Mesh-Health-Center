@@ -232,11 +232,7 @@ func (s *Server) networkViewLocked() networkView {
 				break
 			}
 		}
-		e := s.watchEnrollment
-		d.CanEnroll = d.Profile == nil && s.watchState == "ready" && s.ruleEditBoundaryLocked() &&
-			len(s.watchBook.Entries) < discovery.MaxWatchProfiles && e.Revision == s.networkRevision && e.MasterID == snap.MasterID &&
-			e.TargetID == s.networkTarget && e.AcquiredAt.Equal(at) && e.SessionID == s.monitor.status.SessionID &&
-			e.Names[d.ID] != "" && recentRuleEvidence(at, 135*time.Second)
+		d.CanEnroll = len(s.networkEnrollmentReasonsLocked(*d, snap, at)) == 0
 	}
 	return v
 }
@@ -253,4 +249,31 @@ func networkFields(fields []discovery.ClientField) []discovery.ClientField {
 		}
 	}
 	return out
+}
+
+// The same predicates decide presentation and diagnostic rejection reasons.
+func (s *Server) networkEnrollmentReasonsLocked(d networkDevice, snap *discovery.ClientSnapshot, at time.Time) []string {
+	e := s.watchEnrollment
+	reasons := []string{}
+	for _, check := range []struct {
+		ok     bool
+		reason string
+	}{
+		{d.Profile == nil, "already_monitored"},
+		{s.watchState == "ready", "watch_store_unavailable"},
+		{s.ruleEditBoundaryLocked(), "rule_edit_boundary_closed"},
+		{len(s.watchBook.Entries) < discovery.MaxWatchProfiles, "watch_profile_limit"},
+		{e.Revision == s.networkRevision, "profile_revision_mismatch"},
+		{e.MasterID == snap.MasterID, "master_mismatch"},
+		{e.TargetID == s.networkTarget, "target_mismatch"},
+		{e.AcquiredAt.Equal(at), "acquisition_mismatch"},
+		{e.SessionID == s.monitor.status.SessionID, "monitor_session_mismatch"},
+		{e.Names[d.ID] != "", "enrollment_identity_not_qualified"},
+		{recentRuleEvidence(at, 135*time.Second), "snapshot_stale"},
+	} {
+		if !check.ok {
+			reasons = append(reasons, check.reason)
+		}
+	}
+	return reasons
 }

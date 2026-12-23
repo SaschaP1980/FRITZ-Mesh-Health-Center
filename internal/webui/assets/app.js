@@ -574,6 +574,8 @@ const dashboard2=createDashboard2({
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
+ readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
+ diagnosticRuleState:()=>({rule_ui_locked:ruleUILocked(),watch_locked:watchLocked(),watch_dialog_open:!!watchDialogMode,profile_revision:meshViewSafeRevision(),manual_pending:manualPending}),
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
  dismissReconnect:async q=>{const v=await(await request('/api/clients/reconnect/dismiss','POST',q)).json();if(v.dismissed!==true||v.operation_id!==q.operation_id)throw Error('Ausblendung nicht bestätigt');return v},
  expertRange:()=>history2Result,

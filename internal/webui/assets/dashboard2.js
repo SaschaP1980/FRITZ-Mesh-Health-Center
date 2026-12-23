@@ -40,6 +40,29 @@ function fmhcSignal(v){
  root.append(button,tip);return root;
 }
 function fmhcDecorateTable(t,values,col,count){const cells=t.querySelectorAll('td');values.forEach((v,i)=>{if(v!==undefined)cells[i*count+col]?.append(fmhcSignal(v))});return t}
+// ZIP32, UTF-8 filenames, CRC32, optional browser-native raw DEFLATE.
+// Store fallback also works on local HTTP and browsers without CompressionStream.
+async function fmhcDiagnosticZIP(files){
+ const enc=new TextEncoder(),parts=[],central=[];let offset=0,total=0;
+ const limit=32*1024*1024;
+ const crc=bytes=>{let v=0xffffffff;for(const b of bytes){v^=b;for(let i=0;i<8;i++)v=(v>>>1)^((v&1)?0xedb88320:0)}return (v^0xffffffff)>>>0};
+ for(const [name,value] of Object.entries(files)){
+  const filename=enc.encode(name),data=enc.encode(JSON.stringify(value,null,2));total+=data.length;
+  if(total>limit)throw Error('Diagnose größer als 32 MiB; keine unvollständige Datei erzeugt.');
+  let payload=data,method=0;
+  if(typeof CompressionStream==='function'){
+   try{const packed=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());if(packed.length<data.length){payload=packed;method=8}}catch{}
+  }
+  const checksum=crc(data),local=new Uint8Array(30),l=new DataView(local.buffer);
+  l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x800,true);l.setUint16(8,method,true);l.setUint16(12,33,true);l.setUint32(14,checksum,true);l.setUint32(18,payload.length,true);l.setUint32(22,data.length,true);l.setUint16(26,filename.length,true);
+  const c=new Uint8Array(46),v=new DataView(c.buffer);
+  v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(8,0x800,true);v.setUint16(10,method,true);v.setUint16(14,33,true);v.setUint32(16,checksum,true);v.setUint32(20,payload.length,true);v.setUint32(24,data.length,true);v.setUint16(28,filename.length,true);v.setUint32(42,offset,true);
+  parts.push(local,filename,payload);central.push(c,filename);offset+=local.length+filename.length+payload.length;
+ }
+ const size=central.reduce((n,x)=>n+x.length,0),end=new Uint8Array(22),e=new DataView(end.buffer),count=central.length/2;
+ e.setUint32(0,0x06054b50,true);e.setUint16(8,count,true);e.setUint16(10,count,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
+ return new Blob([...parts,...central,end],{type:'application/zip'});
+}
 // Dashboard 2.0 is a presentation controller. It does not evaluate health,
 // start device requests, infer link identities or mutate stored observations.
 function createDashboard2(ui){
@@ -1615,7 +1638,7 @@ function createDashboard2(ui){
  }
  function setWatch(v){watched=v||null;for(const row of arr(watched?.rows))observeReconnectPresentation(row);draw()}
  function setTargets(v,a){manual=v||null;identity=a||null;draw();renderEditor()}
- function setContext(v){const paused=reconnectPaused(),oldNetwork=context?.network;context=v;const state=get('mesh2-monitor-state');if(state)state.textContent=v?.monitor?v.monitor.active?'Monitoring aktiv':'Monitoring inaktiv':'Monitoringstatus unbekannt';exportReady=!!v;get('mesh2-export').disabled=!exportReady;if(paused!==reconnectPaused()||selection&&['device','client','client-link'].includes(selection.type)&&JSON.stringify(oldNetwork)!==JSON.stringify(v?.network))draw();else updateReconnectModal();drawNetwork();renderEditor()}
+ function setContext(v){const paused=reconnectPaused(),oldNetwork=context?.network;context=v;const state=get('mesh2-monitor-state');if(state)state.textContent=v?.monitor?v.monitor.active?'Monitoring aktiv':'Monitoring inaktiv':'Monitoringstatus unbekannt';exportReady=!!v;get('mesh2-export').disabled=!exportReady||diagnosticExportPending;if(paused!==reconnectPaused()||selection&&['device','client','client-link'].includes(selection.type)&&JSON.stringify(oldNetwork)!==JSON.stringify(v?.network))draw();else updateReconnectModal();drawNetwork();renderEditor()}
  function evidence(){
   const id=x=>typeof x==='string'&&/^(?:dev-[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/.test(x)?x:null;
   const code=x=>typeof x==='string'&&/^[a-zA-Z0-9_+./ !-]{1,100}$/.test(x)&&!/[\d]{1,3}(?:\.[\d]{1,3}){3}/.test(x)?x:null;
@@ -1733,14 +1756,44 @@ function createDashboard2(ui){
   const clientOverlay={visible:showClients,duration_history_state:code(watched?.duration_history_state),rows:showClients?clientEntries().map(e=>({client_id:id(e.id),master_id:id(e.profile.master_id),purpose:code(e.profile.purpose),bands:arr(e.profile.bands).map(code),band_policy:code(e.profile.band_policy),preferred_ap:id(e.profile.preferred_ap),ap_policy:code(e.profile.ap_policy),ap_id:id(e.ap),run_id:e.observation?id(e.row.run_id):null,acquired_at:e.observation?time(e.row.acquired_at):null,medium:e.observation?code(e.observation.medium):null,band:e.observation?code(e.observation.band):null,band_match:e.observation?code(e.row.band_match):'unknown',ap_match:e.observation?code(e.row.ap_match):'unknown',display_state:clientTag(e)[0],reconnect:reconnectProjection(e.row.reconnect),durations:Object.fromEntries(['band_match','ap_match','aggregate'].map(key=>[key,qualifiedClientDuration(e,key,key==='aggregate'?(clientTag(e)[0]==='alert'?'requirement_deviation':clientTag(e)[0]==='watch'?'preference_deviation':'unknown'):e.row[key])]).filter(([,v])=>v).map(([k,v])=>[k,pick(v,{state:code,since:time,through:time,seconds:num,samples:num,lower_bound:bool})])),fields:clientFields(e).map(f=>pick(f,{field:code,direction:code,unit:code,value:x=>Number(x),state:code,source:code,acquired_at:time}))})):[]};
   return {client_overlay:clientOverlay,peer_service_audit:serviceAuditProjection(cc),schema_version:1,exported_at:new Date().toISOString(),build:pick(context?.build,{version:code,source_commit:id}),rendered_run_id:id(p?.run_id),snapshot_run_id:id(p?.snapshot_run_id),master_id:id(p?.master_id),current:isCurrent()&&!reconnectPaused(),reconnect_display_retained:reconnectPaused(),monitor:monitor(context?.monitor),history_v1:store(context?.history),history_v2:store(context?.history_extended),projection,display_names:devices().map((d,i)=>({id:id(d.id),display_name:'Gerät '+(i+1),role:code(d.role)})),manual_targets:arr(manual?.entries).filter(t=>t.master_id===p?.master_id).map(target),manual_state:code(manual?.state),identity_evidence:identity?.master_id===p?.master_id&&identity?.snapshot_run_id===p?.snapshot_run_id?pick(identity,{master_id:id,snapshot_run_id:id,state:code,rows:list(x=>pick(x,{id,qualified:bool,present:bool,conflict:bool,source:code,evidence:code}))}):null,evaluation_semantics:'CP4_health_unqualified_manual_observation_separate',device_evaluations:devices().map(d=>({id:id(d.id),state:deviceTag(d)[0],observation_state:aggregateObservations(links().filter(l=>endpoints(l).includes(d.id)))[0],links:links().filter(l=>endpoints(l).includes(d.id)).map(l=>id(l.id))})),logical_pairs:logicalPairs().map(q=>({endpoints:q.peers.map(id),level:q.level,links:q.links.map(l=>id(l.id)),bands:[...new Set(q.links.map(bandOf).filter(Boolean))],rates:pairRates(q).map(r=>({...r,from:id(r.from),to:id(r.to)})),observation_state:aggregateObservations(q.links)[0],state:'unknown'})),link_evaluations:links().map(l=>{const ev=assess(l);return {id:id(l.id),band:bandOf(l),state:ev.tag[0],observation_state:ev.observation[0],data_coverage:ev.coverage,activity:ev.activity,qualified:qualified(l),why:ev.why,checks:ev.checks.map(x=>({series_id:id(x.key.split('|')[1]),actual:x.actual,expected:x.expected,unit:x.unit,status:x.status,eligible:ev.eligible,conflict:!!x.conflict}))}}),health:hc?pick(hc,{schema_version:num,state:code,reason:code,run_id:id,acquired_at:time,window_records:num,continuity_records:num,boundary:code,history_truncated:bool,pause_seconds:num,max_age_seconds:num,age_seconds:num,freshness:code,mode:code,device_sample_time_known:bool,correlation:code,links:list(x=>pick(x,{id,medium:code,endpoints:ids,state:code,reason:code,coverage:code,metrics:list(metricProjection)})),devices:list(x=>pick(x,{id,model:code,parent_id:id,direct_state:code,path_state:code,direct_links:ids,upstream_hints:ids})),channel_utilization:list(x=>pick(x,{series_id:id,scope_id:id,device_ids:ids,percent:num}))}):null,collector:cc?pick(cc,{schema_version:num,run_id:id,master_id:id,source_commit:id,state:code,reason:code,acquired_at:time,peer_state:code,peer_queries:num,operations:num,truncated:bool,rows:list(metricProjection)}):null,ui:{selection:selection?{type:code(selection.type),id:['pair','client-link'].includes(selection.type)?null:id(selection.id),endpoints:selection.type==='pair'?(logicalPairs().find(q=>q.key===selection.id)?.peers||[]).map(id):undefined}:null,group:code(group),metric:metric?{kind:code(metric.split('|')[0]),id:id(metric.split('|')[1])}:null,zoom,window},range:selectedRange,expert_range:expertRange,coverage:{projection:p?'rendered':'unavailable',health:hc?'matching':'missing_or_unmatched',collector:cc?'matching':'missing_or_unmatched',range:selectedRange?'loaded_matching_selection':'not_loaded_or_unmatched',expert_range:expertRange?'loaded_matching_master':'not_loaded_or_unmatched',private_names:'omitted',history:'bounded_rendered_projection_only'}};
  }
- get('mesh2-export').onclick=()=>{
-  if(!exportReady)return;
+ function diagnosticEvidence(){
+  const ev=evidence(),n=context?.network,visible=networkEntries();
+  ev.display_names=devices().map(d=>({id:d.id,display_name:dname(d.id),role:d.role,ipv4:d.ipv4||null}));
+  ev.coverage.private_names='original_display_names_included';
+  ev.ui.selection=selection?{type:selection.type,id:selection.id,master:selection.master}:null;
+  ev.ui.network_filters=Object.fromEntries(['search','medium','watch','sort'].map(k=>[k,get('mesh2-network-'+k)?.value||'']));
+  ev.ui.network_expanded=[...networkExpanded];ev.ui.network_results=[...networkResults];
+  ev.ui.show_clients=showClients;ev.ui.local_zoom=localZoom;ev.ui.map_expanded=mapExpanded;
+  ev.network_actions=arr(n?.rows).map(d=>{
+   const e=visible.find(x=>x.id===d.id),v=d.reconnect||{};
+   return {id:d.id,name:d.name||d.profile?.name||null,ipv4:d.ipv4||null,links:arr(d.links).map(l=>({id:l.id,ap_id:l.ap_id||null,link_id:l.link_id||null,state:l.state,medium:l.medium,band:l.band,readiness:l.readiness||null,watch_eligible:l.watch_eligible===true})),
+    list_snapshot_matches:!!e,monitoring:!!d.profile,can_enroll:d.can_enroll===true,can_remove:!!d.profile&&!!ui.canRemoveWatch?.(d.profile),
+    reconnect_button_enabled:!!e&&networkEligible(e,true),reconnect_execution_enabled:!!e&&networkEligible(e,false),server_reconnect_allowed:v.allowed===true,server_can_diagnose:v.can_diagnose===true,server_reason:v.reason||null,
+    reconnect_pending:reconnectPending,reconnect_message_blocks:!!e&&reconnectMessage?.id===d.id&&reconnectMessage.run===e.row.run_id,reconnect_handler_available:typeof ui.requestReconnect==='function'};
+  });
+  ev.client_overlay.rows=ev.client_overlay.rows.map(r=>{const e=clientEntries().find(e=>e.id===r.client_id);return {...r,display_name:e?.profile.name||null,ipv4:e?.row.ipv4||null}});
+  ev.rule_action_state=ui.diagnosticRuleState?.()||null;
+  return ev;
+ }
+ let diagnosticExportPending=false;
+ get('mesh2-export').onclick=async()=>{
+  if(!exportReady||diagnosticExportPending)return;
+  diagnosticExportPending=true;get('mesh2-export').disabled=true;
+  const feedback=(message,kind)=>{if(ui.feedback)ui.feedback('mesh2-export-feedback',message,kind);else get('mesh2-export-feedback').textContent=message};
   try{
-   const json=JSON.stringify(evidence(),null,2),blob=new Blob([json],{type:'application/json'});
-   if(blob.size>8*1024*1024)throw Error('Export überschreitet 8 MiB; keine unvollständige Datei erzeugt.');
-   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-dashboard-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(ui.feedback)ui.feedback('mesh2-export-feedback','Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).','success');else get('mesh2-export-feedback').textContent='Dashboard-Evidenz exportiert (ohne private Namen oder Endpunkte).';
-  }catch(e){if(ui.feedback)ui.feedback('mesh2-export-feedback','Export fehlgeschlagen: '+e.message);else get('mesh2-export-feedback').textContent='Export fehlgeschlagen: '+e.message}
+   const rendered=diagnosticEvidence(),networkRun=context?.network?.run_id||null,backend=await ui.readDiagnostics();
+   if(backend?.schema_version!==1)throw Error('Backend-Diagnose nicht verfügbar');
+   const manifest={schema_version:1,exported_at:new Date().toISOString(),contains_private_network_data:true,
+    files:['dashboard.json','backend.json'],rendered_run_id:rendered.rendered_run_id,backend_run_id:backend.run_id,
+    rendered_network_run_id:networkRun,backend_network_run_id:backend.network?.run_id||null,
+    note:'Zeitpunkte und Run-IDs vergleichen. Fehlende Daten werden nicht durch neue Geräteabfragen ersetzt. Nur privat weitergeben.'};
+   const blob=await fmhcDiagnosticZIP({'manifest.json':manifest,'dashboard.json':rendered,'backend.json':backend});
+   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-diagnose.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   feedback('Diagnose-ZIP exportiert (private Netzwerkdaten enthalten).','success');
+  }catch(e){feedback('Export fehlgeschlagen: '+e.message)}
+  finally{diagnosticExportPending=false;get('mesh2-export').disabled=!exportReady}
  };
+
 
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
  get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;applyZoom()};
@@ -1751,5 +1804,5 @@ function createDashboard2(ui){
  const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};
  for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch','mesh2-network-sort']){const el=get(id);if(el){el.oninput=drawNetwork;el.onchange=drawNetwork}}
  if(browser?.addEventListener){browser.addEventListener('popstate',restoreRoute);browser.addEventListener('hashchange',()=>{if(routeFor(selection)!==browser.location.hash)restoreRoute()});selection=parseRoute(browser.location.hash);syncView()}
- return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,batch,backMesh,focusControl:key=>{const target=focusTargets.get(key);if(!target||target.closest?.('[hidden]'))return false;target.focus?.({preventScroll:true});return true},refreshActions:()=>draw()};
+ return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,diagnosticEvidence,batch,backMesh,focusControl:key=>{const target=focusTargets.get(key);if(!target||target.closest?.('[hidden]'))return false;target.focus?.({preventScroll:true});return true},refreshActions:()=>draw()};
 }

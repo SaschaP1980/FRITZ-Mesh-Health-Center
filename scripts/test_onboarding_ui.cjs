@@ -1037,6 +1037,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   dashboard2.setContext({monitor:ms,network:inv});
   const inventory=$('mesh2-network-rows'),reconnects=inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect');
   check(reconnects.length===2&&reconnects.filter(b=>b.disabled).length===1,'FMHC-46 visible reconnect for WLAN and LAN, one disabled');
+  const privateDiagnostic=dashboard2.diagnosticEvidence(),wlanDiagnostic=privateDiagnostic.network_actions.find(r=>r.name==='Fixture WLAN'),lanDiagnostic=privateDiagnostic.network_actions.find(r=>r.name==='Fixture LAN');
+  check(wlanDiagnostic?.can_enroll===true&&wlanDiagnostic.reconnect_button_enabled===true&&lanDiagnostic?.can_enroll===false&&lanDiagnostic.reconnect_button_enabled===false&&lanDiagnostic.server_reason==='wlan_required','FMHC-70 export matches original names and action state');
+
   check(inventory.querySelectorAll('button').every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
   check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
   $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();
