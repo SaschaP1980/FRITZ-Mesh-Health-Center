@@ -76,6 +76,10 @@ func safeEndpoint(path string) string {
 		return path
 	case "/api/dashboard":
 		return path
+	case "/api/export/diagnostic-history":
+		return path
+	case "/api/export/diagnostics":
+		return path
 	case "/api/export/collector":
 		return path
 	case "/api/export/extended":

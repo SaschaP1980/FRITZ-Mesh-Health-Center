@@ -13,19 +13,20 @@ import (
 // ClientSnapshot is a transient, explicitly requested local view. It is not
 // part of Mesh, report.Report, either history store, or infrastructure health.
 type ClientSnapshot struct {
-	SchemaVersion int              `json:"schema_version"`
-	State         string           `json:"state"`
-	MasterID      string           `json:"master_id"`
-	Schema        string           `json:"mesh_schema"`
-	AcquiredAt    time.Time        `json:"acquired_at"`
-	Rows          []ClientRow      `json:"rows"`
-	SelectedState string           `json:"selected_state"`
-	Operations    int              `json:"operations"`
-	SelectedScope *ClientSelection `json:"selected_scope,omitempty"`
-	SelectedRoute string           `json:"selected_route,omitempty"`
-	BindingState  string           `json:"binding_state,omitempty"`
-	ReadSteps     []ClientReadStep `json:"read_steps,omitempty"`
-	Timing        *ClientTiming    `json:"client_timing,omitempty"`
+	SchemaVersion int                        `json:"schema_version"`
+	State         string                     `json:"state"`
+	MasterID      string                     `json:"master_id"`
+	Schema        string                     `json:"mesh_schema"`
+	AcquiredAt    time.Time                  `json:"acquired_at"`
+	Rows          []ClientRow                `json:"rows"`
+	SelectedState string                     `json:"selected_state"`
+	Operations    int                        `json:"operations"`
+	SelectedScope *ClientSelection           `json:"selected_scope,omitempty"`
+	SelectedRoute string                     `json:"selected_route,omitempty"`
+	BindingState  string                     `json:"binding_state,omitempty"`
+	ReadSteps     []ClientReadStep           `json:"read_steps,omitempty"`
+	Timing        *ClientTiming              `json:"client_timing,omitempty"`
+	Diagnostic    *ClientInventoryDiagnostic `json:"-"`
 }
 
 // ClientTiming describes local acquisition latency, not manufacturer measurement age.
@@ -42,25 +43,28 @@ type ClientTiming struct {
 }
 
 type ClientRow struct {
-	ID                string        `json:"id"`
-	Name              string        `json:"name,omitempty"`
-	APID              string        `json:"ap_id,omitempty"`
-	APModel           string        `json:"ap_model,omitempty"`
-	InterfaceID       string        `json:"interface_id,omitempty"`
-	AssociationID     string        `json:"association_id,omitempty"`
-	LinkID            string        `json:"link_id,omitempty"`
-	Medium            string        `json:"medium"`
-	Band              string        `json:"band"`
-	State             string        `json:"state"`
-	Fields            []ClientField `json:"fields"`
-	QueryReady        bool          `json:"query_ready"`
-	Readiness         string        `json:"readiness,omitempty"`
-	Query             ClientQuery   `json:"-"`
-	DiagnosticAddress netip.Addr    `json:"-"`
-	TestReady         bool          `json:"test_ready,omitempty"`
-	AssociationChecks []ClientCheck `json:"association_checks,omitempty"`
-	WatchEligible     bool          `json:"watch_eligible,omitempty"`
-	ReconnectEligible bool          `json:"-"`
+	ID                        string        `json:"id"`
+	Name                      string        `json:"name,omitempty"`
+	APID                      string        `json:"ap_id,omitempty"`
+	APModel                   string        `json:"ap_model,omitempty"`
+	InterfaceID               string        `json:"interface_id,omitempty"`
+	AssociationID             string        `json:"association_id,omitempty"`
+	LinkID                    string        `json:"link_id,omitempty"`
+	Medium                    string        `json:"medium"`
+	Band                      string        `json:"band"`
+	State                     string        `json:"state"`
+	Fields                    []ClientField `json:"fields"`
+	QueryReady                bool          `json:"query_ready"`
+	Readiness                 string        `json:"readiness,omitempty"`
+	Query                     ClientQuery   `json:"-"`
+	DiagnosticAddress         netip.Addr    `json:"-"`
+	TestReady                 bool          `json:"test_ready,omitempty"`
+	AssociationChecks         []ClientCheck `json:"association_checks,omitempty"`
+	WatchEligible             bool          `json:"watch_eligible,omitempty"`
+	ReconnectEligible         bool          `json:"-"`
+	DiagnosticNodeUID         string        `json:"-"`
+	DiagnosticWatchChecks     []ClientCheck `json:"-"`
+	DiagnosticReconnectChecks []ClientCheck `json:"-"`
 }
 
 // Fixed vocabularies only: never copy MACs, raw errors or manufacturer objects.
@@ -183,6 +187,18 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 	nodeMACs, interfaceMACs := map[string]int{}, map[string]int{}
 	ifaces := map[[2]string][]clientInterface{}
 	edges := map[string]*clientEdge{}
+	rejectedLinks := []DiagnosticLink{}
+	rejectedLinkLimit := false
+	recordRejected := func(l meshLink, reason string) {
+		if selected != nil {
+			return
+		}
+		if len(rejectedLinks) >= 4096 {
+			rejectedLinkLimit = true
+			return
+		}
+		rejectedLinks = append(rejectedLinks, describeDiagnosticLink(l, reason))
+	}
 	for _, n := range root.Nodes {
 		var d meshNode
 		b, err := json.Marshal(n)
@@ -212,11 +228,13 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 				var l meshLink
 				b, err := json.Marshal(obj)
 				if err != nil || json.Unmarshal(b, &l) != nil || l.UID == "" {
+					recordRejected(l, "invalid_link_or_missing_uid")
 					continue
 				}
 				// Accept only a record actually contained by one of its endpoints.
 				owner := (l.Node1 == d.UID && l.Interface1 == v.UID) || (l.Node2 == d.UID && l.Interface2 == v.UID)
 				if !owner || v.UID == "" {
+					recordRejected(l, "link_record_not_owned_by_endpoint")
 					continue
 				}
 				if old := edges[l.UID]; old != nil {
@@ -266,6 +284,16 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			return id
 		}
 		return ""
+	}
+	if selected == nil {
+		s.Diagnostic = inventoryDiagnostic(typed, ifaces, edges, nodeMACs, interfaceMACs, owners, infraID)
+		room := 4096 - len(s.Diagnostic.Links)
+		if len(rejectedLinks) > room {
+			rejectedLinks = rejectedLinks[:room]
+			rejectedLinkLimit = true
+		}
+		s.Diagnostic.Links = append(s.Diagnostic.Links, rejectedLinks...)
+		s.Diagnostic.Limited = s.Diagnostic.Limited || rejectedLinkLimit
 	}
 	for uid, n := range typed {
 		// v8.7 defines only unknown/master/slave and makes mesh_role
@@ -508,6 +536,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			rows = append(rows, r)
 		}
 		for i := range rows {
+			rows[i].DiagnosticNodeUID = diagnosticUID(uid)
 			if rows[i].Medium == "WLAN" {
 				rows[i].check("single_association", len(rows) == 1 && associationCount == 1, "multiple_or_unqualified_associations")
 			}
@@ -515,6 +544,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
+			lanQualified := rows[i].WatchEligible
 			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && rows[i].QueryReady || rows[i].Medium == "LAN" && rows[i].WatchEligible)
 			if rows[i].WatchEligible || selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
@@ -527,6 +557,22 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 				(rows[i].DiagnosticAddress.IsValid() || reconnectIPv4Absent(n))
 			if selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].TestReady = rows[i].DiagnosticAddress.IsValid()
+			}
+			if selected == nil {
+				r := &rows[i]
+				base := []ClientCheck{
+					diagnosticCheck("unique_node_mac", unique, "client_node_mac_missing_or_duplicate"),
+					diagnosticCheck("network_context", !guestOrUnknown, "guest_or_unknown_network"),
+					diagnosticCheck("single_row", len(rows) == 1, "multiple_association_rows"),
+					diagnosticCheck("single_association", associationCount == 1, "missing_or_multiple_connected_associations"),
+					diagnosticCheck("observed_state", r.State == "observed", "association_not_observed"),
+				}
+				r.DiagnosticWatchChecks = append(append([]ClientCheck{}, base...), diagnosticCheck("medium_qualification", r.Medium == "WLAN" && r.QueryReady || r.Medium == "LAN" && lanQualified, "wlan_query_or_lan_identity_unqualified"))
+				r.DiagnosticReconnectChecks = append(append([]ClientCheck{}, base...),
+					diagnosticCheck("wlan_medium", r.Medium == "WLAN", "wlan_required"),
+					diagnosticCheck("query_ready", r.QueryReady, "query_unqualified"),
+					diagnosticCheck("node_station_mac_match", r.Query.MAC != "" && r.Query.MAC == mac, "node_station_mac_mismatch"),
+					diagnosticCheck("address", r.DiagnosticAddress.IsValid() || reconnectIPv4Absent(n), "client_address_unqualified"))
 			}
 		}
 		s.Rows = append(s.Rows, rows...)

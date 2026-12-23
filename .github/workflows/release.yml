@@ -53,8 +53,13 @@ jobs:
         run: python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fmhc-release-qualified-${{ github.sha }}
+          name: fmhc-release-windows-x64-${{ github.sha }}
           path: ${{ runner.temp }}/fmhc-dist/*-windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fmhc-release-openwrt-mips-softfloat-${{ github.sha }}
+          path: ${{ runner.temp }}/fmhc-dist/*-openwrt-mips-softfloat.zip
           if-no-files-found: error
   # Publication is deliberately not automatic from a tag push.
   # A separate owner-authorized publishing step must verify the qualification

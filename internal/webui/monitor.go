@@ -385,6 +385,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			p.Revision = req.Revision
 			s.networkLatest, s.networkRunID, s.networkTarget, s.networkRevision = result.NetworkClients, id, p.Devices[0].ID, req.Revision
 			s.networkAPs = s.observeWatchEnrollmentLocked(p, result.NetworkClients, result.Identities)
+			s.rememberNetworkAssociationsLocked()
 		}
 		s.finishNetworkFollowupLocked(id)
 		result.NetworkClients = nil

@@ -1,4 +1,4 @@
-"""Build twice from the exact committed tree, validate and package Windows x64."""
+"""Build twice from the exact committed tree, validate and package Windows x64 and OpenWrt MIPS softfloat."""
 import hashlib
 import io
 import json
@@ -67,9 +67,27 @@ def portable_readme():
             "Kein automatisches Löschen von Archivdaten. Keine garantierte 365-Tage-Abdeckung. "
             "Automatische Backups, produktiver Restore, Archivrotation und Live-Abfragen sind noch nicht implementiert.\n").encode("utf-8")
 
+TARGETS = {
+    "windows-x64": ("windows", "amd64", "FRITZ-Mesh-Health-Center.exe", {"GOAMD64": "v1"}),
+    "openwrt-mips-softfloat": ("linux", "mips", "fmhc", {"GOMIPS": "softfloat"}),
+}
+
+def verify_binary(data, target):
+    if target == "windows-x64":
+        if len(data) < 64 or data[:2] != b"MZ":
+            raise ValueError("invalid Windows binary")
+        offset = int.from_bytes(data[60:64], "little")
+        if data[offset:offset+6] != b"PE\0\0\x64\x86":
+            raise ValueError("not Windows x64")
+    elif target == "openwrt-mips-softfloat":
+        if len(data) < 52 or data[:6] != b"\x7fELF\x01\x02" or data[18:20] != b"\x00\x08":
+            raise ValueError("not a big-endian ELF32 MIPS binary")
+    else:
+        raise ValueError("unknown target")
+
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: package.py OUTPUT_DIRECTORY")
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in TARGETS):
+        raise SystemExit("usage: package.py OUTPUT_DIRECTORY [windows-x64|openwrt-mips-softfloat]")
     head = cmd("git", "rev-parse", "HEAD").decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise SystemExit("source SHA invalid")
@@ -78,48 +96,68 @@ def main():
     version = (ROOT / "VERSION").read_text().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise SystemExit("version invalid")
-    env = dict(os.environ, GOTOOLCHAIN="local", GOTELEMETRY="off", GOOS="windows", GOARCH="amd64", CGO_ENABLED="0", GOPROXY="off", GOEXPERIMENT="", GOFLAGS="", GOAMD64="v1", GOWORK="off", GOENV="off")
-    if cmd("go", "env", "GOVERSION", env=env).decode().strip() != GO:
-        raise SystemExit("incorrect toolchain")
-    require_own_module(cmd("go", "list", "-m", "-f", "{{.Path}} {{.Main}}", "all", env=env).decode())
-    goroot = cmd("go", "env", "GOROOT", env=env).decode().strip()
-    notices = collect_notices(goroot)
-    notice_hashes = {name: sha(data) for name, data in notices.items()}
-    source = cmd("git", "archive", "--format=zip", head)
-    with zipfile.ZipFile(io.BytesIO(source)) as z:
-        assert z.testzip() is None
-        assert {"go.mod", "LICENSE", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
-    build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
-    metadata = json.dumps({"version": version, "source_commit": head, "toolchain": GO, "goos": "windows", "goarch": "amd64", "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "goamd64": "v1", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}, indent=2, sort_keys=True).encode()+b"\n"
-    readme = portable_readme()
-    builds = []
-    with tempfile.TemporaryDirectory() as temp:
-        for i in range(2):
-            work = Path(temp) / f"clean-{i}"
-            work.mkdir()
-            with zipfile.ZipFile(io.BytesIO(source)) as z:
-                z.extractall(work)
-            exe = Path(temp) / f"build-{i}.exe"
-            build_env = dict(env, GOCACHE=str(Path(temp) / f"cache-{i}"))
-            cmd("go", "build", *build_flags, "-o", str(exe), "./cmd/fmhc", cwd=work, env=build_env)
-            data = exe.read_bytes()
-            if data[:2] != b"MZ" or len(data)<64:
-                raise SystemExit("invalid Windows binary")
-            entries = {"FRITZ-Mesh-Health-Center.exe": data, "README.md": readme, "CHANGELOG.md": (work/"CHANGELOG.md").read_bytes(), "BUILD-INFO.json": metadata}
-            entries.update(notices)
-            for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
-                entries[name] = (work / name).read_bytes()
-            packaged = zip_bytes(entries)
-            with zipfile.ZipFile(io.BytesIO(packaged)) as z:
-                verify_notice_entries(z, notices)
+    checkpoint_path = ROOT / "BUILD_CHECKPOINT"
+    checkpoint = checkpoint_path.read_text().strip() if checkpoint_path.exists() else "0"
+    if not re.fullmatch(r"[0-9]+", checkpoint):
+        raise SystemExit("checkpoint invalid")
+    names = {}
+    targets = [sys.argv[2]] if len(sys.argv) == 3 else list(TARGETS)
+    for target in targets:
+        goos, goarch, binary, arch_env = TARGETS[target]
+        env = dict(os.environ, GOTOOLCHAIN="local", GOTELEMETRY="off", GOOS=goos, GOARCH=goarch, CGO_ENABLED="0", GOPROXY="off", GOEXPERIMENT="", GOFLAGS="", GOWORK="off", GOENV="off")
+        env.update(arch_env)
+        if cmd("go", "env", "GOVERSION", env=env).decode().strip() != GO:
+            raise SystemExit("incorrect toolchain")
+        require_own_module(cmd("go", "list", "-m", "-f", "{{.Path}} {{.Main}}", "all", env=env).decode())
+        notices = collect_notices(cmd("go", "env", "GOROOT", env=env).decode().strip())
+        notice_hashes = {name: sha(data) for name, data in notices.items()}
+        source = cmd("git", "archive", "--format=zip", head)
+        with zipfile.ZipFile(io.BytesIO(source)) as z:
+            assert z.testzip() is None
+            assert {"go.mod", "LICENSE", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
+        build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
+        metadata = {"version": version, "checkpoint": int(checkpoint), "source_commit": head, "toolchain": GO, "goos": goos, "goarch": goarch, "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}
+        metadata.update({k.lower(): v for k, v in arch_env.items()})
+        builds = []
+        with tempfile.TemporaryDirectory() as temp:
+            for i in range(2):
+                work = Path(temp) / f"clean-{i}"
+                work.mkdir()
+                with zipfile.ZipFile(io.BytesIO(source)) as z:
+                    z.extractall(work)
+                exe = Path(temp) / f"build-{i}"
+                build_env = dict(env, GOCACHE=str(Path(temp) / f"cache-{i}"))
+                cmd("go", "build", *build_flags, "-o", str(exe), "./cmd/fmhc", cwd=work, env=build_env)
+                data = exe.read_bytes()
+                verify_binary(data, target)
+                embedded = cmd("go", "version", "-m", str(exe), env=env).decode()
+                for key, value in {"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0", **arch_env}.items():
+                    if f"\tbuild\t{key}={value}\n" not in embedded:
+                        raise SystemExit(f"binary metadata mismatch: {key}")
+                entries = {binary: data, "CHANGELOG.md": (work/"CHANGELOG.md").read_bytes(),
+                           "BUILD-INFO.json": json.dumps(metadata, indent=2, sort_keys=True).encode()+b"\n"}
+                if target == "windows-x64":
+                    entries["README.md"] = portable_readme()
+                else:
+                    for name in ("README-OpenWrt.txt", "fmhc.init", "fmhc-service", "install-service.sh"):
+                        entries[name] = (work/"packaging/openwrt"/name).read_bytes()
+                entries.update(notices)
                 for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
-                    assert z.read(name) == entries[name]
-            builds.append((data, packaged))
-    if builds[0] != builds[1]:
-        raise SystemExit("reproducibility failed: clean builds differ")
+                    entries[name] = (work / name).read_bytes()
+                if target != "windows-x64":
+                    entries["SHA256SUMS.txt"] = "".join(f"{sha(data)}  {name}\n" for name, data in sorted(entries.items())).encode("ascii")
+                packaged = zip_bytes(entries)
+                with zipfile.ZipFile(io.BytesIO(packaged)) as z:
+                    verify_notice_entries(z, notices)
+                    for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
+                        assert z.read(name) == entries[name]
+                builds.append((data, packaged))
+        if builds[0] != builds[1]:
+            raise SystemExit(f"reproducibility failed: {target} clean builds differ")
+        names[f"fritz-mesh-health-center-v{version}-{target}.zip"] = builds[0][1]
+        print(f"FMHC_TARGET_REPRODUCIBILITY=PASS {target}")
     out = Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    names = {f"fritz-mesh-health-center-v{version}-windows-x64.zip": builds[0][1]}
     if any(out.iterdir()):
         raise SystemExit("output directory must be empty")
     lines = []

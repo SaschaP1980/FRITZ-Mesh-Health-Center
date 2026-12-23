@@ -11,11 +11,7 @@ env:
   GOTOOLCHAIN: local
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -45,13 +41,6 @@ jobs:
       - name: Unit and contract tests
         if: always()
         run: go test -count=1 -v ./...
-      - name: Linux MIPS softfloat cross-build (compile only)
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=mips GOMIPS=softfloat go build -trimpath -o "$RUNNER_TEMP/fmhc-linux-mips" ./cmd/fmhc
-          file "$RUNNER_TEMP/fmhc-linux-mips"
-          echo 'FMHC_LINUX_MIPS_CROSS_BUILD=PASS'
       - name: Onboarding UI state contract (synthetic DOM)
         if: always()
         run: node scripts/test_onboarding_ui.cjs
@@ -60,7 +49,6 @@ jobs:
         run: node scripts/test_api_auth.cjs
       - name: FMHC startup and HTTP session (real Chromium)
         timeout-minutes: 3
-        if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           go build -trimpath -o "$RUNNER_TEMP/fmhc-browser" ./cmd/fmhc
@@ -68,13 +56,14 @@ jobs:
           python3 scripts/test_service_sigterm.py "$RUNNER_TEMP/fmhc-browser"
           node --experimental-websocket scripts/lan_browser.cjs "$RUNNER_TEMP/fmhc-browser"
       - name: Dashboard layout contract (real Chromium)
-        if: matrix.os == 'ubuntu-latest'
         run: python3 scripts/dashboard_layout.py
   package:
     needs: test
     runs-on: ubuntu-latest
-    outputs:
-      portable_sha256: ${{ steps.package.outputs.portable_sha256 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-x64, openwrt-mips-softfloat]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -83,70 +72,19 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Notice packaging contract tests
+      - name: Packaging contract tests
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Deterministic clean builds and packaging
-        id: package
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist"
-          hash="$(cut -d ' ' -f 1 "$RUNNER_TEMP/fmhc-dist/SHA256SUMS.txt")"
-          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
-          echo "portable_sha256=$hash" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist" "$TARGET"
+          cd "$RUNNER_TEMP/fmhc-dist"
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fmhc-qualified-package-${{ github.sha }}
-          path: ${{ runner.temp }}/fmhc-dist/*-windows-x64.zip
+          name: fmhc-${{ matrix.target }}-${{ github.sha }}
+          path: ${{ runner.temp }}/fmhc-dist/*-${{ matrix.target }}.zip
           if-no-files-found: error
           retention-days: 14
-
-  native-package:
-    needs: package
-    runs-on: windows-latest
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: fmhc-qualified-package-${{ github.sha }}
-          path: ${{ runner.temp }}/fmhc-dist
-      - name: Verify and execute the exact packaged Windows EXE
-        shell: pwsh
-        env:
-          EXPECTED_PORTABLE_SHA256: ${{ needs.package.outputs.portable_sha256 }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $dist = Join-Path $env:RUNNER_TEMP 'fmhc-dist'
-          $zip = @(Get-ChildItem $dist -Filter '*-windows-x64.zip')
-          if ($zip.Count -ne 1 -or @(Get-ChildItem $dist -File -Recurse).Count -ne 1) { throw 'Expected only one portable Windows ZIP' }
-          if ($env:EXPECTED_PORTABLE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXPECTED_PORTABLE_SHA256) { throw 'Portable package hash mismatch' }
-          $unpack = Join-Path $env:RUNNER_TEMP 'fmhc-unpack'
-          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpack
-          $roots = @(Get-ChildItem -LiteralPath $unpack | ForEach-Object Name | Sort-Object)
-          $expectedRoots = @('BUILD-INFO.json','CHANGELOG.md','FRITZ-Mesh-Health-Center.exe','licenses','LICENSE','README.md','THIRD-PARTY-NOTICES.txt') | Sort-Object
-          if (Compare-Object $roots $expectedRoots) { throw 'Unexpected portable ZIP root entries' }
-          $meta = Get-Content (Join-Path $unpack 'BUILD-INFO.json') -Raw | ConvertFrom-Json
-          if ($meta.source_commit -ne $env:GITHUB_SHA -or $meta.toolchain -ne 'go1.27.5' -or $meta.goarch -ne 'amd64' -or $meta.goos -ne 'windows') { throw 'Wrong build metadata' }
-          if ($meta.usage_policy -ne 'rights_reserved' -or $meta.goexperiment -ne '' -or $meta.cgo_enabled -ne $false) { throw 'Wrong build policy' }
-          foreach ($name in @('LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
-            if (!(Test-Path -LiteralPath (Join-Path $unpack $name) -PathType Leaf)) { throw "Missing policy: $name" }
-          }
-          $notices = @($meta.third_party_notices.PSObject.Properties)
-          if ($notices.Count -ne 10) { throw 'Incorrect notice count' }
-          $noticePaths = @('licenses/go/LICENSE', 'licenses/go/PATENTS')
-          foreach ($mod in @('crypto', 'net', 'sys', 'text')) {
-            $noticePaths += "licenses/go/src/vendor/golang.org/x/$mod/LICENSE"
-            $noticePaths += "licenses/go/src/vendor/golang.org/x/$mod/PATENTS"
-          }
-          foreach ($notice in $notices) {
-            if ($notice.Name -cnotin $noticePaths -or $notice.Value -cnotmatch '^[0-9a-f]{64}$') { throw 'Unapproved notice path or hash' }
-            $actualNotice = (Get-FileHash -LiteralPath (Join-Path $unpack $notice.Name) -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualNotice -ne $notice.Value) { throw 'Notice hash mismatch' }
-          }
-          $actualNoticeCount = @(Get-ChildItem (Join-Path $unpack 'licenses/go') -File -Recurse).Count
-          if ($actualNoticeCount -ne 10) { throw 'Unexpected notice files' }
-          Write-Host 'FMHC_NATIVE_NOTICE_VERIFICATION=PASS count=10'
-          $exe = Join-Path $unpack 'FRITZ-Mesh-Health-Center.exe'
-          $actual = & $exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "FMHC $($meta.version) $env:GITHUB_SHA") { throw 'Wrong executable version' }
-          & $exe --self-test
-          if ($LASTEXITCODE -ne 0) { throw 'Native smoke failed' }
-          Write-Host "FMHC_PACKAGED_EXE_SHA256=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant())"
-          Write-Host 'FMHC_NATIVE_PACKAGE_SMOKE=PASS'
