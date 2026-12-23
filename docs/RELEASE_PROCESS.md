@@ -18,9 +18,11 @@ Das Issue und das Work-Path-Ledger benennen den Ausgangsstand sowie die Zielvers
 
 Erste Anwendung: [FMHC-44](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44) ist ein Enhancement (Reconnect-Erweiterung einschließlich Regression); Ausgang `0.1.0`, Ziel `0.2.0`. Der Versionssprung auf dem Work-Branch ist kein veröffentlichtes Release.
 
-## Download-Vertrag (13.12.2026)
+## Download-Vertrag (aktualisiert 23.12.2026)
 
-Verbindliche Eigentümervorgabe für alle künftigen Test- und Release-Downloads: genau eine Windows-x64-Portable-ZIP-Datei. Nach einmaligem Entpacken ist die Anwendung direkt startbereit. Auf ZIP-Root-Ebene ausschließlich BUILD-INFO.json, CHANGELOG.md, FRITZ-Mesh-Health-Center.exe, LICENSE, README.md, THIRD-PARTY-NOTICES.txt und licenses/. Keine zusätzlichen Oberordner, verschachtelten ZIPs, Source-ZIPs oder separaten Quellcodepakete im Download-Angebot.
+Verbindliche Eigentümervorgabe: jeder CI-Build erzeugt zwei getrennte, reproduzierbare ZIP-Dateien aus demselben Commit: Windows x64 und OpenWrt (Linux MIPS big-endian softfloat, CGO aus). Beide werden auf Linux gebaut; Windows ist ausschließlich Build-Ziel, keine Entwicklungs- oder Testumgebung ohne ausdrückliche Freigabe. OpenWrt bleibt native Referenzplattform. Nach einmaligem Entpacken ist die Anwendung direkt startbereit. Auf ZIP-Root-Ebene ausschließlich BUILD-INFO.json, CHANGELOG.md, FRITZ-Mesh-Health-Center.exe, LICENSE, README.md, THIRD-PARTY-NOTICES.txt und licenses/. Keine zusätzlichen Oberordner, verschachtelten ZIPs, Source-ZIPs oder separaten Quellcodepakete im Download-Angebot.
+
+OpenWrt-ZIP enthält fmhc, BUILD-INFO.json, CHANGELOG.md, README-OpenWrt.txt, fmhc.init, fmhc-service, install-service.sh, SHA256SUMS.txt, LICENSE, THIRD-PARTY-NOTICES.txt und licenses/ direkt auf Root-Ebene. Keine EXE oder Konfigurations-/Nutzerdaten.
 
 Git bleibt kanonische Source-Basis. Interne Source-Extraktion zur reproduzierbaren Clean-Build-Qualifikation und SHA-256-Nachweise bleiben verpflichtend. GitHub Actions darf intern ein äußeres Artifact-ZIP erzeugen; dieses ist ausdrücklich **kein** zulässiger Nutzerdownload, wenn es das Portable-ZIP nochmals umschließt. Vor Auslieferung das CI-qualifizierte innere Portable-ZIP unverändert extrahieren, SHA-256 gegen exakte CI-Evidenz, ZIP-Integrität, Root-Einträge und Abwesenheit verschachtelter ZIPs prüfen und ausschließlich die direkt nutzbare Datei anbieten. Kein erneutes Verpacken. Falls direkter Dateizugriff nicht möglich ist, Einschränkung transparent melden, statt das äußere Artifact als vertragskonformen Download auszugeben. Keine neue Release-Freigabe.
 

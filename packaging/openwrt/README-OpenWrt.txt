@@ -1,27 +1,23 @@
-FRITZ!Mesh Health Center 0.6.0 CP4 – privater OpenWrt MIPS softfloat Testbuild
-Ziel: FRITZ!Box 7362 SL mit OpenWrt. Native CP4-Abnahme noch offen.
+FRITZ!Mesh Health Center – OpenWrt MIPS softfloat
+Ziel: FRITZ!Box 7362 SL mit OpenWrt.
+Version, Quellcommit und Toolchain: BUILD-INFO.json.
+Dieses Paket ist ein CI-Testbuild, keine native Abnahme oder Release-Freigabe.
 
-CP4: kein externes stat. Native Mount-/Block-/Release-/INI-/Datenprüfung,
-read-only Preflight. SIGTERM ab Start, abbrechbare History-Validierung,
-Worker-Drain vor Store-Schließung; procd-Timeout unverändert 30s.
-CP3: erzwungener Shutdown beobachtet, genaue Ursache noch nicht eindeutig
-nachgewiesen. Keine Garantie gegen physisch blockierte I/O.
-
-UPGRADE VON CP3 (Dienst bereits installiert):
-1. CP3-Dienst stoppen und deaktivieren; pidof fmhc muss leer bleiben.
+UPGRADE (Dienst bereits installiert):
+1. Vorhandenen Dienst stoppen und deaktivieren; pidof fmhc muss leer bleiben.
    Datenordner und Schlüssel getrennt geschützt sichern. Alte Version behalten.
 2. ZIP auf PC entpacken und alle Dateien in neuen USB-Unterordner übertragen
-   (z.B. fmhc-0.6.0-CP4). Auf dem Router im neuen Ordner:
+   (z.B. fmhc-NEUE-VERSION). Auf dem Router im neuen Ordner:
      chmod 700 fmhc
      sha256sum -c SHA256SUMS
-     cp -p ../fmhc-0.6.0-CP3/fmhc.ini ./fmhc.ini
+     cp -p ../fmhc-ALTE-VERSION/fmhc.ini ./fmhc.ini
      ./fmhc --version
      ./fmhc --self-test
    Kein init-lan, kein Reset, kein Löschen von /etc/fmhc/credential.key
    oder fmhc-data. Der Selbsttest verwendet nur synthetische Daten.
 3. USB-UUID mit block info prüfen, mit Mount aus mount abgleichen.
    Read-only Service-Preflight, ohne App-Start und ohne Daten-Schreibzugriff:
-     sh fmhc-service /mnt/MOUNT USB_UUID fmhc-0.6.0-CP4 --check
+     sh fmhc-service /mnt/MOUNT USB_UUID fmhc-NEUE-VERSION --check
    Erwartet FMHC_MOUNT_GUARD=PASS. Falsche UUID muss scheitern.
    Danach:
      sh install-service.sh /mnt/MOUNT USB_UUID --upgrade
@@ -54,8 +50,7 @@ SERVICE:
   Startversuchen richtigen USB-Mount prüfen und Dienst manuell starten.
 ROLLBACK:
   Dienst stoppen/deaktivieren. Alte Dienstdateien gesichert im neuen
-  Versionsordner; CP3-Dienst nicht erneut produktiv einsetzen (bekannte Fehler).
-  CP2 manueller Start mit demselben Datenordner und Schlüssel bleibt möglich.
+  Versionsordner; Nur zuvor qualifizierte Version mit kompatiblem Datenformat verwenden.
 PASSWORT:
   Nicht leer, gültiges UTF-8. Bestehende Passwörter bleiben unverändert.
   PBKDF2 20.000 neue, Legacy 600.000 weiterhin lesbar. Keine WAN-Freigabe.
