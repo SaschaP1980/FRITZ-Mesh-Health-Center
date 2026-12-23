@@ -289,29 +289,34 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	defer srv.Close()
 	fmt.Println("FMHC_STARTUP=http_ready")
 	fmt.Println("FMHC_STARTUP=history_v1_validation")
-	historyStore := history.OpenContext(ctx, filepath.Join(dir, "history-v1"))
+	historyStore := history.BeginOpenContext(ctx, filepath.Join(dir, "history-v1"))
 	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); historyStore.Close() }()
-	statusV1 := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s\n", statusV1.State, statusV1.Records, statusV1.Error)
-	if ctx.Err() != nil {
-		return nil
-	}
-	ui.SetHistoryStartupPhase("history_v2_validation")
-	fmt.Println("FMHC_STARTUP=history_v2_validation")
-	extendedStore := history.OpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
+	extendedStore := history.BeginOpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
 	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); extendedStore.Close() }()
-	statusV2 := extendedStore.Status()
-	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s\n", statusV2.State, statusV2.Records, statusV2.Error)
 	if ctx.Err() != nil {
 		return nil
 	}
 	ui.SetHistory(historyStore)
 	ui.SetExtendedHistory(extendedStore)
+	ui.StartMonitoringOnStartup()
+	fmt.Println("FMHC_STARTUP=monitor_initialized")
+	v1Start := time.Now()
+	historyStore.ValidateStartup(ctx)
+	statusV1 := historyStore.Status()
+	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes)
 	if ctx.Err() != nil {
 		return nil
 	}
-	ui.StartMonitoringOnStartup()
-	ui.SetHistoryStartupPhase("")
+	ui.SetHistoryStartupPhase("history_v2_validation")
+	fmt.Println("FMHC_STARTUP=history_v2_validation")
+	v2Start := time.Now()
+	extendedStore.ValidateStartup(ctx)
+	statusV2 := extendedStore.Status()
+	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes)
+	if ctx.Err() != nil {
+		return nil
+	}
+	ui.FinishHistoryStartup()
 	address := "http://" + host + "/"
 	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")
 	fmt.Println("Bind:", bind, "LocalhostOnly:", cfg.LocalhostOnly)

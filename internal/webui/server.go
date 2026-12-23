@@ -182,7 +182,7 @@ func (s *Server) SetHistoryStartupPhase(phase string) {
 	s.historyStartupPhase = phase
 }
 
-// SetHistory installs the fully validated local store.
+// SetHistory installs the local store, including a validating startup store.
 func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,6 +195,18 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.initReconnectLocked()
 	s.initReconnectDismissalsLocked()
 	s.initMonitorPreferenceLocked()
+}
+
+// FinishHistoryStartup enables historical consumers without resetting a live session.
+func (s *Server) FinishHistoryStartup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initAliasesLocked()
+	s.initWatchHistoryLocked()
+	if !s.state.Running {
+		s.refreshHealthLocked(s.monitor.status.IntervalSeconds, "")
+	}
+	s.historyStartupPhase = ""
 }
 
 // SetBuildIdentity is called before the server starts serving.
@@ -347,8 +359,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// state-changing operations race with initialization of protected stores.
 	s.mu.Lock()
 	loading := s.historyStartupPhase != ""
+	monitorInitialized := s.history != nil && s.historyExtended != nil
 	s.mu.Unlock()
-	if loading && r.Method == "POST" && r.URL.Path != "/api/shutdown" {
+	if loading && r.Method == "POST" && r.URL.Path != "/api/shutdown" && !(monitorInitialized && (r.URL.Path == "/api/monitor/start" || r.URL.Path == "/api/monitor/stop")) {
 		http.Error(w, "history_startup_validating", http.StatusConflict)
 		return
 	}

@@ -93,6 +93,25 @@ func (s *Server) historyReadyLocked() bool {
 	return s.history != nil && s.history.Status().State == "ready"
 }
 
+func (s *Server) historyCollectLocked() bool {
+	if s.history == nil {
+		return false
+	}
+	state := s.history.Status().State
+	return state == "ready" || state == "validating"
+}
+func (s *Server) historyAppendReadyLocked() bool {
+	if s.history == nil || !s.history.Status().AppendReady {
+		return false
+	}
+	if s.historyExtended != nil {
+		status := s.historyExtended.Status()
+		if status.State == "validating" && !status.AppendReady {
+			return false
+		}
+	}
+	return true
+}
 func (s *Server) monitorRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,7 +188,7 @@ func (s *Server) tryStartMonitorLocked(req monitorStart) (string, int) {
 	if req.Probe && len(p.Devices) < 2 {
 		return "monitor_probe_no_target", 400
 	}
-	if !s.historyReadyLocked() {
+	if !s.historyCollectLocked() {
 		return "monitor_history_unavailable", 409
 	}
 	id, err := newManagedID()
@@ -250,10 +269,23 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		block := func(reason string) {
 			v.Phase, v.Reason, v.NextAt = "blocked", reason, nil
 		}
-		if !s.historyReadyLocked() {
+		if !s.historyCollectLocked() {
 			block("history_unavailable")
 			s.mu.Unlock()
 			return
+		}
+		if !s.historyAppendReadyLocked() {
+			v.Phase, v.Reason, v.NextAt = "starting", "history_validation_capacity", nil
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			continue
+		}
+		if v.Reason == "history_validation_capacity" {
+			v.Reason = ""
 		}
 		// Reload rather than retaining decrypted credentials between cycles.
 		p, err := loadManaged(s.managedStore())
@@ -362,7 +394,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			}
 		}
 		status := s.history.Status()
-		stored := status.State == "ready" && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
+		stored := (status.State == "ready" || status.State == "validating") && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
 		if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
 			s.recordWatchHistoryLocked(*v)
 		}

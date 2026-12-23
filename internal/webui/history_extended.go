@@ -21,7 +21,7 @@ func (s *Server) recordExtendedLocked(revision string, result app.Result, probe 
 		return
 	}
 	status := s.history.Status()
-	if status.State != "ready" || (status.LastWrite != "saved" && status.LastWrite != "duplicate") {
+	if (status.State != "ready" && status.State != "validating") || (status.LastWrite != "saved" && status.LastWrite != "duplicate") {
 		return
 	}
 	var p *history.PathObservation

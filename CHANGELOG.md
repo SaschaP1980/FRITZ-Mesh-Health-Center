@@ -2,8 +2,8 @@
 
 ## 0.8.0 – FMHC-74 (Entwicklung, Qualifikation offen)
 
-- HTTP/Login bereits während Historienvalidierung erreichbar; blockierte Schreibaktionen und Validierungsphase explizit angezeigt. Redundanter JSON-Schemadurchlauf im normalen Validierungspfad vermieden (#60; Monitoring-Entkopplung, Fortschrittsmessung und natives Performanceziel noch offen).
-- Endgerätekacheln unterscheiden qualifiziert verbunden, explizit getrennt und nicht belegte Zuordnung. Kein neuer Geräteabruf und keine Statusfreigabe für Reconnect (#72; Teilstand).
+- HTTP/Login und Live-Monitoring vor Abschluss der Historienvalidierung; neue V1/V2-Messungen atomar in denselben Stores, begrenzte Kapazität, keine historischen Auswertungen oder Retention vor Integritätsnachweis. Expliziter Fortschritt und getrennte Zeitmessung, redundanter JSON-Schemadurchlauf vermieden. Bei crash-pending oder ausgeschöpfter Kapazität sichere Wartephase; natives Performanceziel noch offen (#60).
+- Endgerätekacheln unterscheiden qualifiziert verbunden, explizit getrennt und nicht belegte Zuordnung. Kein neuer Geräteabruf und keine Statusfreigabe für Reconnect (#72; native Abnahme offen).
 - Passive Monitoring-Qualifikation für eindeutig belegten regulären AP mit explizit zugehörigem AP_MLD-MAC-Duplikat; lesende Aktions- und Reconnect-Sperren bleiben bestehen (#71; native Evidenz offen).
 - Fachliche Issues werden im gemeinsamen Working Issue bei unveränderten Qualitäts-, PR- und Abnahmegates gebündelt (#73).
 

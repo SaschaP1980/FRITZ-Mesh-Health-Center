@@ -18,6 +18,15 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 	if s.history == nil {
 		return
 	}
+	if st := s.history.Status(); st.State == "validating" {
+		s.healthReport = health.Unavailable("history_validating", pause)
+		if expectedRun != "" && s.state.normalized != nil && s.state.normalized.Snapshot.RunID == expectedRun && (st.LastWrite == "saved" || st.LastWrite == "duplicate") {
+			s.dashboard = projectDashboard([]telemetry.Batch{*s.state.normalized}, false, pause)
+			s.healthReport.RunID = expectedRun
+			s.healthReport.AcquiredAt = s.dashboard.AcquiredAt
+		}
+		return
+	}
 	raw, err := s.history.ExportRecentContext(s.lifecycleContext())
 	if err != nil {
 		return
@@ -52,6 +61,13 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 // Mode is current-session only after the matching monitoring cycle has
 // completed. A stopped/restarted app never presents a past report as live.
 func (s *Server) healthViewLocked(now time.Time, monitor monitorStatus, status *history.Status) health.Report {
+	if status != nil && status.State == "validating" {
+		if s.healthReport.Reason == "history_validating" {
+			r := s.healthReport
+			return r.View(now.UTC(), monitor.Active && monitor.Phase == "waiting" && !s.state.Running && r.RunID == monitor.LastRunID)
+		}
+		return health.Unavailable("history_validating", monitor.IntervalSeconds)
+	}
 	if status == nil || status.State != "ready" || status.LastWrite == "not_saved" || status.LastWrite == "committed_with_error" {
 		return health.Unavailable("history_unavailable", monitor.IntervalSeconds)
 	}

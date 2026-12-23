@@ -44,17 +44,20 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	State       string         `json:"state"`
-	Error       string         `json:"error,omitempty"`
-	LastWrite   string         `json:"last_write,omitempty"`
-	Records     int            `json:"records"`
-	Bytes       int64          `json:"bytes"`
-	Oldest      *time.Time     `json:"oldest_stored_at,omitempty"`
-	Newest      *time.Time     `json:"newest_stored_at,omitempty"`
-	Pruned      int            `json:"pruned_this_process"`
-	Limits      Limits         `json:"limits"`
-	ExportLimit int            `json:"export_limit"`
-	Archive     *ArchiveStatus `json:"archive,omitempty"`
+	AppendReady      bool           `json:"append_ready"`
+	StartupTotal     int            `json:"startup_total,omitempty"`
+	StartupValidated int            `json:"startup_validated,omitempty"`
+	State            string         `json:"state"`
+	Error            string         `json:"error,omitempty"`
+	LastWrite        string         `json:"last_write,omitempty"`
+	Records          int            `json:"records"`
+	Bytes            int64          `json:"bytes"`
+	Oldest           *time.Time     `json:"oldest_stored_at,omitempty"`
+	Newest           *time.Time     `json:"newest_stored_at,omitempty"`
+	Pruned           int            `json:"pruned_this_process"`
+	Limits           Limits         `json:"limits"`
+	ExportLimit      int            `json:"export_limit"`
+	Archive          *ArchiveStatus `json:"archive,omitempty"`
 }
 
 type Record struct {
@@ -78,26 +81,38 @@ type entry struct {
 }
 
 type Store struct {
-	mu        sync.Mutex
-	dir       string
-	lock      *os.File
-	limits    Limits
-	schema    int
-	now       func() time.Time
-	entries   []entry
-	state     string
-	code      string
-	lastWrite string
-	pruned    int
-	total     int64
-	archive   *rollupStore
+	mu               sync.Mutex
+	validationMu     sync.Mutex
+	startup          []entry
+	startupBytes     int64
+	startupValidated int
+	startupPending   bool
+	archiveDir       string
+	dir              string
+	lock             *os.File
+	limits           Limits
+	schema           int
+	now              func() time.Time
+	entries          []entry
+	state            string
+	code             string
+	lastWrite        string
+	pruned           int
+	total            int64
+	archive          *rollupStore
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
 // exposes a fixed diagnostic code but does not prevent read-only collection.
 func Open(dir string) *Store { return OpenContext(context.Background(), dir) }
 func OpenContext(ctx context.Context, dir string) *Store {
-	return openWithArchiveContext(ctx, dir, DefaultLimits(), time.Now, SchemaVersion, "")
+	s := BeginOpenContext(ctx, dir)
+	s.ValidateStartup(ctx)
+	return s
+}
+
+func BeginOpenContext(ctx context.Context, dir string) *Store {
+	return beginOpen(ctx, dir, DefaultLimits(), time.Now, SchemaVersion, "")
 }
 
 func open(dir string, limits Limits, now func() time.Time) *Store {
@@ -107,6 +122,11 @@ func open(dir string, limits Limits, now func() time.Time) *Store {
 // OpenExtended owns an independent directory and does not migrate V1.
 func OpenExtended(dir string) *Store { return OpenExtendedContext(context.Background(), dir) }
 func OpenExtendedContext(ctx context.Context, dir string) *Store {
+	s := BeginOpenExtendedContext(ctx, dir)
+	s.ValidateStartup(ctx)
+	return s
+}
+func BeginOpenExtendedContext(ctx context.Context, dir string) *Store {
 	if ctx.Err() != nil {
 		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_startup_cancelled", limits: DefaultLimits(), now: time.Now}
 	}
@@ -114,7 +134,7 @@ func OpenExtendedContext(ctx context.Context, dir string) *Store {
 	if err != nil {
 		return &Store{dir: dir, schema: ExtendedSchemaVersion, state: "blocked", code: "history_policy_invalid", limits: DefaultLimits(), now: time.Now}
 	}
-	return openWithArchiveContext(ctx, dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
+	return beginOpen(ctx, dir, limits, time.Now, ExtendedSchemaVersion, filepath.Join(filepath.Dir(dir), "history-rollup-v1"))
 }
 
 func openVersion(dir string, limits Limits, now func() time.Time, schema int) *Store {
@@ -125,7 +145,14 @@ func openWithArchive(dir string, limits Limits, now func() time.Time, schema int
 	return openWithArchiveContext(context.Background(), dir, limits, now, schema, archiveDir)
 }
 func openWithArchiveContext(ctx context.Context, dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
-	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema}
+	s := beginOpen(ctx, dir, limits, now, schema, archiveDir)
+	s.ValidateStartup(ctx)
+	return s
+}
+
+// Begin holds the exclusive directory lock and freezes the set of old records.
+func beginOpen(ctx context.Context, dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
+	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema, archiveDir: archiveDir}
 	fail := func(code string) *Store {
 		s.state, s.code = "blocked", code
 		if s.lock != nil {
@@ -169,7 +196,7 @@ func openWithArchiveContext(ctx context.Context, dir string, limits Limits, now 
 	if err != nil && err != io.EOF || len(list) > readLimits.Records+3 {
 		return fail("history_directory_limit")
 	}
-	var pendingExists bool
+
 	for _, file := range list {
 		if ctx.Err() != nil {
 			return fail("history_startup_cancelled")
@@ -183,45 +210,123 @@ func openWithArchiveContext(ctx context.Context, dir string, limits Limits, now 
 		case lockName:
 			continue
 		case pending:
-			pendingExists = true
+			s.startupPending = true
 			continue
 		}
 		id := strings.TrimSuffix(name, suffix)
 		if name != id+suffix || !validRunID.MatchString(id) {
 			return fail("history_unrecognized_file")
 		}
-		s.total += info.Size()
-		if s.total > readLimits.Bytes+maxCompressed || info.Size() > maxCompressed {
+		s.startupBytes += info.Size()
+		if s.startupBytes > readLimits.Bytes+maxCompressed || info.Size() > maxCompressed {
 			return fail("history_size_limit")
 		}
-		rec, digest, err := readRecordVersion(filepath.Join(dir, name), id, schema)
-		if err != nil {
-			return fail(err.Error())
-		}
-		s.entries = append(s.entries, entry{id: id, digest: digest, at: rec.StoredAt, observed: observedAt(rec), size: info.Size()})
+		s.startup = append(s.startup, entry{id: id, size: info.Size()})
 	}
-	if ctx.Err() != nil {
-		return fail("history_startup_cancelled")
-	}
-	s.sort()
-	if pendingExists {
-		// Only the reserved uncommitted file is discarded, after all committed
-		// data has been verified. Never delete a damaged completed record.
-		if err := os.Remove(filepath.Join(dir, pending)); err != nil {
-			return fail("history_pending_cleanup_failed")
-		}
-	}
-	if archiveDir != "" {
-		s.archive = openRollupContext(ctx, archiveDir)
-	}
-	if ctx.Err() != nil {
-		return fail("history_startup_cancelled")
-	}
-	s.state = "ready"
-	if err := s.pruneContext(ctx, now().UTC()); err != nil {
-		return fail(err.Error())
-	}
+	s.state = "validating"
 	return s
+}
+
+// ValidateStartup verifies every pre-existing record without holding the append
+// lock. New records use the original durable atomic write protocol; historical
+// reads and destructive retention remain disabled until verification succeeds.
+func (s *Store) ValidateStartup(ctx context.Context) {
+	s.validationMu.Lock()
+	defer s.validationMu.Unlock()
+	s.mu.Lock()
+	if s.state != "validating" {
+		s.mu.Unlock()
+		return
+	}
+	old := append([]entry(nil), s.startup...)
+	s.mu.Unlock()
+	fail := func(code string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.state == "validating" {
+			s.state, s.code = "blocked", code
+		}
+		if s.lock != nil {
+			s.lock.Close()
+			s.lock = nil
+		}
+		if s.archive != nil {
+			s.archive.close()
+		}
+	}
+	for i, e := range old {
+		if ctx.Err() != nil {
+			fail("history_startup_cancelled")
+			return
+		}
+		path := filepath.Join(s.dir, e.id+suffix)
+		rec, digest, err := readRecordVersion(path, e.id, s.schema)
+		info, statErr := os.Lstat(path)
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		if statErr != nil || info.Size() != e.size {
+			fail("history_record_corrupt")
+			return
+		}
+		old[i] = entry{id: e.id, digest: digest, at: rec.StoredAt, observed: observedAt(rec), size: e.size}
+		s.mu.Lock()
+		s.startupValidated = i + 1
+		blocked := s.state != "validating"
+		s.mu.Unlock()
+		if blocked {
+			fail("history_record_corrupt")
+			return
+		}
+	}
+	var archive *rollupStore
+	if s.archiveDir != "" {
+		archive = openRollupContext(ctx, s.archiveDir)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != "validating" || ctx.Err() != nil {
+		if archive != nil {
+			archive.close()
+		}
+		if s.state == "validating" {
+			s.state, s.code = "blocked", "history_startup_cancelled"
+		}
+		return
+	}
+	s.archive = archive
+	for _, e := range s.entries {
+		if archive != nil {
+			_, err := archive.has(e.id, e.digest)
+			if err != nil {
+				s.state, s.code = "blocked", "history_archive_integrity_failed"
+				return
+			}
+		}
+	}
+	if s.startupPending {
+		if err := os.Remove(filepath.Join(s.dir, pending)); err != nil {
+			s.state, s.code = "blocked", "history_pending_cleanup_failed"
+			return
+		}
+	}
+	s.entries = append(old, s.entries...)
+	s.total += s.startupBytes
+	s.startup = nil
+	s.startupBytes = 0
+	s.startupValidated = 0
+	s.sort()
+	if err := s.pruneContext(ctx, s.now().UTC()); err != nil {
+		s.state, s.code = "blocked", err.Error()
+		return
+	}
+	s.state, s.code = "ready", ""
+}
+
+func (s *Store) appendReadyLocked() bool {
+	return s.state == "ready" || (s.state == "validating" && !s.startupPending &&
+		len(s.startup)+len(s.entries) < s.limits.Records && s.startupBytes+s.total+maxCompressed <= s.limits.Bytes)
 }
 
 func (s *Store) sort() {
@@ -235,7 +340,7 @@ func (s *Store) sort() {
 }
 
 func (s *Store) statusLocked() Status {
-	v := Status{State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
+	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
 	if len(s.entries) > 0 {
 		a, b := s.entries[0].at, s.entries[len(s.entries)-1].at
@@ -255,6 +360,8 @@ func (s *Store) Status() Status {
 }
 
 func (s *Store) Close() {
+	s.validationMu.Lock()
+	defer s.validationMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.lock != nil {
@@ -397,7 +504,7 @@ func (s *Store) AppendExtended(b telemetry.Batch, c *telemetry.CollectorCycle, p
 func (s *Store) appendRecord(record Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state != "ready" {
+	if !s.appendReadyLocked() {
 		s.lastWrite = "not_saved"
 		return errors.New("history_not_ready")
 	}
@@ -475,6 +582,9 @@ func (s *Store) appendRecord(record Record) error {
 	if err := syncDirectory(s.dir); err != nil {
 		s.state, s.code, s.lastWrite = "blocked", "history_directory_sync_failed", "committed_with_error"
 		return errors.New(s.code)
+	}
+	if s.state == "validating" {
+		return nil
 	}
 	if err := s.prune(now); err != nil {
 		s.state, s.code, s.lastWrite = "blocked", err.Error(), "committed_with_error"

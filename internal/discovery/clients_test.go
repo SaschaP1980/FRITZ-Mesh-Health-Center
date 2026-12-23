@@ -231,6 +231,11 @@ func TestClientMLDMonitoringScope(t *testing.T) {
 		{"client MLO", strings.Replace(raw, `"opmode":"STATION"`, `"opmode":"STATION","link_id":1`, 1), false},
 		{"guest", strings.Replace(raw, `"value":"10.123.0.2"`, `"value":"10.123.0.2","attributes":["GUEST"]`, 1), false},
 		{"no connected link", strings.Replace(raw, "CONNECTED", "DISCONNECTED", 1), false},
+		{"missing AP link ID", strings.Replace(raw, `"link_id":0,`, "", 1), false},
+		{"invalid channel", strings.Replace(raw, `"current_channel":36`, `"current_channel":0`, 1), false},
+		{"missing link endpoint", strings.Replace(raw, `"node_interface_2_uid":"b"`, `"node_interface_2_uid":"absent"`, 1), false},
+		{"duplicate client interface MAC", strings.Replace(raw, `"uid":"aggregate","type":"WLAN","mac_address":"02:00:00:00:00:11"`, `"uid":"aggregate","type":"WLAN","mac_address":"02:00:00:00:00:12"`, 1), false},
+		{"UID change within snapshot", strings.ReplaceAll(strings.ReplaceAll(raw, `"a"`, `"ap-new"`), `"b"`, `"client-new"`), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := parseClientFixture(t, tc.raw)

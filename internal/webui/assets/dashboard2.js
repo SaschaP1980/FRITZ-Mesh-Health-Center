@@ -1493,7 +1493,7 @@ function createDashboard2(ui){
   const ds=devices(),ls=links();
   // Keep the empty-state message, not the redundant overview statistic tiles.
   status.replaceChildren();
-  const snapshotStatus=reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
+  const snapshotStatus=h?.reason==='history_validating'?'Aktueller Abruf – historische Bewertung noch nicht verfügbar':reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
   // Routine context belongs in the existing connection disclosure; non-live
   // states stay visible even when the disclosure is closed.
   caption.textContent=mapIsCurrent()?'':snapshotStatus+' · Abruf '+dateText(p.acquired_at);
