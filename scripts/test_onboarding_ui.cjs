@@ -495,6 +495,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const history={state:'ready',records:3,bytes:12000,last_write:'saved',oldest_stored_at:'2026-12-13T10:00:00Z',newest_stored_at:'2026-12-13T10:01:00Z',pruned_this_process:0};
   fetch=async(path)=>{check(path==='/api/status','history status performs no acquisition');return reply({running:false,run_id:'',history})};
   await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('3 Datensätze'),'history export after restart without run');
+  renderDashboardHistoryProgress({state:'ready'},{state:'validating',startup_total:100,startup_validated:61,startup_cache_hits:60});
+  check(!$('mesh2-history-validation').hidden&&$('mesh2-history-validation').textContent.includes('V1: bereit')&&$('mesh2-history-validation').textContent.includes('61 / 100')&&$('mesh2-history-validation').textContent.includes('60 unverändert'),'dashboard startup history progress for both stores');
+  renderDashboardHistoryProgress({state:'ready'},{state:'ready'});
+  check($('mesh2-history-validation').hidden,'dashboard startup history progress removed when ready');
+
   fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
   await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
   const stoppedMonitor={active:false,phase:'stopped',cycles:0,available:0,unavailable:0,interval_seconds:0};

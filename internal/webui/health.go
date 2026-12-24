@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
@@ -9,7 +8,7 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
 
-// Refresh only at startup and after a durable history append. ExportRecent
+// Refresh only at startup and after a durable history append. RecentBatchesContext
 // revalidates the bounded history window under its own store lock. Never read
 // devices or re-read history on UI polling. Caller owns the server mutex.
 func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
@@ -27,35 +26,20 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 		}
 		return
 	}
-	raw, err := s.history.ExportRecentContext(s.lifecycleContext())
-	if err != nil {
+	batches, truncated, err := s.history.RecentBatchesContext(s.lifecycleContext())
+	if err != nil || len(batches) > health.WindowLimit {
 		return
-	}
-	var exported history.Export
-	if json.Unmarshal(raw, &exported) != nil || exported.SchemaVersion != history.SchemaVersion || exported.Status.State != "ready" || len(exported.Records) > health.WindowLimit {
-		return
-	}
-	batches := make([]telemetry.Batch, 0, len(exported.Records))
-	for _, record := range exported.Records {
-		if s.lifecycleContext().Err() != nil {
-			return
-		}
-		var r history.Record
-		if json.Unmarshal(record, &r) != nil || r.Version != history.SchemaVersion {
-			return
-		}
-		batches = append(batches, r.Batch)
 	}
 	if s.lifecycleContext().Err() != nil {
 		return
 	}
-	out := health.Evaluate(batches, exported.Truncated, pause)
+	out := health.Evaluate(batches, truncated, pause)
 	if expectedRun != "" && out.RunID != expectedRun {
 		s.healthReport = health.Unavailable("history_latest_run_mismatch", pause)
 		return
 	}
 	s.healthReport = out
-	s.dashboard = projectDashboard(batches, exported.Truncated, pause)
+	s.dashboard = projectDashboard(batches, truncated, pause)
 }
 
 // Mode is current-session only after the matching monitoring cycle has

@@ -455,6 +455,18 @@ function render(result,targetDiagnostics=[]){
 }
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
+function renderDashboardHistoryProgress(v1,v2){
+ const el=$('mesh2-history-validation');if(!el)return;
+ const states=[['V1',v1],['V2',v2]];
+ const active=states.some(([,h])=>h?.state==='validating'||h?.state==='blocked');
+ el.hidden=!active;
+ el.textContent=active?states.map(([name,h])=>{
+  if(!h)return name+': wartet';
+  if(h.state==='validating')return name+': '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.startup_cache_hits||0)+' unverändert';
+  if(h.state==='ready')return name+': bereit';
+  return name+': '+(h.error||h.state);
+ }).join(' | '):'';
+}
 function renderHistory(h){
  historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
  if(h?.state==='validating'){$('history-status').textContent='Historie V1 wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
@@ -1385,7 +1397,7 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   // Keep the last coherent context until the new projection is published.
-  currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
+  currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderDashboardHistoryProgress(s.history,s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
   const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
   if(published)renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;

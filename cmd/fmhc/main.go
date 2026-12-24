@@ -296,6 +296,12 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if ctx.Err() != nil {
 		return nil
 	}
+	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
+		cacheKey := provider.HistoryValidationKey()
+		historyStore.EnableStartupCache(cacheKey, version+":"+commit)
+		extendedStore.EnableStartupCache(cacheKey, version+":"+commit)
+		clear(cacheKey)
+	}
 	ui.SetHistory(historyStore)
 	ui.SetExtendedHistory(extendedStore)
 	ui.StartMonitoringOnStartup()
@@ -303,7 +309,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	v1Start := time.Now()
 	historyStore.ValidateStartup(ctx)
 	statusV1 := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes)
+	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes, statusV1.StartupCacheHits, statusV1.StartupFullChecks, statusV1.StartupReadHashMS, statusV1.StartupDecodeMS, statusV1.StartupFinalizeMS, statusV1.StartupCacheState)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -312,7 +318,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	v2Start := time.Now()
 	extendedStore.ValidateStartup(ctx)
 	statusV2 := extendedStore.Status()
-	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes)
+	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes, statusV2.StartupCacheHits, statusV2.StartupFullChecks, statusV2.StartupReadHashMS, statusV2.StartupDecodeMS, statusV2.StartupFinalizeMS, statusV2.StartupCacheState)
 	if ctx.Err() != nil {
 		return nil
 	}

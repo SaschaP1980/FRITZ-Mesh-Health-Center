@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 – FMHC-74 Performance-Patch (native Qualifikation offen)
+
+- Authentifizierter V1/V2-Validierungsindex auf dem USB-Datenträger, mit separatem, aus dem geschützten OpenWrt-Schlüssel abgeleitetem HMAC-Schlüssel. Jede Datei weiterhin vollständig lesen und SHA-256 prüfen; unbekannte/ungültige Cache-Evidenz führt zur Vollprüfung. Bei authentifiziertem Hash-Konflikt sperren, keine Daten löschen. Cache atomar nach erfolgreicher Prüfung und sauberem Shutdown, versions-/buildgebunden.
+- Begrenztes typisiertes V1-Health-Fenster; erneut verifizierte unveränderte Dateien können dekodierte Daten wiederverwenden. Keine JSON-Export/Import-Rundreise im Monitoring. Dashboard zeigt V1/V2-Prüffortschritt und Treffer; Logs enthalten Treffer und Vollprüfungen.
+- Erststart/Cache-Aufbau und Archiv-/Retention-Prüfungen bleiben vollständig; native OpenWrt-Performance noch nicht nachgewiesen.
+
 ## 0.8.0 – FMHC-74 (Entwicklung, Qualifikation offen)
 
 - HTTP/Login und Live-Monitoring vor Abschluss der Historienvalidierung; neue V1/V2-Messungen atomar in denselben Stores, begrenzte Kapazität, keine historischen Auswertungen oder Retention vor Integritätsnachweis. Expliziter Fortschritt und getrennte Zeitmessung, redundanter JSON-Schemadurchlauf vermieden. Bei crash-pending oder ausgeschöpfter Kapazität sichere Wartephase; natives Performanceziel noch offen (#60).

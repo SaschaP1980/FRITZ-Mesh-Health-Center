@@ -22,7 +22,7 @@ Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Sn
 
 ## Aktueller Stand / Resume-Index
 
-- FMHC-74 / 0.8.0 CP2: #60 asynchroner Historienstart mit atomaren, kapazitätsbegrenzten neuen Messungen; #71 eng begrenzte passive MLD-Qualifizierung; #72 drei evidenzbasierte Kachelzustände; #73 Working-Issue-Verfahren. Native OpenWrt-Abnahme und quantitative Start-/Validierungsmessung noch offen. Kanonischer Status: [#74 Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8009652036).
+- FMHC-74 / 0.8.1 CP1 (Performance-Patch auf 0.8.0 CP2): authentifizierter Validierungscache, typisiertes V1-Health-Fenster, Dashboard-Fortschritt und Phasenmessung; #60 asynchroner Historienstart mit atomaren, kapazitätsbegrenzten neuen Messungen; #71 eng begrenzte passive MLD-Qualifizierung; #72 drei evidenzbasierte Kachelzustände; #73 Working-Issue-Verfahren. Native OpenWrt-Abnahme und quantitative Start-/Validierungsmessung noch offen. Kanonischer Status: [#74 Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8009652036).
 
 - FMHC-53 integriert via PR #56, geschlossen; Main `9300e6d0598d9ba7999b0b8563db4e6aa9805cb8`, CI 50617450328 4/4 PASS, Work-Branch gelöscht. Owner bestätigte iPhone-Login; vollständige native Aktionsmatrix/OpenWrt nicht qualifiziert. Reconnect-Einschränkung separat #55.
 

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -19,7 +21,13 @@ const linuxKeyName = "credential.key"
 const linuxProfileExtension = ".aesgcm"
 const linuxEnvelope = "FMHC-AES-GCM-v1\x00"
 
-type linuxProtector struct{ aead cipher.AEAD }
+type linuxProtector struct {
+	aead            cipher.AEAD
+	historyCacheKey []byte
+}
+
+// Domain separation: cache authentication never exposes the credential key.
+func (p *linuxProtector) HistoryValidationKey() []byte { return bytes.Clone(p.historyCacheKey) }
 
 func (p *linuxProtector) Info() CredentialInfo {
 	return CredentialInfo{Provider: "linux_aes256_gcm", Available: true, Extension: linuxProfileExtension}
@@ -170,6 +178,11 @@ func openLinuxProtectorValidated(keyDir, dataDir string, d os.FileInfo, separate
 		return nil, err
 	}
 	p := &linuxProtector{aead: aead}
+	if separate {
+		m := hmac.New(sha256.New, key)
+		m.Write([]byte("FMHC/history-validation-cache/v1"))
+		p.historyCacheKey = m.Sum(nil)
+	}
 	// Detect a wrong key, malformed profiles or unsafe permissions before
 	// starting the server or permitting replacements.
 	for _, name := range existing {
