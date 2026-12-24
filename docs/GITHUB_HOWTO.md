@@ -57,3 +57,7 @@ Bei Fehler/Abbruch mögliche Teilausführung annehmen: Refs, Issue/Comment und b
 ## Fortsetzung
 
 Aktuellen main-SHA, Issue/alle Kommentare, Ledger und Archivkette, Work-Head (bei bereits gemergtem PR ggf. bewusst gelöscht), letzten Checkpoint, PRs/Release-Refs, Branch-Bereinigung und relevante Actions direkt abgleichen. Verifizierten Zustand rekonstruieren, neue Work-Chat-ID erfassen, NEXT action ausführen nur innerhalb Freigabe. HANDOVER als Projektindex bei Aktivierung/Abschluss eines Issues pflegen, nicht als zweites Journal. Wenn zwei aktive Issues vorliegen und kein Scope genannt ist, beide nennen, keines willkürlich auswählen.
+
+### Kennzeichnung technischer Working Issues
+
+Bei der Erstellung jedes technischen Working Issues das bestehende GitHub-Label `implementation` zuweisen. Das Issue erneut abrufen und die Zuweisung verifizieren. Fachliche Labels der einzelnen Issues bleiben getrennt erhalten.

@@ -612,6 +612,10 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			}
 			passiveQualified := rows[i].WatchEligible
 			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && (rows[i].QueryReady || passiveQualified) || rows[i].Medium == "LAN" && passiveQualified)
+			// An explicit, unique connected edge proves presence independently of query permission.
+			if unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" {
+				rows[i].Connectivity, rows[i].ConnectivityReason = "online", "connected_mesh_edge"
+			}
 			if rows[i].WatchEligible {
 				rows[i].Connectivity, rows[i].ConnectivityReason = "online", "qualified_connected_association"
 			}

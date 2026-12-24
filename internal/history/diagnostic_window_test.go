@@ -38,3 +38,25 @@ func TestDiagnosticWindowExactRunsAndMissingWithoutMutation(t *testing.T) {
 		t.Fatal("invalid ID accepted")
 	}
 }
+
+func TestDiagnosticCancellationAndValidationIdentity(t *testing.T) {
+	dir := t.TempDir()
+	s := open(dir, DefaultLimits(), func() time.Time { return testTime })
+	a := fixture(1)
+	add(t, s, a)
+	old := s.Status().StartupID
+	s.Close()
+	s = open(dir, DefaultLimits(), func() time.Time { return testTime })
+	defer s.Close()
+	if st := s.Status(); st.StartupID == old || st.StartupID == "" || st.StartupValidated != 1 || st.StartupTotal != 1 {
+		t.Fatal(st)
+	}
+	for cause, want := range map[error]string{context.Canceled: "client_cancelled", context.DeadlineExceeded: "request_deadline", ErrDiagnosticShutdown: "service_shutdown"} {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(cause)
+		out, err := s.DiagnosticWindow(ctx, []string{a.Snapshot.RunID})
+		if err != nil || len(out.Records) != 0 || out.Missing[a.Snapshot.RunID] != want {
+			t.Fatal(out, err)
+		}
+	}
+}

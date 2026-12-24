@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+FMHC-74 · 0.8.3 CP1 auf work/FMHC-74. Native OpenWrt-Prüfung von Diagnosefenster, Gerätebewertung, Login, Zoom, Validierung und Historienauswertung bei gestopptem Monitoring offen. Peer-Messreihe und ungeordneter Abbruch weiter offen. Keine Änderung der Reconnect- oder Peer-Freigaben. Siehe [Arbeitsstand](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8009652036).
+
 Stand: 2026-12-20
 Projektphase: erste Monitoring-Version in Entwicklung; M01–M07, PAL und bisherige M07a-Teilstände sowie manueller Client-Reconnect qualifiziert in main integriert. M08 und Health Engine 2.0 offen.
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main; öffentliche Sichtbarkeit nach Abschluss der Veröffentlichungsvorbereitung genehmigt.

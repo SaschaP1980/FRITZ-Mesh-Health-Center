@@ -428,7 +428,15 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.watchBook = readback
-	if ruleChanged && s.watchLatest != nil && s.watchLatest.MasterID == req.Identity.MasterID {
+	// Only reproject a completed, current inventory. Never persist a synthetic cycle.
+	m, n := s.monitor.status, s.networkLatest
+	if req.Enabled && m.Active && enrollmentScope && n != nil && n.MasterID == req.Identity.MasterID && n.AcquiredAt.Equal(e.AcquiredAt) && managedIDValid(m.LastRunID) && s.networkRunID == m.LastRunID && s.networkTarget == p.Devices[0].ID && s.networkRevision == p.Revision && m.ProfileRevision == p.Revision {
+		scope := s.watchScopeLocked(p)
+		if snapshot, err := discovery.WatchFromClients(n, scope); err == nil && snapshot != nil && validWatchSnapshot(snapshot, scope) {
+			s.watchLatest, s.watchTargetID, s.watchLatestRunID = snapshot, s.networkTarget, s.networkRunID
+		}
+	}
+	if ruleChanged && !(req.Enabled && m.Active && s.liveWatchScopeLocked(p, req.Identity)) && s.watchLatest != nil && s.watchLatest.MasterID == req.Identity.MasterID {
 		snapshot := *s.watchLatest
 		snapshot.Rows = []discovery.WatchObservation{}
 		for _, row := range s.watchLatest.Rows {

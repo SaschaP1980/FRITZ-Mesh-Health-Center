@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // DiagnosticWindow returns exact retained inputs by run ID, not an arbitrary
@@ -11,6 +12,8 @@ import (
 // files without that lock. Concurrent retention/corruption is reported, not
 // repaired or promoted to a store-state mutation by this diagnostic read.
 type DiagnosticWindow struct {
+	VerifyMS      int64             `json:"verify_ms"`
+	EncodeMS      int64             `json:"encode_ms"`
 	SchemaVersion int               `json:"schema_version"`
 	State         string            `json:"state"`
 	Requested     []string          `json:"requested_run_ids"`
@@ -42,10 +45,12 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 		}
 	}
 	s.mu.Unlock()
+	var decoder recordDecoder
+	defer decoder.close()
 	used := 8192
 	for _, id := range ids {
 		if ctx.Err() != nil {
-			out.Missing[id] = "context_cancelled"
+			out.Missing[id] = diagnosticCancellation(ctx)
 			continue
 		}
 		if !ready {
@@ -57,12 +62,24 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 			out.Missing[id] = "record_not_retained"
 			continue
 		}
-		r, err := s.verify(e)
+		started := time.Now()
+		r, err := s.verifyWithDecoder(e, &decoder)
+		out.VerifyMS += time.Since(started).Milliseconds()
+		if ctx.Err() != nil {
+			out.Missing[id] = diagnosticCancellation(ctx)
+			continue
+		}
 		if err != nil {
 			out.Missing[id] = "record_unreadable_or_removed"
 			continue
 		}
+		started = time.Now()
 		raw, err := json.Marshal(r)
+		out.EncodeMS += time.Since(started).Milliseconds()
+		if ctx.Err() != nil {
+			out.Missing[id] = diagnosticCancellation(ctx)
+			continue
+		}
 		if err != nil {
 			out.Missing[id] = "record_encoding_failed"
 			continue
@@ -79,4 +96,17 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 		out.State = "partial"
 	}
 	return out, nil
+}
+
+var ErrDiagnosticShutdown = errors.New("diagnostic_shutdown")
+
+func diagnosticCancellation(ctx context.Context) string {
+	switch context.Cause(ctx) {
+	case context.DeadlineExceeded:
+		return "request_deadline"
+	case ErrDiagnosticShutdown:
+		return "service_shutdown"
+	default:
+		return "client_cancelled"
+	}
 }

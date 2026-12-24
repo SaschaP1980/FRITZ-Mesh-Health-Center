@@ -298,12 +298,12 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}
 	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
 		cacheKey := provider.HistoryValidationKey()
-		// v0.8.2 changes only persistence scheduling, not validation rules.
-		// Accept exactly the qualified 0.8.1 CP1 manifest as a predecessor;
+		// v0.8.3 preserves the record validation contract.
+		// Accept exactly the qualified 0.8.2 CP1 manifest as a predecessor;
 		// never carry this exception into a validation-contract change.
 		var compatible []string
-		if version == "0.8.2" {
-			compatible = []string{"0.8.1:a3a080d352530dc1c74e9e69ad83a3c2442e1e70"}
+		if version == "0.8.3" {
+			compatible = []string{"0.8.2:d1ddbda9c538b896e3bf36b687cf66f5e8bba38f"}
 		}
 		historyStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)
 		extendedStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)

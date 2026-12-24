@@ -285,11 +285,12 @@ const startErrors={
  run_busy:'Ein anderer Lauf ist aktiv oder die Anwendung wird beendet.',
  run_id_unavailable:'Der Server konnte keine Lauf-ID erzeugen.'
 };
-async function request(path,method='GET',body,runID=''){
+async function request(path,method='GET',body,runID='',signal){
  const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
  // Cookie session and per-session CSRF stay on the same origin.
  const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
+ if(signal)options.signal=signal;
  const r=await fetch(path,options);
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
@@ -455,17 +456,84 @@ function render(result,targetDiagnostics=[]){
 }
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
+let hiddenValidation='';
+async function diagnosticChunks(ids,read){
+ const out={schema_version:1,state:'ready',requested_run_ids:ids,records:[],missing:{},limited:false,chunks:[]};
+ const records=new Map(),start=performance.now(),enc=new TextEncoder();
+ let bytes=16384;
+ async function chunk(group,retry){
+  const left=45000-(performance.now()-start);
+  if(left<=0||bytes>=8388608){
+   for(const id of group)out.missing[id]=left<=0?'export_deadline':'export_byte_limit';
+   out.limited=true;return
+  }
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(7000,left));
+  const began=performance.now();
+  let result,reason='history_read_unavailable';
+  try{result=await read(group,controller.signal)}
+  catch(e){reason=controller.signal.aborted?'request_deadline':e.httpStatus?'http_'+e.httpStatus:'history_read_unavailable'}
+  finally{clearTimeout(timer)}
+  const ok=result?.schema_version===1&&Array.isArray(result.records);
+  out.chunks.push({requested:group.length,retry,elapsed_ms:Math.round(performance.now()-began),verify_ms:result?.verify_ms,encode_ms:result?.encode_ms});
+  if(ok)for(const record of result.records){
+   const id=record?.batch?.snapshot?.run_id;
+   if(!group.includes(id)||records.has(id))continue;
+   const size=enc.encode(JSON.stringify(record)).length+1;
+   if(bytes+size>8388608){out.missing[id]='export_byte_limit';out.limited=true;continue}
+   bytes+=size;records.set(id,record);delete out.missing[id]
+  }
+  for(const id of group)if(!records.has(id)){
+   const why=out.missing[id]==='export_byte_limit'?'export_byte_limit':result?.missing?.[id]||(ok?'record_missing_in_response':reason);
+   out.missing[id]=why;
+   if(why==='export_byte_limit')out.limited=true;
+   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))await chunk([id],true)
+  }
+ }
+ if(ids.length>40)throw Error('Zu viele Historienläufe');
+ for(let i=0;i<ids.length;i+=4)await chunk(ids.slice(i,i+4),false);
+ out.records=ids.filter(id=>records.has(id)).map(id=>records.get(id));
+ if(out.records.length!==ids.length)out.state='partial';
+ return out
+}
 function renderDashboardHistoryProgress(v1,v2){
  const el=$('mesh2-history-validation');if(!el)return;
- const states=[['V1',v1],['V2',v2]];
- const active=states.some(([,h])=>h?.state==='validating'||h?.state==='blocked');
- el.hidden=!active;
- el.textContent=active?states.map(([name,h])=>{
-  if(!h)return name+': wartet';
-  if(h.state==='validating')return name+': '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.startup_cache_hits||0)+' unverändert';
-  if(h.state==='ready')return name+': bereit';
-  return name+': '+(h.error||h.state);
- }).join(' | '):'';
+ const stores=[v1,v2],failed=stores.find(h=>h?.state==='blocked');
+ const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
+ const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
+ try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
+ el.hidden=!failed&&(complete?hiddenValidation===id:!stores.some(h=>h?.state==='validating'));
+ if(el.hidden)return;
+ const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms]));
+ if(el.validationSignature===signature)return;
+ el.validationSignature=signature;
+ el.replaceChildren();
+ el.setAttribute('data-state',failed?'blocked':complete?'ready':'running');
+ if(failed){el.append(node('strong','Historienvalidierung fehlgeschlagen · '+(failed.error||'Speicher gesperrt')));return}
+ const sum=k=>stores.reduce((n,h)=>n+(h?.[k]||0),0);
+ const total=sum('startup_total'),done=sum('startup_validated');
+ const duration=ms=>{const s=Math.ceil(ms/1000);return ms<1000?ms+' ms':(s>=60?Math.floor(s/60)+' Min. ':'')+s%60+' Sek.'};
+ if(complete){
+  const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
+  close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
+  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
+  return
+ }
+ const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
+ const title=node('strong','Historienvalidierung läuft'+(known?' · '+Math.min(99,Math.floor(done*100/total))+' %':''));
+ const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [k,v] of Object.entries({width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','aria-hidden':true}))icon.setAttribute(k,v);
+ const path=document.createElementNS(icon.namespaceURI,'path');
+ path.setAttribute('d','M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0');icon.append(path);title.append(icon);
+ const bar=node('progress');bar.max=100;if(known)bar.value=Math.min(99,100*done/total);
+ bar.setAttribute('aria-label','Historienvalidierung');
+ let eta='Restdauer wird ermittelt …';
+ // A waiting phase has no measured rate. Do not extrapolate V1 costs to V2.
+ const remaining=stores.filter(h=>h?.state==='validating'&&h.startup_total>0);
+ if(known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
+  const ms=remaining.reduce((t,h)=>t+(h.startup_total-h.startup_validated)*h.startup_duration_ms/h.startup_validated,0);
+  eta='Restdauer ca. '+duration(Math.ceil(ms/1000)*1000)
+ }
+ el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
  historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
@@ -589,7 +657,7 @@ const dashboard2=createDashboard2({
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
- readDiagnosticHistory:async run_ids=>await(await request('/api/export/diagnostic-history','POST',{run_ids})).json(),
+ readDiagnosticHistory:ids=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json()),
  diagnosticClientEvidence:()=>clientSnapshot?{schema_version:clientSnapshot.schema_version,state:clientSnapshot.state,master_id:clientSnapshot.master_id,acquired_at:clientSnapshot.acquired_at,profile_revision:clientRevision,ap_names:clientSnapshot.ap_names||{},watch_aps:clientSnapshot.watch_aps||{},rows:clientSnapshot.rows.map(r=>({id:r.id,name:r.name||null,ap_id:r.ap_id||null,ap_model:r.ap_model||null,interface_id:r.interface_id||null,association_id:r.association_id||null,link_id:r.link_id||null,state:r.state,medium:r.medium,band:r.band,readiness:r.readiness||null,query_ready:r.query_ready===true,watch_eligible:r.watch_eligible===true,test_ready:r.test_ready===true,fields:(r.fields||[]).map(f=>({field:f.field,value:f.value,unit:f.unit,direction:f.direction,state:f.state,source:f.source,limit:f.limit,acquired_at:f.acquired_at})),association_checks:(r.association_checks||[]).map(c=>({check:c.check,state:c.state,reason:c.reason}))})),selected:clientSelectionProjection(clientSelected(),clientSnapshot.master_id),selected_state:clientSnapshot.selected_state,binding_state:clientSnapshot.binding_state,operations:clientSnapshot.operations,read_steps:clientSnapshot.read_steps,client_timing:clientSnapshot.client_timing}:null,
  diagnosticRuleState:()=>({rule_ui_locked:ruleUILocked(),watch_locked:watchLocked(),watch_dialog_open:!!watchDialogMode,profile_revision:meshViewSafeRevision(),manual_pending:manualPending}),
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
@@ -1166,6 +1234,11 @@ function watchToggle(){
    if(!row.watch_eligible||!row.ap_id||options.has(row.ap_id))continue;
    options.set(row.ap_id,watchAPName(clientSnapshot.master_id,row.ap_id));
   }
+  const live=networkWatchLatest;
+  if(saved&&monitorActive()&&live?.state==='ready'&&live.master_id===saved.master_id&&live.profile_revision===meshViewSafeRevision()&&live.run_id===monitorState?.last_run_id&&live.watch_aps?.[saved.preferred_ap]){
+   const id=saved.preferred_ap;
+   if(!options.has(id))options.set(id,live.watch_aps[id]+' · '+id.slice(-6));
+  }
   if(saved&&monitorActive()&&aliasData?.master_id===saved.master_id&&aliasData.profile_revision===meshViewSafeRevision()&&aliasData.snapshot_run_id===monitorState?.last_run_id){
    for(const a of aliasData.rows||[]){
     if(!a.present||!a.qualified||a.evidence!=='reported_mac'||options.has(a.id))continue;
@@ -1174,7 +1247,7 @@ function watchToggle(){
   }
   // Keep the stored or user-selected ID, but only label it historical after
   // both qualified sources have been considered. Never deduplicate by suffix.
-  for(const id of [profile?.preferred_ap,selected])if(id&&!options.has(id))options.set(id,'Bisheriger AP · nicht erneut belegt · '+id.slice(-6));
+  for(const id of [profile?.preferred_ap,selected])if(id&&!options.has(id))options.set(id,aliasData?.master_id===profile?.master_id&&aliasData?.rows?.some(a=>a.id===id&&a.name&&a.present&&a.qualified&&!a.conflict)?watchAPName(profile.master_id,id)+' · bisherige Vorgabe':'Bisheriger AP · nicht erneut belegt · '+id.slice(-6));
   const signature=JSON.stringify([...options]);
   if(key!==watchAPOptionsKey||signature!==watchAPOptionsSignature){
    aps.replaceChildren();for(const [id,name] of options){const o=node('option',name);o.value=id;aps.append(o)}
@@ -1531,6 +1604,7 @@ function history2Window(){return $('history2-window').value||'30m'}
 function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
  const archived=history2Kind().startsWith('archive_');
  const available=archived?history2ArchiveReady:history2Kind()==='legacy'?historyReady:history2Ready;
+ $('history2-lock').hidden=!monitorActive();
  const busyRange=locked||history2Pending;
  $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
  $('history2-archive-build').disabled=busyRange||!history2Ready||!history2ArchiveReady;

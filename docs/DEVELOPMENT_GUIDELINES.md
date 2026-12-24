@@ -95,3 +95,7 @@ Vor releasefähiger Candidate den finalen exakten Work-SHA mit vollständigem re
 ## Kommunikation
 
 Bei längerer Arbeit nach sinnvollen Meilensteinen und spätestens etwa alle 5 Minuten einen nutzerseitigen Fortschrittsstand mit tatsächlichen Ergebnissen/Blockern geben. Rolling-Comment-Heartbeat separat ca. 3 Minuten; nicht durch Chatnachrichten ersetzen. Bei Chat-Abbruch nur den letzten verifizierten persistierten Stand voraussetzen. Abschlussbericht siehe BUILD_DEPLOYMENT_REPORTING.
+
+### Kennzeichnung technischer Working Issues
+
+Bei der Erstellung jedes technischen Working Issues das bestehende GitHub-Label `implementation` zuweisen. Das Issue erneut abrufen und die Zuweisung verifizieren. Fachliche Labels der einzelnen Issues bleiben getrennt erhalten.

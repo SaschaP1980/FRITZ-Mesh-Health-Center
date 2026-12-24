@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -45,7 +46,8 @@ func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128
 
 type Status struct {
 	AppendReady                    bool           `json:"append_ready"`
-	StartupTotal                   int            `json:"startup_total,omitempty"`
+	StartupID                      string         `json:"startup_id,omitempty"`
+	StartupTotal                   int            `json:"startup_total"`
 	StartupValidated               int            `json:"startup_validated,omitempty"`
 	StartupCacheHits               int            `json:"startup_cache_hits"`
 	StartupFullChecks              int            `json:"startup_full_checks"`
@@ -95,6 +97,7 @@ type entry struct {
 type Store struct {
 	mu                sync.Mutex
 	validationMu      sync.Mutex
+	startupID         string
 	startup           []entry
 	startupBytes      int64
 	startupValidated  int
@@ -173,7 +176,7 @@ func openWithArchiveContext(ctx context.Context, dir string, limits Limits, now 
 
 // Begin holds the exclusive directory lock and freezes the set of old records.
 func beginOpen(ctx context.Context, dir string, limits Limits, now func() time.Time, schema int, archiveDir string) *Store {
-	s := &Store{dir: dir, limits: limits, now: now, state: "blocked", schema: schema, archiveDir: archiveDir}
+	s := &Store{startupID: rand.Text(), dir: dir, limits: limits, now: now, state: "blocked", schema: schema, archiveDir: archiveDir}
 	fail := func(code string) *Store {
 		s.state, s.code = "blocked", code
 		if s.lock != nil {
@@ -408,6 +411,11 @@ func (s *Store) sort() {
 func (s *Store) statusLocked() Status {
 	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
+	v.StartupID = s.startupID
+	if s.state == "ready" {
+		v.StartupValidated = s.startupCacheHits + s.startupFullChecks
+		v.StartupTotal = v.StartupValidated
+	}
 	if s.cache != nil {
 		v.CacheCheckpointIntervalSeconds = int(cacheCheckpointInterval / time.Second)
 		v.CacheDirty = s.cache.dirty
@@ -594,12 +602,17 @@ func (d *recordDecoder) decode(data []byte, id string, schema int) (Record, stri
 }
 
 func (s *Store) verify(e entry) (Record, error) {
+	var d recordDecoder
+	defer d.close()
+	return s.verifyWithDecoder(e, &d)
+}
+func (s *Store) verifyWithDecoder(e entry, d *recordDecoder) (Record, error) {
 	path := filepath.Join(s.dir, e.id+suffix)
 	data, err := readCompressed(path, nil)
 	if err != nil || int64(len(data)) != e.size || (e.compressed != ([32]byte{}) && sha256.Sum256(data) != e.compressed) {
 		return Record{}, errors.New("history_record_corrupt")
 	}
-	r, digest, err := decodeRecord(data, e.id, s.schema)
+	r, digest, err := d.decode(data, e.id, s.schema)
 	if err != nil || digest != e.digest || !r.StoredAt.Equal(e.at) {
 		return Record{}, errors.New("history_record_corrupt")
 	}

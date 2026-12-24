@@ -1,6 +1,6 @@
 'use strict';
 const input=document.getElementById('login-password'),toggle=document.getElementById('login-toggle'),submit=document.getElementById('login-submit'),status=document.getElementById('login-status');
-toggle.onclick=()=>{const show=input.type==='password';input.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show));toggle.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen')};
+toggle.onclick=()=>{const show=input.type==='password';input.type=show?'text':'password';toggle.setAttribute('aria-pressed',String(show));toggle.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen')};
 let pending=false,deadline=0,countdown;
 function wait(seconds){
  deadline=Date.now()+seconds*1000;

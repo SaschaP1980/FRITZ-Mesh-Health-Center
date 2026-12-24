@@ -243,6 +243,9 @@ func TestClientMLDMonitoringScope(t *testing.T) {
 				t.Fatal("unexpected candidate count")
 			}
 			row := s.Rows[0]
+			if tc.name == "missing affiliation" && row.Connectivity != "online" {
+				t.Fatal("explicit mesh connection lost")
+			}
 			if row.WatchEligible != tc.want {
 				t.Fatalf("watch eligibility %v want %v", row.WatchEligible, tc.want)
 			}

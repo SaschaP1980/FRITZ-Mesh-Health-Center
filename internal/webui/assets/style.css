@@ -308,3 +308,41 @@ button.mesh2-endpoint-nav:hover,button.mesh2-lane-nav:hover{background:#e8eff7}
 .password-row button{flex:none}
 
 .mesh2-connectivity-icon{color:var(--muted)}.mesh2-client[data-connectivity=online] .mesh2-connectivity-icon{color:var(--mesh-color)}
+
+/* Global navigation and sign-in */
+body>header{display:flex;align-items:center;gap:12px;padding:12px clamp(12px,3vw,44px);background:#1b2435;color:white;justify-content:space-between}
+header .brand{display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;margin:0;line-height:1.25;overflow-wrap:anywhere}
+header .main-nav{margin:0;padding:0;border:0;gap:4px;justify-content:center}
+header .nav-tab{color:#d5dfed;padding:9px 12px;font-size:14px}
+header .nav-tab:hover,header .nav-tab[aria-current=page]{background:#294447;color:#77efd6;border-color:transparent}
+#auth-logout,#login-toggle{display:grid;place-items:center;background:transparent;color:#dae6ef;border:1px solid #495a71;padding:9px;border-radius:10px}
+#auth-logout:hover,#login-toggle:hover{color:#55d6be;border-color:currentColor}
+@media(max-width:1000px){header .main-nav{order:3;width:100%}header .brand{max-width:calc(100% - 56px)}header .nav-tab{font-size:13px;padding:7px}}
+.signin{background:#1b2435;color:white}
+.signin main{min-height:100dvh;margin:auto;width:100%;padding:16px;grid-template-columns:minmax(0,1fr)}
+.signin .auth-panel{margin:0;background:#253145;border:1px solid #36465c;border-radius:20px;text-align:center;padding:clamp(18px,5vw,36px);box-shadow:0 20px 60px #10192966;color:white}
+.signin h1{font-size:clamp(19px,4vw,25px);margin:14px 0 4px;color:white}
+.signin p,.signin small{color:#bdcbde;margin:0}
+.signin form{margin:26px 0 14px}
+.signin .password-row{position:relative}
+#login-password{width:100%;background:#192336;border:1px solid #51637c;color:white;border-radius:10px;padding:14px 50px 14px 14px;font-size:16px}
+#login-password::placeholder{color:#b4c3d6}
+#login-toggle{position:absolute;right:5px;border:none}
+#login-toggle[aria-pressed=false] .slash,#login-status:empty{display:none}
+#login-status{color:#ffc1ae}
+#login-submit{background:#55d6be;color:#122333;border:0;padding:14px;font-size:16px;border-radius:10px}
+.signin :focus-visible,header :focus-visible{outline:2px solid #55d6be;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#mesh2-graph{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden}
+#mesh2-graph>svg{display:block}
+#mesh2-overview .mesh2-map-heading{justify-content:flex-end;align-items:center;gap:10px}
+#mesh2-heading{margin:0 auto 0 0}
+.mesh2-map-heading .mesh2-overview-tools{margin:0}
+#mesh2-history-validation:not([hidden]){position:relative;display:grid;gap:6px;padding:12px 44px 12px 16px;margin:12px 0;border-radius:10px;background:#edf5ff;color:#234d82}
+#mesh2-history-validation progress{width:100%;accent-color:currentColor;height:9px}
+#mesh2-history-validation[data-state=ready]{background:#e5f6ef;color:#116544}
+#mesh2-history-validation[data-state=blocked],#history2-lock{background:#fff2dc;color:#814609;padding:12px}
+#mesh2-history-validation button{position:absolute;right:6px;top:6px;background:transparent;color:inherit;border:0;font-size:20px}
+#mesh2-history-validation strong{display:flex;gap:8px;align-items:center}
+.mesh2-client[data-connectivity=online] .mesh2-connectivity-icon{color:#15704e}

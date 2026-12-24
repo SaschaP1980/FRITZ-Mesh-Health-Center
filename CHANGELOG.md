@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3 – FMHC-74 CP1
+
+- Diagnosehistorie sequenziell in Vierergruppen mit begrenzten Einzelwiederholungen, Zeitmessung und konkreten Fehlgründen lesen.
+- Aktuelle Beobachtungen nach Profiländerungen und Neuaufnahme direkt auswerten. Verbindungsstatus unabhängig von der Aktionsfreigabe darstellen.
+- Gemeinsamer Validierungsfortschritt mit geschätzter Restdauer bei ausreichender Datenlage und ausblendbarem Abschluss. Zeitraumauswertung weiterhin bei gestopptem Monitoring.
+- Gemeinsames SVG für Anmeldung, Navigation und Favicon. Dynamische Kartenhöhe und responsive Werkzeugleiste.
+
+
 ## 0.8.2 – FMHC-74 Cache-Checkpoint-Patch (native Qualifikation offen)
 
 - V1/V2-Validierungsindex bei Änderungen nach spätestens dem ersten erfolgreich gespeicherten Zyklus ab zehn Minuten seit dem letzten Sicherungsversuch atomar auf USB aktualisieren. Kein unnötiges Schreiben im Leerlauf; Fehler bleiben sichtbar und werden begrenzt erneut versucht, sauberer Shutdown sichert weiterhin sofort.

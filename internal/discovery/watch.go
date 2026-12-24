@@ -114,7 +114,7 @@ func WatchFromClients(snap *ClientSnapshot, scope []WatchIdentity) (*WatchSnapsh
 			if r.ID != id.ClientID {
 				continue
 			}
-			if r.Connectivity == "offline" {
+			if r.Connectivity == "offline" || r.Connectivity == "online" {
 				row.Connectivity, row.ConnectivityReason = r.Connectivity, r.ConnectivityReason
 			}
 			if !r.WatchEligible {

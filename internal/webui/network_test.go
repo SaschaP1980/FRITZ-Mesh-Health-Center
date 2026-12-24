@@ -81,9 +81,9 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 	s.mu.Lock()
 	initial := s.watchViewLocked()
 	session := strings.Repeat("d", 32)
-	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: session, ProfileRevision: p.Revision, IntervalSeconds: 60}
+	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: session, ProfileRevision: p.Revision, IntervalSeconds: 300}
 	at := time.Now().UTC().Add(-3 * time.Minute)
-	row := discovery.ClientRow{ID: client, Name: "Fixture", APID: ap, WatchEligible: true}
+	row := discovery.ClientRow{ID: client, Name: "Fixture", APID: ap, Medium: "WLAN", Band: "5 GHz", WatchEligible: true}
 	publish := func(run string, acquired time.Time, rows []discovery.ClientRow) {
 		s.monitor.status.LastRunID = run
 		s.networkRunID, s.networkTarget, s.networkRevision = run, p.Devices[0].ID, p.Revision
@@ -145,6 +145,9 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if view := s.watchViewLocked(); len(view.Rows) != 1 || view.Rows[0].BandMatch != "match" || view.Rows[0].APMatch != "match" || view.Rows[0].RunID != s.monitor.status.LastRunID || len(view.Rows[0].Durations) != 0 {
+		t.Fatal("missing immediate evaluation or synthetic history")
+	}
 	if len(s.watchBook.Entries) != 1 || s.watchBook.Entries[0].Purpose != req.Purpose ||
 		s.watchBook.Entries[0].PreferredAP != ap || !sameWatchBands(s.watchBook.Entries[0].Bands, req.Bands) ||
 		s.monitor.status.SessionID != session || !s.monitor.status.Active {
