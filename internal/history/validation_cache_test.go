@@ -159,3 +159,132 @@ func TestRecentTypedWindowEquivalenceAndCorruption(t *testing.T) {
 		t.Fatal("cached batch accepted corrupt file")
 	}
 }
+
+func TestValidationCachePeriodicCheckpoint(t *testing.T) {
+	for _, schema := range []int{SchemaVersion, ExtendedSchemaVersion} {
+		t.Run(string(rune('0'+schema)), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "history")
+			key := bytes.Repeat([]byte{7}, 32)
+			s := cacheStore(dir, schema, key, "build")
+			clock := testTime
+			s.cache.clock = func() time.Time { return clock }
+			s.ValidateStartup(context.Background())
+			// No checkpoint before the interval, even if dirty.
+			if err := s.appendRecord(Record{Version: schema, Batch: fixture(1)}); err != nil {
+				t.Fatal(err)
+			}
+			if len(s.loadValidationCache()) != 0 || !s.Status().CacheDirty {
+				t.Fatal("unexpected checkpoint")
+			}
+			clock = clock.Add(9 * time.Minute)
+			if err := s.appendRecord(Record{Version: schema, Batch: fixture(2)}); err != nil {
+				t.Fatal(err)
+			}
+			if len(s.loadValidationCache()) != 0 {
+				t.Fatal("checkpoint too early")
+			}
+			clock = clock.Add(time.Minute)
+			if err := s.appendRecord(Record{Version: schema, Batch: fixture(3)}); err != nil {
+				t.Fatal(err)
+			}
+			if st := s.Status(); len(s.loadValidationCache()) != 3 || st.CacheDirty || st.CacheLastCheckpointAt == nil || !st.CacheLastCheckpointAt.Equal(clock) {
+				t.Fatal(st)
+			}
+			clock = clock.Add(time.Minute)
+			if err := s.appendRecord(Record{Version: schema, Batch: fixture(4)}); err != nil {
+				t.Fatal(err)
+			}
+			// Simulated crash during a new checkpoint: committed raw record and
+			// partially written temporary manifest survive, previous snapshot remains.
+			if err := os.WriteFile(s.cachePath()+".pending", []byte("partial"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			// Simulated crash: leave the committed raw record but not its cache entry.
+			s.cache.dirty = false
+			s.Close()
+			s = cacheStore(dir, schema, key, "build")
+			defer s.Close()
+			s.ValidateStartup(context.Background())
+			if st := s.Status(); st.State != "ready" || st.StartupCacheHits != 3 || st.StartupFullChecks != 1 || st.Records != 4 {
+				t.Fatal(st)
+			}
+		})
+	}
+}
+
+func TestValidationCachePeriodicFailureRetryAndShutdown(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	key := bytes.Repeat([]byte{7}, 32)
+	s := cacheStore(dir, SchemaVersion, key, "build")
+	clock := testTime
+	s.cache.clock = func() time.Time { return clock }
+	s.ValidateStartup(context.Background())
+	// A non-regular reserved temp path must not be removed or overwrite history.
+	tmp := s.cachePath() + ".pending"
+	if err := os.Mkdir(tmp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(10 * time.Minute)
+	if err := s.Append(fixture(1)); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.State != "ready" || st.LastWrite != "saved" || st.StartupCacheState != "write_failed" || !st.CacheDirty || st.CacheLastCheckpointAt == nil || !st.CacheLastCheckpointAt.Equal(testTime) {
+		t.Fatal(st)
+	}
+	if err := os.Remove(tmp); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Minute)
+	if err := s.Append(fixture(2)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.loadValidationCache()) != 0 {
+		t.Fatal("unexpected retry")
+	}
+	clock = clock.Add(9 * time.Minute)
+	if err := s.Append(fixture(3)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.loadValidationCache()) != 3 || s.Status().CacheDirty {
+		t.Fatal("retry failed")
+	}
+	if err := s.Append(fixture(4)); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = cacheStore(dir, SchemaVersion, key, "build")
+	defer s.Close()
+	s.ValidateStartup(context.Background())
+	if st := s.Status(); st.StartupCacheHits != 4 || st.StartupFullChecks != 0 || st.Records != 4 {
+		t.Fatal(st)
+	}
+}
+
+func TestValidationCacheQualifiedPredecessor(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	key := bytes.Repeat([]byte{7}, 32)
+	s := cacheStore(dir, SchemaVersion, key, "old-qualified")
+	s.ValidateStartup(context.Background())
+	if err := s.Append(fixture(1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = beginOpen(context.Background(), dir, DefaultLimits(), func() time.Time { return testTime }, SchemaVersion, "")
+	s.EnableStartupCache(key, "new", "old-qualified")
+	s.ValidateStartup(context.Background())
+	if st := s.Status(); st.State != "ready" || st.StartupCacheHits != 1 || st.StartupFullChecks != 0 {
+		t.Fatal(st)
+	}
+	// The new snapshot must be signed with the current revision, not the old.
+	raw, err := os.ReadFile(s.cachePath())
+	if err != nil || !bytes.HasPrefix(raw, s.cacheHeaderFor("new")) {
+		t.Fatal("revision not migrated", err)
+	}
+	s.Close()
+	s = cacheStore(dir, SchemaVersion, key, "new")
+	defer s.Close()
+	s.ValidateStartup(context.Background())
+	if st := s.Status(); st.StartupCacheHits != 1 || st.StartupFullChecks != 0 {
+		t.Fatal(st)
+	}
+}

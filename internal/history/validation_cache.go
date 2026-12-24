@@ -18,24 +18,37 @@ import (
 const cacheMagic = "FMHC-history-validation-v1\x00"
 const cacheEntrySize = 16 + 32 + 32 + 12 + 12 + 4
 const cacheRecordLimit = 10000 + 3
+const cacheCheckpointInterval = 10 * time.Minute
 
 type validationCache struct {
-	key      []byte
-	revision string
-	dirty    bool
+	key                []byte
+	revision           string
+	compatibleRevision string
+	dirty              bool
+	clock              func() time.Time
+	lastAttempt        time.Time
+	lastSaved          time.Time
 }
 
-func (s *Store) EnableStartupCache(key []byte, revision string) {
+// compatibleRevision is opt-in for one explicitly qualified predecessor with
+// identical validation rules. All newly written manifests use revision.
+func (s *Store) EnableStartupCache(key []byte, revision string, compatibleRevision ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state == "validating" && len(key) == 32 && revision != "" && len(revision) <= 128 {
-		s.cache = &validationCache{key: bytes.Clone(key), revision: revision, dirty: true}
+		s.cache = &validationCache{key: bytes.Clone(key), revision: revision, dirty: true, clock: time.Now}
+		if len(compatibleRevision) == 1 && len(compatibleRevision[0]) <= 128 {
+			s.cache.compatibleRevision = compatibleRevision[0]
+		}
 	}
 }
 
 func (s *Store) cachePath() string { return s.dir + ".validation-cache" }
 func (s *Store) cacheHeader() []byte {
-	return []byte(cacheMagic + string(rune(s.schema)) + "\x00" + s.cache.revision + "\x00")
+	return s.cacheHeaderFor(s.cache.revision)
+}
+func (s *Store) cacheHeaderFor(revision string) []byte {
+	return []byte(cacheMagic + string(rune(s.schema)) + "\x00" + revision + "\x00")
 }
 func (s *Store) cacheMAC(b []byte) []byte {
 	m := hmac.New(sha256.New, s.cache.key)
@@ -55,10 +68,18 @@ func (s *Store) loadValidationCache() map[string]entry {
 		return nil
 	}
 	header := s.cacheHeader()
-	limit := int64(len(header) + cacheRecordLimit*cacheEntrySize + sha256.Size)
+	var previous []byte
+	if s.cache.compatibleRevision != "" {
+		previous = s.cacheHeaderFor(s.cache.compatibleRevision)
+	}
+	limit := int64(max(len(header), len(previous)) + cacheRecordLimit*cacheEntrySize + sha256.Size)
+	minHeader := len(header)
+	if len(previous) > 0 {
+		minHeader = min(minHeader, len(previous))
+	}
 	path := s.cachePath()
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit || info.Size() < int64(len(header)+sha256.Size) {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit || info.Size() < int64(minHeader+sha256.Size) {
 		return nil
 	}
 	f, err := openRecordFile(path)
@@ -71,7 +92,16 @@ func (s *Store) loadValidationCache() map[string]entry {
 		return nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(raw)) != info.Size() || !bytes.HasPrefix(raw, header) {
+	if err != nil || int64(len(raw)) != info.Size() {
+		return nil
+	}
+	if !bytes.HasPrefix(raw, header) {
+		if len(previous) == 0 || !bytes.HasPrefix(raw, previous) {
+			return nil
+		}
+		header = previous
+	}
+	if len(raw) < len(header)+sha256.Size {
 		return nil
 	}
 	body, tag := raw[:len(raw)-sha256.Size], raw[len(raw)-sha256.Size:]
@@ -100,13 +130,27 @@ func (s *Store) loadValidationCache() map[string]entry {
 	return out
 }
 
-// Single bounded atomic snapshot, only after successful validation/pruning or
-// clean shutdown. Losing it (including a crash before rename) costs time, not
-// history. No per-cycle flash write and no cache files inside the record store.
+// Called after a successful durable append and retention, while holding the
+// existing store lock. A monotonic process clock avoids wall-clock jumps.
+// Failed attempts are rate limited; dirty state survives and shutdown retries.
+func (s *Store) checkpointValidationCacheLocked() {
+	if s.cache == nil || !s.cache.dirty || s.state != "ready" {
+		return
+	}
+	if !s.cache.lastAttempt.IsZero() && s.cache.clock().Sub(s.cache.lastAttempt) < cacheCheckpointInterval {
+		return
+	}
+	s.saveValidationCacheLocked()
+}
+
+// Bounded atomic snapshot after full startup validation, at a due durable
+// append, or clean shutdown. Losing it costs time, not history. No per-cycle
+// flash write and no cache files inside the record store.
 func (s *Store) saveValidationCacheLocked() {
 	if s.cache == nil || !s.cache.dirty || s.state != "ready" || len(s.entries) > cacheRecordLimit {
 		return
 	}
+	s.cache.lastAttempt = s.cache.clock()
 	s.cacheState = "write_failed"
 	header := s.cacheHeader()
 	raw := make([]byte, 0, len(header)+len(s.entries)*cacheEntrySize+sha256.Size)
@@ -163,5 +207,6 @@ func (s *Store) saveValidationCacheLocked() {
 		return
 	}
 	s.cache.dirty = false
+	s.cache.lastSaved = s.cache.clock()
 	s.cacheState = "saved"
 }

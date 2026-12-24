@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2 – FMHC-74 Cache-Checkpoint-Patch (native Qualifikation offen)
+
+- V1/V2-Validierungsindex bei Änderungen nach spätestens dem ersten erfolgreich gespeicherten Zyklus ab zehn Minuten seit dem letzten Sicherungsversuch atomar auf USB aktualisieren. Kein unnötiges Schreiben im Leerlauf; Fehler bleiben sichtbar und werden begrenzt erneut versucht, sauberer Shutdown sichert weiterhin sofort.
+- Qualifizierten 0.8.1-CP1-Cache bei unverändertem Validierungsvertrag weiterverwenden; HMAC und vollständiger Dateihash bleiben zwingend. Alle übrigen unbekannten Revisionen werden vollständig validiert. Status und Diagnose-ZIP zeigen Zeitpunkt, Intervall und ungesicherten Cache-Zustand.
+
 ## 0.8.1 – FMHC-74 Performance-Patch (native Qualifikation offen)
 
 - Authentifizierter V1/V2-Validierungsindex auf dem USB-Datenträger, mit separatem, aus dem geschützten OpenWrt-Schlüssel abgeleitetem HMAC-Schlüssel. Jede Datei weiterhin vollständig lesen und SHA-256 prüfen; unbekannte/ungültige Cache-Evidenz führt zur Vollprüfung. Bei authentifiziertem Hash-Konflikt sperren, keine Daten löschen. Cache atomar nach erfolgreicher Prüfung und sauberem Shutdown, versions-/buildgebunden.

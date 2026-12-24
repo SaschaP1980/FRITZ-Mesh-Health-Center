@@ -44,27 +44,31 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	AppendReady       bool           `json:"append_ready"`
-	StartupTotal      int            `json:"startup_total,omitempty"`
-	StartupValidated  int            `json:"startup_validated,omitempty"`
-	StartupCacheHits  int            `json:"startup_cache_hits"`
-	StartupFullChecks int            `json:"startup_full_checks"`
-	StartupDurationMS int64          `json:"startup_duration_ms"`
-	StartupReadHashMS int64          `json:"startup_read_hash_ms"`
-	StartupDecodeMS   int64          `json:"startup_decode_ms"`
-	StartupFinalizeMS int64          `json:"startup_finalize_ms"`
-	StartupCacheState string         `json:"startup_cache_state,omitempty"`
-	State             string         `json:"state"`
-	Error             string         `json:"error,omitempty"`
-	LastWrite         string         `json:"last_write,omitempty"`
-	Records           int            `json:"records"`
-	Bytes             int64          `json:"bytes"`
-	Oldest            *time.Time     `json:"oldest_stored_at,omitempty"`
-	Newest            *time.Time     `json:"newest_stored_at,omitempty"`
-	Pruned            int            `json:"pruned_this_process"`
-	Limits            Limits         `json:"limits"`
-	ExportLimit       int            `json:"export_limit"`
-	Archive           *ArchiveStatus `json:"archive,omitempty"`
+	AppendReady                    bool           `json:"append_ready"`
+	StartupTotal                   int            `json:"startup_total,omitempty"`
+	StartupValidated               int            `json:"startup_validated,omitempty"`
+	StartupCacheHits               int            `json:"startup_cache_hits"`
+	StartupFullChecks              int            `json:"startup_full_checks"`
+	StartupDurationMS              int64          `json:"startup_duration_ms"`
+	StartupReadHashMS              int64          `json:"startup_read_hash_ms"`
+	StartupDecodeMS                int64          `json:"startup_decode_ms"`
+	StartupFinalizeMS              int64          `json:"startup_finalize_ms"`
+	StartupCacheState              string         `json:"startup_cache_state,omitempty"`
+	CacheCheckpointIntervalSeconds int            `json:"cache_checkpoint_interval_seconds,omitempty"`
+	CacheLastCheckpointAt          *time.Time     `json:"cache_last_checkpoint_at,omitempty"`
+	CacheLastAttemptAt             *time.Time     `json:"cache_last_attempt_at,omitempty"`
+	CacheDirty                     bool           `json:"cache_dirty"`
+	State                          string         `json:"state"`
+	Error                          string         `json:"error,omitempty"`
+	LastWrite                      string         `json:"last_write,omitempty"`
+	Records                        int            `json:"records"`
+	Bytes                          int64          `json:"bytes"`
+	Oldest                         *time.Time     `json:"oldest_stored_at,omitempty"`
+	Newest                         *time.Time     `json:"newest_stored_at,omitempty"`
+	Pruned                         int            `json:"pruned_this_process"`
+	Limits                         Limits         `json:"limits"`
+	ExportLimit                    int            `json:"export_limit"`
+	Archive                        *ArchiveStatus `json:"archive,omitempty"`
 }
 
 type Record struct {
@@ -404,6 +408,18 @@ func (s *Store) sort() {
 func (s *Store) statusLocked() Status {
 	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
+	if s.cache != nil {
+		v.CacheCheckpointIntervalSeconds = int(cacheCheckpointInterval / time.Second)
+		v.CacheDirty = s.cache.dirty
+		if !s.cache.lastSaved.IsZero() {
+			at := s.cache.lastSaved.UTC()
+			v.CacheLastCheckpointAt = &at
+		}
+		if !s.cache.lastAttempt.IsZero() {
+			at := s.cache.lastAttempt.UTC()
+			v.CacheLastAttemptAt = &at
+		}
+	}
 	if len(s.entries) > 0 {
 		a, b := s.entries[0].at, s.entries[len(s.entries)-1].at
 		v.Oldest, v.Newest = &a, &b
@@ -714,6 +730,7 @@ func (s *Store) appendRecord(record Record) error {
 		s.state, s.code, s.lastWrite = "blocked", err.Error(), "committed_with_error"
 		return err
 	}
+	s.checkpointValidationCacheLocked()
 	return nil
 }
 
