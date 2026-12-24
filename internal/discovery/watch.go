@@ -54,14 +54,16 @@ type WatchSnapshot struct {
 }
 
 type WatchObservation struct {
-	ClientID      string        `json:"client_id"`
-	State         string        `json:"state"`
-	APID          string        `json:"ap_id,omitempty"`
-	Medium        string        `json:"medium,omitempty"`
-	Band          string        `json:"band,omitempty"`
-	AssociationID string        `json:"-"`
-	IPv4          string        `json:"-"`
-	Fields        []ClientField `json:"fields,omitempty"`
+	ClientID           string        `json:"client_id"`
+	State              string        `json:"state"`
+	Connectivity       string        `json:"connectivity"`
+	ConnectivityReason string        `json:"connectivity_reason"`
+	APID               string        `json:"ap_id,omitempty"`
+	Medium             string        `json:"medium,omitempty"`
+	Band               string        `json:"band,omitempty"`
+	AssociationID      string        `json:"-"`
+	IPv4               string        `json:"-"`
+	Fields             []ClientField `json:"fields,omitempty"`
 }
 
 // ParseWatchedClients uses only the existing authenticated master acquisition.
@@ -107,12 +109,19 @@ func WatchFromClients(snap *ClientSnapshot, scope []WatchIdentity) (*WatchSnapsh
 		if !selected[id.ClientID] || id.MasterID != master {
 			continue
 		}
-		row := WatchObservation{ClientID: id.ClientID, State: "unknown"}
+		row := WatchObservation{ClientID: id.ClientID, State: "unknown", Connectivity: "unknown", ConnectivityReason: "no_current_identity_or_association"}
 		for _, r := range snap.Rows {
-			if r.ID != id.ClientID || !r.WatchEligible {
+			if r.ID != id.ClientID {
+				continue
+			}
+			if r.Connectivity == "offline" || r.Connectivity == "online" {
+				row.Connectivity, row.ConnectivityReason = r.Connectivity, r.ConnectivityReason
+			}
+			if !r.WatchEligible {
 				continue
 			}
 			row.State, row.APID, row.Medium, row.Band = "observed", r.APID, r.Medium, r.Band
+			row.Connectivity, row.ConnectivityReason = "online", "qualified_connected_association"
 			row.AssociationID = r.AssociationID
 			if r.DiagnosticAddress.Is4() {
 				row.IPv4 = r.DiagnosticAddress.String()

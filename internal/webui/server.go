@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -77,6 +78,7 @@ type Server struct {
 	previousTelemetryRevision string
 	history                   *history.Store
 	historyExtended           *history.Store
+	historyStartupPhase       string
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -174,7 +176,14 @@ func (s *Server) SetDataDirectoryWithProtector(dir string, protector CredentialP
 	s.profile = profileStoreAt(dir, 1, protector)
 }
 
-// SetHistory installs the local store before the server starts serving.
+// SetHistoryStartupPhase publishes validation state without exposing partial stores.
+func (s *Server) SetHistoryStartupPhase(phase string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.historyStartupPhase = phase
+}
+
+// SetHistory installs the local store, including a validating startup store.
 func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,6 +196,18 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.initReconnectLocked()
 	s.initReconnectDismissalsLocked()
 	s.initMonitorPreferenceLocked()
+}
+
+// FinishHistoryStartup enables historical consumers without resetting a live session.
+func (s *Server) FinishHistoryStartup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initAliasesLocked()
+	s.initWatchHistoryLocked()
+	if !s.state.Running {
+		s.refreshHealthLocked(s.monitor.status.IntervalSeconds, "")
+	}
+	s.historyStartupPhase = ""
 }
 
 // SetBuildIdentity is called before the server starts serving.
@@ -216,7 +237,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	// no-referrer can force Origin: null on same-origin POSTs in browsers.
 	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	csrf := s.token
 	if s.auth != nil {
 		_, port, _ := net.SplitHostPort(s.host)
@@ -231,6 +252,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
 		if (site != "" && site != "same-origin" && site != "none") || !allowedBrowserOrigin(r, origin) {
 			s.securityDeny(w, r, 403, "ORIGIN_NOT_ALLOWED")
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/fmhc-logo.svg" {
+			s.asset(w, "fmhc-logo.svg", "image/svg+xml")
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/api/login" {
@@ -335,6 +360,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
 		return
 	}
+	// During startup allow authenticated reads and shutdown, but never let
+	// state-changing operations race with initialization of protected stores.
+	s.mu.Lock()
+	loading := s.historyStartupPhase != ""
+	monitorInitialized := s.history != nil && s.historyExtended != nil
+	s.mu.Unlock()
+	if loading && r.Method == "POST" && r.URL.Path != "/api/shutdown" && !(monitorInitialized && (r.URL.Path == "/api/monitor/start" || r.URL.Path == "/api/monitor/stop")) {
+		http.Error(w, "history_startup_validating", http.StatusConflict)
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/export/diagnostics":
 		s.diagnosticSnapshotRequest(w)
@@ -391,6 +426,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.historyExtended != nil {
 			status := s.historyExtended.Status()
 			v.HistoryExtended = &status
+		}
+		if s.historyStartupPhase != "" {
+			if v.History == nil {
+				v.History = &history.Status{State: "validating", Error: s.historyStartupPhase}
+			}
+			if v.HistoryExtended == nil {
+				v.HistoryExtended = &history.Status{State: "validating", Error: s.historyStartupPhase}
+			}
 		}
 		healthView := s.healthViewLocked(time.Now(), monitor, v.History)
 		v.Health = &healthView
@@ -618,6 +661,9 @@ func (s *Server) asset(w http.ResponseWriter, name, ct string) {
 	if e != nil {
 		http.Error(w, "Asset fehlt", 500)
 		return
+	}
+	if name == "login.html" {
+		b = []byte(strings.Replace(string(b), "{{version}}", html.EscapeString(s.buildVersion), 1))
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Write(b)

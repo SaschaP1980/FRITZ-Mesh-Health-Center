@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.3 – FMHC-74 CP1
+
+- Diagnosehistorie sequenziell in Vierergruppen mit begrenzten Einzelwiederholungen, Zeitmessung und konkreten Fehlgründen lesen.
+- Aktuelle Beobachtungen nach Profiländerungen und Neuaufnahme direkt auswerten. Verbindungsstatus unabhängig von der Aktionsfreigabe darstellen.
+- Gemeinsamer Validierungsfortschritt mit geschätzter Restdauer bei ausreichender Datenlage und ausblendbarem Abschluss. Zeitraumauswertung weiterhin bei gestopptem Monitoring.
+- Gemeinsames SVG für Anmeldung, Navigation und Favicon. Dynamische Kartenhöhe und responsive Werkzeugleiste.
+
+
+## 0.8.2 – FMHC-74 Cache-Checkpoint-Patch (native Qualifikation offen)
+
+- V1/V2-Validierungsindex bei Änderungen nach spätestens dem ersten erfolgreich gespeicherten Zyklus ab zehn Minuten seit dem letzten Sicherungsversuch atomar auf USB aktualisieren. Kein unnötiges Schreiben im Leerlauf; Fehler bleiben sichtbar und werden begrenzt erneut versucht, sauberer Shutdown sichert weiterhin sofort.
+- Qualifizierten 0.8.1-CP1-Cache bei unverändertem Validierungsvertrag weiterverwenden; HMAC und vollständiger Dateihash bleiben zwingend. Alle übrigen unbekannten Revisionen werden vollständig validiert. Status und Diagnose-ZIP zeigen Zeitpunkt, Intervall und ungesicherten Cache-Zustand.
+
+## 0.8.1 – FMHC-74 Performance-Patch (native Qualifikation offen)
+
+- Authentifizierter V1/V2-Validierungsindex auf dem USB-Datenträger, mit separatem, aus dem geschützten OpenWrt-Schlüssel abgeleitetem HMAC-Schlüssel. Jede Datei weiterhin vollständig lesen und SHA-256 prüfen; unbekannte/ungültige Cache-Evidenz führt zur Vollprüfung. Bei authentifiziertem Hash-Konflikt sperren, keine Daten löschen. Cache atomar nach erfolgreicher Prüfung und sauberem Shutdown, versions-/buildgebunden.
+- Begrenztes typisiertes V1-Health-Fenster; erneut verifizierte unveränderte Dateien können dekodierte Daten wiederverwenden. Keine JSON-Export/Import-Rundreise im Monitoring. Dashboard zeigt V1/V2-Prüffortschritt und Treffer; Logs enthalten Treffer und Vollprüfungen.
+- Erststart/Cache-Aufbau und Archiv-/Retention-Prüfungen bleiben vollständig; native OpenWrt-Performance noch nicht nachgewiesen.
+
+## 0.8.0 – FMHC-74 (Entwicklung, Qualifikation offen)
+
+- HTTP/Login und Live-Monitoring vor Abschluss der Historienvalidierung; neue V1/V2-Messungen atomar in denselben Stores, begrenzte Kapazität, keine historischen Auswertungen oder Retention vor Integritätsnachweis. Expliziter Fortschritt und getrennte Zeitmessung, redundanter JSON-Schemadurchlauf vermieden. Bei crash-pending oder ausgeschöpfter Kapazität sichere Wartephase; natives Performanceziel noch offen (#60).
+- Endgerätekacheln unterscheiden qualifiziert verbunden, explizit getrennt und nicht belegte Zuordnung. Kein neuer Geräteabruf und keine Statusfreigabe für Reconnect (#72; native Abnahme offen).
+- Passive Monitoring-Qualifikation für eindeutig belegten regulären AP mit explizit zugehörigem AP_MLD-MAC-Duplikat; lesende Aktions- und Reconnect-Sperren bleiben bestehen (#71; native Evidenz offen).
+- Fachliche Issues werden im gemeinsamen Working Issue bei unveränderten Qualitäts-, PR- und Abnahmegates gebündelt (#73).
+
 ## 0.7.0 – FMHC-70 (Entwicklung, Qualifikation offen)
 
 - Diagnose-ZIP aus vorhandenen Backend- und UI-Daten: originale Gerätenamen, Netzwerkidentitäten, beobachtete Adressen, Assoziationsprüfungen, Monitoring-Aufnahmegründe und Reconnect-Evidenz. Authentifizierungsgeheimnisse und Rohpayloads ausgeschlossen; keine zusätzlichen Geräteabfragen.

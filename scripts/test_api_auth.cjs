@@ -32,3 +32,23 @@ assert.ok(transport.startsWith('async function request(')&&bootstrap.startsWith(
  assert.equal(managed[0],errors[0]);
  console.log('FMHC_API_AUTH_TRANSPORT=PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Real chunk assembler, mocked transport. No retries for positively absent records.
+(async()=>{
+ const source=require('node:fs').readFileSync('internal/webui/assets/app.js','utf8');
+ const assemble=Function(source.slice(source.indexOf('async function diagnosticChunks'),source.indexOf('function renderDashboardHistoryProgress'))+';return diagnosticChunks')();
+ const ids=Array.from({length:20},(_,i)=>String(i).padStart(32,'0'));
+ const calls=[];
+ const result=await assemble(ids,async group=>{
+  calls.push(group);
+  const records=group.filter(id=>id!==ids[1]&&id!==ids[2]&&(id!==ids[3]||group.length===1)).map(run_id=>({batch:{snapshot:{run_id}}}));
+  return {schema_version:1,records,missing:{[ids[1]]:'record_not_retained',[ids[2]]:'request_deadline',[ids[3]]:'request_deadline'}}
+ });
+ assert.equal(calls.length,7);
+ assert.deepEqual(calls.slice(1,3),[[ids[2]],[ids[3]]]);
+ assert.equal(result.records.length,18);
+ assert.equal(result.state,'partial');
+ assert.equal(result.missing[ids[2]],'request_deadline');
+ assert.equal(result.records[1].batch.snapshot.run_id,ids[3]);
+ console.log('FMHC_DIAGNOSTIC_CHUNKS=PASS')
+})().catch(err=>{console.error(err);process.exitCode=1});

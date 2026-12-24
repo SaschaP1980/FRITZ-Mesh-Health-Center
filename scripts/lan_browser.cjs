@@ -97,6 +97,7 @@ async function run(lan){
   async function login(){
    await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login page');
    assert.equal(await evaluate("!!document.querySelector('input[autocomplete=username]')"),false);
+   assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input').length===1 && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
    await evaluate("document.getElementById('login-password').value="+JSON.stringify(password)+";document.getElementById('login-submit').click();true");
    await until(async()=>{
     const message=await evaluate("document.getElementById('managed-message')?.textContent||''");

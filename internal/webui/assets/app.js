@@ -16,7 +16,7 @@ function setUIFeedback(id,message,kind='persistent'){
  }
 }
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
-let lastKind='',historyReady=false;
+let lastKind='',historyReady=false,historyCollectReady=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
@@ -119,7 +119,7 @@ function updateMapTiming(now=Date.now()){
 }
 function monitorToggle(){
  const busyUI=busy||startPending||monitorPending||stopped||!token;
- const canStart=!!monitorState&&!monitorActive()&&!running&&!busyUI&&historyReady&&typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
+ const canStart=!!monitorState&&!monitorActive()&&!running&&!busyUI&&historyCollectReady&&typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
  const action=$('monitor-action'),active=monitorActive(),ending=active&&monitorState.phase==='stopping';
  action.disabled=active?(busyUI||ending):!canStart;
  action.setAttribute('data-action',active?'stop':'start');
@@ -135,7 +135,7 @@ function monitorToggle(){
 function renderMonitor(m){
  monitorState=m||null;
  const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',reconnect_queued:'Reconnect angefordert',reconnecting:'Manueller Reconnect – Monitoring pausiert',stopping:'Stop angefordert',blocked:'Angehalten'};
- const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
+ const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Speicherfreigabe während Historienprüfung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
  const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
  $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
@@ -285,11 +285,12 @@ const startErrors={
  run_busy:'Ein anderer Lauf ist aktiv oder die Anwendung wird beendet.',
  run_id_unavailable:'Der Server konnte keine Lauf-ID erzeugen.'
 };
-async function request(path,method='GET',body,runID=''){
+async function request(path,method='GET',body,runID='',signal){
  const headers={'X-FMHC-Token':token};if(runID)headers['X-FMHC-Run-ID']=runID;
  // Cookie session and per-session CSRF stay on the same origin.
  const options={method,headers,cache:'no-store',credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin'};
  if(body!==undefined){headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
+ if(signal)options.signal=signal;
  const r=await fetch(path,options);
  if(!r.ok){
   let message='Anfrage fehlgeschlagen (HTTP '+r.status+').';
@@ -455,8 +456,88 @@ function render(result,targetDiagnostics=[]){
 }
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
+let hiddenValidation='';
+async function diagnosticChunks(ids,read){
+ const out={schema_version:1,state:'ready',requested_run_ids:ids,records:[],missing:{},limited:false,chunks:[]};
+ const records=new Map(),start=performance.now(),enc=new TextEncoder();
+ let bytes=16384;
+ async function chunk(group,retry){
+  const left=45000-(performance.now()-start);
+  if(left<=0||bytes>=8388608){
+   for(const id of group)out.missing[id]=left<=0?'export_deadline':'export_byte_limit';
+   out.limited=true;return
+  }
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(7000,left));
+  const began=performance.now();
+  let result,reason='history_read_unavailable';
+  try{result=await read(group,controller.signal)}
+  catch(e){reason=controller.signal.aborted?'request_deadline':e.httpStatus?'http_'+e.httpStatus:'history_read_unavailable'}
+  finally{clearTimeout(timer)}
+  const ok=result?.schema_version===1&&Array.isArray(result.records);
+  out.chunks.push({requested:group.length,retry,elapsed_ms:Math.round(performance.now()-began),verify_ms:result?.verify_ms,encode_ms:result?.encode_ms});
+  if(ok)for(const record of result.records){
+   const id=record?.batch?.snapshot?.run_id;
+   if(!group.includes(id)||records.has(id))continue;
+   const size=enc.encode(JSON.stringify(record)).length+1;
+   if(bytes+size>8388608){out.missing[id]='export_byte_limit';out.limited=true;continue}
+   bytes+=size;records.set(id,record);delete out.missing[id]
+  }
+  for(const id of group)if(!records.has(id)){
+   const why=out.missing[id]==='export_byte_limit'?'export_byte_limit':result?.missing?.[id]||(ok?'record_missing_in_response':reason);
+   out.missing[id]=why;
+   if(why==='export_byte_limit')out.limited=true;
+   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))await chunk([id],true)
+  }
+ }
+ if(ids.length>40)throw Error('Zu viele Historienläufe');
+ for(let i=0;i<ids.length;i+=4)await chunk(ids.slice(i,i+4),false);
+ out.records=ids.filter(id=>records.has(id)).map(id=>records.get(id));
+ if(out.records.length!==ids.length)out.state='partial';
+ return out
+}
+function renderDashboardHistoryProgress(v1,v2){
+ const el=$('mesh2-history-validation');if(!el)return;
+ const stores=[v1,v2],failed=stores.find(h=>h?.state==='blocked');
+ const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
+ const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
+ try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
+ el.hidden=!failed&&(complete?hiddenValidation===id:!stores.some(h=>h?.state==='validating'));
+ if(el.hidden)return;
+ const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms]));
+ if(el.validationSignature===signature)return;
+ el.validationSignature=signature;
+ el.replaceChildren();
+ el.setAttribute('data-state',failed?'blocked':complete?'ready':'running');
+ if(failed){el.append(node('strong','Historienvalidierung fehlgeschlagen · '+(failed.error||'Speicher gesperrt')));return}
+ const sum=k=>stores.reduce((n,h)=>n+(h?.[k]||0),0);
+ const total=sum('startup_total'),done=sum('startup_validated');
+ const duration=ms=>{const s=Math.ceil(ms/1000);return ms<1000?ms+' ms':(s>=60?Math.floor(s/60)+' Min. ':'')+s%60+' Sek.'};
+ if(complete){
+  const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
+  close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
+  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
+  return
+ }
+ const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
+ const title=node('strong','Historienvalidierung läuft'+(known?' · '+Math.min(99,Math.floor(done*100/total))+' %':''));
+ const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [k,v] of Object.entries({width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','aria-hidden':true}))icon.setAttribute(k,v);
+ const path=document.createElementNS(icon.namespaceURI,'path');
+ path.setAttribute('d','M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0');icon.append(path);title.append(icon);
+ const bar=node('progress');bar.max=100;if(known)bar.value=Math.min(99,100*done/total);
+ bar.setAttribute('aria-label','Historienvalidierung');
+ let eta='Restdauer wird ermittelt …';
+ // A waiting phase has no measured rate. Do not extrapolate V1 costs to V2.
+ const remaining=stores.filter(h=>h?.state==='validating'&&h.startup_total>0);
+ if(known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
+  const ms=remaining.reduce((t,h)=>t+(h.startup_total-h.startup_validated)*h.startup_duration_ms/h.startup_validated,0);
+  eta='Restdauer ca. '+duration(Math.ceil(ms/1000)*1000)
+ }
+ el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
+}
 function renderHistory(h){
- historyReady=h?.state==='ready';
+ historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
+ if(h?.state==='validating'){$('history-status').textContent='Historie V1 wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
  const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};
@@ -464,10 +545,11 @@ function renderHistory(h){
  $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
 }
 
+let lastDashboardValidation=false;
 let lastHealthRenderKey='',dashboardData=null,lastTopologyKey='',lastHistoryKey='',dashboardSelection='';
 const expandedHealth=new Set();
 const dashStates={unknown:'Nicht bewertbar',stale:'Veraltet',learning:'Lernphase',observed:'Keine anhaltende untere Abweichung beobachtet',watch:'Beobachtungshinweis',correlated_deviation:'Korrelierte Abweichung',not_assessed:'Nicht direkt bewertet',persistent:'Anhaltend unter Referenzgrenze',unscaled:'Anhaltend niedriger, Streuung null',trend:'Fallender Trend',single_deviation:'Einzelne Abweichung'};
-const dashReasons={no_history_records:'Keine gespeicherten Messungen',history_unavailable:'Historie nicht verfügbar',history_write_failed:'Speichern fehlgeschlagen',history_latest_run_mismatch:'Historie nicht dem jüngsten Lauf zugeordnet',latest_snapshot_unavailable:'Letzter Snapshot nicht verfügbar',clock_not_ordered:'Zeit nicht geordnet',acquisition_too_old:'Abruf zu alt',no_eligible_links:'Keine geeigneten Verbindungen',no_eligible_metrics:'Keine geeigneten Messreihen',incomplete_metric_evidence:'Messwerte unvollständig',insufficient_reference_samples:'Zu wenige Referenzwerte',insufficient_contiguous_samples:'Zu wenige zusammenhängende Werte',same_direction_rate_and_signal_persistent:'Rate und Signal derselben Richtung anhaltend unter Referenz',isolated_or_unscaled_observation:'Einzelmetrik oder nicht skalierbare Abweichung',no_persistent_lower_deviation_observed:'Kein anhaltender Rückgang in bewerteten Reihen',missing_or_conflicting_value:'Wert fehlt oder widersprüchlich',three_below_reference_bound:'Drei Werte unter Referenzgrenze',zero_mad_persistent_lower_values:'Referenzstreuung null; schwacher Hinweis',decreasing_recent_values:'Drei jüngste Werte steigen nicht und liegen insgesamt niedriger; letzter Wert unter Referenzmedian',latest_below_reference_bound:'Letzter Wert unter Referenzgrenze',no_persistent_lower_deviation:'Kein anhaltender unterer Rückgang',invalid_statistic:'Statistik ungültig'};
+const dashReasons={no_history_records:'Keine gespeicherten Messungen',history_unavailable:'Historie nicht verfügbar',history_validating:'Historie wird im Hintergrund geprüft',history_write_failed:'Speichern fehlgeschlagen',history_latest_run_mismatch:'Historie nicht dem jüngsten Lauf zugeordnet',latest_snapshot_unavailable:'Letzter Snapshot nicht verfügbar',clock_not_ordered:'Zeit nicht geordnet',acquisition_too_old:'Abruf zu alt',no_eligible_links:'Keine geeigneten Verbindungen',no_eligible_metrics:'Keine geeigneten Messreihen',incomplete_metric_evidence:'Messwerte unvollständig',insufficient_reference_samples:'Zu wenige Referenzwerte',insufficient_contiguous_samples:'Zu wenige zusammenhängende Werte',same_direction_rate_and_signal_persistent:'Rate und Signal derselben Richtung anhaltend unter Referenz',isolated_or_unscaled_observation:'Einzelmetrik oder nicht skalierbare Abweichung',no_persistent_lower_deviation_observed:'Kein anhaltender Rückgang in bewerteten Reihen',missing_or_conflicting_value:'Wert fehlt oder widersprüchlich',three_below_reference_bound:'Drei Werte unter Referenzgrenze',zero_mad_persistent_lower_values:'Referenzstreuung null; schwacher Hinweis',decreasing_recent_values:'Drei jüngste Werte steigen nicht und liegen insgesamt niedriger; letzter Wert unter Referenzmedian',latest_below_reference_bound:'Letzter Wert unter Referenzgrenze',no_persistent_lower_deviation:'Kein anhaltender unterer Rückgang',invalid_statistic:'Statistik ungültig'};
 const dashBoundary={window_start:'Beginn des Historienfensters',snapshot_gap:'Datenlücke',comparison_boundary:'Neue Vergleichskette (z. B. Neustart oder Konfigurationswechsel)',topology_or_source_changed:'Topologie oder Quelle geändert',firmware_or_channel_changed:'Firmware oder Kanalkontext geändert',acquisition_gap:'Abrufabstand zu groß oder Zeit ungeordnet'};
 const dashState=x=>dashStates[x]||'Nicht bewertbar';
 const dashReason=x=>dashReasons[x]||'Bewertungsgrund unbekannt';
@@ -575,7 +657,7 @@ const dashboard2=createDashboard2({
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
- readDiagnosticHistory:async run_ids=>await(await request('/api/export/diagnostic-history','POST',{run_ids})).json(),
+ readDiagnosticHistory:ids=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json()),
  diagnosticClientEvidence:()=>clientSnapshot?{schema_version:clientSnapshot.schema_version,state:clientSnapshot.state,master_id:clientSnapshot.master_id,acquired_at:clientSnapshot.acquired_at,profile_revision:clientRevision,ap_names:clientSnapshot.ap_names||{},watch_aps:clientSnapshot.watch_aps||{},rows:clientSnapshot.rows.map(r=>({id:r.id,name:r.name||null,ap_id:r.ap_id||null,ap_model:r.ap_model||null,interface_id:r.interface_id||null,association_id:r.association_id||null,link_id:r.link_id||null,state:r.state,medium:r.medium,band:r.band,readiness:r.readiness||null,query_ready:r.query_ready===true,watch_eligible:r.watch_eligible===true,test_ready:r.test_ready===true,fields:(r.fields||[]).map(f=>({field:f.field,value:f.value,unit:f.unit,direction:f.direction,state:f.state,source:f.source,limit:f.limit,acquired_at:f.acquired_at})),association_checks:(r.association_checks||[]).map(c=>({check:c.check,state:c.state,reason:c.reason}))})),selected:clientSelectionProjection(clientSelected(),clientSnapshot.master_id),selected_state:clientSnapshot.selected_state,binding_state:clientSnapshot.binding_state,operations:clientSnapshot.operations,read_steps:clientSnapshot.read_steps,client_timing:clientSnapshot.client_timing}:null,
  diagnosticRuleState:()=>({rule_ui_locked:ruleUILocked(),watch_locked:watchLocked(),watch_dialog_open:!!watchDialogMode,profile_revision:meshViewSafeRevision(),manual_pending:manualPending}),
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
@@ -771,7 +853,7 @@ async function syncDashboard(h,at,s=null){
  };
  if(!h||h.schema_version!==1||!validRunID(h.run_id)){publish(null,null);return true}
  let next=dashboardData;
- if(next?.run_id!==h.run_id){
+ if(next?.run_id!==h.run_id||lastDashboardValidation!==(h.reason==='history_validating')){
   $('mesh2-refresh-status').textContent='Neue Dashboard-Daten werden geladen …';
   try{
    const p=await(await request('/api/dashboard')).json();
@@ -779,6 +861,7 @@ async function syncDashboard(h,at,s=null){
    next=p.schema_version===1&&p.state==='ready'&&p.run_id===h.run_id?p:null;
   }catch{if(pending())return false;next=null}
  }
+ lastDashboardValidation=h.reason==='history_validating';
  publish(next,next?h:null);
  if(!next)$('dashboard-history-status').textContent='Historienansicht konnte nicht geladen werden.';
  return true
@@ -1151,6 +1234,11 @@ function watchToggle(){
    if(!row.watch_eligible||!row.ap_id||options.has(row.ap_id))continue;
    options.set(row.ap_id,watchAPName(clientSnapshot.master_id,row.ap_id));
   }
+  const live=networkWatchLatest;
+  if(saved&&monitorActive()&&live?.state==='ready'&&live.master_id===saved.master_id&&live.profile_revision===meshViewSafeRevision()&&live.run_id===monitorState?.last_run_id&&live.watch_aps?.[saved.preferred_ap]){
+   const id=saved.preferred_ap;
+   if(!options.has(id))options.set(id,live.watch_aps[id]+' · '+id.slice(-6));
+  }
   if(saved&&monitorActive()&&aliasData?.master_id===saved.master_id&&aliasData.profile_revision===meshViewSafeRevision()&&aliasData.snapshot_run_id===monitorState?.last_run_id){
    for(const a of aliasData.rows||[]){
     if(!a.present||!a.qualified||a.evidence!=='reported_mac'||options.has(a.id))continue;
@@ -1159,7 +1247,7 @@ function watchToggle(){
   }
   // Keep the stored or user-selected ID, but only label it historical after
   // both qualified sources have been considered. Never deduplicate by suffix.
-  for(const id of [profile?.preferred_ap,selected])if(id&&!options.has(id))options.set(id,'Bisheriger AP · nicht erneut belegt · '+id.slice(-6));
+  for(const id of [profile?.preferred_ap,selected])if(id&&!options.has(id))options.set(id,aliasData?.master_id===profile?.master_id&&aliasData?.rows?.some(a=>a.id===id&&a.name&&a.present&&a.qualified&&!a.conflict)?watchAPName(profile.master_id,id)+' · bisherige Vorgabe':'Bisheriger AP · nicht erneut belegt · '+id.slice(-6));
   const signature=JSON.stringify([...options]);
   if(key!==watchAPOptionsKey||signature!==watchAPOptionsSignature){
    aps.replaceChildren();for(const [id,name] of options){const o=node('option',name);o.value=id;aps.append(o)}
@@ -1382,7 +1470,7 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
    activeRow=null;expectedRun='';$('start-feedback').textContent='Der Server meldet einen anderen Lauf. Ergebnisse sind diesem zugeordnet.';
   }
   // Keep the last coherent context until the new projection is published.
-  currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
+  currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderDashboardHistoryProgress(s.history,s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
   const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
   if(published)renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
@@ -1395,7 +1483,7 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
- }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -1516,6 +1604,7 @@ function history2Window(){return $('history2-window').value||'30m'}
 function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
  const archived=history2Kind().startsWith('archive_');
  const available=archived?history2ArchiveReady:history2Kind()==='legacy'?historyReady:history2Ready;
+ $('history2-lock').hidden=!monitorActive();
  const busyRange=locked||history2Pending;
  $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
  $('history2-archive-build').disabled=busyRange||!history2Ready||!history2ArchiveReady;
@@ -1533,7 +1622,7 @@ function renderHistory2Storage(v){
  const a=v?.archive;
  $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
  if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';
- $('history2-storage').textContent=v?'V2: '+v.state+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+ $('history2-storage').textContent=v?'V2: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
 function history2Label(m){

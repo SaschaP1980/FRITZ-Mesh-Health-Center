@@ -47,7 +47,7 @@ async function fmhcDiagnosticZIP(files){
  const limit=32*1024*1024;
  const crc=bytes=>{let v=0xffffffff;for(const b of bytes){v^=b;for(let i=0;i<8;i++)v=(v>>>1)^((v&1)?0xedb88320:0)}return (v^0xffffffff)>>>0};
  for(const [name,value] of Object.entries(files)){
-  const filename=enc.encode(name),data=enc.encode(JSON.stringify(value,null,2));total+=data.length;
+  const filename=enc.encode(name),data=enc.encode(JSON.stringify(value,null,name==='history-window.json'?0:2));total+=data.length;
   if(total>limit)throw Error('Diagnose größer als 32 MiB; keine unvollständige Datei erzeugt.');
   let payload=data,method=0;
   if(typeof CompressionStream==='function'){
@@ -353,8 +353,16 @@ function createDashboard2(ui){
    return {id,profile,row,observation:matched?o:null,ap:matched?o.ap_id:null};
   }).sort((a,b)=>String(a.profile.name||'').localeCompare(String(b.profile.name||''),'de')||compareId(a.id,b.id));
  }
+ function clientConnectivity(e){
+  const o=e.row?.observation;
+  const current=!!p?.snapshot_run_id&&p.run_id===p.snapshot_run_id&&e.row?.run_id===p.snapshot_run_id&&watched?.active&&mapIsCurrent();
+  if(!current)return ['unknown','Zuordnung unbekannt'];
+  if(o?.connectivity==='online')return ['online','Online'];
+  if(!e.observation&&o?.connectivity==='offline')return ['offline','Offline'];
+  return ['unknown','Zuordnung unbekannt'];
+ }
  function clientTag(e){
-  if(!e.observation)return ['unknown','Zuordnung unbekannt'];
+  if(!e.observation)return ['unknown',clientConnectivity(e)[1]];
   if(e.row.reconnect?.active===true&&reconnectPaused())return ['unknown','Reconnect läuft'];
   if(!watched.active||!hasSollSnapshot())return ['unknown','Historische Zuordnung'];
   const matches=[e.row.band_match,e.row.ap_match];
@@ -577,7 +585,15 @@ function createDashboard2(ui){
    const b=pos.get('client|'+e.id);if(!b)continue;
    const {x,y}=b,tag=mapDisplayTag(e.network?tags.unknown:clientTag(e)),name=clientName(e),g=svgButton('client',e.id,name+' · '+tag[1],tag,()=>choose('client',e.id));
    g.setAttribute('data-client-id',e.id);g.setAttribute('data-assignment',e.ap?'observed':'unknown');
+   const [connectivity,connectivityLabel]=clientConnectivity(e);
+   g.setAttribute('data-connectivity',connectivity);
+   g.setAttribute('aria-label',name+' · '+connectivityLabel+' · '+tag[1]);
    g.append(svg('rect',{x:x-106,y:y-43,width:212,height:86,rx:13,class:'mesh2-client-card'}),...nodeName(x-87,y,name,151),svgText(x-87,y+9,e.network&&!e.device?.profile?'Endgerät': 'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),'mesh2-node-sub'),svgText(x-87,y+26,tag[1],'mesh2-node-state'));
+   const statusIcon=svg('g',{transform:'translate('+(x+73)+' '+(y+12)+')',class:'mesh2-connectivity-icon',role:'img','aria-label':connectivityLabel});
+   const statusTitle=svg('title',{});statusTitle.textContent=connectivityLabel;statusIcon.append(statusTitle);
+   const path=connectivity==='offline'?'M5 7a4.5 4.5 0 0 0 0 9h9 M8 3a6 6 0 0 1 8 5 4 4 0 0 1 2 7 M1 1L19 19':connectivity==='online'?'M5 16a4 4 0 0 1-1-8 6 6 0 0 1 12 0 4 4 0 0 1 0 8Z M7 11l2 2 4-5':'M4 5a6 6 0 0 1 12 0c0 3-6 4-6 8 M10 17v1';
+   statusIcon.append(svg('path',{d:path,fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+   g.append(statusIcon);
    graph.append(g);drawMapEdit(graph,clientEditor(e),'client-edit|'+e.id,x+88,y-23);
   }
  }
@@ -1477,7 +1493,7 @@ function createDashboard2(ui){
   const ds=devices(),ls=links();
   // Keep the empty-state message, not the redundant overview statistic tiles.
   status.replaceChildren();
-  const snapshotStatus=reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
+  const snapshotStatus=h?.reason==='history_validating'?'Aktueller Abruf – historische Bewertung noch nicht verfügbar':reconnectPaused()?'Reconnect läuft – letzter abgeschlossener Abruf, Monitoring pausiert':isCurrent()?'Abgeschlossener Monitoringzyklus':'Historische Topologie – kein Live-Status';
   // Routine context belongs in the existing connection disclosure; non-live
   // states stay visible even when the disclosure is closed.
   caption.textContent=mapIsCurrent()?'':snapshotStatus+' · Abruf '+dateText(p.acquired_at);
@@ -1812,7 +1828,7 @@ function createDashboard2(ui){
     note:'Zeitpunkte und Run-IDs vergleichen. Fehlende Daten werden nicht durch neue Geräteabfragen ersetzt. Nur privat weitergeben.'};
    const blob=await fmhcDiagnosticZIP({'manifest.json':manifest,'dashboard.json':rendered,'backend.json':backend,'history-window.json':historyWindow});
    const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-diagnose.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   feedback('Diagnose-ZIP exportiert (private Netzwerkdaten enthalten).','success');
+   if(historyWindow.state==='partial')feedback('Diagnose-ZIP exportiert · '+historyWindow.records.length+' von '+ids.length+' Historienläufen enthalten. Gründe in history-window.json.','warning');else feedback('Diagnose-ZIP exportiert (private Netzwerkdaten enthalten).','success');
   }catch(e){feedback('Export fehlgeschlagen: '+e.message)}
   finally{diagnosticExportPending=false;get('mesh2-export').disabled=!exportReady}
  };

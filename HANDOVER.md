@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+FMHC-74 · 0.8.3 CP1 auf work/FMHC-74. Native OpenWrt-Prüfung von Diagnosefenster, Gerätebewertung, Login, Zoom, Validierung und Historienauswertung bei gestopptem Monitoring offen. Peer-Messreihe und ungeordneter Abbruch weiter offen. Keine Änderung der Reconnect- oder Peer-Freigaben. Siehe [Arbeitsstand](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8009652036).
+
 Stand: 2026-12-20
 Projektphase: erste Monitoring-Version in Entwicklung; M01–M07, PAL und bisherige M07a-Teilstände sowie manueller Client-Reconnect qualifiziert in main integriert. M08 und Health Engine 2.0 offen.
 Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center), Branch main; öffentliche Sichtbarkeit nach Abschluss der Veröffentlichungsvorbereitung genehmigt.
@@ -21,6 +23,8 @@ Kanonisches Repository: [SaschaP1980/FRITZ-Mesh-Health-Center](https://github.co
 Standorte und Parent-Beziehungen sind vom Nutzer bestätigt und im CP-17-Mesh-Snapshot konsistent; Parent-Pfade sind abgeleitet. Vier WLAN-Uplinks, 5690 Pro/Repeater FRITZ!OS 8.51, 7590 8.25 laut Discovery. Der Eigentümer hat für die PoC-Discovery den Mess-Laptop per LAN am Büro-Repeater angegeben; tatsächliche Weiterleitungspfade nicht verifiziert. Die 7362 SL ist ein möglicher Monitoring-Host, nicht Teil der bestätigten aktiven Topologie.
 
 ## Aktueller Stand / Resume-Index
+
+- FMHC-74 / 0.8.2 CP1 (Cache-Checkpoint-Patch auf 0.8.1 CP1): periodische USB-Cache-Sicherung und explizite Vorgängerkompatibilität; authentifizierter Validierungscache, typisiertes V1-Health-Fenster, Dashboard-Fortschritt und Phasenmessung; #60 asynchroner Historienstart mit atomaren, kapazitätsbegrenzten neuen Messungen; #71 eng begrenzte passive MLD-Qualifizierung; #72 drei evidenzbasierte Kachelzustände; #73 Working-Issue-Verfahren. Native OpenWrt-Abnahme und quantitative Start-/Validierungsmessung noch offen. Kanonischer Status: [#74 Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8009652036).
 
 - FMHC-53 integriert via PR #56, geschlossen; Main `9300e6d0598d9ba7999b0b8563db4e6aa9805cb8`, CI 50617450328 4/4 PASS, Work-Branch gelöscht. Owner bestätigte iPhone-Login; vollständige native Aktionsmatrix/OpenWrt nicht qualifiziert. Reconnect-Einschränkung separat #55.
 

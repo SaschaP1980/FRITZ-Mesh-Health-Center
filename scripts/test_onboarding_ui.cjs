@@ -495,6 +495,17 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   const history={state:'ready',records:3,bytes:12000,last_write:'saved',oldest_stored_at:'2026-12-13T10:00:00Z',newest_stored_at:'2026-12-13T10:01:00Z',pruned_this_process:0};
   fetch=async(path)=>{check(path==='/api/status','history status performs no acquisition');return reply({running:false,run_id:'',history})};
   await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('3 Datensätze'),'history export after restart without run');
+  const hv=$('mesh2-history-validation'),firstStore={startup_id:'one',state:'ready',startup_total:20,startup_validated:20,startup_duration_ms:1000},secondStore={startup_id:'two',state:'validating',startup_total:100,startup_validated:40,startup_duration_ms:20000};
+  renderDashboardHistoryProgress(firstStore,secondStore);
+  check(!hv.hidden&&hv.children[0].textContent.includes('50 %')&&hv.children[2].textContent.includes('60 / 120')&&hv.children[2].textContent.includes('30 Sek.'),'weighted progress and phase ETA');
+  renderDashboardHistoryProgress(firstStore,{state:'validating'});
+  check(!hv.children[0].textContent.includes('%'),'unknown total');
+  secondStore.state='ready';secondStore.startup_validated=100;
+  renderDashboardHistoryProgress(firstStore,secondStore);
+  check(!hv.hidden&&!hv.children.some(n=>n.tagName==='progress'||n.textContent.includes('%')),'success without bar');
+  hv.children[2].onclick();renderDashboardHistoryProgress(firstStore,secondStore);check(hv.hidden,'dismiss success');
+  renderDashboardHistoryProgress(firstStore,{...secondStore,startup_id:'next'});check(!hv.hidden,'new validation');
+  renderDashboardHistoryProgress(firstStore,{state:'blocked'});check(!hv.hidden&&hv.children.length===1,'failure remains visible');
   fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
   await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
   const stoppedMonitor={active:false,phase:'stopped',cycles:0,available:0,unavailable:0,interval_seconds:0};

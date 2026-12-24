@@ -525,3 +525,40 @@ func TestProcessShutdownCancelsBeforeMutexAndDrains(t *testing.T) {
 		t.Fatal("shutdown wrote cancelled acquisition")
 	}
 }
+
+func TestMonitorCollectsAndPersistsDuringHistoryValidation(t *testing.T) {
+	s, _, _ := monitorFixture(t, func(ctx context.Context, cfg app.Config, progress func(app.Progress)) app.Result {
+		return syntheticMonitorResult("complete")
+	})
+	dir := t.TempDir()
+	h := history.BeginOpenContext(context.Background(), dir+"/history-v1")
+	ext := history.BeginOpenExtendedContext(context.Background(), dir+"/history-v2")
+	defer func() { s.Stop(); h.Close(); ext.Close() }()
+	s.SetHistoryStartupPhase("history_v1_validation")
+	s.SetHistory(h)
+	s.SetExtendedHistory(ext)
+	s.StartMonitoringOnStartup()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" && v.Cycles == 1 })
+	if v.Available != 1 || h.Status().State != "validating" || h.Status().Records != 1 || ext.Status().Records != 1 {
+		t.Fatalf("early cycle not durable: %+v %+v %+v", v, h.Status(), ext.Status())
+	}
+	if _, err := h.ExportRecent(); err == nil {
+		t.Fatal("unvalidated history exported")
+	}
+	s.mu.Lock()
+	report := s.healthViewLocked(time.Now(), v, &history.Status{State: "validating"})
+	s.mu.Unlock()
+	if report.Reason != "history_validating" || report.State != "unknown" {
+		t.Fatalf("historical assessment leaked: %+v", report)
+	}
+	if w := monitorPost(s, "/api/monitor/stop", `{"session_id":"`+v.SessionID+`"}`); w.Code != 200 {
+		t.Fatalf("stop blocked: %d %s", w.Code, w.Body.String())
+	}
+	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	h.ValidateStartup(context.Background())
+	ext.ValidateStartup(context.Background())
+	s.FinishHistoryStartup()
+	if h.Status().Records != 1 || ext.Status().Records != 1 || h.Status().State != "ready" || ext.Status().State != "ready" {
+		t.Fatal("startup merge lost measurement")
+	}
+}

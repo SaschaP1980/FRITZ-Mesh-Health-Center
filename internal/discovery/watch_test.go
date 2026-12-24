@@ -76,3 +76,35 @@ func TestWatchOptInScopeAndPrivacy(t *testing.T) {
 		t.Fatal("duplicate profile accepted")
 	}
 }
+
+func TestWatchConnectivityEvidence(t *testing.T) {
+	key := make([]byte, 32)
+	base := parseClientFixture(t, clientFixture)
+	scope := []WatchIdentity{{MasterID: base.MasterID, ClientID: base.Rows[0].ID}}
+	disconnected := strings.Replace(clientFixture, "CONNECTED", "DISCONNECTED", 1)
+	for _, tc := range []struct{ name, raw, expected string }{
+		{"connected", clientFixture, "online"},
+		{"disconnected", disconnected, "offline"},
+		{"unknown link", strings.Replace(clientFixture, "CONNECTED", "UNKNOWN", 1), "unknown"},
+		{"unidentified endpoint", strings.Replace(disconnected, `"node_interface_2_uid":"b"`, `"node_interface_2_uid":"missing"`, 1), "unknown"},
+		{"second unknown interface", strings.Replace(disconnected, `"supported_streams_tx":[["80 MHz",2]]}`, `"supported_streams_tx":[["80 MHz",2]]},{"uid":"second","type":"WLAN","mac_address":"02:00:00:00:00:13","opmode":"STATION"}`, 1), "unknown"},
+		{"reconnected", strings.Replace(disconnected, "DISCONNECTED", "CONNECTED", 1), "online"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mesh, err := ParseMesh([]byte(tc.raw), key, base.AcquiredAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := ParseWatchedClients([]byte(tc.raw), key, mesh, base.MasterID, base.AcquiredAt, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := json.Marshal(s.Rows[0])
+			var result map[string]any
+			_ = json.Unmarshal(b, &result)
+			if result["connectivity"] != tc.expected {
+				t.Fatalf("connectivity: got %v want %s", result["connectivity"], tc.expected)
+			}
+		})
+	}
+}

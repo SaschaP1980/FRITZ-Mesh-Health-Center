@@ -104,3 +104,39 @@ func TestHTTPBoundary(t *testing.T) {
 		t.Fatal("raw export without confirmation")
 	}
 }
+
+func TestHistoryStartupExposesReadinessWithoutMutations(t *testing.T) {
+	s, err := New("127.0.0.1:12345", func(context.Context, app.Config, func(app.Progress)) app.Result {
+		t.Error("startup gate invoked collection")
+		return app.Result{}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	s.SetHistoryStartupPhase("history_v1_validation")
+	request := func(method, path, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1:12345"+path, strings.NewReader("{}"))
+		r.RemoteAddr = "127.0.0.1:12346"
+		r.Header.Set("Origin", "http://127.0.0.1:12345")
+		r.Header.Set("X-FMHC-Token", token)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	if w := request("GET", "/api/status", s.token); w.Code != 200 || !strings.Contains(w.Body.String(), `"state":"validating"`) {
+		t.Fatalf("startup status: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("GET", "/api/status", "invalid"); w.Code != 403 {
+		t.Fatal("CSRF gate bypassed")
+	}
+	for _, path := range []string{"/api/monitor/start", "/api/clients/reconnect", "/api/history/policy"} {
+		if w := request("POST", path, s.token); w.Code != 409 || !strings.Contains(w.Body.String(), "history_startup_validating") {
+			t.Fatalf("startup mutation not blocked: %s %d", path, w.Code)
+		}
+	}
+	s.SetHistoryStartupPhase("")
+	if w := request("POST", "/api/monitor/start", s.token); w.Code != 400 {
+		t.Fatal("startup gate did not clear")
+	}
+}

@@ -6,18 +6,18 @@
 <title>FRITZ!Mesh Health Center · Anmeldung</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/login.js" defer></script>
+<link rel="icon" href="/fmhc-logo.svg" type="image/svg+xml">
 </head>
-<body>
-<main class="auth-main">
-<section class="panel auth-panel">
-<div class="brand"><div class="logo" aria-hidden="true">F</div><div><h1>Mesh Health Center</h1></div></div>
-<h2>Anmelden</h2>
+<body class="signin">
+<main class="auth-main"><section class="panel auth-panel">
+<img src="/fmhc-logo.svg" width="88" height="88" alt="">
+<h1>FRITZ!Mesh Health Center</h1><p>Network Health &amp; Monitoring</p>
 <form id="login-form">
-<label class="managed-field" for="login-password">Passwort</label>
-<div class="password-row"><input id="login-password" type="password" autocomplete="current-password" required autofocus><button id="login-toggle" type="button" class="secondary" aria-label="Passwort anzeigen" aria-pressed="false">Anzeigen</button></div>
+<label class="sr-only" for="login-password">Passwort</label>
+<div class="password-row"><input id="login-password" type="password" placeholder="Passwort eingeben" autocomplete="current-password" required autofocus><button id="login-toggle" type="button" class="secondary" aria-label="Passwort anzeigen" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
 <button id="login-submit" type="submit">Anmelden</button>
 <p id="login-status" role="status" aria-live="polite"></p>
-</form>
+</form><small>v{{version}}</small>
 </section>
 </main>
 </body>

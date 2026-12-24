@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"net/http"
 	"net/url"
 	"time"
@@ -142,7 +143,9 @@ func (s *Server) diagnosticHistoryRequest(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	// Also stop when the application lifecycle ends.
-	stop := context.AfterFunc(s.lifecycleContext(), cancel)
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	stop := context.AfterFunc(s.lifecycleContext(), func() { abort(history.ErrDiagnosticShutdown) })
 	defer stop()
 	out, err := store.DiagnosticWindow(ctx, req.RunIDs)
 	if err != nil {

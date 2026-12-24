@@ -238,7 +238,7 @@ func (s *Server) dashboardRequest(w http.ResponseWriter) {
 	v := dashboardUnavailable()
 	if s.history != nil {
 		status := s.history.Status()
-		if status.State == "ready" && status.LastWrite != "not_saved" && status.LastWrite != "committed_with_error" &&
+		if (status.State == "ready" || status.State == "validating") && status.LastWrite != "not_saved" && status.LastWrite != "committed_with_error" &&
 			s.dashboard.RunID != "" && s.dashboard.RunID == s.healthReport.RunID {
 			v = s.dashboard
 		}

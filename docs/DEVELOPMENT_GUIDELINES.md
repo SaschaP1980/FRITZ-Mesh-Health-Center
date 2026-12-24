@@ -31,6 +31,12 @@ Das Issue und das Work-Path-Ledger benennen den Ausgangsstand sowie die Zielvers
 
 Erste Anwendung: [FMHC-44](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/44) ist ein Enhancement (Reconnect-Erweiterung einschließlich Regression); Ausgang `0.1.0`, Ziel `0.2.0`. Der Versionssprung auf dem Work-Branch ist kein veröffentlichtes Release.
 
+## Gebündelte Working Issues (23.12.2026)
+
+Fachliche Anforderungen, Fehler und Verbesserungen bleiben als getrennte Issues im Backlog mit eigenen Abnahmekriterien. Nach ausdrücklicher Eigentümerfreigabe können zusammenhängende oder gemeinsam qualifizierbare Issues für eine Zielversion in einem Working Issue gebündelt werden. Ein Working Issue führt einen Work-Branch vom aktuellen main, eine Zielversion, ein Rolling Ledger, kohärente Checkpoints, eine gemeinsame technische Testmatrix, native OpenWrt-Abnahme und einen kontrollierten PR-/CI-Abschluss. Einzelne Kriterien und Safety-Gates bleiben vollständig nachweisbar; dringende Hotfixes dürfen separat laufen.
+
+Jedes fachliche Issue referenziert das Working Issue und den späteren gemeinsamen PR; das Working Issue und der PR referenzieren sämtliche enthaltenen Issues. Keine automatischen Closing-Keywords. Native GitHub-Verknüpfungen ergänzen, soweit verfügbar und ohne vorzeitige Schließung. Nach erfolgreicher Abnahme, Merge, verifizierter Branch-Löschung und CI des exakten main werden die fachlichen Issues und das Working Issue kontrolliert als completed geschlossen, jeweils mit Zielversion, individuellem Abnahmeergebnis, Working Issue, PR und Main-CI. Keine Schließung als not_planned/duplicate allein wegen Bündelung. Tokenersparnis ändert keine Qualitätsanforderung.
+
 ## Engineering-Prinzipien
 
 Clean Code, SOLID und pragmatisches DRY: kleine kohäsive Module, Domänennamen, explizite Abhängigkeiten, schmale Schnittstellen, testbare Verträge. Core/Health-Entscheidungen von Geräte-IO, Datenhaltung, Orchestrierung, Recovery-Policy, Ausführung und UI trennen. Single Responsibility, stabile Erweiterungspunkte ohne spekulative Frameworks, substituierbare Implementierungen, Interface Segregation, Dependency Inversion wo sinnvoll.
@@ -89,3 +95,7 @@ Vor releasefähiger Candidate den finalen exakten Work-SHA mit vollständigem re
 ## Kommunikation
 
 Bei längerer Arbeit nach sinnvollen Meilensteinen und spätestens etwa alle 5 Minuten einen nutzerseitigen Fortschrittsstand mit tatsächlichen Ergebnissen/Blockern geben. Rolling-Comment-Heartbeat separat ca. 3 Minuten; nicht durch Chatnachrichten ersetzen. Bei Chat-Abbruch nur den letzten verifizierten persistierten Stand voraussetzen. Abschlussbericht siehe BUILD_DEPLOYMENT_REPORTING.
+
+### Kennzeichnung technischer Working Issues
+
+Bei der Erstellung jedes technischen Working Issues das bestehende GitHub-Label `implementation` zuweisen. Das Issue erneut abrufen und die Zuweisung verifizieren. Fachliche Labels der einzelnen Issues bleiben getrennt erhalten.

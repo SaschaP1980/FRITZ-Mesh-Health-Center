@@ -53,6 +53,8 @@ type ClientRow struct {
 	Medium                    string        `json:"medium"`
 	Band                      string        `json:"band"`
 	State                     string        `json:"state"`
+	Connectivity              string        `json:"connectivity"`
+	ConnectivityReason        string        `json:"connectivity_reason"`
 	Fields                    []ClientField `json:"fields"`
 	QueryReady                bool          `json:"query_ready"`
 	Readiness                 string        `json:"readiness,omitempty"`
@@ -189,7 +191,9 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 	edges := map[string]*clientEdge{}
 	rejectedLinks := []DiagnosticLink{}
 	rejectedLinkLimit := false
+	rejectedNodes := map[string]bool{}
 	recordRejected := func(l meshLink, reason string) {
+		rejectedNodes[l.Node1], rejectedNodes[l.Node2] = true, true
 		if selected != nil {
 			return
 		}
@@ -421,6 +425,36 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 						qualified = false
 					}
 				}
+				// For passive monitoring only, a regular AP may have one explicitly
+				// affiliated same-node aggregate duplicating its MAC. Never use
+				// that exception for station queries or reconnect.
+				mldWatch := false
+				if !qualified && a.mac != "" && interfaceMACs[a.mac] == 2 &&
+					ac.Mode == "AP" && cc.Mode == "STATION" && cc.ChannelContext == "valid" &&
+					aliasMAC(rawText(a.raw["mld_mac_address"])) == a.mac &&
+					rawText(c.raw["mld_mac_address"]) == "" && missing(c.raw["link_id"]) {
+					_, linkIDOK := integer(a.raw["link_id"], 0, 15)
+					siblingOK := false
+					if linkIDOK {
+						for key, candidates := range ifaces {
+							if key[0] == ap && key[1] != ai && key[1] != "" && len(candidates) == 1 &&
+								candidates[0].mac == a.mac && candidates[0].info.Type == "WLAN" &&
+								candidates[0].info.Mode == "AP_MLD" {
+								siblingOK = true
+							}
+						}
+					}
+					mldWatch = siblingOK
+					for _, check := range checks {
+						if check.name != "ap_interface_identity" && check.name != "mlo_scope" && !check.ok {
+							mldWatch = false
+						}
+					}
+				}
+				if mldWatch {
+					r.WatchEligible = true
+					r.AssociationChecks = append(r.AssociationChecks, ClientCheck{Check: "mlo_passive_monitoring", State: "pass", Reason: "explicit_same_node_mld_affiliation"})
+				}
 				if r.Band != "unknown" {
 					channel := strconv.FormatFloat(*a.info.Channel, 'f', 0, 64)
 					r.field("channel", channel, "channel", "ap_interface", "reported", "mesh_json", "ap_interface_not_peer", at)
@@ -535,7 +569,39 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			r.check("connected_link", false, state)
 			rows = append(rows, r)
 		}
+		// Only explicit disconnected links covering every client network interface
+		// qualify offline. Absence, conflict or incomplete evidence stays unknown.
+		offline := unique && !guestOrUnknown && !rejectedNodes[uid] && len(n.Interfaces) > 0
+		covered := map[string]bool{}
+		if offline {
+			for _, edge := range edges {
+				l := edge.link
+				if l.Node1 != uid && l.Node2 != uid {
+					continue
+				}
+				ap, ci, ai := l.Node1, l.Interface2, l.Interface1
+				if l.Node1 == uid {
+					ap, ci, ai = l.Node2, l.Interface1, l.Interface2
+				}
+				aps, clients := ifaces[[2]string{ap, ai}], ifaces[[2]string{uid, ci}]
+				if edge.bad || l.State != "DISCONNECTED" || !oneOf(l.Type, "LAN|WLAN|PLC") || ap == uid || infraID(ap) == "" || ci == "" || ai == "" || len(aps) != 1 || len(clients) != 1 || aps[0].info.Type != l.Type || clients[0].info.Type != l.Type {
+					offline = false
+					break
+				}
+				covered[ci] = true
+			}
+			for _, iface := range n.Interfaces {
+				if !covered[iface.UID] {
+					offline = false
+					break
+				}
+			}
+		}
 		for i := range rows {
+			rows[i].Connectivity, rows[i].ConnectivityReason = "unknown", "association_evidence_incomplete"
+			if offline {
+				rows[i].Connectivity, rows[i].ConnectivityReason = "offline", "all_client_interfaces_explicitly_disconnected"
+			}
 			rows[i].DiagnosticNodeUID = diagnosticUID(uid)
 			if rows[i].Medium == "WLAN" {
 				rows[i].check("single_association", len(rows) == 1 && associationCount == 1, "multiple_or_unqualified_associations")
@@ -544,8 +610,15 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 				rows[i].QueryReady, rows[i].Query, rows[i].AssociationID = false, ClientQuery{}, ""
 				rows[i].State = "association_ambiguous"
 			}
-			lanQualified := rows[i].WatchEligible
-			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && rows[i].QueryReady || rows[i].Medium == "LAN" && rows[i].WatchEligible)
+			passiveQualified := rows[i].WatchEligible
+			rows[i].WatchEligible = unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" && (rows[i].Medium == "WLAN" && (rows[i].QueryReady || passiveQualified) || rows[i].Medium == "LAN" && passiveQualified)
+			// An explicit, unique connected edge proves presence independently of query permission.
+			if unique && !guestOrUnknown && len(rows) == 1 && associationCount == 1 && rows[i].State == "observed" {
+				rows[i].Connectivity, rows[i].ConnectivityReason = "online", "connected_mesh_edge"
+			}
+			if rows[i].WatchEligible {
+				rows[i].Connectivity, rows[i].ConnectivityReason = "online", "qualified_connected_association"
+			}
 			if rows[i].WatchEligible || selected == nil && rows[i].QueryReady && rows[i].Medium == "WLAN" {
 				rows[i].DiagnosticAddress = diagnosticClientAddress(n, owners)
 			}
@@ -567,7 +640,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 					diagnosticCheck("single_association", associationCount == 1, "missing_or_multiple_connected_associations"),
 					diagnosticCheck("observed_state", r.State == "observed", "association_not_observed"),
 				}
-				r.DiagnosticWatchChecks = append(append([]ClientCheck{}, base...), diagnosticCheck("medium_qualification", r.Medium == "WLAN" && r.QueryReady || r.Medium == "LAN" && lanQualified, "wlan_query_or_lan_identity_unqualified"))
+				r.DiagnosticWatchChecks = append(append([]ClientCheck{}, base...), diagnosticCheck("medium_qualification", r.Medium == "WLAN" && (r.QueryReady || passiveQualified) || r.Medium == "LAN" && passiveQualified, "wlan_query_or_lan_identity_unqualified"))
 				r.DiagnosticReconnectChecks = append(append([]ClientCheck{}, base...),
 					diagnosticCheck("wlan_medium", r.Medium == "WLAN", "wlan_required"),
 					diagnosticCheck("query_ready", r.QueryReady, "query_unqualified"),

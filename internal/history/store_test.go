@@ -1,6 +1,7 @@
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -310,5 +311,73 @@ func TestHistoryExportBoundedAndRuntimeIntegrity(t *testing.T) {
 	out, rec = exported(t, large)
 	if !out.Truncated || len(rec) != 5 || out.Status.Records != 6 {
 		t.Fatal("export byte cap failed")
+	}
+}
+
+func TestStartupAppendAndIntegrity(t *testing.T) {
+	dir := t.TempDir()
+	now := func() time.Time { return testTime }
+	s := open(dir, DefaultLimits(), now)
+	add(t, s, fixture(1))
+	s.Close()
+	s = beginOpen(context.Background(), dir, DefaultLimits(), now, SchemaVersion, "")
+	defer s.Close()
+	if st := s.Status(); st.State != "validating" || !st.AppendReady || st.StartupTotal != 1 {
+		t.Fatalf("%+v", st)
+	}
+	if _, err := s.ExportRecent(); err == nil {
+		t.Fatal("unvalidated history exported")
+	}
+	add(t, s, fixture(2))
+	s.ValidateStartup(context.Background())
+	ready(t, s)
+	_, r := exported(t, s)
+	if len(r) != 2 {
+		t.Fatalf("lost records: %d", len(r))
+	}
+}
+
+func TestStartupCorruptionPreservesNewRecord(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, fixture(1).Snapshot.RunID+suffix)
+	if err := os.WriteFile(old, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := beginOpen(context.Background(), dir, DefaultLimits(), func() time.Time { return testTime }, SchemaVersion, "")
+	defer s.Close()
+	add(t, s, fixture(2))
+	s.ValidateStartup(context.Background())
+	if st := s.Status(); st.State != "blocked" || st.Error != "history_record_corrupt" {
+		t.Fatalf("%+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(dir, fixture(2).Snapshot.RunID+suffix)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(old); err != nil || string(b) != "corrupt" {
+		t.Fatal("old data modified")
+	}
+}
+
+func TestStartupPendingAndCapacity(t *testing.T) {
+	dir := t.TempDir()
+	limits := Limits{Days: 30, Records: 1, Bytes: 1 << 20}
+	now := func() time.Time { return testTime }
+	s := open(dir, limits, now)
+	add(t, s, fixture(1))
+	s.Close()
+	if err := os.WriteFile(filepath.Join(dir, pending), []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s = beginOpen(context.Background(), dir, limits, now, SchemaVersion, "")
+	defer s.Close()
+	if s.Status().AppendReady {
+		t.Fatal("unsafe startup write allowed")
+	}
+	s.ValidateStartup(context.Background())
+	ready(t, s)
+	add(t, s, fixture(2))
+	_, r := exported(t, s)
+	if len(r) != 1 || r[0].Batch.Snapshot.RunID != fixture(2).Snapshot.RunID {
+		t.Fatal("retention failed")
 	}
 }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">FRITZ!Mesh Health Center</title>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="#1b2435"/>
+  <g fill="none" stroke="#55d6be" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 51C25 46 10 35 10 23C10 10 25 8 32 19C39 8 54 10 54 23C54 35 39 46 32 51Z"/>
+    <path d="M6 31H21L26 22L33 40L39 29H58" stroke="#1b2435" stroke-width="8"/>
+    <path d="M6 31H21L26 22L33 40L39 29H58"/>
+  </g>
+</svg>

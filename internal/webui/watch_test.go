@@ -102,7 +102,7 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 		t.Fatal("saved profile edit required new discovery")
 	}
 	req.Revision = view().Revision
-	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
+	if monitorPost(s, "/api/monitor/start", monitorBody(p, 300, false)).Code != 200 {
 		t.Fatal("monitor start failed")
 	}
 	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" })
@@ -127,10 +127,10 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 		t.Fatal("Q24 existing rule edit rejected during waiting cycle")
 	}
 	edited := view()
-	if edited.Revision == req.Revision || edited.Rows[0].Observation != nil || len(edited.Rows[0].Durations) != 0 ||
-		edited.Rows[0].BandMatch != "unknown" || monitorView(s).SessionID != v.SessionID || !monitorView(s).Active ||
+	if edited.Revision == req.Revision || edited.Rows[0].Observation == nil || edited.Rows[0].RunID != v.LastRunID || len(edited.Rows[0].Durations) != 0 ||
+		edited.Rows[0].BandMatch != "match" || monitorView(s).SessionID != v.SessionID || !monitorView(s).Active ||
 		h.Status().Records != 1 {
-		t.Fatal("Q24 rule change retroactively evaluated or interrupted the session")
+		t.Fatal("Q24 rule change lost current evidence or interrupted the session")
 	}
 	if monitorPost(s, path, encode(req)).Code != 409 {
 		t.Fatal("Q24 stale edit accepted")
@@ -173,7 +173,7 @@ func TestWatchOptInLifecycleAndIsolation(t *testing.T) {
 	if view().Active || len(view().Rows) != 0 {
 		t.Fatal("deactivation failed")
 	}
-	if monitorPost(s, "/api/monitor/start", monitorBody(p, 60, false)).Code != 200 {
+	if monitorPost(s, "/api/monitor/start", monitorBody(p, 300, false)).Code != 200 {
 		t.Fatal("second start failed")
 	}
 	waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" })

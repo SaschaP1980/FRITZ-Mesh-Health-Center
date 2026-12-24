@@ -171,7 +171,7 @@ async function checkCP11(){
  const orthogonal=[...g().querySelectorAll('.mesh2-edge-line,.mesh2-client-edge')].every(e=>/^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/.test(e.getAttribute('d')));
  const allRects=[...g().querySelectorAll('.mesh2-node-card,.mesh2-client-card,.mesh2-edge-label,.mesh2-client-label')].map(e=>e.getBoundingClientRect());
  const noOverlap=allRects.every((r,i)=>allRects.slice(i+1).every(s=>r.right<=s.left+.1||s.right<=r.left+.1||r.bottom<=s.top+.1||s.bottom<=r.top+.1));
- const allGeometry=hierarchy&&orthogonal&&noOverlap&&map.scrollHeight>map.clientHeight;
+ const allGeometry=hierarchy&&orthogonal&&noOverlap&&map.scrollHeight<=map.clientHeight+1&&map.clientHeight>=g().getBoundingClientRect().height-1;
  const rightCards=[...g().querySelectorAll('.mesh2-client[data-assignment=unknown] .mesh2-client-card')].map(e=>e.getBoundingClientRect());
  const assigned=[...g().querySelectorAll('.mesh2-node-card,.mesh2-client[data-assignment=observed] .mesh2-client-card')].map(e=>e.getBoundingClientRect());
  const q42Right=rightCards.length===3&&rightCards.every((r,i)=>assigned.every(a=>r.left>a.right)&&r.left===rightCards[0].left&&(i===0||r.top>rightCards[i-1].bottom))&&rightCards[0].top<Math.min(...assigned.map(r=>r.top))+80&&g().querySelectorAll('.mesh2-unbound-column').length===1;
@@ -212,7 +212,14 @@ async function checkCP11(){
  const q42Sum=sumText().includes('748 Mbit/s')&&!sumText().includes('1.099')&&metricStates(sumPair(),'rate-reverse').length===0&&sumPair().textContent.includes('2,4 / 5 GHz');
  const q42NoSummary=get('mesh2-summary').children.length===0&&getComputedStyle(get('mesh2-summary')).display==='none';
  const sw=get('mesh2-show-clients'),track=document.querySelector('.mesh2-switch-track'),toggleLabel=sw.closest('label');
- const q42Toolbar=document.querySelectorAll('.mesh2-map-heading h2').length===1&&get('mesh2-heading').textContent==='Mesh-Übersicht'&&!document.querySelector('.mesh2-map-heading .eyebrow')&&!!document.querySelector('.mesh2-map-timing #mesh2-cycle-progress')&&!!document.querySelector('.mesh2-actions #monitor-action')&&!document.querySelector('.mesh2-actions #managed-telemetry')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-last-read')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-next-read')&&sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-overview-tools #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
+ const toolbar=toggleLabel.closest('.mesh2-map-heading'),zoomTools=document.querySelector('.mesh2-overview-tools');
+ const responsiveToolbar=[1050,320].every(w=>{
+   toolbar.style.width=w+'px';
+   const rects=[get('mesh2-heading'),toggleLabel,zoomTools].map(e=>e.getBoundingClientRect());
+   return toolbar.scrollWidth<=w+1&&(w<1000||rects.every(r=>Math.abs((r.top+r.bottom-rects[0].top-rects[0].bottom)/2)<2));
+ });
+ toolbar.style.width='';
+ const q42Toolbar=responsiveToolbar&&document.querySelectorAll('.mesh2-map-heading h2').length===1&&get('mesh2-heading').textContent==='Mesh-Übersicht'&&!document.querySelector('.mesh2-map-heading .eyebrow')&&!!document.querySelector('.mesh2-map-timing #mesh2-cycle-progress')&&!!document.querySelector('.mesh2-actions #monitor-action')&&!document.querySelector('.mesh2-actions #managed-telemetry')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-last-read')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-next-read')&&sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-overview-tools #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
  toggleLabel.click();const q42SwitchOn=sw.checked&&getComputedStyle(track).backgroundColor!=='';
  toggleLabel.click();const q42SwitchOff=!sw.checked;
  sumPair().dispatchEvent(new MouseEvent('click',{bubbles:true}));
@@ -382,7 +389,7 @@ const widths=[1100,620,340,280];
 const fits=widths.every(w=>{
  header.style.width=w+'px';
  header.style.padding='12px';
- const h=header.getBoundingClientRect(),v=version.getBoundingClientRect(),p=header.querySelector('.pill').getBoundingClientRect();
+ const h=header.getBoundingClientRect(),v=version.getBoundingClientRect(),p=header.querySelector('#auth-logout').getBoundingClientRect();
  return header.scrollWidth<=header.clientWidth+1&&v.left>=h.left&&v.right<=h.right&&p.right<=h.right&&(v.right<=p.left+.5||v.bottom<=p.top+.5||p.bottom<=v.top+.5);
 });
 renderBuildVersion('dev');const dev=version.textContent==='dev';
