@@ -288,3 +288,83 @@ func TestValidationCacheQualifiedPredecessor(t *testing.T) {
 		t.Fatal(st)
 	}
 }
+
+// Exercise the actual production policy, not a test-only revision string.
+func TestQualifiedStartupCacheAcrossUpgrades(t *testing.T) {
+	for _, schema := range []int{SchemaVersion, ExtendedSchemaVersion} {
+		for _, legacy := range []string{
+			"0.8.2:d1ddbda9c538b896e3bf36b687cf66f5e8bba38f",
+			"0.8.3:4e8801bb95ec75a0300442e318a9fd82d25b4a31",
+			"0.9.0:f1a57451d7a89a9c308bd6a376631fe286aef62b",
+			"0.9.0:a74d1b7c7c38d21e557f074eafa1efa300575839",
+			"0.9.1:52e8cedde17949127925cbe75094539efe729584",
+			"0.9.1:unqualified",
+		} {
+			t.Run(string(rune('0'+schema))+"/"+legacy, func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), "history")
+				key := bytes.Repeat([]byte{7}, 32)
+				s := cacheStore(dir, schema, key, legacy)
+				s.ValidateStartup(context.Background())
+				if err := s.appendRecord(Record{Version: schema, Batch: fixture(1)}); err != nil {
+					t.Fatal(err)
+				}
+				s.Close()
+				s = beginOpen(context.Background(), dir, DefaultLimits(), func() time.Time { return testTime }, schema, "")
+				s.EnableQualifiedStartupCache(key)
+				s.ValidateStartup(context.Background())
+				want, reason := 1, "qualified_predecessor"
+				if legacy == "0.9.1:unqualified" {
+					want, reason = 0, "contract_mismatch"
+				}
+				if st := s.Status(); st.State != "ready" || st.StartupCacheHits != want || st.StartupFullChecks != 1-want || st.StartupCacheLoadReason != reason {
+					t.Fatal(st)
+				}
+				s.Close()
+				// Stable manifest survives subsequent application builds.
+				s = beginOpen(context.Background(), dir, DefaultLimits(), func() time.Time { return testTime }, schema, "")
+				s.EnableQualifiedStartupCache(key)
+				s.ValidateStartup(context.Background())
+				if st := s.Status(); st.State != "ready" || st.StartupCacheHits != 1 || st.StartupFullChecks != 0 || st.StartupCacheLoadReason != "contract_match" {
+					t.Fatal(st)
+				}
+				s.Close()
+			})
+		}
+	}
+}
+
+func TestQualifiedCacheRejectsTamperAndChangedContract(t *testing.T) {
+	for _, schema := range []int{SchemaVersion, ExtendedSchemaVersion} {
+		t.Run(string(rune('0'+schema)), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "history")
+			key := bytes.Repeat([]byte{7}, 32)
+			s := cacheStore(dir, schema, key, "0.9.1:52e8cedde17949127925cbe75094539efe729584")
+			s.ValidateStartup(context.Background())
+			if err := s.appendRecord(Record{Version: schema, Batch: fixture(1)}); err != nil {
+				t.Fatal(err)
+			}
+			s.Close()
+			raw, err := os.ReadFile(s.cachePath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw[len(raw)-1] ^= 1
+			if err := os.WriteFile(s.cachePath(), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			s = beginOpen(context.Background(), dir, DefaultLimits(), func() time.Time { return testTime }, schema, "")
+			s.EnableQualifiedStartupCache(key)
+			s.ValidateStartup(context.Background())
+			if st := s.Status(); st.State != "ready" || st.StartupCacheHits != 0 || st.StartupFullChecks != 1 || st.StartupCacheLoadReason != "authentication_failed" {
+				t.Fatal(st)
+			}
+			s.Close()
+			s = cacheStore(dir, schema, key, "changed-contract")
+			s.ValidateStartup(context.Background())
+			if st := s.Status(); st.State != "ready" || st.StartupCacheHits != 0 || st.StartupFullChecks != 1 || st.StartupCacheLoadReason != "contract_mismatch" {
+				t.Fatal(st)
+			}
+			s.Close()
+		})
+	}
+}

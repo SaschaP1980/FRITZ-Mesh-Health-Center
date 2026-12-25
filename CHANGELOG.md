@@ -1,3 +1,10 @@
+# v0.9.2 – FMHC-80 Historiencache-Regression
+
+- V1/V2: stabile explizite Validierungsvertragsrevision statt Produktversion/Commit; exakt qualifizierte Altmanifest-Revisionen von 0.8.2, 0.8.3, 0.9.0 CP1/CP2 und 0.9.1 akzeptiert und bei erfolgreicher Validierung atomar als aktueller Vertrag gespeichert. Keine allgemeine Versionsfreigabe.
+- HMAC, vollständiger SHA-256 der komprimierten Datei, Schema-/Payloadprüfung für neue Datensätze, bestehende Retention und Schreibgrenzen unverändert. Unbekannte Vertragsrevisionen oder ungültige Manifeste erzwingen Vollprüfung; manipulierte Rohdateien bleiben blockiert.
+- Separater Cache-Ladegrund bleibt auch nach dem Speichern sichtbar (Diagnose und Startup-Log). Upgrade-, Fremdvertrags- und Manipulationsregression für beide Schemata. Bei künftig geänderten Validierungs-/Trust-Regeln Vertragsrevision erhöhen und Altfreigaben erneut qualifizieren.
+- Native Abnahme offen; kein Main-Merge/Release.
+
 # v0.9.1 – FMHC-80 CP2.1 / CP3 (Patch-Testkandidat)
 
 - Optionale primäre Peer-Abfragen und Listenphase mit bis zu zwei unterschiedlichen Geräte-Workern. DNS/mehrdeutige Ziele sequenziell, Trust-Vorbereitung serialisiert; gemeinsame 8 s, 48 Ops, 16 Queries und fünf Listen unverändert.

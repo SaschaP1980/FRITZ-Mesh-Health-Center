@@ -298,18 +298,8 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}
 	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
 		cacheKey := provider.HistoryValidationKey()
-		// v0.8.3 preserves the record validation contract.
-		// Accept exactly the qualified 0.8.2 CP1 manifest as a predecessor;
-		// never carry this exception into a validation-contract change.
-		var compatible []string
-		if version == "0.8.3" {
-			compatible = []string{"0.8.2:d1ddbda9c538b896e3bf36b687cf66f5e8bba38f"}
-		} else if version == "0.9.0" {
-			// Native-qualified CP1 predecessor, unchanged startup validation contract (#77).
-			compatible = []string{"0.8.3:4e8801bb95ec75a0300442e318a9fd82d25b4a31"}
-		}
-		historyStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)
-		extendedStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)
+		historyStore.EnableQualifiedStartupCache(cacheKey)
+		extendedStore.EnableQualifiedStartupCache(cacheKey)
 		clear(cacheKey)
 	}
 	ui.SetHistory(historyStore)
@@ -319,7 +309,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	v1Start := time.Now()
 	historyStore.ValidateStartup(ctx)
 	statusV1 := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes, statusV1.StartupCacheHits, statusV1.StartupFullChecks, statusV1.StartupReadHashMS, statusV1.StartupDecodeMS, statusV1.StartupFinalizeMS, statusV1.StartupCacheState)
+	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s cache_load=%s\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes, statusV1.StartupCacheHits, statusV1.StartupFullChecks, statusV1.StartupReadHashMS, statusV1.StartupDecodeMS, statusV1.StartupFinalizeMS, statusV1.StartupCacheState, statusV1.StartupCacheLoadReason)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -328,7 +318,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	v2Start := time.Now()
 	extendedStore.ValidateStartup(ctx)
 	statusV2 := extendedStore.Status()
-	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes, statusV2.StartupCacheHits, statusV2.StartupFullChecks, statusV2.StartupReadHashMS, statusV2.StartupDecodeMS, statusV2.StartupFinalizeMS, statusV2.StartupCacheState)
+	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s cache_load=%s\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes, statusV2.StartupCacheHits, statusV2.StartupFullChecks, statusV2.StartupReadHashMS, statusV2.StartupDecodeMS, statusV2.StartupFinalizeMS, statusV2.StartupCacheState, statusV2.StartupCacheLoadReason)
 	if ctx.Err() != nil {
 		return nil
 	}

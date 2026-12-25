@@ -55,6 +55,7 @@ type Status struct {
 	StartupReadHashMS              int64          `json:"startup_read_hash_ms"`
 	StartupDecodeMS                int64          `json:"startup_decode_ms"`
 	StartupFinalizeMS              int64          `json:"startup_finalize_ms"`
+	StartupCacheLoadReason         string         `json:"startup_cache_load_reason,omitempty"`
 	StartupCacheState              string         `json:"startup_cache_state,omitempty"`
 	CacheCheckpointIntervalSeconds int            `json:"cache_checkpoint_interval_seconds,omitempty"`
 	CacheLastCheckpointAt          *time.Time     `json:"cache_last_checkpoint_at,omitempty"`
@@ -110,6 +111,7 @@ type Store struct {
 	startupDecode     time.Duration
 	startupFinalize   time.Duration
 	cacheState        string
+	cacheLoadReason   string
 	recent            map[string]recentRecord
 	archiveDir        string
 	dir               string
@@ -280,8 +282,9 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 			s.archive.close()
 		}
 	}
-	cached := s.loadValidationCache()
+	cached, loadReason := s.loadValidationCacheWithReason()
 	s.mu.Lock()
+	s.cacheLoadReason = loadReason
 	if s.cache != nil {
 		if cached != nil {
 			s.cacheState = "loaded"
@@ -409,7 +412,7 @@ func (s *Store) sort() {
 }
 
 func (s *Store) statusLocked() Status {
-	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
+	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, StartupCacheLoadReason: s.cacheLoadReason, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
 	v.StartupID = s.startupID
 	if s.state == "ready" {
