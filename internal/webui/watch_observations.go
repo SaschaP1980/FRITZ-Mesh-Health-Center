@@ -164,7 +164,10 @@ func readWatchObservations(st *profileStore) (watchObservationBook, error) {
 }
 func (s *Server) initWatchObservationsLocked() {
 	s.watchObservations, s.watchObservationState = watchObservationBook{}, "unavailable"
-	if !s.historyReadyLocked() || s.watchState != "ready" {
+	// This independent protected observation store can record qualified
+	// durable cycles during V1 validation. It does not authorize actions or
+	// initialize the separate deviation-duration engine.
+	if !s.historyCollectLocked() || s.watchState != "ready" {
 		return
 	}
 	b, err := readWatchObservations(s.watchObservationStore())

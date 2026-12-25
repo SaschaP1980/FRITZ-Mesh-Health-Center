@@ -1,3 +1,10 @@
+# v0.9.3 – FMHC-80 Endgerätehistorie / Reconnect-Zeitraum
+
+- Unabhängige geschützte Endgerätebeobachtungen werden auch bei qualifizierten, dauerhaft gespeicherten Monitoringzyklen während der V1-Startvalidierung erfasst; Abweichungsdauer- und Reconnect-Sicherheitsgates bleiben unverändert. Teilweise verfügbare Historienquellen werden getrennt angezeigt.
+- Reconnect-Audit mit explizitem Zeitbereich, identitätsgebundenem Filter, tatsächlichem Umfang des gespeicherten Audit-Bestands und AP/Band vorher/nachher. Kein neuer Geräteaufruf. Leeres Ergebnis ist kein Beweis für ausgebliebene Aktionen.
+- Historische Ansicht und JSON zeigen tatsächliche Beobachtungsgrenzen, Abweichungsstichproben aus dem beobachteten Ist-Verlauf, getrennte Legacy-Abweichungsperioden und unbekannte Zeiträume; kein Doppeltzählen über Quellen.
+- V1/V2 enthalten keine Endgeräteverbindungen; fehlende historische Stichproben/Aktionen können nicht rekonstruiert werden. Bestehende geschützte 256-Perioden-/96-KiB-Grenzen und 30-Tage-Retention unverändert. Vollständige historische Abdeckung/Skalierung bleibt #66 offen. Kein neuer Validierungsvertrag/Cache-Invalidierung. Native Abnahme offen.
+
 # v0.9.2 – FMHC-80 Historiencache-Regression
 
 - V1/V2: stabile explizite Validierungsvertragsrevision statt Produktversion/Commit; exakt qualifizierte Altmanifest-Revisionen von 0.8.2, 0.8.3, 0.9.0 CP1/CP2 und 0.9.1 akzeptiert und bei erfolgreicher Validierung atomar als aktueller Vertrag gespeichert. Keine allgemeine Versionsfreigabe.

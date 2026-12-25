@@ -307,11 +307,18 @@ func (s *Server) interruptWatchHistoryLocked(identity discovery.WatchIdentity, t
 // Failed cycles create a discontinuity through the server-owned cycle number.
 // No extra reads; an independent storage failure never stops infrastructure monitoring.
 func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
-	if s.watchHistoryState != "ready" || s.watchState != "ready" || s.watchLatest == nil || !s.historyReadyLocked() {
+	if s.watchState != "ready" || s.watchLatest == nil || !s.historyCollectLocked() {
 		return
 	}
 	at := s.watchLatest.AcquiredAt
 	if at.IsZero() || at.After(time.Now()) {
+		return
+	}
+	rows := s.watchViewLocked().Rows
+	// Capture independent policy-bound observations even if the duration
+	// engine is not ready. Caller has already verified the durable cycle.
+	s.recordWatchObservationsLocked(v, at, rows)
+	if s.watchHistoryState != "ready" || !s.historyReadyLocked() {
 		return
 	}
 	b := s.watchHistory
@@ -319,8 +326,6 @@ func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
 	b.Closed = append([]watchHistoryClosed(nil), b.Closed...)
 	b.retain(s.watchBook.Entries, s.watchBook.Revision, at)
 	count := 0
-	rows := s.watchViewLocked().Rows
-	s.recordWatchObservationsLocked(v, at, rows)
 	for _, row := range rows {
 		if row.Observation == nil || row.RunID != v.LastRunID || row.AcquiredAt == nil || !row.AcquiredAt.Equal(at) {
 			continue

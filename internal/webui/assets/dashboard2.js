@@ -980,7 +980,7 @@ function createDashboard2(ui){
   return historical.get(key);
  }
  function historyExport(v){
-  const a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,observations:v.observations||[],observation_state:v.observationState||null,series:v.series||null},null,2)],{type:'application/json'});
+  const a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,observations:v.observations||[],observation_state:v.observationState||null,evidence:v.evidence||null,series:v.series||null},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);a.href=url;a.download='fmhc-historie.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  function calculateHistory(v){
@@ -990,7 +990,7 @@ function createDashboard2(ui){
  async function loadHistorical(v,more=false){
   if(v.busy||!ui.readHistorical)return;
   historyAbort?.abort();const ctl=new AbortController();historyAbort=ctl;v.controller=ctl;
-  if(!more){v.rows=[];v.observations=[];v.complete=false;v.next='';v.epoch=null;v.series=null;v.stats=null;v.to=new Date().toISOString();v.from=new Date(Date.parse(v.to)-historyWindows.find(x=>x[0]===v.window)[1]).toISOString()}
+  if(!more){v.rows=[];v.observations=[];v.evidence=null;v.coverage=null;v.complete=false;v.next='';v.epoch=null;v.series=null;v.stats=null;v.to=new Date().toISOString();v.from=new Date(Date.parse(v.to)-historyWindows.find(x=>x[0]===v.window)[1]).toISOString()}
   v.busy=true;v.message='Historische Daten werden geladen …';draw(true);
   try{
    if(v.kind==='page'){
@@ -1010,9 +1010,11 @@ function createDashboard2(ui){
     v.message=v.complete?'Ausgewählter Rohdatenbereich abgefragt.':'Teilbereich geladen. Weitere Daten ausdrücklich nachladen; Messlücken bleiben unbekannt.';
     if(v.scope.kind!=='topology')calculateHistory(v);
    }else{
-    const q={identity:v.scope};if(v.kind==='watch'){q.from=v.from;q.to=v.to}
+    const q={identity:v.scope,from:v.from,to:v.to};
     const x=await ui.readHistorical(v.kind,q,ctl.signal);if(!historyLive(v)||ctl.signal.aborted)return;
-    v.rows=arr(x.rows);v.observations=arr(x.observations);v.observationState=x.observation_state;v.coverage=x.coverage||'bounded_audit';v.loaded=true;v.complete=false;v.message=v.kind==='watch'?'Gespeicherte Abweichungen und beobachtete Zustandsperioden. Ältere oder fehlende Beobachtungen bleiben unbekannt; keine lückenlose Verfügbarkeit.':'Begrenztes geschütztes Aktionsprotokoll; keine erneute Aktion.';
+    v.rows=arr(x.rows);v.observations=arr(x.observations);v.observationState=x.observation_state;v.coverage=x.coverage;v.loaded=true;v.complete=x.complete===true;
+    v.evidence=v.kind==='watch'?{deviation_state:x.deviation_state,observation_state:x.observation_state,observed_first:x.observed_first,observed_last:x.observed_last,raw_client_history_available:x.raw_client_history_available,observation_limit:x.observation_limit,deviation_limit:x.limit}:{retained_count:x.retained_count,retained_first:x.retained_first,retained_last:x.retained_last,attempt_limit:x.attempt_limit,diagnostic_limit:x.diagnostic_limit};
+    v.message=v.kind==='watch'?'Begrenzte gespeicherte Abweichungen und Endgerätebeobachtungen. Die Infrastruktur-Rohhistorie enthält keine Endgeräteverbindungen. Fehlende Beobachtungen bleiben unbekannt.':'Geschütztes, begrenztes Aktionsprotokoll zum gewählten Zeitraum; keine erneute Aktion.';
    }
   }catch(e){if(!ctl.signal.aborted){v.message='Abruf unterbrochen: '+e.message;v.loaded=v.rows.length>0}}
   finally{v.busy=false;if(historyLive(v))draw(true)}
@@ -1023,14 +1025,18 @@ function createDashboard2(ui){
   const key=historyKey(kind,scope),v=historical.get(key)||null;
   const section=element('section',undefined,'mesh2-row');section.append(element('h4',title));
   const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');
-  if(kind!=='reconnect'){select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
-  const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);if(kind!=='reconnect')state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
+  {select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
+  const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
   if(v?.busy)controls.append(button('Abbrechen',()=>v.controller?.abort(),'history-cancel'));
   if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<10000)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}
   section.append(controls);if(v?.message)section.append(element('p',v.message,'mesh2-note'));
   if(v?.loaded){
    if(kind==='watch'){
     const criteria=['Frequenzband','Access Point','Gesamt'];
+    const evidence=v.evidence||{};
+    section.append(element('p',evidence.observed_first?'Gespeicherte Endgerätebeobachtungen im Suchbereich: '+dateText(evidence.observed_first)+' bis '+dateText(evidence.observed_last)+'. Keine Aussage über die Zeit davor, danach oder Messlücken.':'Keine gespeicherten Endgerätebeobachtungen im Suchbereich. Der frühere Ist-Zustand ist unbekannt.','mesh2-note'));
+    if(evidence.deviation_state!=='ready'||evidence.observation_state!=='ready')section.append(element('p','Mindestens eine historische Quelle ist derzeit nicht verfügbar. Ergebnis unvollständig.','mesh2-note'));
+    section.append(element('h4','Gespeicherte Sollabweichungsperioden (separater Altbestand)'));
     const deviations=v.rows.filter(r=>['requirement_deviation','preference_deviation'].includes(r.period.state));
     for(let k=0;k<3;k++){
      const rr=deviations.filter(r=>r.criterion===k);const d=rr.map(r=>{const a=Date.parse(r.period.first),b=Date.parse(r.period.last);return a>=Date.parse(v.from)&&b<=Date.parse(v.to)?Math.max(0,b-a):0});
@@ -1042,12 +1048,18 @@ function createDashboard2(ui){
     section.append(element('p',observations.length?observations.length+' belegte Zustandsperioden · keine Fortschreibung über Messlücken.':'Keine gespeicherten AP-/Band-Beobachtungen für diesen Zeitraum.','mesh2-note'));
     const inside=observations.filter(r=>Date.parse(r.first)>=Date.parse(v.from)&&Date.parse(r.last)<=Date.parse(v.to)),counts={online:0,offline:0,unknown:0,match:0,deviation:0,unrated:0},aps=new Map();
     for(const r of inside){counts[r.connectivity]=(counts[r.connectivity]||0)+r.samples;const states=[r.band_match,r.ap_match];if(states.some(x=>x==='requirement_deviation'||x==='preference_deviation'))counts.deviation+=r.samples;else if(states.some(x=>x==='unknown')||states.every(x=>x==='not_configured'))counts.unrated+=r.samples;else counts.match+=r.samples;if(r.ap_id&&r.signal_samples){const a=aps.get(r.ap_id)||{min:r.signal_min,max:r.signal_max,n:0};a.min=Math.min(a.min,r.signal_min);a.max=Math.max(a.max,r.signal_max);a.n+=r.signal_samples;aps.set(r.ap_id,a)}}
-    if(inside.length){const rated=counts.match+counts.deviation;section.append(element('p','Stichproben vollständig im Zeitraum: '+counts.online+' online · '+counts.offline+' offline · '+counts.unknown+' unbekannt. Bewertbar: '+rated+' · im Soll: '+(rated?Math.round(counts.match/rated*100)+' %':'—')+' · nicht bewertbar: '+counts.unrated+'. Kein Zeitanteil und keine Aussage über Messlücken.','mesh2-note'));}
+    if(inside.length){
+     const isDeviation=x=>x==='requirement_deviation'||x==='preference_deviation';
+     const band=inside.filter(r=>isDeviation(r.band_match)).reduce((n,r)=>n+r.samples,0),ap=inside.filter(r=>isDeviation(r.ap_match)).reduce((n,r)=>n+r.samples,0);
+     section.append(element('p','Sollabweichende Stichproben im beobachteten Verlauf: Band '+band+' · AP '+ap+' · Gesamt '+counts.deviation+'. Nicht mit den separaten Abweichungsperioden addieren.','mesh2-note'));
+     const rated=counts.match+counts.deviation;section.append(element('p','Stichproben vollständig im Zeitraum: '+counts.online+' online · '+counts.offline+' offline · '+counts.unknown+' unbekannt. Bewertbar: '+rated+' · im Soll: '+(rated?Math.round(counts.match/rated*100)+' %':'—')+' · nicht bewertbar: '+counts.unrated+'. Kein Zeitanteil und keine Aussage über Messlücken.','mesh2-note'));}
     if(aps.size){section.append(element('h4','Historischer AP-Signalvergleich'),table(['Access Point','Min / Max','Stichproben'],[...aps].map(([id,a])=>[dname(id),a.min+' / '+a.max+' dBm',a.n])));section.append(element('p','Nur Signalwerte tatsächlich verbundener APs zu früheren Messzeitpunkten; keine aktuelle Kandidatenmessung.','mesh2-note'))}
     if(observations.length)section.append(table(['Erste / letzte Stichprobe','Status','Access Point','Band','Soll Band / AP (damals)','Bewertung','RX-Signal (AP)','Stichproben / Sollrevision'],observations.map(r=>[dateText(r.first)+' / '+dateText(r.last),({online:'Online',offline:'Offline',unknown:'Unbekannt'}[r.connectivity]||'Unbekannt'),r.ap_id?dname(r.ap_id):'Unbekannt',r.band||'Unbekannt',(arr(r.expected_bands).join(' / ')||'—')+(r.band_policy?' ('+r.band_policy+')':'')+' / '+(r.expected_ap?dname(r.expected_ap):'—')+(r.ap_policy?' ('+r.ap_policy+')':''),r.band_match+' / '+r.ap_match,r.signal_samples? r.signal_min+' … '+r.signal_max+' dBm ('+r.signal_samples+')':'Unbekannt',r.samples+' / '+r.scope.revision.slice(-8)])));
 
    }else if(kind==='reconnect'){
-    section.append(table(['Zeitpunkt','Status','Ausführung','Verlust / Rückkehr','Band vorher / nachher','Soll Band / AP'],v.rows.map(r=>[dateText(r.at),r.state+' · '+r.result_state,r.attempted?'Versucht':'Keine Ausführung',(r.loss?'belegt':'nicht belegt')+' / '+(r.returned?'belegt':'nicht belegt'),(r.before_band||'—')+' / '+(r.after_band||'—'),(r.band_match||'—')+' / '+(r.ap_match||'—')])));
+    const evidence=v.evidence||{};
+    section.append(element('p',evidence.retained_count?'Für dieses Gerät insgesamt '+evidence.retained_count+' gespeicherte Aktions-/Diagnoseeinträge: '+dateText(evidence.retained_first)+' bis '+dateText(evidence.retained_last)+'. Im gewählten Zeitraum: '+v.rows.length+'.':'Für diese Geräteidentität wurde kein gespeicherter Aktions-/Diagnoseeintrag gefunden. Das beweist nicht, dass kein Reconnect stattgefunden hat.','mesh2-note'));
+    section.append(table(['Zeitpunkt','Status','Ausführung','Verlust / Rückkehr','Band vorher / nachher','AP vorher / nachher','Soll Band / AP'],v.rows.map(r=>[dateText(r.at),r.state+' · '+r.result_state,r.attempted?'Versucht':'Keine Ausführung',(r.loss?'belegt':'nicht belegt')+' / '+(r.returned?'belegt':'nicht belegt'),(r.before_band||'—')+' / '+(r.after_band||'—'),(r.before_ap?dname(r.before_ap):'—')+' / '+(r.after_ap?dname(r.after_ap):'—'),(r.band_match||'—')+' / '+(r.ap_match||'—')])));
    }else if(v.scope.kind==='topology'){
     section.append(element('p','Gespeicherte Infrastrukturbeobachtungen; nicht beobachtet ist kein Offline-Nachweis. Historische Sollvorgaben sind hier nicht rekonstruiert.','mesh2-note'));
     section.append(table(['Abrufzeit','Status','Parent / Uplink','Verbindungen','Direkter Zugriff'],v.rows.slice(0,200).map(r=>[dateText(r.at),r.topology?'Beobachtet':'Nicht beobachtet / unbekannt',r.topology?.device?.parent_id?dname(r.topology.device.parent_id)+' / '+r.topology.device.uplink:'—',r.topology?String(r.topology.links.length)+(r.topology.truncated?' (begrenzt)':''):'—',r.topology?.device?.reachability||'Unbekannt'])));

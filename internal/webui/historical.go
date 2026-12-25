@@ -64,7 +64,7 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watchHistoryState != "ready" || s.watchState != "ready" {
+	if s.watchState != "ready" || (s.watchHistoryState != "ready" && s.watchObservationState != "ready") {
 		http.Error(w, "watch_history_unavailable", 409)
 		return
 	}
@@ -84,12 +84,14 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 			rows = append(rows, historicalWatchPeriod{scope.Revision, k, p})
 		}
 	}
-	for _, e := range s.watchHistory.Closed {
-		add(e.Scope, e.Criterion, e.Period)
-	}
-	for _, e := range s.watchHistory.Current {
-		for k, p := range e.Periods {
-			add(e.Scope, k, p)
+	if s.watchHistoryState == "ready" {
+		for _, e := range s.watchHistory.Closed {
+			add(e.Scope, e.Criterion, e.Period)
+		}
+		for _, e := range s.watchHistory.Current {
+			for k, p := range e.Periods {
+				add(e.Scope, k, p)
+			}
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Period.First.Before(rows[j].Period.First) })
@@ -105,7 +107,24 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	sort.SliceStable(observations, func(i, j int) bool { return observations[i].First.Before(observations[j].First) })
-	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "coverage": "retained_deviations_and_current_period_only", "limit": watchHistoryMaxClosed, "observations": observations, "observation_state": s.watchObservationState, "observation_limit": watchObservationLimit})
+	// Separate actual evidence bounds from the requested time range. Legacy
+	// periods and new observation periods overlap: do not sum them.
+	var first, last *time.Time
+	for _, p := range observations {
+		if first == nil || p.First.Before(*first) {
+			v := p.First
+			first = &v
+		}
+		if last == nil || p.Last.After(*last) {
+			v := p.Last
+			last = &v
+		}
+	}
+	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "complete": false,
+		"coverage":                     "bounded_device_observations_and_legacy_deviation_periods",
+		"raw_client_history_available": false, "deviation_state": s.watchHistoryState,
+		"limit": watchHistoryMaxClosed, "observations": observations, "observation_state": s.watchObservationState,
+		"observation_limit": watchObservationLimit, "observed_first": first, "observed_last": last})
 }
 
 type historicalReconnectRow struct {
@@ -122,13 +141,17 @@ type historicalReconnectRow struct {
 	AP          string    `json:"ap_match,omitempty"`
 	BeforeBand  string    `json:"before_band,omitempty"`
 	AfterBand   string    `json:"after_band,omitempty"`
+	BeforeAP    string    `json:"before_ap,omitempty"`
+	AfterAP     string    `json:"after_ap,omitempty"`
 }
 
 func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		Identity discovery.WatchIdentity `json:"identity"`
+		From     time.Time               `json:"from"`
+		To       time.Time               `json:"to"`
 	}
-	if decode(w, r, &q) != nil || !q.Identity.Valid() {
+	if decode(w, r, &q) != nil || !q.Identity.Valid() || q.From.IsZero() || !q.To.After(q.From) || q.To.Sub(q.From) > watchHistoryMaxAge || q.To.After(time.Now().Add(time.Minute)) {
 		http.Error(w, "reconnect_history_invalid", 400)
 		return
 	}
@@ -139,16 +162,30 @@ func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	rows := []historicalReconnectRow{}
+	var first, last *time.Time
+	retained := 0
 	for _, entries := range [][]reconnectEntry{s.reconnectBook.Entries, s.reconnectBook.Diagnostics} {
 		for _, e := range entries {
 			if e.Identity != q.Identity {
 				continue
 			}
+			retained++
+			if first == nil || e.At.Before(*first) {
+				v := e.At
+				first = &v
+			}
+			if last == nil || e.At.After(*last) {
+				v := e.At
+				last = &v
+			}
+			if e.At.Before(q.From) || e.At.After(q.To) {
+				continue
+			}
 			p := e.projectResult()
-			rows = append(rows, historicalReconnectRow{e.ID, e.Identity.ClientID, e.At, e.State, p.State, p.Attempted, p.Loss, p.Return, p.AuditVerified(), e.Band, e.AP, e.BeforeBand, p.AfterBand})
+			rows = append(rows, historicalReconnectRow{e.ID, e.Identity.ClientID, e.At, e.State, p.State, p.Attempted, p.Loss, p.Return, p.AuditVerified(), e.Band, e.AP, e.BeforeBand, p.AfterBand, e.BeforeAP, p.AfterAP})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.After(rows[j].At) })
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"rows": rows, "attempt_limit": reconnectAuditLimit, "diagnostic_limit": 64})
+	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "complete": false, "coverage": "bounded_audit", "retained_count": retained, "retained_first": first, "retained_last": last, "attempt_limit": reconnectAuditLimit, "diagnostic_limit": 64})
 }
