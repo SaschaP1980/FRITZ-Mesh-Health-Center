@@ -27,6 +27,12 @@ func (c *CollectorServiceCache) scope(revision string) {
 		c.entries = make(map[serviceCacheKey]serviceCacheEntry)
 	}
 }
+func (c *CollectorServiceCache) age(k serviceCacheKey) time.Duration {
+	if c == nil {
+		return 0
+	}
+	return time.Since(c.entries[k].At)
+}
 func (c *CollectorServiceCache) get(k serviceCacheKey) ([]tr064.Action, bool) {
 	if c == nil || c.revision == "" || k.Firmware == "" || k.Firmware == "unknown" || k.UDN == "" || k.Description == "" {
 		return nil, false
@@ -35,16 +41,20 @@ func (c *CollectorServiceCache) get(k serviceCacheKey) ([]tr064.Action, bool) {
 	if !ok || time.Since(e.At) < 0 || time.Since(e.At) > 10*time.Minute {
 		return nil, false
 	}
-	return e.Actions, true
+	return cloneActions(e.Actions), true
 }
 func (c *CollectorServiceCache) put(k serviceCacheKey, a []tr064.Action) {
 	if c == nil || c.revision == "" || k.Firmware == "" || k.Firmware == "unknown" || k.UDN == "" || k.Description == "" || len(a) > 128 {
 		return
 	}
 	// Bounded session memory. No credential, pin, reading or measurement cached.
-	size := 0
+	size, args := 0, 0
 	for _, action := range a {
 		size += len(action.Name)
+		args += len(action.Arguments)
+		if args > 256 {
+			return
+		}
 		for _, arg := range action.Arguments {
 			size += len(arg.Name) + len(arg.Direction)
 		}
@@ -55,7 +65,7 @@ func (c *CollectorServiceCache) put(k serviceCacheKey, a []tr064.Action) {
 	if len(c.entries) >= 32 {
 		clear(c.entries)
 	}
-	c.entries[k] = serviceCacheEntry{Actions: a, At: time.Now()}
+	c.entries[k] = serviceCacheEntry{Actions: cloneActions(a), At: time.Now()}
 }
 func (c *CollectorServiceCache) reset() {
 	if c != nil {
@@ -66,4 +76,12 @@ func serviceCacheFrom(ctx context.Context) *CollectorServiceCache {
 	o := collectorOptions(ctx)
 	o.Cache.scope(o.Revision)
 	return o.Cache
+}
+
+func cloneActions(a []tr064.Action) []tr064.Action {
+	out := append([]tr064.Action(nil), a...)
+	for i := range out {
+		out[i].Arguments = append(out[i].Arguments[:0:0], a[i].Arguments...)
+	}
+	return out
 }

@@ -54,12 +54,19 @@ func collectorTerminal(err error) bool {
 		errors.Is(err, tr064.ErrTarget) || errors.Is(err, tr064.ErrDenied)
 }
 
-func (b *collectorBudget) record(err error) {
+func (b *collectorBudget) record(err error) { b.recordAt(err, "", "", 0) }
+
+func (b *collectorBudget) recordAt(err error, stage, id string, position int) {
 	if collectorTerminal(err) {
 		b.state = "blocked"
 		b.cache.reset()
-		if b.audit != nil {
+		if b.audit != nil && b.audit.BlockedReason == "" {
 			b.audit.BlockedReason = tr064.Code(err)
+			b.audit.BlockedStage = stage
+			if auditID.MatchString(id) {
+				b.audit.BlockedDevice = id
+			}
+			b.audit.BlockedTarget = position
 		}
 	} else if b.state == "complete" {
 		b.state = "partial"
@@ -121,14 +128,14 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	if ext.HasCollectorPeer(masterID, stable) {
 		collectDeviceWidths(ctx, ext, master, desc, masterID, stable, b)
 	}
-	for _, t := range targets {
+	for i, t := range targets {
 		// Stop all optional requests on an auth/trust failure or budget limit.
 		if !b.take(ctx) {
 			break
 		}
 		c, err := e.connect(ctx, t)
 		if err != nil {
-			b.record(err)
+			b.recordAt(err, "connect", "", i+1)
 			continue
 		}
 		func() {
@@ -142,6 +149,8 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 				b.state = "blocked"
 				b.cache.reset()
 				b.audit.BlockedReason = "collector_transport_unqualified"
+				b.audit.BlockedStage = "transport_trust"
+				b.audit.BlockedTarget = i + 1
 				return
 			}
 			candidate := collectorTarget(mesh, c.Address().String(), stable)
@@ -154,7 +163,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 			}
 			d, _, err := c.Describe(ctx)
 			if err != nil {
-				b.record(err)
+				b.recordAt(err, "describe", candidate.ID, i+1)
 				return
 			}
 			if d.UDN == "" || discovery.Product(d.Model) != candidate.Model || ext.BoundDevice(c.Address().String(), candidate.Model) != candidate.ID {
@@ -244,9 +253,13 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			actions, cached = b.cache.get(cacheKey)
 			if cached && b.audit != nil {
 				b.audit.ServiceCacheHits++
+				b.audit.ServiceCacheMaxAgeMS = max(b.audit.ServiceCacheMaxAgeMS, b.cache.age(cacheKey).Milliseconds())
 			}
 		}
 		if !cached {
+			if b.cache != nil {
+				b.audit.ServiceCacheMisses++
+			}
 			if !b.take(ctx) {
 				return
 			}
@@ -255,7 +268,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			if err != nil {
 				scanComplete = false
 				b.audit.mark(row, "description_error")
-				b.record(err)
+				b.recordAt(err, "service_description", id, 0)
 				if b.state == "blocked" {
 					return
 				}
@@ -291,7 +304,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		if err != nil {
 			scanComplete = false
 			b.audit.mark(row, "info_error")
-			b.record(err)
+			b.recordAt(err, "get_info", id, 0)
 			if b.state == "blocked" {
 				return
 			}
@@ -361,7 +374,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 				state = "inaccessible"
 			}
 			ext.PeerResult(m.peer, state, tr064.Code(err), "", at.UTC(), at.Sub(start))
-			b.record(err)
+			b.recordAt(err, "associated_device", id, 0)
 			if b.state == "blocked" {
 				return
 			}

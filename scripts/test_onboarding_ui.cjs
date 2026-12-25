@@ -527,7 +527,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
   renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
-  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
+  $('monitor-interval').value='1';$('monitor-peer-every').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
   check(monitorPosts===1&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='stop'&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
   await $('monitor-action').onclick();
   check(monitorPosts===2&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&!$('managed-telemetry').disabled,'stop releases controls');

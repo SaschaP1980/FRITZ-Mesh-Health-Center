@@ -82,7 +82,7 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 	initial := s.watchViewLocked()
 	session := strings.Repeat("d", 32)
 	s.monitor.status = monitorStatus{Active: true, Phase: "waiting", SessionID: session, ProfileRevision: p.Revision, IntervalSeconds: 300}
-	at := time.Now().UTC().Add(-3 * time.Minute)
+	at := time.Now().UTC().Add(-310 * time.Second)
 	row := discovery.ClientRow{ID: client, Name: "Fixture", APID: ap, Medium: "WLAN", Band: "5 GHz", WatchEligible: true}
 	publish := func(run string, acquired time.Time, rows []discovery.ClientRow) {
 		s.monitor.status.LastRunID = run
@@ -135,7 +135,13 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 		t.Fatal("missing identity accepted")
 	}
 	s.mu.Lock()
-	publish(strings.Repeat("3", 32), time.Now().UTC().Add(-150*time.Second), []discovery.ClientRow{row})
+	publish(strings.Repeat("3", 32), time.Now().UTC().Add(-400*time.Second), []discovery.ClientRow{row})
+	s.mu.Unlock()
+	if post(req) != 409 {
+		t.Fatal("expired completed cycle accepted")
+	}
+	s.mu.Lock()
+	publish(strings.Repeat("4", 32), time.Now().UTC().Add(-299*time.Second), []discovery.ClientRow{row})
 	s.mu.Unlock()
 	if post(req) != 200 {
 		t.Fatal("same-session enrollment across completed cycles rejected")

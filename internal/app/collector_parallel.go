@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
@@ -25,12 +26,14 @@ func collectorOptions(ctx context.Context) CollectorOptions {
 }
 
 type listReadResult struct {
-	raw     []byte
-	ops     int
-	err     error
-	expired bool
-	elapsed int64
-	timing  *tr064.WLANListTiming
+	raw      []byte
+	ops      int
+	err      error
+	expired  bool
+	elapsed  int64
+	deadline time.Time
+	queueMS  int64
+	timing   *tr064.WLANListTiming
 }
 
 func readParallelList(ctx context.Context, t wlanListTarget, budget time.Duration, abort context.CancelFunc) listReadResult {
@@ -38,6 +41,12 @@ func readParallelList(ctx context.Context, t wlanListTarget, budget time.Duratio
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	var r listReadResult
+	r.deadline, _ = ctx.Deadline()
+	if err := ctx.Err(); err != nil {
+		r.err = err
+		r.expired = true
+		return r
+	}
 	if timed, ok := t.reader.(timedWLANListReader); ok {
 		r.timing = &tr064.WLANListTiming{}
 		r.raw, r.ops, r.err = timed.ReadWLANDeviceListTimed(ctx, t.service, r.timing)
@@ -59,8 +68,14 @@ func readParallelList(ctx context.Context, t wlanListTarget, budget time.Duratio
 // Only the central owner reserves and merges results. At most two different
 // devices per batch, no new dispatch after a terminal result, no shared maps
 // in workers, all workers joined before a transport is closed.
-func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *discovery.ExtendedReport, stable map[string]bool, schedule *WLANListSchedule) {
+func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discovery.ExtendedReport, stable map[string]bool, schedule *WLANListSchedule, workers int) {
 	stop := ""
+	phaseStart := time.Now()
+	defer func() { b.audit.ListWallMS = time.Since(phaseStart).Milliseconds() }()
+	b.audit.ListWorkers = workers
+	var active, peak atomic.Int32
+	defer func() { b.audit.ListPeakInFlight = int(peak.Load()) }()
+	seen := map[string]bool{}
 	for i := 0; i < len(b.lists); {
 		type job struct {
 			t        wlanListTarget
@@ -71,7 +86,7 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 		}
 		jobs := []job{}
 		reserved := 0
-		for len(jobs) < 2 && i < len(b.lists) {
+		for len(jobs) < workers && i < len(b.lists) {
 			t := b.lists[i]
 			i++
 			s := b.audit.Services[t.row]
@@ -89,15 +104,28 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 				p.Q6.RemainingBudgetMS = max(0, time.Until(deadline).Milliseconds())
 			}
 			dispatch := false
-			if stop != "" {
+			if seen[t.id] {
+				p.State = "skipped_duplicate_device"
+			} else if stop != "" {
 				p.State = stop
 			} else if b.state == "complete" {
 				p.State = "skipped_budget"
+				p.FailureClass = "remaining_time_insufficient"
+				if b.ops+reserved > collectorMaxOps-2 {
+					p.FailureClass = "operation_limit"
+				}
+				if ctx.Err() != nil {
+					p.FailureClass = "collector_budget_exceeded"
+				}
 				if ok && ctx.Err() == nil && b.ops+reserved <= collectorMaxOps-2 && time.Until(deadline) >= budget+wlanListReserve {
 					dispatch = true
+					p.FailureClass = ""
 					reserved += 2
+					p.Q6.ReservedOps = 2
+					b.audit.ListReservedOps += 2
 				}
 			}
+			seen[t.id] = true
 			jobs = append(jobs, job{t: t, p: p, budget: budget, dispatch: dispatch, result: make(chan listReadResult, 1)})
 		}
 		batch, cancel := context.WithCancel(ctx)
@@ -106,7 +134,16 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 				if schedule != nil {
 					schedule.attempt(j.t.id)
 				}
-				go func(j job) { j.result <- readParallelList(batch, j.t, j.budget, cancel) }(j)
+				go func(j job) {
+					n := active.Add(1)
+					for prev := peak.Load(); n > prev && !peak.CompareAndSwap(prev, n); prev = peak.Load() {
+					}
+					queue := time.Since(phaseStart).Milliseconds()
+					r := readParallelList(batch, j.t, j.budget, cancel)
+					r.queueMS = queue
+					active.Add(-1)
+					j.result <- r
+				}(j)
 			}
 		}
 		results := make([]listReadResult, len(jobs))
@@ -128,10 +165,13 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 				b.ops += r.ops
 				p.Q6.Transport = r.timing
 				p.Q6.TotalElapsedMS = r.elapsed
+				p.Q6.QueueMS = r.queueMS
+				b.audit.ListRequestMS += r.elapsed
+				b.audit.ListActualOps += r.ops
 				switch {
 				case collectorTerminal(r.err):
 					p.State, p.FailureClass = "terminal_error", tr064.Code(r.err)
-					b.record(r.err)
+					b.recordAt(r.err, "wlan_list", j.t.id, 0)
 					stop = "skipped_after_terminal"
 				case terminal:
 					p.State, p.FailureClass = "skipped_after_terminal", "batch_cancelled"
@@ -140,6 +180,7 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 					stop = "skipped_after_deadline"
 				case r.expired:
 					p.State, p.FailureClass = "deadline", "individual_probe_deadline"
+					stop = "skipped_after_deadline"
 					p.Q6.TimeoutStage = "unknown"
 					if r.timing != nil {
 						p.Q6.TimeoutStage = r.timing.Stage
@@ -151,7 +192,14 @@ func (b *collectorBudget) probeWLANListsParallel(ctx context.Context, ext *disco
 					started := time.Now()
 					rows, sides, err := ext.ObserveWLANList(j.t.id, stable, r.raw)
 					p.Q6.ParseElapsedMS = time.Since(started).Milliseconds()
-					if err == nil && ctx.Err() == nil {
+					p.Q6.MergeElapsedMS = p.Q6.ParseElapsedMS
+					if ctx.Err() != nil || time.Now().After(r.deadline) {
+						p.State, p.FailureClass, p.Q6.TimeoutStage = "deadline", "individual_probe_deadline", "parse"
+						if ctx.Err() != nil {
+							p.FailureClass = "collector_budget_exceeded"
+						}
+						stop = "skipped_after_deadline"
+					} else if err == nil {
 						p.State, p.RowCount, p.Sides = "complete", rows, sides
 						if schedule != nil {
 							schedule.success(j.t.id)

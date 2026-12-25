@@ -15,18 +15,29 @@ import (
 // PeerReadAudit is transient diagnostic evidence, not a history metric or
 // permission to use a service. No raw service paths, addresses or responses.
 type PeerReadAudit struct {
-	SchemaVersion    int                `json:"schema_version"`
-	RunID            string             `json:"run_id"`
-	MasterID         string             `json:"master_id"`
-	SourceCommit     string             `json:"source_commit"`
-	AcquiredAt       time.Time          `json:"acquired_at"`
-	DeadlineScope    string             `json:"deadline_scope"`
-	ServiceCacheHits int                `json:"service_cache_hits,omitempty"`
-	BlockedReason    string             `json:"blocked_reason,omitempty"`
-	BudgetStop       string             `json:"budget_stop"`
-	ElapsedMS        int64              `json:"elapsed_ms"`
-	Truncated        bool               `json:"truncated"`
-	Services         []PeerServiceAudit `json:"services"`
+	SchemaVersion        int                `json:"schema_version"`
+	RunID                string             `json:"run_id"`
+	MasterID             string             `json:"master_id"`
+	SourceCommit         string             `json:"source_commit"`
+	AcquiredAt           time.Time          `json:"acquired_at"`
+	DeadlineScope        string             `json:"deadline_scope"`
+	ServiceCacheMisses   int                `json:"service_cache_misses,omitempty"`
+	ServiceCacheMaxAgeMS int64              `json:"service_cache_max_age_ms,omitempty"`
+	BlockedStage         string             `json:"blocked_stage,omitempty"`
+	BlockedDevice        string             `json:"blocked_device_id,omitempty"`
+	BlockedTarget        int                `json:"blocked_target_position,omitempty"`
+	ListWorkers          int                `json:"list_workers"`
+	ListPeakInFlight     int                `json:"list_peak_in_flight"`
+	ListReservedOps      int                `json:"list_reserved_ops"`
+	ListActualOps        int                `json:"list_actual_ops"`
+	ListWallMS           int64              `json:"list_wall_ms"`
+	ListRequestMS        int64              `json:"list_request_ms"`
+	ServiceCacheHits     int                `json:"service_cache_hits,omitempty"`
+	BlockedReason        string             `json:"blocked_reason,omitempty"`
+	BudgetStop           string             `json:"budget_stop"`
+	ElapsedMS            int64              `json:"elapsed_ms"`
+	Truncated            bool               `json:"truncated"`
+	Services             []PeerServiceAudit `json:"services"`
 
 	CandidatePrefilters []discovery.PeerPrefilterAudit `json:"candidate_prefilters,omitempty"`
 	WLANListProbes      []WLANListProbe                `json:"wlan_list_probes,omitempty"`

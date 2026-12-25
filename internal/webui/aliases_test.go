@@ -367,4 +367,13 @@ func TestAliasLiveDuringHistoryValidation(t *testing.T) {
 	if len(v.Rows) == 0 || v.Rows[0].Name != "Fixture Master" || v.Rows[0].CanEdit {
 		t.Fatalf("live label/edit gate: %+v", v)
 	}
+	s.observeAliasesLocked("rev", app.Result{Report: r, Identities: []discovery.DeviceIdentity{
+		{ID: master, Model: r.Devices[0].Model, Name: "Fixture Master", NameSource: "device_name"},
+		{ID: master, Model: r.Devices[0].Model, Name: "Conflicting Master", NameSource: "device_name"},
+	}})
+	v = s.aliasViewLocked()
+	if len(v.Rows) == 0 || v.Rows[0].Name != "" || v.Rows[0].CanEdit || v.Rows[0].Qualified {
+		t.Fatalf("ambiguous current identity promoted: %+v", v)
+	}
+
 }

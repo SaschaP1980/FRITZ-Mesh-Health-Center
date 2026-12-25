@@ -1,3 +1,11 @@
+# v0.9.0 CP2 – FMHC-80 (nicht-historischer Scope)
+
+- Ein gemeinsamer sequenzieller/optionaler Zwei-Worker-WLAN-Listen-Scheduler mit zentraler Reservierung, Join, Terminal-Cancellation und getrennten Zeit-/Operations-/Fehlerdiagnosen. Primärphase und 8-s-/48-Op-/16-Query-/5-Listen-Grenzen unverändert.
+- Servicebeschreibungs-Cache mit isolierten Kopien, Alter/Miss-Diagnose und Terminal-Invalidierung; frische GetInfo-/Messwerte. Peer-Kadenz und Optionen gelten nur für die explizite Monitoring-Sitzung, alte Defaults und geschützte Settings unverändert.
+- Peer-Sperre mit erstem Fehler, Auslösestufe, soweit bekannt pseudonymisiertem Gerätebezug und Run-ID über Folgezyklen nachvollziehbar. Kein automatischer Retry oder Aufheben der Sperre.
+- Passive Aufnahme über den 300-s-Zyklus regressionsgeprüft; Reconnect unverändert. #76 Live-Aliase während Validierung und konservativer Fallback bleiben bestehen.
+- #77D Quellenanalyse: nur beobachtete Assoziation belegbar, keine qualifizierte aktuelle AP-Kandidatenmatrix. Historische Vergleiche und alle weiteren Historienfunktionen CP3; keine neuen Geräteabfragen. Native OpenWrt-A/B-Nachweise weiterhin offen.
+
 # v0.9.0 CP1 – FMHC-80 (Entwicklungsstand)
 - Passive Aufnahme über aktuelle Monitoringpause; Reconnect-Grenzen unverändert.
 - Live-Infrastruktur-Aliase während Historienvalidierung, ohne Editfreigabe.

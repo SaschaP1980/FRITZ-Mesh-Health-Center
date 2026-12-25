@@ -53,6 +53,9 @@ type WLANListQ6Audit struct {
 	RemainingBudgetMS int64                   `json:"remaining_budget_ms"`
 	TotalElapsedMS    int64                   `json:"total_elapsed_ms"`
 	ParseElapsedMS    int64                   `json:"parse_elapsed_ms"`
+	QueueMS           int64                   `json:"queue_ms"`
+	ReservedOps       int                     `json:"reserved_ops"`
+	MergeElapsedMS    int64                   `json:"merge_elapsed_ms"`
 	TimeoutStage      string                  `json:"timeout_stage"`
 	Transport         *tr064.WLANListTiming   `json:"transport,omitempty"`
 	Qualification     []WLANListQualification `json:"qualification"`
@@ -102,90 +105,12 @@ func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.Ext
 		copy(b.lists, append(ordered[offset:], ordered[:offset]...))
 	}
 
+	workers := 1
 	if collectorOptions(ctx).ParallelLists {
-		b.probeWLANListsParallel(ctx, ext, stable, schedule)
-		return
+		workers = 2
 	}
-	stopReason := ""
-	for _, t := range b.lists {
-		s := b.audit.Services[t.row]
-		p := WLANListProbe{DeviceID: t.id, ServiceVersion: s.ServiceVersion, ControlInstance: s.ControlInstance, State: "skipped_primary", Sides: []discovery.PeerWLANListSide{}}
-		budget := wlanListProbeBudget
-		hops, wlanHops := -1, -1
-		if t.hops.known {
-			hops, wlanHops = t.hops.total, t.hops.wlan
-			if wlanHops >= 2 {
-				budget = wlanListMultiHopBudget
-			}
-		}
-		p.Q6 = &WLANListQ6Audit{MeshHopCount: hops, WLANHopCount: wlanHops, ProbeBudgetMS: budget.Milliseconds(), ParseElapsedMS: -1, TimeoutStage: "none", Qualification: []WLANListQualification{}}
-		if deadline, ok := ctx.Deadline(); ok {
-			p.Q6.RemainingBudgetMS = max(0, time.Until(deadline).Milliseconds())
-		}
-		if stopReason != "" {
-			p.State = stopReason
-		} else if b.state == "complete" {
-			p.State = "skipped_budget"
-			deadline, ok := ctx.Deadline()
-			if ok && ctx.Err() == nil && b.ops <= collectorMaxOps-2 && time.Until(deadline) >= budget+wlanListReserve {
-				probeCtx, cancel := context.WithTimeout(ctx, budget)
-				start := time.Now()
-				var raw []byte
-				var ops int
-				var err error
-				if timed, ok := t.reader.(timedWLANListReader); ok {
-					p.Q6.Transport = &tr064.WLANListTiming{}
-					raw, ops, err = timed.ReadWLANDeviceListTimed(probeCtx, t.service, p.Q6.Transport)
-				} else {
-					raw, ops, err = t.reader.ReadWLANDeviceList(probeCtx, t.service)
-				}
-				expired := probeCtx.Err() != nil
-				if schedule != nil {
-					schedule.attempt(t.id)
-				}
-				if ops < 0 || ops > 2 {
-					ops, err = 2, tr064.ErrDenied
-				}
-				p.Operations = ops
-				b.ops += ops
-				switch {
-				case collectorTerminal(err):
-					p.State, b.state, stopReason = "terminal_error", "blocked", "skipped_after_terminal"
-					p.FailureClass = tr064.Code(err)
-					b.audit.BlockedReason = p.FailureClass
-				case expired:
-					p.State, stopReason = "deadline", "skipped_after_deadline"
-					p.FailureClass = "budget_exceeded"
-					p.Q6.TimeoutStage = "unknown"
-					if p.Q6.Transport != nil {
-						p.Q6.TimeoutStage = p.Q6.Transport.Stage
-					}
-				case err != nil:
-					p.State, p.FailureClass = "read_error", tr064.Code(err)
-				case ops != 2:
-					p.State, b.state, stopReason = "terminal_error", "blocked", "skipped_after_terminal"
-					p.FailureClass = "action_not_allowlisted"
-				default:
-					p.State = "invalid_list"
-					parseStart := time.Now()
-					rows, sides, err := ext.ObserveWLANList(t.id, stable, raw)
-					p.Q6.ParseElapsedMS = time.Since(parseStart).Milliseconds()
-					if probeCtx.Err() != nil {
-						p.State, stopReason = "deadline", "skipped_after_deadline"
-						p.FailureClass, p.Q6.TimeoutStage = "budget_exceeded", "parse"
-					} else if err == nil {
-						p.State, p.RowCount, p.Sides = "complete", rows, sides
-						if schedule != nil {
-							schedule.success(t.id)
-						}
-					}
-				}
-				cancel()
-				p.Q6.TotalElapsedMS = time.Since(start).Milliseconds()
-			}
-		}
-		b.audit.WLANListProbes = append(b.audit.WLANListProbes, p)
-	}
+	b.probeWLANListsBounded(ctx, ext, stable, schedule, workers)
+
 }
 
 // Bind the transient list evidence to the exact final collector projection.

@@ -13,30 +13,39 @@ import (
 // One session owns the existing global run boundary, including the idle
 // interval. The browser only observes it. Startup creates a fresh session.
 type monitorStatus struct {
-	Active             bool          `json:"active"`
-	SessionID          string        `json:"session_id,omitempty"`
-	ProfileRevision    string        `json:"profile_revision,omitempty"`
-	Phase              string        `json:"phase"`
-	IntervalSeconds    int           `json:"interval_seconds"`
-	ProbeEnabled       bool          `json:"probe_enabled"`
-	PeerReadsEnabled   bool          `json:"peer_reads_enabled"`
-	PeerBlockedReason  string        `json:"peer_blocked_reason,omitempty"`
-	PeerEvery          int           `json:"peer_every"`
-	ParallelLists      bool          `json:"parallel_lists"`
-	ServiceCache       bool          `json:"service_cache"`
-	PeerReadsScheduled bool          `json:"peer_reads_scheduled"`
-	PeerReadsBlocked   bool          `json:"peer_reads_blocked"`
-	Cycles             int           `json:"cycles"`
-	Available          int           `json:"available"`
-	Unavailable        int           `json:"unavailable"`
-	LastRunID          string        `json:"last_run_id,omitempty"`
-	LastStartedAt      *time.Time    `json:"last_started_at,omitempty"`
-	LastFinishedAt     *time.Time    `json:"last_finished_at,omitempty"`
-	NextAt             *time.Time    `json:"next_at,omitempty"`
-	LastDurationMS     int64         `json:"last_duration_ms"`
-	Reason             string        `json:"reason,omitempty"`
-	LastErrorClass     string        `json:"last_error_class,omitempty"`
-	LastProbe          *monitorProbe `json:"last_probe,omitempty"`
+	Active              bool          `json:"active"`
+	SessionID           string        `json:"session_id,omitempty"`
+	ProfileRevision     string        `json:"profile_revision,omitempty"`
+	Phase               string        `json:"phase"`
+	IntervalSeconds     int           `json:"interval_seconds"`
+	ProbeEnabled        bool          `json:"probe_enabled"`
+	PeerReadsEnabled    bool          `json:"peer_reads_enabled"`
+	PeerBlockedStage    string        `json:"peer_blocked_stage,omitempty"`
+	PeerBlockedDevice   string        `json:"peer_blocked_device_id,omitempty"`
+	PeerBlockedTarget   int           `json:"peer_blocked_target_position,omitempty"`
+	PeerBlockedRun      string        `json:"peer_blocked_run_id,omitempty"`
+	PeerTargetsEligible int           `json:"peer_targets_eligible"`
+	PeerTargetsExcluded int           `json:"peer_targets_excluded"`
+	PeerReadState       string        `json:"peer_read_state,omitempty"`
+	PeerQueries         int           `json:"peer_queries"`
+	PeerOperations      int           `json:"peer_operations"`
+	PeerBlockedReason   string        `json:"peer_blocked_reason,omitempty"`
+	PeerEvery           int           `json:"peer_every"`
+	ParallelLists       bool          `json:"parallel_lists"`
+	ServiceCache        bool          `json:"service_cache"`
+	PeerReadsScheduled  bool          `json:"peer_reads_scheduled"`
+	PeerReadsBlocked    bool          `json:"peer_reads_blocked"`
+	Cycles              int           `json:"cycles"`
+	Available           int           `json:"available"`
+	Unavailable         int           `json:"unavailable"`
+	LastRunID           string        `json:"last_run_id,omitempty"`
+	LastStartedAt       *time.Time    `json:"last_started_at,omitempty"`
+	LastFinishedAt      *time.Time    `json:"last_finished_at,omitempty"`
+	NextAt              *time.Time    `json:"next_at,omitempty"`
+	LastDurationMS      int64         `json:"last_duration_ms"`
+	Reason              string        `json:"reason,omitempty"`
+	LastErrorClass      string        `json:"last_error_class,omitempty"`
+	LastProbe           *monitorProbe `json:"last_probe,omitempty"`
 }
 
 type monitorProbe struct {
@@ -345,6 +354,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.PeerReadsScheduled = cfg.CollectPeers
 		if cfg.CollectPeers {
 			cfg.PeerTargets = collectorProfileTargets(p)
+			v.PeerTargetsEligible = len(cfg.PeerTargets)
+			v.PeerTargetsExcluded = max(0, len(p.Devices)-1-len(cfg.PeerTargets))
 		}
 		before := req.Revision
 		s.attachManagedTrust(&cfg, p, &req.Revision)
@@ -374,11 +385,29 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
-		if result.Collector != nil && result.Collector.PeerState == "blocked" {
+		v.PeerQueries, v.PeerOperations = 0, 0
+		v.PeerReadState = "not_observed"
+		if !cfg.CollectPeers {
+			v.PeerReadState = "cadence_skip"
+			if !req.PeerReads {
+				v.PeerReadState = "disabled"
+			}
+			if v.PeerReadsBlocked {
+				v.PeerReadState = "blocked"
+			}
+		} else if result.Collector != nil {
+			v.PeerReadState = result.Collector.PeerState
+			v.PeerQueries, v.PeerOperations = result.Collector.PeerQueries, result.Collector.Operations
+		}
+		if cfg.CollectPeers && !v.PeerReadsBlocked && result.Collector != nil && result.Collector.PeerState == "blocked" {
 			v.PeerReadsBlocked = true
 			v.PeerBlockedReason = "terminal_peer_failure"
+			v.PeerBlockedRun = id
 			if result.PeerServiceAudit != nil && result.PeerServiceAudit.BlockedReason != "" {
 				v.PeerBlockedReason = result.PeerServiceAudit.BlockedReason
+				v.PeerBlockedStage = result.PeerServiceAudit.BlockedStage
+				v.PeerBlockedDevice = result.PeerServiceAudit.BlockedDevice
+				v.PeerBlockedTarget = result.PeerServiceAudit.BlockedTarget
 			}
 		}
 		s.recordTelemetryDeferredHealth(req.Revision, result.Report)
