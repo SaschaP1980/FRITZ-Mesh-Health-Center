@@ -20,6 +20,8 @@ const (
 
 type collectorBudget struct {
 	ops      int
+	cache    *CollectorServiceCache
+	firmware map[string]string
 	state    string
 	audit    *PeerReadAudit
 	lists    []wlanListTarget
@@ -55,6 +57,10 @@ func collectorTerminal(err error) bool {
 func (b *collectorBudget) record(err error) {
 	if collectorTerminal(err) {
 		b.state = "blocked"
+		b.cache.reset()
+		if b.audit != nil {
+			b.audit.BlockedReason = tr064.Code(err)
+		}
 	} else if b.state == "complete" {
 		b.state = "partial"
 	}
@@ -100,6 +106,11 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	b := &collectorBudget{state: "complete", audit: audit, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
+	b.cache = serviceCacheFrom(ctx)
+	b.firmware = map[string]string{}
+	for _, d := range mesh.Devices {
+		b.firmware[d.ID] = d.Firmware
+	}
 	var retained []Transport
 	defer func() {
 		for _, c := range retained {
@@ -129,6 +140,8 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 			}()
 			if !collectorTrust(c) {
 				b.state = "blocked"
+				b.cache.reset()
+				b.audit.BlockedReason = "collector_transport_unqualified"
 				return
 			}
 			candidate := collectorTarget(mesh, c.Address().String(), stable)
@@ -226,6 +239,13 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		actions, cached := descriptions[s.DescriptionURL]
+		cacheKey := serviceCacheKey{Master: b.masterID, Device: id, Firmware: b.firmware[id], Model: product, UDN: desc.UDN, Address: c.Address().String(), Trust: c.TrustMode(), Type: s.Type, Control: s.ControlURL, Description: s.DescriptionURL}
+		if !cached {
+			actions, cached = b.cache.get(cacheKey)
+			if cached && b.audit != nil {
+				b.audit.ServiceCacheHits++
+			}
+		}
 		if !cached {
 			if !b.take(ctx) {
 				return
@@ -243,6 +263,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			}
 			if s.DescriptionURL != "" {
 				descriptions[s.DescriptionURL] = actions
+				b.cache.put(cacheKey, actions)
 			}
 		}
 		s.Actions = actions

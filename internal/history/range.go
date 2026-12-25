@@ -82,6 +82,7 @@ type RangeResult struct {
 	Status          Status        `json:"status"`
 	Scanned         int           `json:"scanned"`
 	UnscopedGaps    int           `json:"unscoped_gaps"`
+	LimitReason     string        `json:"limit_reason,omitempty"`
 	Truncated       bool          `json:"truncated"`
 	PointsTruncated bool          `json:"points_truncated"`
 	OldestScanned   *time.Time    `json:"oldest_scanned,omitempty"`
@@ -281,9 +282,12 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	nextRun, nextPrevious, nextComparison, nextContext := "", "", "", ""
 	var nextAt time.Time
 	nextValid := false
+	var decoder recordDecoder
+	defer decoder.close()
 	for i := len(s.entries) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
 			out.Truncated = true
+			out.LimitReason = "time_budget"
 			break
 		}
 		e := s.entries[i]
@@ -291,7 +295,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		if e.observed.Before(out.From.Add(-time.Minute)) || e.observed.After(out.To) {
 			continue
 		}
-		r, err := s.verify(e)
+		r, err := s.readVerifiedProjection(e, &decoder)
 		if err != nil {
 			s.state, s.code = "blocked", "history_record_corrupt"
 			return RangeResult{}, errors.New(s.code)
@@ -319,6 +323,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 				}
 				if len(catalog) == rangeCatalogLimit {
 					out.Truncated = true
+					out.LimitReason = "catalog_limit"
 					continue
 				}
 				catalog[key] = sample.meta
@@ -368,6 +373,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		if b == nil {
 			if len(groups) == rangeGroupLimit {
 				out.Truncated = true
+				out.LimitReason = "group_limit"
 				break
 			}
 			b = &RangeBucket{Start: start, End: start.Add(width), First: point.At, Last: point.At, Segment: segment}

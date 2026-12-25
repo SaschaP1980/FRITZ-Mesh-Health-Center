@@ -102,6 +102,10 @@ func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.Ext
 		copy(b.lists, append(ordered[offset:], ordered[:offset]...))
 	}
 
+	if collectorOptions(ctx).ParallelLists {
+		b.probeWLANListsParallel(ctx, ext, stable, schedule)
+		return
+	}
 	stopReason := ""
 	for _, t := range b.lists {
 		s := b.audit.Services[t.row]
@@ -148,6 +152,7 @@ func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.Ext
 				case collectorTerminal(err):
 					p.State, b.state, stopReason = "terminal_error", "blocked", "skipped_after_terminal"
 					p.FailureClass = tr064.Code(err)
+					b.audit.BlockedReason = p.FailureClass
 				case expired:
 					p.State, stopReason = "deadline", "skipped_after_deadline"
 					p.FailureClass = "budget_exceeded"

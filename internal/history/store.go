@@ -560,6 +560,10 @@ func decodeRecord(data []byte, id string, schema int) (Record, string, error) {
 	return d.decode(data, id, schema)
 }
 func (d *recordDecoder) decode(data []byte, id string, schema int) (Record, string, error) {
+	return d.decodeWithDigest(data, id, schema, true)
+}
+
+func (d *recordDecoder) decodeWithDigest(data []byte, id string, schema int, recompute bool) (Record, string, error) {
 	var r Record
 	bad := errors.New("history_record_corrupt")
 	var err error
@@ -598,6 +602,9 @@ func (d *recordDecoder) decode(data []byte, id string, schema int) (Record, stri
 	if r.StoredAt.IsZero() || r.Batch.Snapshot.RunID != id || !validRecord(r, schema) {
 		return r, "", bad
 	}
+	if !recompute {
+		return r, "", nil
+	}
 	return r, recordDigest(r), nil
 }
 
@@ -617,6 +624,24 @@ func (s *Store) verifyWithDecoder(e entry, d *recordDecoder) (Record, error) {
 		return Record{}, errors.New("history_record_corrupt")
 	}
 
+	return r, nil
+}
+
+// readVerifiedProjection retains strict schema/payload validation and requires
+// the exact compressed fingerprint of a previously validated immutable record.
+// Only the redundant canonical re-encoding for the batch digest is omitted.
+func (s *Store) readVerifiedProjection(e entry, d *recordDecoder) (Record, error) {
+	if e.compressed == ([32]byte{}) {
+		return s.verifyWithDecoder(e, d)
+	}
+	data, err := readCompressed(filepath.Join(s.dir, e.id+suffix), nil)
+	if err != nil || int64(len(data)) != e.size || sha256.Sum256(data) != e.compressed {
+		return Record{}, errors.New("history_record_corrupt")
+	}
+	r, _, err := d.decodeWithDigest(data, e.id, s.schema, false)
+	if err != nil || !r.StoredAt.Equal(e.at) {
+		return Record{}, errors.New("history_record_corrupt")
+	}
 	return r, nil
 }
 

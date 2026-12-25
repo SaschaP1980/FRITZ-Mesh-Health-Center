@@ -966,6 +966,85 @@ function createDashboard2(ui){
   if(v.stage){const card=reconnectHistoryCard(e,v);if(card)root.append(card)}
   if(reconnectMessage?.id===e.id&&reconnectMessage.run===e.row.run_id&&!v.stage)root.append(element('p',reconnectMessage.text,'mesh2-note'));
  }
+
+ // One bounded, in-memory selection cache. Requests only originate from
+ // explicit buttons; routine redraws never retrieve historical data.
+ let historical=null,historyAbort=null;
+ const historyWindows=[['1h',3600000,'1 Stunde'],['6h',21600000,'6 Stunden'],['24h',86400000,'24 Stunden'],['7d',604800000,'7 Tage'],['30d',2592000000,'30 Tage']];
+ function historyKey(kind,scope){return JSON.stringify([kind,scope])}
+ function historyState(kind,scope){
+  const key=historyKey(kind,scope);
+  if(historical?.key!==key){historyAbort?.abort();historical={key,kind,scope,window:'24h',rows:[],loaded:false,message:'',busy:false,complete:false};}
+  return historical;
+ }
+ function historyExport(v){
+  const a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,series:v.series||null},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);a.href=url;a.download='fmhc-historie.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function calculateHistory(v){
+  if(typeof Worker!=='function'){v.stats=null;return}
+  try{const worker=new Worker('/history-worker.js');worker.onmessage=e=>{worker.terminate();if(historical===v){v.stats=e.data;draw(true)}};worker.onerror=()=>{worker.terminate();if(historical===v){v.message+=' Statistik-Worker nicht verfügbar.';draw(true)}};worker.postMessage(v.rows)}catch{v.stats=null}
+ }
+ async function loadHistorical(v,more=false){
+  if(v.busy||!ui.readHistorical)return;
+  historyAbort?.abort();const ctl=new AbortController();historyAbort=ctl;
+  if(!more){v.rows=[];v.complete=false;v.next='';v.epoch=null;v.series=null;v.stats=null;v.to=new Date().toISOString();v.from=new Date(Date.parse(v.to)-historyWindows.find(x=>x[0]===v.window)[1]).toISOString()}
+  v.busy=true;v.message='Historische Daten werden geladen …';draw(true);
+  try{
+   if(v.kind==='page'){
+    let pages=0;
+    while(pages++<24&&v.rows.length<1200){
+     const x=await ui.readHistorical('page',{...v.scope,from:v.from,to:v.to,before:v.next||''},ctl.signal);
+     if(historical!==v||ctl.signal.aborted)return;
+     if(v.epoch!==null&&v.epoch!==x.epoch)throw Error('Historiengeneration geändert. Neu starten.');
+     v.epoch=x.epoch;
+     if(v.series&&x.series&&JSON.stringify(v.series)!==JSON.stringify(x.series))throw Error('Messreihen-Kontext geändert.');
+     v.series=v.series||x.series;
+     const seen=new Set(v.rows.map(r=>r.run_id));for(const row of arr(x.rows)){if(seen.has(row.run_id))throw Error('Doppelter Historienlauf.');seen.add(row.run_id);v.rows.push(row)}
+     v.next=x.next||'';v.complete=x.complete===true;v.loaded=true;
+     if(v.complete||!v.next||x.reason==='record_unreadable_or_removed')break;
+     if(x.reason==='time_budget'&&!x.rows.length)break;
+    }
+    v.message=v.complete?'Ausgewählter Rohdatenbereich abgefragt.':'Teilbereich geladen. Weitere Daten ausdrücklich nachladen; Messlücken bleiben unbekannt.';
+    calculateHistory(v);
+   }else{
+    const q={identity:v.scope};if(v.kind==='watch'){q.from=v.from;q.to=v.to}
+    const x=await ui.readHistorical(v.kind,q,ctl.signal);if(historical!==v||ctl.signal.aborted)return;
+    v.rows=arr(x.rows);v.coverage=x.coverage||'bounded_audit';v.loaded=true;v.complete=false;v.message=v.kind==='watch'?'Nur gespeicherte Abweichungen und letzte Zustandsperioden; keine vollständige historische Abdeckung.':'Begrenztes geschütztes Aktionsprotokoll; keine erneute Aktion.';
+   }
+  }catch(e){if(!ctl.signal.aborted){v.message='Abruf unterbrochen: '+e.message;v.loaded=v.rows.length>0}}
+  finally{v.busy=false;if(historical===v)draw(true)}
+ }
+ function historyControls(root,kind,scope,title){
+  // Separate client actions (watch history/reconnect) share a single selection
+  // cache only when explicitly selected. No automatic request.
+  const key=historyKey(kind,scope),v=historical?.key===key?historical:null;
+  const section=element('section',undefined,'mesh2-row');section.append(element('h4',title));
+  const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');
+  if(kind!=='reconnect'){select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
+  const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);if(kind!=='reconnect')state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
+  if(v?.busy)controls.append(button('Abbrechen',()=>historyAbort?.abort(),'history-cancel'));
+  if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<1200)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}
+  section.append(controls);if(v?.message)section.append(element('p',v.message,'mesh2-note'));
+  if(v?.loaded){
+   if(kind==='watch'){
+    const criteria=['Frequenzband','Access Point','Gesamt'];
+    const deviations=v.rows.filter(r=>['requirement_deviation','preference_deviation'].includes(r.period.state));
+    for(let k=0;k<3;k++){
+     const rr=deviations.filter(r=>r.criterion===k);const d=rr.map(r=>{const a=Date.parse(r.period.first),b=Date.parse(r.period.last);return a>=Date.parse(v.from)&&b<=Date.parse(v.to)?Math.max(0,b-a):0});
+     section.append(element('p',criteria[k]+': '+rr.length+' gespeicherte Abweichungsperioden · mindestens '+Math.round(d.reduce((a,b)=>a+b,0)/60000)+' Min. zwischen belegten Stichproben · längste belegte Spanne '+Math.round(Math.max(0,...d)/60000)+' Min.','mesh2-note'));
+    }
+    section.append(table(['Kriterium','Beginn beobachtet','Letzte Beobachtung','Bewertung','Sollrevision'],v.rows.slice(-128).map(r=>[criteria[r.criterion],dateText(r.period.first),dateText(r.period.last),r.period.state,r.revision.slice(-8)])));
+   }else if(kind==='reconnect'){
+    section.append(table(['Zeitpunkt','Status','Ausführung','Verlust / Rückkehr','Band vorher / nachher','Soll Band / AP'],v.rows.map(r=>[dateText(r.at),r.state+' · '+r.result_state,r.attempted?'Versucht':'Keine Ausführung',(r.loss?'belegt':'nicht belegt')+' / '+(r.returned?'belegt':'nicht belegt'),(r.before_band||'—')+' / '+(r.after_band||'—'),(r.band_match||'—')+' / '+(r.ap_match||'—')])));
+   }else{
+    if(v.stats){const z=v.stats;section.append(element('p','Numerische Stichproben: '+z.count+' · ohne Zahlenwert: '+z.missing,'mesh2-note'));facts(section,[['Min / Max',[z.min,z.max].map(x=>x??'—').join(' / ')],['Median / MAD',[z.median,z.mad].map(x=>x??'—').join(' / ')],['P10 / P90',[z.p10,z.p90].map(x=>x??'—').join(' / ')],['P90–P10',z.spread??'—']])}
+    section.append(element('p','Stichproben: '+v.rows.length+' · letzte 200 unten. Kein interpolierter Verlauf; unbekannt ist nicht null.','mesh2-note'));
+    section.append(table(['Abrufzeit','Wert','Status'],v.rows.slice(0,200).map(r=>[dateText(r.point?.at||r.at),r.point?.value??r.point?.category??'—',r.state])));
+   }
+  }
+  root.append(section)
+ }
  function clientDetail(root,e){
   detailHeader(root,clientName(e),'Endgerät · '+(clientPurpose[e.profile.purpose]||'Individuell'),clientTag(e));reconnectControl(root,e);
   const o=e.observation,profile=e.profile;
@@ -985,6 +1064,8 @@ function createDashboard2(ui){
    ['band_match','ap_match'].forEach((key,i)=>{const cell=element('td');cell.append(clientDuration(e,key,e.row[key]));comparisonRows[i+1].append(cell)});
   }
   root.append(element('h4','Individuelle Sollvorgaben'),comparisons);
+  historyControls(root,'watch',{master_id:profile.master_id,client_id:profile.client_id},'Historische Sollabweichungen');
+  historyControls(root,'reconnect',{master_id:profile.master_id,client_id:profile.client_id},'Historischer Reconnect-Verlauf');
   root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
   fold(root,'client-tech|'+e.id,'Technische Details',body=>{
    if(o&&clientFields(e).length){const fs=clientFields(e).filter(f=>!f.field.endsWith('rcpi')),signals=clientSignals(e),rows=[...fs.map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)]),...signals.map(s=>['Empfangssignal',s.label,s.text])];body.append(fmhcDecorateTable(table(['Kennzahl','Richtung','Wert'],rows),[...fs.map(()=>undefined),...signals.map(s=>s.value)],2,3))}
@@ -1337,6 +1418,7 @@ function createDashboard2(ui){
    if(m.group==='streams')root.append(element('p','Unterstützte Datenströme sind keine aktuell aktiven Datenströme.','mesh2-note'));
    if(m.group==='peer_channel_width'||m.group==='radio_channel_width')root.append(element('p','Peer- und Radio-Breite bleiben getrennt. Die Sollbreite gilt nur für die eindeutig belegte Peer-Breite.','mesh2-note'));
    shortHistory(root,m);
+   historyControls(root,'page',{kind:m.kind,master_id:p.master_id,series_id:m.id},'Historischer Rohdatenverlauf');
    const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');select.setAttribute('aria-label','Verlaufszeitraum');
    for(const [key,name] of [['30m','30 Minuten'],['6h','6 Stunden'],['24h','24 Stunden'],['7d','7 Tage'],['30d','30 Tage']]){const opt=element('option',name);opt.value=key;select.append(opt)}
    select.value=window;select.onchange=()=>{window=select.value;range=null;rangeMessage='';generation++;draw(true)};

@@ -421,7 +421,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   // CP3 stable network enrollment across completed cycles and real scope conflicts.
   const cp3Row={...freshRows[0],watch_eligible:true},cp3Session='cp3-session',cp3Run='cp3-run';
   const cp3Inventory={state:'ready',master_id:cp53Master,profile_revision:cp53Rev,run_id:cp3Run,acquired_at:new Date().toISOString(),watch_aps:{[cp53AP]:'Fixture AP'},rows:[{id:cp3Row.id,can_enroll:true,links:[cp3Row]}]};
-  monitorState={active:true,phase:'waiting',session_id:cp3Session,last_run_id:cp3Run};
+  monitorState={active:true,phase:'waiting',session_id:cp3Session,last_run_id:cp3Run,interval_seconds:300};
   clientRender({...cp53Snapshot,acquired_at:cp3Inventory.acquired_at,rows:[cp3Row],watch_aps:cp3Inventory.watch_aps},cp53Rev);
   $('client-select').value='0';clientDetail();
   networkWatchLatest=cp3Inventory;networkWatchDraft={session:cp3Session,revision:cp53Rev,master:cp53Master,id:cp3Row.id,row:cp3Row};

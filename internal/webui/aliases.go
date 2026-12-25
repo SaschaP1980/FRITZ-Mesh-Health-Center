@@ -140,7 +140,7 @@ func (s *Server) initAliasesLocked() {
 	s.aliasState = "unavailable"
 	s.aliasBook = aliasBook{}
 	s.aliasCache = aliasCache{}
-	if !s.historyReadyLocked() || s.aliasStore() == nil {
+	if !s.historyCollectLocked() || s.aliasStore() == nil {
 		return
 	}
 	b, err := loadAliases(s.aliasStore())
@@ -161,12 +161,13 @@ func (s *Server) initAliasesLocked() {
 // Addresses are local display hints, not identity or matching inputs.
 func (s *Server) observeAliasesLocked(revision string, r app.Result) {
 	s.aliasObservation = aliasObservation{}
-	if revision == "" || s.state.normalized == nil || !s.historyReadyLocked() {
+	if revision == "" || s.state.normalized == nil || !s.historyCollectLocked() {
 		return
 	}
 	n := s.state.normalized.Snapshot
-	if n.Status != "available" || n.RunID != r.Report.RunID || n.RunID != s.dashboard.SnapshotRunID ||
-		n.RunID != s.dashboard.RunID || !aliasID.MatchString(n.MasterID) {
+	status := s.history.Status()
+	if n.Status != "available" || n.RunID != r.Report.RunID ||
+		(status.LastWrite != "saved" && status.LastWrite != "duplicate") || !aliasID.MatchString(n.MasterID) {
 		return
 	}
 	o := aliasObservation{RunID: n.RunID, MasterID: n.MasterID, ProfileRevision: revision,
@@ -205,7 +206,7 @@ func (s *Server) aliasViewLocked() aliasView {
 	if v.State == "" {
 		v.State = "unavailable"
 	}
-	if !s.historyReadyLocked() || s.dashboard.State != "ready" || !aliasID.MatchString(s.dashboard.MasterID) {
+	if !s.historyCollectLocked() || s.dashboard.State != "ready" || !aliasID.MatchString(s.dashboard.MasterID) {
 		return v
 	}
 	status := s.history.Status()
@@ -228,7 +229,7 @@ func (s *Server) aliasViewLocked() aliasView {
 	if current {
 		v.ProfileRevision = o.ProfileRevision
 	}
-	editable := v.State == "ready" && (masterVerified || !current && cacheMasterValid) &&
+	editable := s.historyReadyLocked() && v.State == "ready" && (masterVerified || !current && cacheMasterValid) &&
 		!s.state.Running && !s.stopping && !s.observing && !s.monitor.status.Active
 	if editable && s.profile != nil {
 		p, err := loadManaged(s.managedStore())

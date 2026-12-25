@@ -331,8 +331,12 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := s.watchEnrollment
+	fresh := recentRuleEvidence(e.AcquiredAt, 135*time.Second)
+	if req.NetworkSessionID != "" {
+		fresh = s.passiveEnrollmentFreshLocked(e.AcquiredAt)
+	}
 	enrollmentScope := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID &&
-		recentRuleEvidence(e.AcquiredAt, 135*time.Second) &&
+		fresh &&
 		(!s.monitor.status.Active || e.SessionID == s.monitor.status.SessionID)
 	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
 		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))

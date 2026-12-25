@@ -135,7 +135,7 @@ func TestNetworkWatchEnrollmentAcrossCompletedCycles(t *testing.T) {
 		t.Fatal("missing identity accepted")
 	}
 	s.mu.Lock()
-	publish(strings.Repeat("3", 32), time.Now().UTC(), []discovery.ClientRow{row})
+	publish(strings.Repeat("3", 32), time.Now().UTC().Add(-150*time.Second), []discovery.ClientRow{row})
 	s.mu.Unlock()
 	if post(req) != 200 {
 		t.Fatal("same-session enrollment across completed cycles rejected")

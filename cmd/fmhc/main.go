@@ -304,6 +304,9 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 		var compatible []string
 		if version == "0.8.3" {
 			compatible = []string{"0.8.2:d1ddbda9c538b896e3bf36b687cf66f5e8bba38f"}
+		} else if version == "0.9.0" {
+			// Native-qualified CP1 predecessor, unchanged startup validation contract (#77).
+			compatible = []string{"0.8.3:4e8801bb95ec75a0300442e318a9fd82d25b4a31"}
 		}
 		historyStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)
 		extendedStore.EnableStartupCache(cacheKey, version+":"+commit, compatible...)

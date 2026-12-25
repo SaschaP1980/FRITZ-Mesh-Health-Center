@@ -8,7 +8,7 @@ Bootstrap nach INITIAL_PROMPT. GitHub ist alleinige dauerhafte Entwicklungsbasis
 
 Projektspezifischer Präfix **FMHC**. Reguläres Issue: `[FMHC-<GitHub-Issue-Nummer>] Titel`, Work-Branch: `work/FMHC-<GitHub-Issue-Nummer>`. Keine separate Nummernfolge. Echte Parent-Epics: `[Epic] Titel`, konkrete Kinder jeweils nummeriert. Bei Erstellung Nummer aus Antwort lesen, Titel sofort aktualisieren und unabhängig gespeichertes Issue samt Titel und Metadaten rücklesen, bevor nächstes Issue erstellt wird. Bei Abbruch bestehendes Issue reparieren statt duplizieren.
 
-Planung/Backlog bleibt Planung. Explizite Implementierungsfreigabe dokumentieren, nativen Status In progress setzen und readback, soweit verfügbar; kein Done vor Abschluss. Wenn Connector keinen Statuswrite anbietet, tatsächlichen Status und Einschränkung berichten, Nutzer kann Dropdown ändern. Keine simulierten Statuslabels oder fiktiven Automationsbefehle. Für freigegebene Implementierung ist die im Issue belegte Freigabe verbindlich; ein fehlendes natives Status-Feature allein blockiert die Arbeit hier nicht. Keine LBS-Status-Workflows vorhanden.
+Planung/Backlog bleibt Planung. Explizite Implementierungsfreigabe dokumentieren, nativen Status In progress setzen und readback, soweit verfügbar; kein Done vor Abschluss. Wenn Connector keinen Statuswrite anbietet, tatsächlichen Status und Einschränkung berichten, Nutzer kann Dropdown ändern. Keine fiktiven Automationsbefehle oder simulierten Project-Status. Das ausdrücklich vereinbarte echte Repository-Label `in-progress` ist eine separate Kennzeichnung, kein Project-Status. Für freigegebene Implementierung ist die im Issue belegte Freigabe verbindlich; ein fehlendes natives Status-Feature allein blockiert die Arbeit hier nicht. Keine LBS-Status-Workflows vorhanden.
 
 Issue während Umsetzung, Fehlerkorrektur und offener erforderlicher Abnahme offen halten. Erforderliche native Praxisabnahme vor Entwicklungsmerge durchführen; erst nach PR-Merge, verifizierter Branch-Bereinigung und exakter Main-CI PASS abschließen; Dokumentations-Issues nach verifiziertem Dokumentcommit ohne Release. Direkt zugehörige Regressionen am ursprünglichen Issue wiedereröffnen, andersartige Probleme separat erfassen. Abschluss/Statuswechsel unabhängig prüfen. Kein neuer Abschlusskommentar, wenn terminales Rolling Comment bereits alles enthält.
 
@@ -61,3 +61,10 @@ Aktuellen main-SHA, Issue/alle Kommentare, Ledger und Archivkette, Work-Head (be
 ### Kennzeichnung technischer Working Issues
 
 Bei der Erstellung jedes technischen Working Issues das bestehende GitHub-Label `implementation` zuweisen. Das Issue erneut abrufen und die Zuweisung verifizieren. Fachliche Labels der einzelnen Issues bleiben getrennt erhalten.
+
+
+### Versionsmilestone und Status-Lifecycle (25.12.2026)
+
+Bei bestätigter Planung den gemeinsamen Versionsmilestone am Working Issue und allen Fachissues setzen; `implementation` bleibt exklusiv am Working Issue. Erst nach ausdrücklicher Implementierungsfreigabe `in-progress` additiv auf sämtliche enthaltenen Issues anwenden und Labels/Milestone/Links rücklesen. Nativen Project-Status In progress separat setzen, soweit verfügbar; fehlender Zugriff wird transparent dokumentiert und blockiert die autorisierte Arbeit nicht.
+
+Nach den individuellen Abnahmen und gemeinsamen Abschlussgates `in-progress` entfernen und separat Project-Status Done setzen, soweit verfügbar. Fachliche Labels/Milestone bewahren, Fachissues einzeln mit Working-Issue-/PR-/CI-Referenz als completed schließen, Working Issue zuletzt. Nicht abgeschlossene Punkte offen lassen; bei Verschiebung/Abbruch `in-progress` entfernen und Grund dokumentieren. Keinen Statuswrite ohne Readback behaupten. Gemeinsame Checkpoints/CI ersetzen keine individuellen Akzeptanzkriterien.

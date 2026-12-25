@@ -79,6 +79,7 @@ type Server struct {
 	history                   *history.Store
 	historyExtended           *history.Store
 	historyStartupPhase       string
+	historyPageBusy           bool
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -324,6 +325,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			s.asset(w, "app.js", "text/javascript; charset=utf-8")
 			return
+		case "/history-worker.js":
+			s.asset(w, "history-worker.js", "text/javascript; charset=utf-8")
+			return
 		case "/dashboard2.js":
 			s.asset(w, "dashboard2.js", "text/javascript; charset=utf-8")
 			return
@@ -386,6 +390,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.monitorPreferenceRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
+	case "POST /api/history/page":
+		s.historicalPageRequest(w, r)
+	case "POST /api/history/watch":
+		s.historicalWatchRequest(w, r)
+	case "POST /api/history/reconnect":
+		s.historicalReconnectRequest(w, r)
 	case "POST /api/history/range":
 		s.historyRangeRequest(w, r)
 	case "POST /api/history/archive":

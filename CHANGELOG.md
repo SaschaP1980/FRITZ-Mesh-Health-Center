@@ -1,3 +1,10 @@
+# v0.9.0 CP1 – FMHC-80 (Entwicklungsstand)
+- Passive Aufnahme über aktuelle Monitoringpause; Reconnect-Grenzen unverändert.
+- Live-Infrastruktur-Aliase während Historienvalidierung, ohne Editfreigabe.
+- Opt-in WLAN-Listenparallelisierung (2 Geräte), Servicebeschreibungscache und Peer-Kadenz pro Sitzung; Standard unverändert.
+- Explizite paginierte historische Rohmesswerte, Browser-Worker-Statistik und JSON-Export; begrenzte Watch-Abweichungen und Reconnect-Audit lesend.
+- Native Performance-/Funktionsabnahme, vollständige historische AP-/Band-/Soll-Evidenz, AP-Kandidaten-Research und weitere Qualifizierung aus #80 offen.
+
 # Changelog
 
 ## 0.8.3 – FMHC-74 CP1

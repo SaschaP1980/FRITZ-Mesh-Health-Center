@@ -99,3 +99,11 @@ Bei längerer Arbeit nach sinnvollen Meilensteinen und spätestens etwa alle 5 M
 ### Kennzeichnung technischer Working Issues
 
 Bei der Erstellung jedes technischen Working Issues das bestehende GitHub-Label `implementation` zuweisen. Das Issue erneut abrufen und die Zuweisung verifizieren. Fachliche Labels der einzelnen Issues bleiben getrennt erhalten.
+
+### Gemeinsamer Versionsmilestone und Entscheidungsrahmen (25.12.2026)
+
+Bei bestätigtem Versionsumfang das Working Issue und alle enthaltenen Fachissues demselben vorhandenen Versionsmilestone zuordnen und bidirektional referenzieren. Die Scope-Bestätigung ist noch kein Start. Erst bei ausdrücklicher Implementierungsfreigabe alle Beteiligten mit `in-progress` kennzeichnen; `implementation` ausschließlich am Working Issue. Bestehende fachliche Labels und der Milestone bleiben erhalten. Einen nativen Project-Status soweit erreichbar zusätzlich setzen und unabhängig verifizieren; Label und Project-Status nicht gleichsetzen.
+
+Im freigegebenen Umfang entscheidet der Ausführende selbstständig über technische Details, interne Modularisierung, Tests, Refactorings und Optimierung innerhalb aller bestätigten Budgets und Sicherheits-/Datenverträge. Neue Funktionen außerhalb des Scopes, materielle Default-/Budget-/Policyänderungen, Migration, Löschung, Restore und Sicherheits-/Recovery-Freigaben bleiben Owner-Entscheidungen. Nicht betroffene Arbeit fortsetzen, statt routinemäßig neue Freigaben anzufordern.
+
+Ein Branch, ein Ledger, logisch gruppierte Checkpoints und gemeinsame abschließende CI; pro Fachissue eigene fokussierte Regressionen und Abnahmebelege wahren. Nach individueller Abnahme, Merge, Branch-Bereinigung und Main-CI `in-progress` entfernen, soweit verfügbar Project-Status Done setzen und die abgeschlossenen Fachissues einzeln mit Belegen schließen; Working Issue zuletzt. Unvollständige oder verschobene Punkte bleiben offen, aus nicht mehr bearbeiteten Issues `in-progress` entfernen und Grund festhalten.

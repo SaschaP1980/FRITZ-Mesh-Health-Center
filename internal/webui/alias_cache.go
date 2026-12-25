@@ -112,7 +112,7 @@ func (s *Server) cacheForScope(master, revision, run string, at time.Time) alias
 }
 
 func (s *Server) cacheAliasObservationLocked(o aliasObservation, at *time.Time, models map[string]string, r app.Result) {
-	if s.aliasState != "ready" || s.aliasCacheStore() == nil || at == nil {
+	if !s.historyReadyLocked() || s.aliasState != "ready" || s.aliasCacheStore() == nil || at == nil {
 		return
 	}
 	p, err := loadManaged(s.managedStore())

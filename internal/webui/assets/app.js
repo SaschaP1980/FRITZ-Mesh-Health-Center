@@ -129,7 +129,7 @@ function monitorToggle(){
  $('monitor-action-icon').setAttribute('d',active?'M6 6h12v12H6z':'M8 5l12 7-12 7z');
  action.setAttribute('aria-label',label);
  updateMapTiming();
- $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;
+ $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-parallel','monitor-peer-cache'])$(id).disabled=!canStart;
  $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
 }
 function renderMonitor(m){
@@ -141,7 +141,7 @@ function renderMonitor(m){
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
- $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen nach Authentifizierungs-/Vertrauensfehler für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.':m?.peer_reads_enabled?'Zusätzliche Peer-Breitenabfragen aktiviert (begrenztes Budget).':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
+ $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen nach Authentifizierungs-/Vertrauensfehler für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+m.peer_blocked_reason+')':''):m?.peer_reads_enabled?'Zusätzliche Peer-Breitenabfragen aktiviert (begrenztes Budget).':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
  monitorToggle();
 }
 let credentialProvider=null;
@@ -656,6 +656,7 @@ const dashboard2=createDashboard2({
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
+ readHistorical:(kind,q,signal)=>request('/api/history/'+kind,'POST',q,'',signal).then(r=>r.json()),
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
  readDiagnosticHistory:ids=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json()),
  diagnosticClientEvidence:()=>clientSnapshot?{schema_version:clientSnapshot.schema_version,state:clientSnapshot.state,master_id:clientSnapshot.master_id,acquired_at:clientSnapshot.acquired_at,profile_revision:clientRevision,ap_names:clientSnapshot.ap_names||{},watch_aps:clientSnapshot.watch_aps||{},rows:clientSnapshot.rows.map(r=>({id:r.id,name:r.name||null,ap_id:r.ap_id||null,ap_model:r.ap_model||null,interface_id:r.interface_id||null,association_id:r.association_id||null,link_id:r.link_id||null,state:r.state,medium:r.medium,band:r.band,readiness:r.readiness||null,query_ready:r.query_ready===true,watch_eligible:r.watch_eligible===true,test_ready:r.test_ready===true,fields:(r.fields||[]).map(f=>({field:f.field,value:f.value,unit:f.unit,direction:f.direction,state:f.state,source:f.source,limit:f.limit,acquired_at:f.acquired_at})),association_checks:(r.association_checks||[]).map(c=>({check:c.check,state:c.state,reason:c.reason}))})),selected:clientSelectionProjection(clientSelected(),clientSnapshot.master_id),selected_state:clientSnapshot.selected_state,binding_state:clientSnapshot.binding_state,operations:clientSnapshot.operations,read_steps:clientSnapshot.read_steps,client_timing:clientSnapshot.client_timing}:null,
@@ -1042,9 +1043,9 @@ const watchCandidateKey=r=>JSON.stringify([clientRevision,clientSnapshot?.master
 // The editor owns a stable identity; a regular inventory refresh is not a new selection.
 function currentNetworkWatch(){
  const d=networkWatchDraft,n=networkWatchLatest,m=monitorState;
- if(!d||!d.session||!m?.active||m.session_id!==d.session||meshViewSafeRevision()!==d.revision||n?.state!=='ready'||n.master_id!==d.master||n.profile_revision!==d.revision||n.run_id!==m.last_run_id)return null;
+ if(!d||!d.session||!m?.active||m.phase!=='waiting'||m.session_id!==d.session||meshViewSafeRevision()!==d.revision||n?.state!=='ready'||n.master_id!==d.master||n.profile_revision!==d.revision||n.run_id!==m.last_run_id)return null;
  const age=Date.now()-Date.parse(n.acquired_at),rows=(n.rows||[]).filter(x=>x.id===d.id);
- return Number.isFinite(age)&&age>=0&&age<=135000&&rows.length===1&&rows[0].can_enroll===true&&rows[0].links?.length===1&&rows[0].links[0].watch_eligible===true?n:null
+ return Number.isFinite(age)&&age>=0&&age<=(m.interval_seconds+75)*1000&&rows.length===1&&rows[0].can_enroll===true&&rows[0].links?.length===1&&rows[0].links[0].watch_eligible===true?n:null
 }
 function watchCandidateRow(){
  if(watchDialogMode&&networkWatchDraft)return networkWatchDraft.row;
@@ -1580,7 +1581,7 @@ async function startMonitoring(){
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
  const probe=$('monitor-probe').checked,peerReads=$('monitor-peer-reads').checked===true;
  const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='';
- try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
+ try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads,peer_every:Number($('monitor-peer-every').value),parallel_lists:$('monitor-peer-parallel').checked,service_cache:$('monitor-peer-cache').checked})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
  catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}
  finally{if(at===epoch){monitorPending=false;toggle(running)}}
  if(!stopped&&at===epoch)await poll();

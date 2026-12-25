@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+Aktiver Work-Path: [FMHC-80](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/80), v0.9.0 CP1. [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/80#issuecomment-8062094134). Native Abnahme und Abschluss offen. #33/#35 außerhalb des Scopes; #77D Research only.
+
 FMHC-74 · 0.8.3 CP1 am 24.12.2026 auf OpenWrt abgenommen und über [PR #78](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/pull/78) in main integriert. [Main-CI](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/51623445186) erfolgreich. Der [Abnahmebericht](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/74#issuecomment-8038969645) dokumentiert den Wiederanlauf nach Prozessabbruch und die Grenzen der nativen Prüfung. Folgepunkte betreffen [Infrastruktur-Aliase](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/76) und [Snapshot, Peer-Abfragen, V2-Auswertung und AP-Kandidaten](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/77).
 
 Stand: 2026-12-20
