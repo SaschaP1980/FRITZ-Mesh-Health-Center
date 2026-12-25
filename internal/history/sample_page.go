@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 	"time"
 )
 
@@ -13,18 +14,59 @@ type SamplePageRequest struct {
 	Kind     string    `json:"kind"`
 	MasterID string    `json:"master_id"`
 	SeriesID string    `json:"series_id"`
+	DeviceID string    `json:"device_id,omitempty"`
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	Before   string    `json:"before,omitempty"`
 }
 type SamplePageRow struct {
-	RunID      string      `json:"run_id"`
-	At         time.Time   `json:"at"`
-	Previous   string      `json:"previous_run_id,omitempty"`
-	Comparison string      `json:"comparison"`
-	Point      *RangePoint `json:"point,omitempty"`
-	State      string      `json:"state"`
+	RunID      string          `json:"run_id"`
+	At         time.Time       `json:"at"`
+	Previous   string          `json:"previous_run_id,omitempty"`
+	Comparison string          `json:"comparison"`
+	Point      *RangePoint     `json:"point,omitempty"`
+	State      string          `json:"state"`
+	Topology   *SampleTopology `json:"topology,omitempty"`
 }
+type SampleTopology struct {
+	Device     telemetry.Device      `json:"device"`
+	Links      []telemetry.Link      `json:"links"`
+	Interfaces []telemetry.Interface `json:"interfaces"`
+	Truncated  bool                  `json:"truncated"`
+}
+
+func sampleTopology(s telemetry.Snapshot, id string) *SampleTopology {
+	var out *SampleTopology
+	for _, d := range s.Devices {
+		if d.ID == id {
+			out = &SampleTopology{Device: d, Links: []telemetry.Link{}, Interfaces: []telemetry.Interface{}}
+			break
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	wanted := map[string]bool{}
+	for _, l := range s.Links {
+		if l.Endpoints[0].DeviceID == id || l.Endpoints[1].DeviceID == id {
+			if len(out.Links) >= 32 {
+				out.Truncated = true
+				break
+			}
+			out.Links = append(out.Links, l)
+			for _, e := range l.Endpoints {
+				wanted[e.InterfaceID] = true
+			}
+		}
+	}
+	for _, i := range s.Interfaces {
+		if wanted[i.ID] {
+			out.Interfaces = append(out.Interfaces, i)
+		}
+	}
+	return out
+}
+
 type SamplePage struct {
 	Request  SamplePageRequest `json:"request"`
 	Rows     []SamplePageRow   `json:"rows"`
@@ -36,7 +78,7 @@ type SamplePage struct {
 }
 
 func ValidSamplePage(q SamplePageRequest) bool {
-	return (q.Kind == "legacy" || q.Kind == "collector" || q.Kind == "path") && validDeviceID.MatchString(q.MasterID) && seriesID.MatchString(q.SeriesID) &&
+	return ((q.Kind == "topology" && validDeviceID.MatchString(q.DeviceID) && q.SeriesID == "") || ((q.Kind == "legacy" || q.Kind == "collector" || q.Kind == "path") && q.DeviceID == "" && seriesID.MatchString(q.SeriesID))) && validDeviceID.MatchString(q.MasterID) &&
 		!q.From.IsZero() && q.To.After(q.From) && q.To.Sub(q.From) <= 30*24*time.Hour && (q.Before == "" || validRunID.MatchString(q.Before))
 }
 func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage, error) {
@@ -45,7 +87,7 @@ func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage
 		return out, errors.New("history_page_invalid")
 	}
 	s.mu.Lock()
-	if s.state != "ready" || (q.Kind == "legacy") != (s.schema == SchemaVersion) {
+	if s.state != "ready" || (q.Kind == "legacy" || q.Kind == "topology") != (s.schema == SchemaVersion) {
 		s.mu.Unlock()
 		return out, errors.New("history_page_unavailable")
 	}
@@ -94,8 +136,15 @@ func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage
 			row.State = "snapshot_unavailable"
 		} else if snap.MasterID != q.MasterID {
 			row.State = "scope_mismatch"
+		} else if q.Kind == "topology" {
+			row.Topology = sampleTopology(snap, q.DeviceID)
+			if row.Topology != nil {
+				row.State = "observed_topology"
+			} else {
+				row.State = "device_not_observed"
+			}
 		} else {
-			for _, sample := range rangeSamples(r, q.Kind) {
+			for _, sample := range rangeSamplesSelected(r, q.Kind, q.SeriesID) {
 				if sample.meta.ID != q.SeriesID || sample.point.At.Before(q.From) || sample.point.At.After(q.To) {
 					continue
 				}

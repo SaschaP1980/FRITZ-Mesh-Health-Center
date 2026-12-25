@@ -48,3 +48,24 @@ func TestSamplePageContinuationAndCorruptCursor(t *testing.T) {
 		t.Fatal("unmarked cancellation")
 	}
 }
+
+func TestTopologyPageRetainedDevice(t *testing.T) {
+	now := testTime.Add(time.Hour)
+	s := openVersion(t.TempDir(), DefaultLimits(), func() time.Time { return now }, SchemaVersion)
+	defer s.Close()
+	one := 1.0
+	b := history2Fixture(1, &one, nil)
+	if err := s.Append(b); err != nil {
+		t.Fatal(err)
+	}
+	q := SamplePageRequest{Kind: "topology", MasterID: b.Snapshot.MasterID, DeviceID: b.Snapshot.Devices[0].ID, From: testTime.Add(-time.Hour), To: now}
+	page, err := s.SamplePage(context.Background(), q)
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].Topology == nil || page.Rows[0].Topology.Device.ID != q.DeviceID || !page.Complete {
+		t.Fatalf("topology projection: %+v %v", page, err)
+	}
+	q.DeviceID = "dev-ffffffffffffffffffffffff"
+	page, err = s.SamplePage(context.Background(), q)
+	if err != nil || page.Rows[0].State != "device_not_observed" {
+		t.Fatal("missing inferred as observed")
+	}
+}

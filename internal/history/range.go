@@ -130,7 +130,8 @@ type rangeSample struct {
 	point RangePoint
 }
 
-func rangeSamples(r Record, kind string) []rangeSample {
+func rangeSamples(r Record, kind string) []rangeSample { return rangeSamplesSelected(r, kind, "") }
+func rangeSamplesSelected(r Record, kind, selected string) []rangeSample {
 	s := r.Batch.Snapshot
 	if s.Status != "available" || s.AcquiredAt == nil || !validDeviceID.MatchString(s.MasterID) {
 		return nil
@@ -139,7 +140,7 @@ func rangeSamples(r Record, kind string) []rangeSample {
 	switch kind {
 	case "legacy":
 		for _, g := range s.Series {
-			if !seriesID.MatchString(g.ID) || !legacyMetric(g) {
+			if (selected != "" && g.ID != selected) || !seriesID.MatchString(g.ID) || !legacyMetric(g) {
 				continue
 			}
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: g.ID, Metric: g.Metric, Unit: g.Unit, Scope: g.Scope, ScopeID: g.ScopeID,
@@ -156,6 +157,9 @@ func rangeSamples(r Record, kind string) []rangeSample {
 			return nil
 		}
 		for _, g := range r.Collector.Rows {
+			if selected != "" && g.ID != selected {
+				continue
+			}
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: g.ID, Metric: g.Metric, Unit: g.Unit, Scope: g.Scope, ScopeID: g.ScopeID,
 				From: g.DeviceID, To: g.PeerID, Band: g.Band, Direction: g.Direction, Source: g.Source}
 			p := RangePoint{RunID: s.RunID, At: g.ObservedAt, State: g.State}
@@ -179,6 +183,9 @@ func rangeSamples(r Record, kind string) []rangeSample {
 		}{{"icmp_mean_rtt", "ms", p.MeanRTT}, {"icmp_loss", "percent", p.LossPercent}} {
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: hash([]byte("central_endpoint_icmp|" + p.TargetID + "|" + g.metric)),
 				Metric: g.metric, Unit: g.unit, Scope: "configured_endpoint", ScopeID: p.TargetID, To: p.TargetID, Source: "central_host_icmp"}
+			if selected != "" && m.ID != selected {
+				continue
+			}
 			point := RangePoint{RunID: s.RunID, At: p.At, State: p.Status}
 			if p.RunStatus == "complete" && p.Status == "verified_read" && p.Errors == 0 {
 				point.Value = g.value
@@ -311,7 +318,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 			out.NewestScanned = &v
 		}
 		snap := r.Batch.Snapshot
-		samples := rangeSamples(r, q.Kind)
+		samples := rangeSamplesSelected(r, q.Kind, q.SeriesID)
 		if q.SeriesID == "" {
 			for _, sample := range samples {
 				if sample.point.At.Before(out.From) || sample.point.At.After(out.To) {

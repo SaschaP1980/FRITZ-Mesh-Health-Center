@@ -20,7 +20,7 @@ func (s *Server) historicalPageRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	st := s.historyExtended
-	if q.Kind == "legacy" {
+	if q.Kind == "legacy" || q.Kind == "topology" {
 		st = s.history
 	}
 	m := s.monitor.status
@@ -96,7 +96,16 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "no-store")
 	// Existing store only retains closed deviations, not all past good/unknown
 	// observations. Never infer absence of deviations or complete coverage.
-	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "coverage": "retained_deviations_and_current_period_only", "limit": watchHistoryMaxClosed})
+	observations := []watchObservationPeriod{}
+	if s.watchObservationState == "ready" {
+		for _, p := range s.watchObservations.Rows {
+			if p.Scope.WatchIdentity == q.Identity && p.Scope.TargetID == target && !p.Last.Before(q.From) && !p.First.After(q.To) {
+				observations = append(observations, p)
+			}
+		}
+	}
+	sort.SliceStable(observations, func(i, j int) bool { return observations[i].First.Before(observations[j].First) })
+	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "coverage": "retained_deviations_and_current_period_only", "limit": watchHistoryMaxClosed, "observations": observations, "observation_state": s.watchObservationState, "observation_limit": watchObservationLimit})
 }
 
 type historicalReconnectRow struct {

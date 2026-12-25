@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"net/url"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
@@ -19,6 +22,10 @@ const (
 )
 
 type collectorBudget struct {
+	mu            sync.Mutex
+	cancel        context.CancelFunc
+	primaryActive int
+
 	ops      int
 	cache    *CollectorServiceCache
 	firmware map[string]string
@@ -60,6 +67,9 @@ func (b *collectorBudget) recordAt(err error, stage, id string, position int) {
 	if collectorTerminal(err) {
 		b.state = "blocked"
 		b.cache.reset()
+		if b.cancel != nil {
+			b.cancel()
+		}
 		if b.audit != nil && b.audit.BlockedReason == "" {
 			b.audit.BlockedReason = tr064.Code(err)
 			b.audit.BlockedStage = stage
@@ -112,7 +122,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	}
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
-	b := &collectorBudget{state: "complete", audit: audit, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
+	b := &collectorBudget{state: "complete", audit: audit, cancel: cancel, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
 	b.cache = serviceCacheFrom(ctx)
 	b.firmware = map[string]string{}
 	for _, d := range mesh.Devices {
@@ -125,58 +135,149 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		}
 	}()
 	seen := map[string]bool{masterID: true}
-	if ext.HasCollectorPeer(masterID, stable) {
-		collectDeviceWidths(ctx, ext, master, desc, masterID, stable, b)
-	}
-	for i, t := range targets {
-		// Stop all optional requests on an auth/trust failure or budget limit.
+	// A transport is retained until all workers and subsequent list reads join.
+	// Shared projection, cache and budget mutations are serialized. Only network
+	// operations on different, prequalified device addresses overlap.
+	var prepareMu sync.Mutex
+	runPeer := func(i int, t Target) {
+		b.mu.Lock()
 		if !b.take(ctx) {
-			break
+			b.mu.Unlock()
+			return
+		}
+		b.mu.Unlock()
+		// Managed automatic pin preparation shares a mutable profile revision.
+		// Never run two of these hooks concurrently.
+		if t.Preparation != nil {
+			prepareMu.Lock()
+			pin, err := func() (string, error) {
+				if ctx.Err() != nil {
+					return "", ctx.Err()
+				}
+				return t.Preparation.Pin(ctx)
+			}()
+			prepareMu.Unlock()
+			if err == nil && pin == "" {
+				err = tr064.ErrPinInvalid
+			}
+			if err != nil {
+				b.mu.Lock()
+				b.recordAt(err, "connect", "", i+1)
+				b.mu.Unlock()
+				return
+			}
+			t.Fingerprint, t.Preparation = pin, nil
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		c, err := e.connect(ctx, t)
+		b.mu.Lock()
 		if err != nil {
 			b.recordAt(err, "connect", "", i+1)
-			continue
+			b.mu.Unlock()
+			return
 		}
-		func() {
-			keep := false
-			defer func() {
-				if !keep {
-					c.Close()
-				}
-			}()
-			if !collectorTrust(c) {
-				b.state = "blocked"
-				b.cache.reset()
-				b.audit.BlockedReason = "collector_transport_unqualified"
-				b.audit.BlockedStage = "transport_trust"
-				b.audit.BlockedTarget = i + 1
-				return
-			}
-			candidate := collectorTarget(mesh, c.Address().String(), stable)
-			if candidate.ID == "" || seen[candidate.ID] || !ext.HasCollectorPeer(candidate.ID, stable) {
-				return
-			}
-			seen[candidate.ID] = true
-			if !b.take(ctx) {
-				return
-			}
-			d, _, err := c.Describe(ctx)
-			if err != nil {
-				b.recordAt(err, "describe", candidate.ID, i+1)
-				return
-			}
-			if d.UDN == "" || discovery.Product(d.Model) != candidate.Model || ext.BoundDevice(c.Address().String(), candidate.Model) != candidate.ID {
-				return
-			}
-			before := len(b.lists)
-			collectDeviceWidths(ctx, ext, c, d, candidate.ID, stable, b)
-			if len(b.lists) > before {
-				keep = true
-				retained = append(retained, c)
+		keep := false
+		defer func() {
+			if !keep {
+				c.Close()
 			}
 		}()
+		if ctx.Err() != nil || b.state == "blocked" {
+			b.mu.Unlock()
+			return
+		}
+		if !collectorTrust(c) {
+			b.state = "blocked"
+			b.cache.reset()
+			cancel()
+			b.audit.BlockedReason = "collector_transport_unqualified"
+			b.audit.BlockedStage = "transport_trust"
+			b.audit.BlockedTarget = i + 1
+			b.mu.Unlock()
+			return
+		}
+		candidate := collectorTarget(mesh, c.Address().String(), stable)
+		if candidate.ID == "" || seen[candidate.ID] || !ext.HasCollectorPeer(candidate.ID, stable) {
+			b.mu.Unlock()
+			return
+		}
+		seen[candidate.ID] = true
+		if !b.take(ctx) {
+			b.mu.Unlock()
+			return
+		}
+		b.beginPrimaryIO()
+		d, _, err := c.Describe(ctx)
+		b.endPrimaryIO()
+		if err != nil {
+			b.recordAt(err, "describe", candidate.ID, i+1)
+			b.mu.Unlock()
+			return
+		}
+		if ctx.Err() != nil || b.state == "blocked" || d.UDN == "" || discovery.Product(d.Model) != candidate.Model || ext.BoundDevice(c.Address().String(), candidate.Model) != candidate.ID {
+			b.mu.Unlock()
+			return
+		}
+		b.mu.Unlock()
+		collectDeviceWidths(ctx, ext, c, d, candidate.ID, stable, b)
+		b.mu.Lock()
+		for _, l := range b.lists {
+			if l.id == candidate.ID {
+				keep = true
+				retained = append(retained, c)
+				break
+			}
+		}
+		b.mu.Unlock()
 	}
+	type primaryJob struct {
+		address netip.Addr
+		run     func()
+	}
+	jobs := []primaryJob{}
+	if ext.HasCollectorPeer(masterID, stable) {
+		jobs = append(jobs, primaryJob{master.Address(), func() { collectDeviceWidths(ctx, ext, master, desc, masterID, stable, b) }})
+	}
+	for i, t := range targets {
+		u, err := url.Parse(t.Endpoint)
+		var addr netip.Addr
+		if err == nil {
+			addr, _ = netip.ParseAddr(u.Hostname())
+		}
+		// DNS and ambiguous addresses are conservative sequential fallback.
+		if !addr.Is4() || collectorTarget(mesh, addr.String(), stable).ID == "" {
+			addr = netip.Addr{}
+		}
+		jobs = append(jobs, primaryJob{addr, func() { runPeer(i, t) }})
+	}
+	audit.PrimaryWorkers = 1
+	if collectorOptions(ctx).ParallelLists {
+		audit.PrimaryWorkers = 2
+	}
+	for i := 0; i < len(jobs); {
+		if ctx.Err() != nil || b.state == "blocked" || b.state == "budget_exhausted" {
+			break
+		}
+		j := jobs[i]
+		i++
+		if audit.PrimaryWorkers == 2 && i < len(jobs) && j.address.IsValid() && jobs[i].address.IsValid() && j.address != jobs[i].address {
+			k := jobs[i]
+			i++
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() { defer wg.Done(); j.run() }()
+			go func() { defer wg.Done(); k.run() }()
+			wg.Wait()
+		} else {
+			j.run()
+		}
+	}
+	if audit.PrimaryWorkers == 2 {
+		sort.SliceStable(b.lists, func(i, j int) bool { return b.lists[i].id < b.lists[j].id })
+	}
+
 	b.probeWLANLists(ctx, ext, stable)
 	if ctx.Err() != nil && b.state != "blocked" {
 		b.exhaustContext(ctx)
@@ -207,7 +308,23 @@ func completeCollectorInventory(d tr064.DeviceDescription, depth int) bool {
 	return true
 }
 
+// Enter/leave with budget mutex held. No shared projection is accessed in IO.
+func (b *collectorBudget) beginPrimaryIO() {
+	b.primaryActive++
+	if b.audit != nil {
+		b.audit.PrimaryPeakInFlight = max(b.audit.PrimaryPeakInFlight, b.primaryActive)
+	}
+	b.mu.Unlock()
+}
+func (b *collectorBudget) endPrimaryIO() { b.mu.Lock(); b.primaryActive-- }
+
 func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c Transport, desc tr064.DeviceDescription, id string, stable map[string]bool, b *collectorBudget) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ctx.Err() != nil || b.state == "blocked" {
+		return
+	}
+
 	reader, ok := c.(associatedReader)
 	if !ok || !collectorTrust(c) || !stable[id] {
 		b.qualification.mark(id, "collector_ineligible")
@@ -264,7 +381,12 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 				return
 			}
 			var err error
+			b.beginPrimaryIO()
 			actions, _, err = c.DescribeService(ctx, s)
+			b.endPrimaryIO()
+			if err == nil && (ctx.Err() != nil || b.state == "blocked") {
+				return
+			}
 			if err != nil {
 				scanComplete = false
 				b.audit.mark(row, "description_error")
@@ -300,7 +422,12 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		if !b.take(ctx) {
 			return
 		}
+		b.beginPrimaryIO()
 		values, _, err := c.Read(ctx, s, "GetInfo")
+		b.endPrimaryIO()
+		if err == nil && (ctx.Err() != nil || b.state == "blocked") {
+			return
+		}
 		if err != nil {
 			scanComplete = false
 			b.audit.mark(row, "info_error")
@@ -366,7 +493,12 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			continue
 		}
 		start := time.Now()
+		b.beginPrimaryIO()
 		values, err := reader.ReadSpecificAssociated(ctx, m.service, m.peer.MAC)
+		b.endPrimaryIO()
+		if err == nil && (ctx.Err() != nil || b.state == "blocked") {
+			return
+		}
 		at := time.Now()
 		if err != nil {
 			state := "error"

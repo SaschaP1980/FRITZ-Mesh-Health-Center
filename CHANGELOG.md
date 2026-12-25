@@ -1,3 +1,11 @@
+# v0.9.1 – FMHC-80 CP2.1 / CP3 (Patch-Testkandidat)
+
+- Optionale primäre Peer-Abfragen und Listenphase mit bis zu zwei unterschiedlichen Geräte-Workern. DNS/mehrdeutige Ziele sequenziell, Trust-Vorbereitung serialisiert; gemeinsame 8 s, 48 Ops, 16 Queries und fünf Listen unverändert.
+- Geschützte kompakte Endgeräte-Beobachtungsperioden (AP, Band, online/offline/unbekannt, damalige Sollvorgaben/-revision, belegte AP-Signalextrema) in separatem rückwärtskompatiblem Sidecar; keine neue Geräteabfrage, keine Rekonstruktion fehlender Altdaten. Begrenzt auf 256 Zustandsperioden/96 KiB/30 Tage, tatsächlich vorhandene Abdeckung kann geringer sein.
+- Explizite Infrastruktur-Topologie- und Messreihenabfragen aus V1/V2, selektive Messwertprojektion, Browser-Auswertung und JSON-Export geladenen Bereichs. Kein automatischer Abruf. Historische Sollabweichungen und Reconnect-Verlauf getrennt innerhalb einer einklappbaren Historie nach technischen Details; beobachtete AP-Signale sind keine Live-Kandidatenmatrix.
+- Anzeigeplatzhalter beim erstmaligen Aufbau, Erhalt bereits qualifizierter Namensbindungen bei gleichbleibenden Zielidentitäten und Konfigurationseinstellungen; Reconnect-Dismissal verwendet serverseitige Freigabe und unterdrückt keine ungeklärten Sicherheitswarnungen.
+- Native OpenWrt-Abnahme, reale V2-Performance, vollständige historische Infrastruktur-Sollrevisionen/Exporte und Live-AP-Kandidatenqualifikation bleiben offen. Kein Release oder Main-Merge.
+
 # v0.9.0 CP2 – FMHC-80 (nicht-historischer Scope)
 
 - Ein gemeinsamer sequenzieller/optionaler Zwei-Worker-WLAN-Listen-Scheduler mit zentraler Reservierung, Join, Terminal-Cancellation und getrennten Zeit-/Operations-/Fehlerdiagnosen. Primärphase und 8-s-/48-Op-/16-Query-/5-Listen-Grenzen unverändert.

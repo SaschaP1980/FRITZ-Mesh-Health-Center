@@ -346,3 +346,5 @@ header .nav-tab:hover,header .nav-tab[aria-current=page]{background:#294447;colo
 #mesh2-history-validation button{position:absolute;right:6px;top:6px;background:transparent;color:inherit;border:0;font-size:20px}
 #mesh2-history-validation strong{display:flex;gap:8px;align-items:center}
 .mesh2-client[data-connectivity=online] .mesh2-connectivity-icon{color:#15704e}
+
+.mesh2-topology-placeholder{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:24px;color:var(--muted)}.mesh2-topology-placeholder span{display:grid;place-items:center;min-height:60px;min-width:120px;padding:12px;border:1px dashed var(--line);border-radius:10px;background:var(--surface)}

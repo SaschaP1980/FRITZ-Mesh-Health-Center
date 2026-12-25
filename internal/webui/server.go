@@ -103,6 +103,8 @@ type Server struct {
 	watchLatestRunID        string
 	watchHistory            watchHistoryBook
 	watchHistoryState       string
+	watchObservations       watchObservationBook
+	watchObservationState   string
 
 	monitorPreference       monitorPreference
 	monitorStartupAttempted bool

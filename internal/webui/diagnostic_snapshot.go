@@ -64,7 +64,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		"network": network, "client_rows": rows, "inventory": inventory, "enrollment_reasons": enrollment,
 		"last_observed_associations": s.lastNetworkAssociations,
 		"watch":                      s.watchViewLocked(), "aliases": s.aliasViewLocked(), "manual_targets": s.manualViewLocked(),
-		"watch_history": s.watchHistory, "watch_history_state": s.watchHistoryState,
+		"watch_history": s.watchHistory, "watch_history_state": s.watchHistoryState, "watch_observations": s.watchObservations, "watch_observation_state": s.watchObservationState,
 		"enrollment_context": map[string]any{"session_id": s.watchEnrollment.SessionID, "revision": s.watchEnrollment.Revision, "target_id": s.watchEnrollment.TargetID, "master_id": s.watchEnrollment.MasterID, "names": s.watchEnrollment.Names, "aps": s.watchEnrollment.APs, "acquired_at": s.watchEnrollment.AcquiredAt, "watch_state": s.watchState, "profile_count": len(s.watchBook.Entries), "profile_limit": discovery.MaxWatchProfiles, "rule_edit_boundary": s.ruleEditBoundaryLocked(), "network_target": s.networkTarget},
 		"action_context":     map[string]any{"stopping": s.stopping, "observing": s.observing, "pending_reconnect": diagnosticJob(s.reconnectPending), "active_reconnect": diagnosticJob(s.reconnectActive), "cooldown_seconds": int(reconnectCooldown.Seconds()), "return_window_seconds": int(reconnectReturnWindow.Seconds())},
 		"dashboard_cached":   s.dashboard, "health_cached": s.healthReport, "telemetry": s.state.normalized,

@@ -803,12 +803,12 @@ function createDashboard2(ui){
   const collapsible=!v.active&&['verified','diagnostic_ready','preflight_blocked','cancelled'].includes(v.stage);
   const state=observeReconnectPresentation(e.row);
   if(!collapsible||!state)return reconnectResultCard(e,v);
-  const dismissible=reconnectDismissible(v);
+  const dismissible=e.row.reconnect_dismissible??reconnectDismissible(v);
   if(dismissible&&(e.row.reconnect_dismissed===true||state.dismissed===true))return null;
   if(!state.manual&&state.deadline!==null&&Date.now()>=state.deadline)state.collapsed=true;
-  const ok=['verified','diagnostic_ready'].includes(v.stage),box=element('div',undefined,'mesh2-reconnect-history'),head=element('div',undefined,'mesh2-reconnect-history-head'),copy=element('div',undefined,'mesh2-reconnect-history-copy');
+  const ok=['verified','diagnostic_ready'].includes(v.stage)&&dismissible,box=element('div',undefined,'mesh2-reconnect-history'),head=element('div',undefined,'mesh2-reconnect-history-head'),copy=element('div',undefined,'mesh2-reconnect-history-copy');
   box.setAttribute('data-outcome',ok?'ok':'error');
-  const label=v.stage==='verified'?'Letzter Reconnect: erfolgreich':v.stage==='diagnostic_ready'?'Letzte Diagnose: Vorprüfung erfolgreich':v.stage==='cancelled'?'Letzter Vorgang: abgebrochen':v.result?.state==='reconnect_trust_refreshed'?'Reconnect: neue Bestätigung erforderlich':'Letzte Vorprüfung: fehlgeschlagen';
+  const label=v.stage==='verified'?(dismissible?'Letzter Reconnect: erfolgreich':'Letzter Reconnect: Rückkehr beobachtet, Sicherheitsnachweis unvollständig'):v.stage==='diagnostic_ready'?'Letzte Diagnose: Vorprüfung erfolgreich':v.stage==='cancelled'?'Letzter Vorgang: abgebrochen':v.result?.state==='reconnect_trust_refreshed'?'Reconnect: neue Bestätigung erforderlich':'Letzte Vorprüfung: fehlgeschlagen';
   copy.append(element('strong',label));
   const band=v.stage==='verified'&&v.before_band&&v.result?.after_band?v.before_band+' → '+v.result.after_band:null;
   const mismatch=v.stage==='verified'&&[v.band_match,v.ap_match].some(x=>x==='requirement_deviation'||x==='preference_deviation')?'Sollabweichung nach Reconnect':null;
@@ -822,7 +822,7 @@ function createDashboard2(ui){
    const dismiss=button('×',async()=>{
     if(state.dismissPending)return;
     const current=clientEntries().find(x=>x.id===e.id&&x.profile.master_id===e.profile.master_id&&x.profile.target_id===e.profile.target_id);
-    if(!current||current.row.reconnect?.operation_id!==v.operation_id||!reconnectDismissible(current.row.reconnect))return;
+    if(!current||current.row.reconnect?.operation_id!==v.operation_id||!(current.row.reconnect_dismissible??reconnectDismissible(current.row.reconnect)))return;
     state.dismissPending=true;state.dismissError=false;draw(true);
     try{
      const response=await ui.dismissReconnect({operation_id:v.operation_id,identity:{master_id:e.profile.master_id,client_id:e.id},target_id:e.profile.target_id});
@@ -833,6 +833,7 @@ function createDashboard2(ui){
    },'client-reconnect-dismiss');
    dismiss.setAttribute('data-reconnect-dismiss','true');dismiss.setAttribute('aria-label','Reconnect-Meldung ausblenden');dismiss.title='Meldung dauerhaft ausblenden (Diagnose bleibt gespeichert)';dismiss.disabled=state.dismissPending===true;actions.append(dismiss);
   }
+  if(v.stage==='verified'&&!dismissible)copy.append(element('small','Sicherheitshinweis bleibt sichtbar; Aktionsverlauf unter Historie.','mesh2-note'));
   body.append(reconnectResultCard(e,v));head.append(copy,actions);box.append(head,body);
   if(state.dismissError)box.append(element('p','Meldung konnte nicht dauerhaft ausgeblendet werden. Bitte erneut versuchen.','mesh2-note'));
   function apply(){
@@ -969,33 +970,34 @@ function createDashboard2(ui){
 
  // One bounded, in-memory selection cache. Requests only originate from
  // explicit buttons; routine redraws never retrieve historical data.
- let historical=null,historyAbort=null;
+ const historical=new Map();let historyAbort=null;
+ function historyLive(v){return historical.get(v.key)===v}
  const historyWindows=[['1h',3600000,'1 Stunde'],['6h',21600000,'6 Stunden'],['24h',86400000,'24 Stunden'],['7d',604800000,'7 Tage'],['30d',2592000000,'30 Tage']];
  function historyKey(kind,scope){return JSON.stringify([kind,scope])}
  function historyState(kind,scope){
   const key=historyKey(kind,scope);
-  if(historical?.key!==key){historyAbort?.abort();historical={key,kind,scope,window:'24h',rows:[],loaded:false,message:'',busy:false,complete:false};}
-  return historical;
+  if(!historical.has(key)){if(historical.size>=8)historical.delete(historical.keys().next().value);historical.set(key,{key,kind,scope,window:'24h',rows:[],loaded:false,message:'',busy:false,complete:false});}
+  return historical.get(key);
  }
  function historyExport(v){
-  const a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,series:v.series||null},null,2)],{type:'application/json'});
+  const a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,observations:v.observations||[],observation_state:v.observationState||null,series:v.series||null},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);a.href=url;a.download='fmhc-historie.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  function calculateHistory(v){
   if(typeof Worker!=='function'){v.stats=null;return}
-  try{const worker=new Worker('/history-worker.js');worker.onmessage=e=>{worker.terminate();if(historical===v){v.stats=e.data;draw(true)}};worker.onerror=()=>{worker.terminate();if(historical===v){v.message+=' Statistik-Worker nicht verfügbar.';draw(true)}};worker.postMessage(v.rows)}catch{v.stats=null}
+  try{const worker=new Worker('/history-worker.js');worker.onmessage=e=>{worker.terminate();if(historyLive(v)){v.stats=e.data;draw(true)}};worker.onerror=()=>{worker.terminate();if(historyLive(v)){v.message+=' Statistik-Worker nicht verfügbar.';draw(true)}};worker.postMessage(v.rows)}catch{v.stats=null}
  }
  async function loadHistorical(v,more=false){
   if(v.busy||!ui.readHistorical)return;
-  historyAbort?.abort();const ctl=new AbortController();historyAbort=ctl;
-  if(!more){v.rows=[];v.complete=false;v.next='';v.epoch=null;v.series=null;v.stats=null;v.to=new Date().toISOString();v.from=new Date(Date.parse(v.to)-historyWindows.find(x=>x[0]===v.window)[1]).toISOString()}
+  historyAbort?.abort();const ctl=new AbortController();historyAbort=ctl;v.controller=ctl;
+  if(!more){v.rows=[];v.observations=[];v.complete=false;v.next='';v.epoch=null;v.series=null;v.stats=null;v.to=new Date().toISOString();v.from=new Date(Date.parse(v.to)-historyWindows.find(x=>x[0]===v.window)[1]).toISOString()}
   v.busy=true;v.message='Historische Daten werden geladen …';draw(true);
   try{
    if(v.kind==='page'){
     let pages=0;
-    while(pages++<24&&v.rows.length<1200){
+    while(pages++<24&&v.rows.length<10000){
      const x=await ui.readHistorical('page',{...v.scope,from:v.from,to:v.to,before:v.next||''},ctl.signal);
-     if(historical!==v||ctl.signal.aborted)return;
+     if(!historyLive(v)||ctl.signal.aborted)return;
      if(v.epoch!==null&&v.epoch!==x.epoch)throw Error('Historiengeneration geändert. Neu starten.');
      v.epoch=x.epoch;
      if(v.series&&x.series&&JSON.stringify(v.series)!==JSON.stringify(x.series))throw Error('Messreihen-Kontext geändert.');
@@ -1006,25 +1008,25 @@ function createDashboard2(ui){
      if(x.reason==='time_budget'&&!x.rows.length)break;
     }
     v.message=v.complete?'Ausgewählter Rohdatenbereich abgefragt.':'Teilbereich geladen. Weitere Daten ausdrücklich nachladen; Messlücken bleiben unbekannt.';
-    calculateHistory(v);
+    if(v.scope.kind!=='topology')calculateHistory(v);
    }else{
     const q={identity:v.scope};if(v.kind==='watch'){q.from=v.from;q.to=v.to}
-    const x=await ui.readHistorical(v.kind,q,ctl.signal);if(historical!==v||ctl.signal.aborted)return;
-    v.rows=arr(x.rows);v.coverage=x.coverage||'bounded_audit';v.loaded=true;v.complete=false;v.message=v.kind==='watch'?'Nur gespeicherte Abweichungen und letzte Zustandsperioden; keine vollständige historische Abdeckung.':'Begrenztes geschütztes Aktionsprotokoll; keine erneute Aktion.';
+    const x=await ui.readHistorical(v.kind,q,ctl.signal);if(!historyLive(v)||ctl.signal.aborted)return;
+    v.rows=arr(x.rows);v.observations=arr(x.observations);v.observationState=x.observation_state;v.coverage=x.coverage||'bounded_audit';v.loaded=true;v.complete=false;v.message=v.kind==='watch'?'Gespeicherte Abweichungen und beobachtete Zustandsperioden. Ältere oder fehlende Beobachtungen bleiben unbekannt; keine lückenlose Verfügbarkeit.':'Begrenztes geschütztes Aktionsprotokoll; keine erneute Aktion.';
    }
   }catch(e){if(!ctl.signal.aborted){v.message='Abruf unterbrochen: '+e.message;v.loaded=v.rows.length>0}}
-  finally{v.busy=false;if(historical===v)draw(true)}
+  finally{v.busy=false;if(historyLive(v))draw(true)}
  }
  function historyControls(root,kind,scope,title){
   // Separate client actions (watch history/reconnect) share a single selection
   // cache only when explicitly selected. No automatic request.
-  const key=historyKey(kind,scope),v=historical?.key===key?historical:null;
+  const key=historyKey(kind,scope),v=historical.get(key)||null;
   const section=element('section',undefined,'mesh2-row');section.append(element('h4',title));
   const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');
-  if(kind!=='reconnect'){select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
+  if(kind!=='reconnect'){select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
   const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);if(kind!=='reconnect')state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
-  if(v?.busy)controls.append(button('Abbrechen',()=>historyAbort?.abort(),'history-cancel'));
-  if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<1200)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}
+  if(v?.busy)controls.append(button('Abbrechen',()=>v.controller?.abort(),'history-cancel'));
+  if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<10000)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}
   section.append(controls);if(v?.message)section.append(element('p',v.message,'mesh2-note'));
   if(v?.loaded){
    if(kind==='watch'){
@@ -1034,9 +1036,21 @@ function createDashboard2(ui){
      const rr=deviations.filter(r=>r.criterion===k);const d=rr.map(r=>{const a=Date.parse(r.period.first),b=Date.parse(r.period.last);return a>=Date.parse(v.from)&&b<=Date.parse(v.to)?Math.max(0,b-a):0});
      section.append(element('p',criteria[k]+': '+rr.length+' gespeicherte Abweichungsperioden · mindestens '+Math.round(d.reduce((a,b)=>a+b,0)/60000)+' Min. zwischen belegten Stichproben · längste belegte Spanne '+Math.round(Math.max(0,...d)/60000)+' Min.','mesh2-note'));
     }
-    section.append(table(['Kriterium','Beginn beobachtet','Letzte Beobachtung','Bewertung','Sollrevision'],v.rows.slice(-128).map(r=>[criteria[r.criterion],dateText(r.period.first),dateText(r.period.last),r.period.state,r.revision.slice(-8)])));
+    section.append(table(['Kriterium','Beginn beobachtet','Letzte Beobachtung','Bewertung','Sollrevision'],v.rows.map(r=>[criteria[r.criterion],dateText(r.period.first),dateText(r.period.last),r.period.state,r.revision.slice(-8)])));
+    const observations=arr(v.observations);
+    section.append(element('h4','Beobachteter Verbindungsverlauf'));
+    section.append(element('p',observations.length?observations.length+' belegte Zustandsperioden · keine Fortschreibung über Messlücken.':'Keine gespeicherten AP-/Band-Beobachtungen für diesen Zeitraum.','mesh2-note'));
+    const inside=observations.filter(r=>Date.parse(r.first)>=Date.parse(v.from)&&Date.parse(r.last)<=Date.parse(v.to)),counts={online:0,offline:0,unknown:0,match:0,deviation:0,unrated:0},aps=new Map();
+    for(const r of inside){counts[r.connectivity]=(counts[r.connectivity]||0)+r.samples;const states=[r.band_match,r.ap_match];if(states.some(x=>x==='requirement_deviation'||x==='preference_deviation'))counts.deviation+=r.samples;else if(states.some(x=>x==='unknown')||states.every(x=>x==='not_configured'))counts.unrated+=r.samples;else counts.match+=r.samples;if(r.ap_id&&r.signal_samples){const a=aps.get(r.ap_id)||{min:r.signal_min,max:r.signal_max,n:0};a.min=Math.min(a.min,r.signal_min);a.max=Math.max(a.max,r.signal_max);a.n+=r.signal_samples;aps.set(r.ap_id,a)}}
+    if(inside.length){const rated=counts.match+counts.deviation;section.append(element('p','Stichproben vollständig im Zeitraum: '+counts.online+' online · '+counts.offline+' offline · '+counts.unknown+' unbekannt. Bewertbar: '+rated+' · im Soll: '+(rated?Math.round(counts.match/rated*100)+' %':'—')+' · nicht bewertbar: '+counts.unrated+'. Kein Zeitanteil und keine Aussage über Messlücken.','mesh2-note'));}
+    if(aps.size){section.append(element('h4','Historischer AP-Signalvergleich'),table(['Access Point','Min / Max','Stichproben'],[...aps].map(([id,a])=>[dname(id),a.min+' / '+a.max+' dBm',a.n])));section.append(element('p','Nur Signalwerte tatsächlich verbundener APs zu früheren Messzeitpunkten; keine aktuelle Kandidatenmessung.','mesh2-note'))}
+    if(observations.length)section.append(table(['Erste / letzte Stichprobe','Status','Access Point','Band','Soll Band / AP (damals)','Bewertung','RX-Signal (AP)','Stichproben / Sollrevision'],observations.map(r=>[dateText(r.first)+' / '+dateText(r.last),({online:'Online',offline:'Offline',unknown:'Unbekannt'}[r.connectivity]||'Unbekannt'),r.ap_id?dname(r.ap_id):'Unbekannt',r.band||'Unbekannt',(arr(r.expected_bands).join(' / ')||'—')+(r.band_policy?' ('+r.band_policy+')':'')+' / '+(r.expected_ap?dname(r.expected_ap):'—')+(r.ap_policy?' ('+r.ap_policy+')':''),r.band_match+' / '+r.ap_match,r.signal_samples? r.signal_min+' … '+r.signal_max+' dBm ('+r.signal_samples+')':'Unbekannt',r.samples+' / '+r.scope.revision.slice(-8)])));
+
    }else if(kind==='reconnect'){
     section.append(table(['Zeitpunkt','Status','Ausführung','Verlust / Rückkehr','Band vorher / nachher','Soll Band / AP'],v.rows.map(r=>[dateText(r.at),r.state+' · '+r.result_state,r.attempted?'Versucht':'Keine Ausführung',(r.loss?'belegt':'nicht belegt')+' / '+(r.returned?'belegt':'nicht belegt'),(r.before_band||'—')+' / '+(r.after_band||'—'),(r.band_match||'—')+' / '+(r.ap_match||'—')])));
+   }else if(v.scope.kind==='topology'){
+    section.append(element('p','Gespeicherte Infrastrukturbeobachtungen; nicht beobachtet ist kein Offline-Nachweis. Historische Sollvorgaben sind hier nicht rekonstruiert.','mesh2-note'));
+    section.append(table(['Abrufzeit','Status','Parent / Uplink','Verbindungen','Direkter Zugriff'],v.rows.slice(0,200).map(r=>[dateText(r.at),r.topology?'Beobachtet':'Nicht beobachtet / unbekannt',r.topology?.device?.parent_id?dname(r.topology.device.parent_id)+' / '+r.topology.device.uplink:'—',r.topology?String(r.topology.links.length)+(r.topology.truncated?' (begrenzt)':''):'—',r.topology?.device?.reachability||'Unbekannt'])));
    }else{
     if(v.stats){const z=v.stats;section.append(element('p','Numerische Stichproben: '+z.count+' · ohne Zahlenwert: '+z.missing,'mesh2-note'));facts(section,[['Min / Max',[z.min,z.max].map(x=>x??'—').join(' / ')],['Median / MAD',[z.median,z.mad].map(x=>x??'—').join(' / ')],['P10 / P90',[z.p10,z.p90].map(x=>x??'—').join(' / ')],['P90–P10',z.spread??'—']])}
     section.append(element('p','Stichproben: '+v.rows.length+' · letzte 200 unten. Kein interpolierter Verlauf; unbekannt ist nicht null.','mesh2-note'));
@@ -1064,13 +1078,15 @@ function createDashboard2(ui){
    ['band_match','ap_match'].forEach((key,i)=>{const cell=element('td');cell.append(clientDuration(e,key,e.row[key]));comparisonRows[i+1].append(cell)});
   }
   root.append(element('h4','Individuelle Sollvorgaben'),comparisons);
-  historyControls(root,'watch',{master_id:profile.master_id,client_id:profile.client_id},'Historische Sollabweichungen');
-  historyControls(root,'reconnect',{master_id:profile.master_id,client_id:profile.client_id},'Historischer Reconnect-Verlauf');
   root.append(element('p',clientTag(e)[1]+' · '+(!watched.active||!isCurrent()?'Historische Beobachtung, kein Live-Status.':'Band-/AP-Sollvergleich, kein Health-Urteil.'),'mesh2-note'));
   fold(root,'client-tech|'+e.id,'Technische Details',body=>{
    if(o&&clientFields(e).length){const fs=clientFields(e).filter(f=>!f.field.endsWith('rcpi')),signals=clientSignals(e),rows=[...fs.map(f=>[clientFieldName[f.field],clientDirection[f.direction],clientValue(f)]),...signals.map(s=>['Empfangssignal',s.label,s.text])];body.append(fmhcDecorateTable(table(['Kennzahl','Richtung','Wert'],rows),[...fs.map(()=>undefined),...signals.map(s=>s.value)],2,3))}
    else body.append(element('p','Keine qualifizierten Messwerte für diesen Topologieabruf.','mesh2-note'));
    body.append(element('p','PHY ist kein Nutzdatendurchsatz. Abrufzeit ist nicht Hersteller-Messzeit. Abweichungsdauer nur aus belegten Monitoringzyklen; keine Rückdatierung oder Fortschreibung über Messlücken.','mesh2-note'));
+  });
+  fold(root,'client-history|'+e.id,'Historie',body=>{
+   historyControls(body,'watch',{master_id:profile.master_id,client_id:profile.client_id},'Historische Sollabweichungen');
+   historyControls(body,'reconnect',{master_id:profile.master_id,client_id:profile.client_id},'Historischer Reconnect-Verlauf');
   });
  }
 
@@ -1465,6 +1481,7 @@ function createDashboard2(ui){
   if(!matchingCollector())body.append(element('p','Erweiterte Telemetrie des passenden Abrufs nicht im aktuellen Arbeitsspeicher verfügbar. Gespeicherte Reihen sind in der Experten-Historie abrufbar.','mesh2-note'));
   technical(body,type==='device'?[['Geräte-ID',id],['Firmware',obj.firmware],['Parent-Evidenz',obj.parent_evidence],['Abrufstatus',obj.reachability]]:[['Link-ID',id],['Endpunkte',endpoints(obj).join(' ↔ ')],['Familienabdeckung',ev?.coverage],['Frühere M06-Evidenz (nicht Ampelgrund)',ev?.reason]]);
   });
+  if(type==='device')fold(root,'infra-history|'+id,'Historie',body=>historyControls(body,'page',{kind:'topology',master_id:p.master_id,device_id:id},'Historischer Infrastrukturverlauf'));
  }
  function networkEntries(){
   const n=context?.network;
@@ -1571,7 +1588,7 @@ function createDashboard2(ui){
   for(const id of ['mesh2-zoom-in','mesh2-zoom-out','mesh2-zoom-reset'])get(id).disabled=!valid;
   zoomLabel();
   get('mesh2-show-clients').checked=showClients;
-  if(!valid){graphSize=null;status.replaceChildren(element('p','Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte das Monitoring.','mesh2-note'));get('mesh2-graph').replaceChildren();get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();drilldown();caption.textContent='';drawNetwork();renderEditor();return}
+  if(!valid){graphSize=null;const starting=!selection&&(context?.monitor?.active===true||['running','collecting','starting'].includes(context?.monitor?.phase));status.replaceChildren(element('p',starting?'Mesh-Übersicht wird aufgebaut. Der erste qualifizierte Abruf läuft …':'Noch keine verifizierte gespeicherte Mesh-Topologie. Richte das Mesh im Mesh-Management ein und starte das Monitoring.','mesh2-note'));const graph=get('mesh2-graph');graph.replaceChildren();if(starting){const placeholder=element('div',undefined,'mesh2-topology-placeholder');placeholder.setAttribute('role','status');placeholder.append(element('span','Mesh Master'),element('span','Access Points'),element('span','Endgeräte'));status.append(placeholder)}get('mesh2-link-list').replaceChildren();get('mesh2-issues').replaceChildren();drilldown();caption.textContent='';drawNetwork();renderEditor();return}
   const ds=devices(),ls=links();
   // Keep the empty-state message, not the redundant overview statistic tiles.
   status.replaceChildren();
@@ -1754,7 +1771,7 @@ function createDashboard2(ui){
  }
  function setWatch(v){watched=v||null;for(const row of arr(watched?.rows))observeReconnectPresentation(row);draw()}
  function setTargets(v,a){manual=v||null;identity=a||null;draw();renderEditor()}
- function setContext(v){const paused=reconnectPaused(),oldNetwork=context?.network;context=v;const state=get('mesh2-monitor-state');if(state)state.textContent=v?.monitor?v.monitor.active?'Monitoring aktiv':'Monitoring inaktiv':'Monitoringstatus unbekannt';exportReady=!!v;get('mesh2-export').disabled=!exportReady||diagnosticExportPending;if(paused!==reconnectPaused()||selection&&['device','client','client-link'].includes(selection.type)&&JSON.stringify(oldNetwork)!==JSON.stringify(v?.network))draw();else updateReconnectModal();drawNetwork();renderEditor()}
+ function setContext(v){const paused=reconnectPaused(),oldNetwork=context?.network,oldMonitor=context?.monitor?.active;context=v;const state=get('mesh2-monitor-state');if(state)state.textContent=v?.monitor?v.monitor.active?'Monitoring aktiv':'Monitoring inaktiv':'Monitoringstatus unbekannt';exportReady=!!v;get('mesh2-export').disabled=!exportReady||diagnosticExportPending;if(paused!==reconnectPaused()||oldMonitor!==v?.monitor?.active||selection&&['device','client','client-link'].includes(selection.type)&&JSON.stringify(oldNetwork)!==JSON.stringify(v?.network))draw();else updateReconnectModal();drawNetwork();renderEditor()}
  function evidence(){
   const id=x=>typeof x==='string'&&/^(?:dev-[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/.test(x)?x:null;
   const code=x=>typeof x==='string'&&/^[a-zA-Z0-9_+./ !-]{1,100}$/.test(x)&&!/[\d]{1,3}(?:\.[\d]{1,3}){3}/.test(x)?x:null;

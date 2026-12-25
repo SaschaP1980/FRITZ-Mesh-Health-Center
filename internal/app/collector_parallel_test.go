@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,5 +245,97 @@ func TestBoundedListModesSameQualifiedProjection(t *testing.T) {
 			t.Fatal("different qualified projections")
 		}
 		previous = raw
+	}
+}
+
+// Both sides of the same backhaul are different network devices, never two
+// concurrent requests on one transport. A terminal result cancels its sibling.
+type primaryParallelMock struct {
+	collectorMock
+	addr     netip.Addr
+	model    string
+	entered  chan string
+	release  chan struct{}
+	terminal bool
+}
+
+func (m *primaryParallelMock) Address() netip.Addr { return m.addr }
+func (m *primaryParallelMock) Describe(ctx context.Context) (tr064.DeviceDescription, []byte, error) {
+	d, raw, err := m.collectorMock.Describe(ctx)
+	d.Model = m.model
+	return d, raw, err
+}
+func (m *primaryParallelMock) DescribeService(ctx context.Context, s tr064.Service) ([]tr064.Action, []byte, error) {
+	if strings.Contains(s.Type, ":WLANConfiguration:") {
+		m.entered <- m.model
+		select {
+		case <-m.release:
+			if m.terminal {
+				return nil, nil, tr064.ErrAuthRejected
+			}
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+	return m.collectorMock.DescribeService(ctx, s)
+}
+func TestPrimaryCollectorTwoDistinctDevices(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		key := make([]byte, 32)
+		raw := []byte(collectorFixture)
+		at := time.Now().UTC()
+		mesh, err := discovery.ParseMesh(raw, key, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ext := discovery.NewExtendedReport()
+		ext.EnablePeerAudit()
+		ext.CaptureMesh(raw, mesh, key, "10.123.0.1", "FRITZ!Box 5690 Pro", at, 0)
+		masterID := ""
+		for _, c := range mesh.Candidates {
+			if c.Address == "10.123.0.1" {
+				masterID = c.ID
+			}
+		}
+		entered := make(chan string, 2)
+		release := make(chan struct{})
+		master := &primaryParallelMock{collectorMock: collectorMock{channel: "36"}, addr: netip.MustParseAddr("10.123.0.1"), model: "FRITZ!Box 5690 Pro", entered: entered, release: release, terminal: terminal}
+		bssid := "02:00:00:01:02"
+		peer := &primaryParallelMock{collectorMock: collectorMock{channel: "36", bssid: &bssid}, addr: netip.MustParseAddr("10.123.0.2"), model: "FRITZ!Repeater 6000", entered: entered, release: release}
+		desc, _, _ := master.Describe(context.Background())
+		eng := NewEngine(key, "0.9.1", "unknown")
+		eng.Factory = func(context.Context, Target) (Transport, error) { return peer, nil }
+		type outcome struct {
+			state string
+			ops   int
+			audit *PeerReadAudit
+		}
+		done := make(chan outcome, 1)
+		ctx, cancel := context.WithTimeout(WithCollectorOptions(context.Background(), CollectorOptions{ParallelLists: true}), time.Second*3)
+		go func() {
+			s, o, a := eng.collectPeerWidths(ctx, ext, mesh, master, desc, masterID, []Target{{Endpoint: "https://10.123.0.2:49443"}})
+			done <- outcome{s, o, a}
+		}()
+		var seen []string
+		for i := 0; i < 2; i++ {
+			select {
+			case v := <-entered:
+				seen = append(seen, v)
+			case <-time.After(time.Second):
+				close(release)
+				cancel()
+				<-done
+				t.Fatalf("primary overlap missing: %v", seen)
+			}
+		}
+		close(release)
+		r := <-done
+		cancel()
+		if seen[0] == seen[1] || r.audit == nil || r.audit.PrimaryPeakInFlight != 2 || r.ops > collectorMaxOps {
+			t.Fatalf("worker gate: %+v", r)
+		}
+		if terminal && (r.state != "blocked" || r.audit.BlockedReason == "" || r.audit.BlockedStage != "service_description") {
+			t.Fatalf("terminal gate: %+v", r)
+		}
 	}
 }

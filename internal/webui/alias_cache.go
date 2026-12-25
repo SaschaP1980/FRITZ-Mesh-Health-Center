@@ -194,3 +194,35 @@ func (s *Server) cacheInventoryBindingsLocked(revision string, p managedProfile,
 	}
 	s.saveAliasCacheLocked(c)
 }
+
+// An edit of unrelated configuration must not erase already verified
+// display bindings. A changed endpoint or certificate is never carried over.
+func (s *Server) preserveAliasBindingsLocked(old, next managedProfile) {
+	c := s.aliasCache
+	if c.ProfileRevision != old.Revision || len(old.Devices) == 0 || len(next.Devices) == 0 || s.aliasState != "ready" {
+		return
+	}
+	unchanged := func(a, b managedDevice) bool {
+		return a.ID == b.ID && a.Endpoint == b.Endpoint && a.Fingerprint == b.Fingerprint && a.origin() == b.origin() && a.origin() != "pending_manual"
+	}
+	if !unchanged(old.Devices[0], next.Devices[0]) {
+		return
+	}
+	c.ProfileRevision = next.Revision
+	c.Bindings = map[string]string{}
+	c.Devices = map[string]cachedIdentity{}
+	for id, d := range s.aliasCache.Devices {
+		c.Devices[id] = d
+	}
+	for _, d := range next.Devices {
+		for _, prior := range old.Devices {
+			if unchanged(prior, d) {
+				if id := s.aliasCache.Bindings[d.ID]; id != "" {
+					c.Bindings[d.ID] = id
+				}
+				break
+			}
+		}
+	}
+	s.saveAliasCacheLocked(c)
+}

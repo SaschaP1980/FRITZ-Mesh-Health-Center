@@ -26,6 +26,8 @@ type PeerReadAudit struct {
 	BlockedStage         string             `json:"blocked_stage,omitempty"`
 	BlockedDevice        string             `json:"blocked_device_id,omitempty"`
 	BlockedTarget        int                `json:"blocked_target_position,omitempty"`
+	PrimaryWorkers       int                `json:"primary_workers"`
+	PrimaryPeakInFlight  int                `json:"primary_peak_in_flight"`
 	ListWorkers          int                `json:"list_workers"`
 	ListPeakInFlight     int                `json:"list_peak_in_flight"`
 	ListReservedOps      int                `json:"list_reserved_ops"`
