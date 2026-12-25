@@ -133,8 +133,9 @@ async function checkCP11(){
  const loadExport=async()=>{const btn=[...get('mesh2-detail').querySelectorAll('button')].find(x=>x.textContent==='Auswertung starten');btn?.click();await Promise.resolve();await Promise.resolve();const ex=[...get('mesh2-detail').querySelectorAll('button')].find(x=>x.textContent==='JSON exportieren');ex?.click();return {data:captured,file:filename}};
  const one=await loadExport();
  const firstPass=one.data?.scope?.client_id===selectedID&&one.data?.identity_context?.subject?.display_name==='Fixture TV same name'&&one.data?.identity_context?.devices?.find(d=>d.id===ap)?.alias==='Fixture AP alias'&&one.data?.identity_context?.devices?.find(d=>d.id==='dev-'+'9'.repeat(24))?.name_source==='unknown'&&one.data?.identity_context?.devices?.every(d=>d.historical_name===false)&&one.file?.includes('Fixture-TV-same-name');
- get('mesh2-graph').querySelector('[data-client-id="'+second+'"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ get('mesh2-graph').querySelector('.mesh2-client[data-client-id="'+second+'"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  captured=null;filename=null;const two=await loadExport();
+ document.body.setAttribute('data-patch094-export',JSON.stringify({subject:two.data?.identity_context?.subject?.id,file:two.file,queries:historyQueries.map(v=>v.q.identity?.client_id)}));
  const secondPass=two.data?.identity_context?.subject?.id===second&&two.file!==one.file&&historyQueries.length===2&&historyQueries[0].q.identity.client_id===selectedID&&historyQueries[1].q.identity.client_id===second;
  window.Blob=RealBlob;URL.createObjectURL=realURL;HTMLAnchorElement.prototype.click=realClick;
  const patchPass=returnBefore&&returnHidden&&layoutObserved&&layoutFallback&&firstPass&&secondPass;
