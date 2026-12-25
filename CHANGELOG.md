@@ -1,3 +1,10 @@
+# v0.9.4 – FMHC-80 Historienexporte und Endgeräte-UX
+
+- Historien-JSONs und Reconnect-Diagnoseexport mit lesbaren lokalen Geräte-/AP-Namen, stabilen Referenz-IDs, Modell soweit verfügbar, Namensherkunft und eindeutigen Dateinamen. Aktuelle Namensauflösung, keine Rekonstruktion historischer Namen oder Geräteabfragen. Nicht auflösbare Identitäten explizit unbekannt.
+- Historische Reconnect-Karte bei nachgewiesenem Verlust/Rückkehr und ausschließlich unvollständiger Einstellungsprüfung dauerhaft quittierbar, nur bei qualifiziertem erhaltenem Audit. Ursprüngliches uncertain-Ergebnis, Prüfspur, Export und Sicherheitshinweis unter Historie erhalten. Keine Änderung an Audit-, Ausführungs-, Identitäts- oder Sicherheitsgates. Konkrete Warnungen bleiben sichtbar.
+- Einheitliche kompakte Endgeräte-Kopfzeile mit IP, Sollstatus, rechtsbündigen gleich großen Aktionen und stabiler Reihenfolge. Fokus/Tooltips/Editoren erhalten; redundante Status-/unbekannte Werte kompakter, unbekanntes Band deutsch. Historien-Stichprobenbeschriftung präzisiert.
+- Keine Änderung an Historienvalidierungsvertrag, Messungen, Retention oder Speicherformat. #81 Zeitreihen/Charts bleibt separat; native Abnahme, Gesamt-Scope und Merge offen.
+
 # v0.9.3 – FMHC-80 Endgerätehistorie / Reconnect-Zeitraum
 
 - Unabhängige geschützte Endgerätebeobachtungen werden auch bei qualifizierten, dauerhaft gespeicherten Monitoringzyklen während der V1-Startvalidierung erfasst; Abweichungsdauer- und Reconnect-Sicherheitsgates bleiben unverändert. Teilweise verfügbare Historienquellen werden getrennt angezeigt.

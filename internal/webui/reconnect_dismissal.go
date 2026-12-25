@@ -86,6 +86,15 @@ func reconnectDismissible(v reconnectView) bool {
 	case "verified":
 		return r != nil && r.State == "reconnect_loss_return_observed" && r.Attempted && r.HTTPStatus == 200 &&
 			r.Loss && r.Return && r.SettingsUnchanged && !r.OtherMissing && !r.Incomplete && r.AfterAP != "" && r.AfterBand != ""
+	case "uncertain":
+		// Confirmed loss/return with only a missing settings proof. This is
+		// a presentation acknowledgement, never a successful safety audit.
+		return r != nil && r.State == "reconnect_loss_return_observed" && r.ActionVerified() &&
+			r.DispatchState == "accepted" && r.SettingsState == "unverified" &&
+			!r.SettingsUnchanged && !r.OtherMissing && !r.Incomplete && !r.DiagnoseOnly &&
+			(r.MasterSettingsState == "unchanged" || r.MasterSettingsState == "unverified") &&
+			(r.SourceSettingsState == "unchanged" || r.SourceSettingsState == "unverified") &&
+			(r.MasterSettingsState == "unverified" || r.SourceSettingsState == "unverified")
 	case "diagnostic_ready":
 		return r != nil && r.DiagnoseOnly && r.State == "reconnect_diagnostic_ready" && !r.Attempted
 	case "preflight_blocked":
@@ -101,11 +110,16 @@ func (s *Server) reconnectDismissibleLocked(v reconnectView) bool {
 		return false
 	}
 	for _, e := range s.reconnectBook.Entries {
-		if e.ID == v.OperationID && e.State != "verified" {
-			return false
+		if e.ID == v.OperationID {
+			if e.State == "uncertain" && v.Stage == "uncertain" {
+				r := e.projectResult()
+				return reconnectDismissible(reconnectView{OperationID: e.ID, Stage: e.State, Result: &r})
+			}
+			return e.State == "verified" && v.Stage == "verified"
 		}
 	}
-	return true
+	// Only acknowledge the uncertain case with a retained audit entry.
+	return v.Stage != "uncertain"
 }
 
 func (s *Server) reconnectDismissedLocked(v reconnectView) bool {

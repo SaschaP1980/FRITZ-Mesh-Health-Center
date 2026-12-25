@@ -348,3 +348,17 @@ header .nav-tab:hover,header .nav-tab[aria-current=page]{background:#294447;colo
 .mesh2-client[data-connectivity=online] .mesh2-connectivity-icon{color:#15704e}
 
 .mesh2-topology-placeholder{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:24px;color:var(--muted)}.mesh2-topology-placeholder span{display:grid;place-items:center;min-height:60px;min-width:120px;padding:12px;border:1px dashed var(--line);border-radius:10px;background:var(--surface)}
+
+/* Shared compact end-device header, regardless of observation availability. */
+.mesh2-client-detail-head{gap:10px;padding:8px 0 10px;margin-bottom:8px}
+.mesh2-client-detail-head .mesh2-detail-title{min-width:0;flex:1 1 190px}
+.mesh2-client-detail-head .mesh2-detail-title h3{margin:2px 0}
+.mesh2-client-ip{display:block;overflow-wrap:anywhere}
+.mesh2-client-detail-right{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-left:auto;flex-wrap:wrap}
+.mesh2-client-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-left:auto;flex:none}
+.mesh2-client-actions .mesh2-network-icon-button{display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid #dce5ef;color:#466481;background:white;border-radius:8px}
+.mesh2-client-actions .mesh2-network-icon-button:not(:disabled):hover{background:#e8f0fb;border-color:#a6bad4;color:#245ba7}
+.mesh2-client-actions .mesh2-network-icon-button:disabled{opacity:.42}
+.mesh2-client-actions .mesh2-network-tooltip{right:0;left:auto}
+.mesh2-connection-lane-compact .mesh2-lane-nav{padding:5px 8px;gap:3px}
+@media(max-width:600px){.mesh2-client-detail-head .mesh2-detail-title{flex-basis:100%}.mesh2-client-detail-right{width:100%;justify-content:space-between}.mesh2-client-actions{margin-left:auto}}

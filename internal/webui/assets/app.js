@@ -655,6 +655,11 @@ const dashboard2=createDashboard2({
   const a=p.master_id&&p.master_id===aliasData?.master_id?aliasData.rows?.find(x=>x.id===d.id&&x.model===d.model&&x.name&&!x.conflict):null;
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
+ historyAlias:(master,id,model)=>{
+  if(aliasData?.state!=='ready'||aliasData.master_id!==master)return null;
+  const rows=(aliasData.rows||[]).filter(a=>a.id===id&&a.qualified===true&&!a.conflict&&(!model||a.model===model));
+  return rows.length===1?{name:rows[0].name,model:rows[0].model}:null;
+ },
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
  readHistorical:(kind,q,signal)=>request('/api/history/'+kind,'POST',q,'',signal).then(r=>r.json()),
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),

@@ -119,3 +119,63 @@ func TestReconnectDismissalPersistence(t *testing.T) {
 		t.Fatal("corrupt preference overwritten")
 	}
 }
+
+func TestReconnectDismissalHistoricalReturnOnly(t *testing.T) {
+	s, p, h := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		t.Error("presentation must not invoke device runner")
+		return app.Result{}
+	})
+	identity := discovery.WatchIdentity{MasterID: "dev-1123456789abcdef01234567", ClientID: "dev-0123456789abcdef01234567"}
+	profile := watchProfile{WatchIdentity: identity, TargetID: p.Devices[0].ID, Name: "Fixture", Purpose: "custom", BandPolicy: "required", APPolicy: "required"}
+	id := strings.Repeat("a", 32)
+	s.watchState = "ready"
+	s.watchBook = watchBook{Version: 1, Revision: strings.Repeat("b", 32), Entries: []watchProfile{profile}}
+	entry := reconnectEntry{ID: id, Identity: identity, Target: profile.TargetID, At: time.Now().UTC(), State: "uncertain", Result: app.ReconnectResult{
+		State: "reconnect_loss_return_observed", Attempted: true, HTTPStatus: 200, DispatchState: "accepted", Loss: true, Return: true,
+		SettingsState: "unverified", MasterSettingsState: "unchanged", SourceSettingsState: "unverified", AfterAP: identity.MasterID, AfterBand: "5 GHz",
+	}}
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: []reconnectEntry{entry}}) {
+		t.Fatal("fixture save")
+	}
+	before, err := os.ReadFile(s.reconnectStore().path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := s.reconnectAuditReasonLocked(time.Now().UTC(), identity)
+	raw, _ := json.Marshal(map[string]any{"operation_id": id, "identity": identity, "target_id": profile.TargetID})
+	if !s.watchViewLocked().Rows[0].ReconnectDismissible || monitorPost(s, "/api/clients/reconnect/dismiss", string(raw)).Code != 200 {
+		t.Fatal("historical return with missing settings proof must be acknowledgeable")
+	}
+	restart, err := New("127.0.0.1:23456", s.run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restart.profile = s.profile
+	restart.SetHistory(h)
+	restart.watchState, restart.watchBook = s.watchState, s.watchBook
+	row := restart.watchViewLocked().Rows[0]
+	if !row.ReconnectDismissed || row.Reconnect.Stage != "uncertain" || row.Reconnect.Result.AuditVerified() || !reflect.DeepEqual(row.Reconnect.Result, &entry.Result) {
+		t.Fatal("historical audit changed or dismissal lost")
+	}
+	after, err := os.ReadFile(s.reconnectStore().path)
+	if err != nil || string(before) != string(after) || reason != restart.reconnectAuditReasonLocked(time.Now().UTC(), identity) {
+		t.Fatal("audit or authorization changed")
+	}
+	for _, mutate := range []func(*app.ReconnectResult){
+		func(r *app.ReconnectResult) { r.OtherMissing = true },
+		func(r *app.ReconnectResult) { r.Incomplete = true },
+		func(r *app.ReconnectResult) { r.IdentityConflict = true },
+		func(r *app.ReconnectResult) { r.Return = false },
+		func(r *app.ReconnectResult) { r.SettingsState = "changed" },
+		func(r *app.ReconnectResult) { r.MasterSettingsState = "changed" },
+		func(r *app.ReconnectResult) { r.SourceSettingsState = "changed" },
+		func(r *app.ReconnectResult) { r.DispatchState = "rejected" },
+	} {
+		result := entry.Result
+		mutate(&result)
+		v := reconnectView{OperationID: id, Stage: "uncertain", Result: &result}
+		if reconnectDismissible(v) || restart.reconnectDismissedLocked(v) {
+			t.Fatal("actual warning hidden")
+		}
+	}
+}

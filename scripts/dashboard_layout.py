@@ -22,7 +22,7 @@ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefi
 const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 window.addEventListener('error',e=>document.body.setAttribute('data-error',e.message));
 (async()=>{
-let dismissCount=0,allowDismiss=false,dismissRequest=null,manualCalls=[],manualFail=true;const ui=createDashboard2({get,node,svg,dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>true,saveManual:async q=>{manualCalls.push(q);if(manualFail)throw Error('fixture write failure');const v={state:'ready',revision:'q24-saved',entries:q.targets,can_edit:true};ui.setTargets(v,q24Identity(q.snapshot_run_id));return v}});
+let dismissCount=0,allowDismiss=false,dismissRequest=null,manualCalls=[],manualFail=true,historyQueries=[];const ui=createDashboard2({get,node,svg,historyAlias:(m,id)=>m===master&&id===ap?{name:'Fixture AP alias',model:'Fixture AP model'}:null,readHistorical:async(kind,q)=>{historyQueries.push({kind,q});return {rows:[],observations:kind==='watch'?[{scope:{revision:'0123456789abcdef'},ap_id:ap,expected_ap:'dev-'+'9'.repeat(24),band:'5 GHz',band_match:'match',ap_match:'match',samples:1,connectivity:'online',first:q.from,last:q.to}]:[],complete:false,coverage:'fixture',observation_state:'ready',deviation_state:'ready'}},dismissReconnect:async q=>{dismissCount++;dismissRequest=q;if(!allowDismiss)throw Error('fixture save failure');return {dismissed:true,operation_id:q.operation_id}},label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),canEditManual:()=>true,saveManual:async q=>{manualCalls.push(q);if(manualFail)throw Error('fixture write failure');const v={state:'ready',revision:'q24-saved',entries:q.targets,can_edit:true};ui.setTargets(v,q24Identity(q.snapshot_run_id));return v}});
 const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'A'},{id:'b',role:'slave',model:'B',parent_id:'a',parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[],series:[],frames:[]};
 for(const [i,band] of ['2.4 GHz','5 GHz'].entries()){p.interfaces.push({id:'a'+i,device_id:'a',band,channel_context:'valid'},{id:'b'+i,device_id:'b',band,channel_context:'valid'});p.links.push({id:'l'+i,medium:'WLAN',endpoints:[{device_id:'a',interface_id:'a'+i},{device_id:'b',interface_id:'b'+i}]})}
 ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
@@ -108,9 +108,40 @@ async function checkCP11(){
  ui.setWatch({state:'ready',active:true,rows:[{...newResult,reconnect_dismissed:true}]});
  const persistedPass=!document.querySelector('.mesh2-reconnect-history')&&ui.evidence().client_overlay.rows[0].reconnect.operation_id===newResult.reconnect.operation_id;
  ui.setWatch({state:'ready',active:true,rows:[{...history,reconnect_dismissed:true,reconnect:{...history.reconnect,stage:'uncertain',allowed:true,reason:''}}]});
- const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');ui.backMesh();
+ const warningPass=!!document.querySelector('.mesh2-reconnect-result')&&!document.querySelector('[data-reconnect-dismiss=true]');
+ // Patch: acknowledged return does not change safety status, and full result is
+ // available under Historie even after server-side dismissal is read back.
+ const returned={...history,reconnect:{...history.reconnect,operation_id:'d'.repeat(32),stage:'uncertain',result:{...history.reconnect.result,dispatch_state:'accepted',settings_state:'unverified',settings_unchanged:false,master_settings_state:'unchanged',source_settings_state:'unverified'}}};
+ ui.setWatch({state:'ready',active:true,rows:[returned]});
+ const returnButton=document.querySelector('[data-reconnect-dismiss=true]'),returnBefore=!!returnButton&&get('mesh2-detail').textContent.includes('Sicherheitsnachweis unvollständig');
+ returnButton?.click();await Promise.resolve();await Promise.resolve();
+ const returnHidden=!document.querySelector('.mesh2-reconnect-history')&&get('mesh2-detail').textContent.includes('Quittiertes Reconnect-Ergebnis')&&get('mesh2-detail').textContent.includes('Historischer Sicherheitsnachweis noch unvollständig')&&ui.evidence().client_overlay.rows[0].reconnect.stage==='uncertain';
+ const actionLayout=()=>{const group=document.querySelector('.mesh2-client-actions'),head=document.querySelector('.mesh2-client-detail-head'),bs=group?[...group.querySelectorAll('button')]:[];if(bs.length!==2||!head)return false;const a=bs[0].getBoundingClientRect(),b=bs[1].getBoundingClientRect(),h=head.getBoundingClientRect();return bs[0].getAttribute('aria-label')==='Aus Monitoring entfernen'&&bs[1].getAttribute('aria-label')==='Reconnect'&&Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1&&a.right<b.left&&Math.abs(a.top-b.top)<1&&Math.abs(b.right-h.right)<2};
+ const layoutObserved=actionLayout();
+ const fallback={...returned,reconnect_dismissed:true,observation:null};
+ ui.setWatch({state:'ready',active:true,rows:[fallback]});
+ ui.setContext({network:{state:'ready',master_id:master,run_id:'r',rows:[{id:selectedID,name:'Fixture TV same name',profile:fallback.profile,links:[{state:'observed',ap_id:ap,medium:'WLAN',band:'unknown',fields:[]}],reconnect:fallback.reconnect}]}});
+ const layoutFallback=actionLayout()&&get('mesh2-detail').textContent.includes('Band unbekannt')&&!document.querySelector('.mesh2-reconnect-history')&&get('mesh2-detail').textContent.includes('Quittiertes Reconnect-Ergebnis');
+ // Export capture: only explicit start requests data. Two identically named
+ // clients remain distinguished by exact IDs; absent AP cannot gain a name.
+ const second='dev-'+'2'.repeat(24),other={...wrow(second,ap),profile:{...wrow(second,ap).profile,name:'Fixture TV same name'}};
+ const first={...returned,profile:{...returned.profile,name:'Fixture TV same name'}};
+ ui.setContext(null);ui.setWatch({state:'ready',active:true,rows:[first,other]});
+ let captured=null,filename=null;
+ const RealBlob=window.Blob,realURL=URL.createObjectURL,realClick=HTMLAnchorElement.prototype.click;
+ window.Blob=class{constructor(parts){captured=JSON.parse(parts.join(''))}};URL.createObjectURL=()=> 'blob:fixture';HTMLAnchorElement.prototype.click=function(){filename=this.download};
+ const loadExport=async()=>{const btn=[...get('mesh2-detail').querySelectorAll('button')].find(x=>x.textContent==='Auswertung starten');btn?.click();await Promise.resolve();await Promise.resolve();const ex=[...get('mesh2-detail').querySelectorAll('button')].find(x=>x.textContent==='JSON exportieren');ex?.click();return {data:captured,file:filename}};
+ const one=await loadExport();
+ const firstPass=one.data?.scope?.client_id===selectedID&&one.data?.identity_context?.subject?.display_name==='Fixture TV same name'&&one.data?.identity_context?.devices?.find(d=>d.id===ap)?.alias==='Fixture AP alias'&&one.data?.identity_context?.devices?.find(d=>d.id==='dev-'+'9'.repeat(24))?.name_source==='unknown'&&one.data?.identity_context?.devices?.every(d=>d.historical_name===false)&&one.file?.includes('Fixture-TV-same-name');
+ get('mesh2-graph').querySelector('[data-client-id="'+second+'"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ captured=null;filename=null;const two=await loadExport();
+ const secondPass=two.data?.identity_context?.subject?.id===second&&two.file!==one.file&&historyQueries.length===2&&historyQueries[0].q.identity.client_id===selectedID&&historyQueries[1].q.identity.client_id===second;
+ window.Blob=RealBlob;URL.createObjectURL=realURL;HTMLAnchorElement.prototype.click=realClick;
+ const patchPass=returnBefore&&returnHidden&&layoutObserved&&layoutFallback&&firstPass&&secondPass;
+ document.body.setAttribute('data-patch094',[returnBefore,returnHidden,layoutObserved,layoutFallback,firstPass,secondPass].join(','));
+ ui.setContext(null);ui.backMesh();
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
- const pass=q42Client&&q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
+ const pass=patchPass&&q42Client&&q24Pass&&basePass&&overlayPass&&clientGraphicPass&&compactPass&&expandedPass&&collapsePass&&dismissPass&&failedPass&&clickPass&&hiddenPass&&newPass&&persistedPass&&warningPass&&!document.querySelector('.mesh2-client')&&document.querySelectorAll('.mesh2-device').length===2;
  // FMHC-42: four depths, duplicate band instances, LAN, unbound evidence,
  // direct master clients and 24+ clients; no inferred edge for unknown paths.
  const ap2='dev-'+'c'.repeat(24),deep='dev-'+'d'.repeat(24),sibling='dev-'+'e'.repeat(24),orphan='dev-'+'f'.repeat(24);
