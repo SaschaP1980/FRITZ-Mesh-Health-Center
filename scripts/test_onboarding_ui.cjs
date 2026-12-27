@@ -507,6 +507,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   hv.children[2].onclick();renderDashboardHistoryProgress(firstStore,secondStore);check(hv.hidden,'dismiss success');
   renderDashboardHistoryProgress(firstStore,{...secondStore,startup_id:'next'});check(!hv.hidden,'new validation');
   renderDashboardHistoryProgress(firstStore,{state:'blocked'});check(!hv.hidden&&hv.children.length===1,'failure remains visible');
+  const canonical={...history,startup_id:'v3-only',engine_version:3,canonical_source:'history-v2',legacy_v1_policy:'ignored',startup_total:3,startup_validated:3,startup_duration_ms:1000};
+  renderDashboardHistoryProgress(canonical,canonical);check(!hv.hidden&&hv.children[1].textContent.includes('3 Datensätze')&&!hv.children[1].textContent.includes('6 Datensätze'),'single V2-only validation');
+  fetch=async()=>reply({running:false,run_id:'',history:canonical,history_extended:canonical});
+  await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('Speicher bereit'),'V2-only export after validation');
   fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
   await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
   const stoppedMonitor={active:false,phase:'stopped',cycles:0,available:0,unavailable:0,interval_seconds:0};

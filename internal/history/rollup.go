@@ -317,38 +317,27 @@ func (a *rollupStore) verify(id string) (rollupChunk, error) {
 	return c, nil
 }
 
-// compareRun compares a verified archive without treating a different
-// candidate digest as corruption. Only legacy migration may use this probe:
-// a V1 record cannot reproduce V2-only collector/path evidence.
-func (a *rollupStore) compareRun(id, digest string) (found, matched bool, err error) {
+func (a *rollupStore) has(id, digest string) (bool, error) {
 	chunk, ok := a.runs[id]
 	if !ok {
-		return false, false, nil
+		return false, nil
 	}
 	if a.state != "ready" {
-		return false, false, errors.New("history_archive_not_ready")
+		return false, errors.New("history_archive_not_ready")
 	}
 	c, err := a.verify(chunk)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	for _, r := range c.Runs {
 		if r.ID == id {
-			return true, r.Digest == digest, nil
+			if r.Digest != digest {
+				return false, a.block("history_archive_run_conflict")
+			}
+			return true, nil
 		}
 	}
-	return false, false, a.block("history_archive_corrupt")
-}
-
-func (a *rollupStore) has(id, digest string) (bool, error) {
-	found, matched, err := a.compareRun(id, digest)
-	if err != nil {
-		return false, err
-	}
-	if found && !matched {
-		return false, a.block("history_archive_run_conflict")
-	}
-	return matched, nil
+	return false, a.block("history_archive_corrupt")
 }
 
 func (a *rollupStore) commit(c rollupChunk) error {

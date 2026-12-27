@@ -498,8 +498,7 @@ async function diagnosticChunks(ids,read){
 }
 function renderDashboardHistoryProgress(v1,v2){
  const el=$('mesh2-history-validation');if(!el)return;
- const stores=v1?.engine_version===3?[v1]:[v1,v2],migration=v1?.migration;
- if(migration?.state==='running'||(migration?.state==='pending'&&v1?.state==='ready')||migration?.state==='failed'){el.hidden=false;el.validationSignature=null;el.setAttribute('data-state',migration.state==='failed'?'blocked':'running');el.replaceChildren(node('strong',migration.state==='failed'?'Historienmigration unvollständig · '+migration.error:'Historie V3 wird konsolidiert'),node('span',(migration.checked||0)+(migration.total?' / '+migration.total:'')+' geprüft · '+(migration.matched||0)+' identisch · '+(migration.imported||0)+' übernommen · '+(migration.archive_unresolved||0)+' Archivüberschneidungen ungeklärt · '+(migration.batch_conflicts||0)+' Batch-Konflikte'));return}
+ const stores=v1?.engine_version===3?[v1]:[v1,v2];
  const failed=stores.find(h=>h?.state==='blocked');
  const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
  const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
@@ -518,7 +517,7 @@ function renderDashboardHistoryProgress(v1,v2){
  if(complete){
   const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
   close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
-  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))+(migration?.state==='complete'?' · Migration: '+migration.checked+' geprüft, '+migration.imported+' übernommen':'')),close);
+  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
   return
  }
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
@@ -541,7 +540,7 @@ function renderDashboardHistoryProgress(v1,v2){
  el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
- historyLong=!!h?.hot_limits;historyReady=h?.state==='ready'&&!['pending','running','failed'].includes(h?.migration?.state);historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
+ historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
  if(h?.state==='validating'){$('history-status').textContent='Historie wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
@@ -1632,7 +1631,7 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes','history2-policy-save'])$(id).disabled=policyLocked||!history2Policy;
 }
 function renderHistory2Storage(v){
- history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready'&&!['pending','running','failed'].includes(v?.migration?.state);history2ArchiveReady=history2Ready&&v?.archive?.state==='ready';
+ history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready';history2ArchiveReady=history2Ready&&v?.archive?.state==='ready';
  const a=v?.archive;
  $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
  if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';

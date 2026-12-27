@@ -1,3 +1,10 @@
+## 0.9.9 CP1 – History V3 / V2-only (FMHC-80, native acceptance pending)
+
+- Owner decision: V2 is the sole canonical history for V3. Previous V1-to-V2 import, comparison and retirement are removed from the runtime. V1-only records are deliberately not included in historical results. Existing V1 files and retired directories are left untouched; valid records already imported into V2 stay in V2.
+- Existing V2 hot/cold data, rollup format, startup cache, retention and storage budget remain unchanged. No conversion/rewrite to activate V3; after canonical validation, historical reads are no longer gated on V1. Actual V2 integrity failures and archive duplicates/conflicts retain their existing checks. The budget still accounts for inactive data on disk.
+- Status and logs expose `canonical_source=history-v2` / `legacy_v1_policy=ignored` (log: `source=history-v2 legacy_v1=ignored`); obsolete V1 migration state and progress removed. Historical API aliases remain available.
+- Regression: conflicting/corrupt V1, V2-only hot/cold, archive duplicate/conflict, restart, export and canonical corruption. Native startup duration and historical availability still require verification; full V3 backup/restore and other open FMHC-80 scope remain outstanding.
+
 ## 0.9.8 CP1 – OpenWrt stabilization (FMHC-80, native acceptance pending)
 
 - History V3: verified archive digest disagreements are distinguished from corrupt archives; import continues for other provably independent records, with source retained and unresolved overlaps explicitly counted. Historical queries remain gated until all conflicts are resolved. No unverified data is overwritten or reconstructed.

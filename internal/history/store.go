@@ -46,43 +46,44 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	EngineVersion                  int              `json:"engine_version,omitempty"`
-	Migration                      *MigrationStatus `json:"migration,omitempty"`
-	AppendReady                    bool             `json:"append_ready"`
-	StartupPhase                   string           `json:"startup_phase,omitempty"`
-	StartupID                      string           `json:"startup_id,omitempty"`
-	StartupTotal                   int              `json:"startup_total"`
-	StartupValidated               int              `json:"startup_validated,omitempty"`
-	StartupCacheHits               int              `json:"startup_cache_hits"`
-	StartupFullChecks              int              `json:"startup_full_checks"`
-	StartupDurationMS              int64            `json:"startup_duration_ms"`
-	StartupReadHashMS              int64            `json:"startup_read_hash_ms"`
-	StartupDecodeMS                int64            `json:"startup_decode_ms"`
-	StartupFinalizeMS              int64            `json:"startup_finalize_ms"`
-	StartupCacheLoadReason         string           `json:"startup_cache_load_reason,omitempty"`
-	StartupCacheState              string           `json:"startup_cache_state,omitempty"`
-	CacheCheckpointIntervalSeconds int              `json:"cache_checkpoint_interval_seconds,omitempty"`
-	CacheLastCheckpointAt          *time.Time       `json:"cache_last_checkpoint_at,omitempty"`
-	CacheLastAttemptAt             *time.Time       `json:"cache_last_attempt_at,omitempty"`
-	CacheDirty                     bool             `json:"cache_dirty"`
-	State                          string           `json:"state"`
-	Error                          string           `json:"error,omitempty"`
-	LastWrite                      string           `json:"last_write,omitempty"`
-	Records                        int              `json:"records"`
-	Bytes                          int64            `json:"bytes"`
-	Oldest                         *time.Time       `json:"oldest_stored_at,omitempty"`
-	Newest                         *time.Time       `json:"newest_stored_at,omitempty"`
-	Pruned                         int              `json:"pruned_this_process"`
-	Limits                         Limits           `json:"limits"`
-	ExportLimit                    int              `json:"export_limit"`
-	StorageBudgetUsed              int64            `json:"storage_budget_used,omitempty"`
-	StorageBudgetLimit             int64            `json:"storage_budget_limit,omitempty"`
-	StorageBudgetReady             *bool            `json:"storage_budget_ready,omitempty"`
-	ColdRetentionError             string           `json:"cold_retention_error,omitempty"`
-	ColdRecords                    int              `json:"cold_records,omitempty"`
-	ColdBytes                      int64            `json:"cold_bytes,omitempty"`
-	HotLimits                      *Limits          `json:"hot_limits,omitempty"`
-	Archive                        *ArchiveStatus   `json:"archive,omitempty"`
+	EngineVersion                  int            `json:"engine_version,omitempty"`
+	CanonicalSource                string         `json:"canonical_source,omitempty"`
+	LegacyV1Policy                 string         `json:"legacy_v1_policy,omitempty"`
+	AppendReady                    bool           `json:"append_ready"`
+	StartupPhase                   string         `json:"startup_phase,omitempty"`
+	StartupID                      string         `json:"startup_id,omitempty"`
+	StartupTotal                   int            `json:"startup_total"`
+	StartupValidated               int            `json:"startup_validated,omitempty"`
+	StartupCacheHits               int            `json:"startup_cache_hits"`
+	StartupFullChecks              int            `json:"startup_full_checks"`
+	StartupDurationMS              int64          `json:"startup_duration_ms"`
+	StartupReadHashMS              int64          `json:"startup_read_hash_ms"`
+	StartupDecodeMS                int64          `json:"startup_decode_ms"`
+	StartupFinalizeMS              int64          `json:"startup_finalize_ms"`
+	StartupCacheLoadReason         string         `json:"startup_cache_load_reason,omitempty"`
+	StartupCacheState              string         `json:"startup_cache_state,omitempty"`
+	CacheCheckpointIntervalSeconds int            `json:"cache_checkpoint_interval_seconds,omitempty"`
+	CacheLastCheckpointAt          *time.Time     `json:"cache_last_checkpoint_at,omitempty"`
+	CacheLastAttemptAt             *time.Time     `json:"cache_last_attempt_at,omitempty"`
+	CacheDirty                     bool           `json:"cache_dirty"`
+	State                          string         `json:"state"`
+	Error                          string         `json:"error,omitempty"`
+	LastWrite                      string         `json:"last_write,omitempty"`
+	Records                        int            `json:"records"`
+	Bytes                          int64          `json:"bytes"`
+	Oldest                         *time.Time     `json:"oldest_stored_at,omitempty"`
+	Newest                         *time.Time     `json:"newest_stored_at,omitempty"`
+	Pruned                         int            `json:"pruned_this_process"`
+	Limits                         Limits         `json:"limits"`
+	ExportLimit                    int            `json:"export_limit"`
+	StorageBudgetUsed              int64          `json:"storage_budget_used,omitempty"`
+	StorageBudgetLimit             int64          `json:"storage_budget_limit,omitempty"`
+	StorageBudgetReady             *bool          `json:"storage_budget_ready,omitempty"`
+	ColdRetentionError             string         `json:"cold_retention_error,omitempty"`
+	ColdRecords                    int            `json:"cold_records,omitempty"`
+	ColdBytes                      int64          `json:"cold_bytes,omitempty"`
+	HotLimits                      *Limits        `json:"hot_limits,omitempty"`
+	Archive                        *ArchiveStatus `json:"archive,omitempty"`
 }
 
 type Record struct {
@@ -109,7 +110,6 @@ type entry struct {
 
 type Store struct {
 	unified            bool
-	migration          MigrationStatus
 	mu                 sync.Mutex
 	validationMu       sync.Mutex
 	startupPhase       string
@@ -489,8 +489,8 @@ func (s *Store) statusLocked() Status {
 	v.StartupPhase = s.startupPhase
 	if s.unified {
 		v.EngineVersion = 3
-		m := s.migration
-		v.Migration = &m
+		v.CanonicalSource = "history-v2"
+		v.LegacyV1Policy = "ignored"
 	}
 	if s.budget != nil {
 		s.budget.mu.Lock()
@@ -860,30 +860,14 @@ func (s *Store) appendRecord(record Record) (retErr error) {
 		}
 	}
 	if s.archive != nil {
-		var found bool
-		var err error
-		if s.unified && !record.StoredAt.IsZero() {
-			var matched bool
-			found, matched, err = s.archive.compareRun(id, digest)
-			if err != nil {
-				return errors.New("history_migration_archive_integrity_failed")
-			}
-			if found && !matched {
-				return errMigrationArchiveOverlap
-			}
-		} else {
-			found, err = s.archive.has(id, digest)
-			if err != nil {
-				return fail("history_archive_integrity_failed", true)
-			}
+		found, err := s.archive.has(id, digest)
+		if err != nil {
+			return fail("history_archive_integrity_failed", true)
 		}
-		if found && record.StoredAt.IsZero() {
+		if found {
 			s.code, s.lastWrite = "", "duplicate"
 			return nil
 		}
-		// During V3 import an exact rollup match does not replace raw data.
-		// Restore the verified original raw record; archive queries remain
-		// independent and the rollup's run ID remains unique.
 	}
 	now := s.now().UTC()
 	if record.StoredAt.IsZero() {

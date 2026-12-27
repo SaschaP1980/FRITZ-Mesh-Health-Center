@@ -310,11 +310,8 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if ctx.Err() != nil {
 		return nil
 	}
-	if err := historyStore.MigrateLegacy(ctx, cacheKey); err != nil {
-		fmt.Println("FMHC_HISTORY_V3_MIGRATION=" + err.Error())
-	}
 	status := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V3=%s records=%d reason=%s validation_ms=%d cache_hits=%d full_checks=%d migration=%+v\n", status.State, status.Records, status.Error, status.StartupDurationMS, status.StartupCacheHits, status.StartupFullChecks, status.Migration)
+	fmt.Printf("FMHC_HISTORY_V3=%s records=%d reason=%s validation_ms=%d cache_hits=%d full_checks=%d source=%s legacy_v1=%s\n", status.State, status.Records, status.Error, status.StartupDurationMS, status.StartupCacheHits, status.StartupFullChecks, status.CanonicalSource, status.LegacyV1Policy)
 	if ctx.Err() != nil {
 		return nil
 	}
