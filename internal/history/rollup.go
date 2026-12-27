@@ -27,6 +27,8 @@ const (
 	archiveMaxRows   = 8192
 )
 
+var errArchiveChunkLimit = errors.New("history_archive_chunk_limit")
+
 var archiveCommit = regexp.MustCompile("^(unknown|[0-9a-f]{40})$")
 
 type ArchiveStatus struct {
@@ -350,7 +352,7 @@ func (a *rollupStore) commit(c rollupChunk) error {
 	digest := hash(raw)
 	env, err := json.Marshal(envelope{Payload: raw, SHA256: digest})
 	if err != nil || len(env) > archiveMaxRaw {
-		return a.block("history_archive_chunk_limit")
+		return errArchiveChunkLimit
 	}
 	var buf bytes.Buffer
 	z := gzip.NewWriter(&buf)
@@ -359,7 +361,7 @@ func (a *rollupStore) commit(c rollupChunk) error {
 		return a.block("history_archive_write")
 	}
 	if err := z.Close(); err != nil || buf.Len() > archiveMaxFile {
-		return a.block("history_archive_chunk_limit")
+		return errArchiveChunkLimit
 	}
 	size := int64(buf.Len())
 	if len(a.files) >= archiveMaxFiles || len(a.runs)+len(c.Runs) > archiveMaxRuns || a.total+size > archiveMaxBytes {
@@ -405,6 +407,22 @@ func (s *Store) archiveHour(first entry) error {
 }
 
 func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
+	// Encoded envelope size is independent of the number of rows. A full
+	// same-hour chunk can exceed the serialized limit even when each record
+	// fits. Retry with fewer complete runs; never split a run or erase raw.
+	for n := archiveChunkRuns; n >= 1; n /= 2 {
+		err := s.archiveHourBounded(ctx, first, n)
+		if !errors.Is(err, errArchiveChunkLimit) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return s.archive.block("history_archive_chunk_limit")
+}
+
+func (s *Store) archiveHourBounded(ctx context.Context, first entry, maxRuns int) error {
 	a := s.archive
 	if a == nil || a.state != "ready" {
 		return errors.New("history_archive_not_ready")
@@ -424,7 +442,7 @@ func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
 		if e.at.Before(c.Hour) {
 			continue
 		}
-		if !e.at.Before(c.Hour.Add(time.Hour)) || len(c.Runs) >= archiveChunkRuns {
+		if !e.at.Before(c.Hour.Add(time.Hour)) || len(c.Runs) >= maxRuns {
 			break
 		}
 		if _, exists := a.runs[e.id]; exists {

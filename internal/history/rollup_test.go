@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,5 +227,38 @@ func TestRollupPolicyValidationAndReduction(t *testing.T) {
 	b, err := json.Marshal(s.Status())
 	if err != nil || bytes.Contains(b, []byte(root)) {
 		t.Fatal("local path leaked")
+	}
+}
+
+func TestArchiveOversizeDoesNotPoisonStore(t *testing.T) {
+	a := openRollup(t.TempDir())
+	defer a.close()
+	// Deliberately large fully valid chunk: repeated rows are valid contributions
+	// in the rollup envelope validator. Exercise actual serialized size, not count.
+	value := 1.0
+	id := strings.Repeat("a", 32)
+	scope := "dev-" + strings.Repeat("b", 24)
+	c := rollupChunk{Version: 1, Hour: testTime.Truncate(time.Hour), Runs: []rollupRun{{ID: id, Digest: strings.Repeat("c", 64), At: testTime}}}
+	sample := rollupRow{Series: RangeSeries{Kind: "legacy", MasterID: scope, ID: strings.Repeat("d", 64), Metric: "phy_rate", Unit: "Mbit/s", Scope: "link", ScopeID: "link-" + strings.Repeat("e", 24), From: scope, To: "dev-" + strings.Repeat("f", 24), Band: "5 GHz", Direction: "tx", Source: "mesh_json"}, Context: strings.Repeat("1", 64), SourceCommit: strings.Repeat("2", 40), FirstRun: id, LastRun: id, First: testTime, Last: testTime, Valid: 1, Min: &value, Max: &value}
+	// Use a real validated sample meta rather than assuming a schema.
+	r := Record{Version: ExtendedSchemaVersion, StoredAt: testTime, Batch: history2Fixture(1, &value, nil)}
+	samples := rangeSamples(r, "legacy")
+	if len(samples) == 0 {
+		t.Fatal("missing test fixture series")
+	}
+	sample.Series = samples[0].meta
+	sample.First, sample.Last = samples[0].point.At, samples[0].point.At
+	for i := 0; i < archiveMaxRows; i++ {
+		c.Rows = append(c.Rows, sample)
+	}
+	if !validRollup(c, id) {
+		t.Fatal("invalid fixture")
+	}
+	if err := a.commit(c); !errors.Is(err, errArchiveChunkLimit) || a.state != "ready" || len(a.files) != 0 {
+		t.Fatalf("oversize poisoned archive: %v %s", err, a.state)
+	}
+	c.Rows = c.Rows[:1]
+	if err := a.commit(c); err != nil || len(a.files) != 1 {
+		t.Fatalf("smaller retry failed: %v", err)
 	}
 }

@@ -1,3 +1,11 @@
+# v0.9.5 CP1 – FMHC-80 Historien- und Peer-Korrekturen (Teilcheckpoint)
+
+- V2-Stundenarchiv: bei Überschreiten des serialisierten Chunk-Limits kleinere Gruppen vollständiger Läufe versuchen, statt das Archiv sofort zu blockieren; Rohdatenintegritäts- und Readback-Gates bleiben erhalten. Einzelne nicht archivierbare Läufe bleiben fail-closed.
+- Endgerätehistorie: ältere Beobachtungsperioden vor Verdrängung in identitätsgebundene, geschützte und content-adressierte Blöcke schreiben und zurücklesen; begrenzter expliziter Abruf mit Deduplikation, 365-Tage-Auswahl und transparenter Teilabdeckung. Bestehende Daten nicht rekonstruieren. Keine vollständige Retention-/Backup-/Rollback-Qualifikation.
+- Automatische Peer-Pinvorbereitung nur bei explizit automatischer Richtlinie, bestehendem Pin, eindeutigem frischem Mesh-Bezug, fester privater IPv4, Lifecycle-/Revisionsbindung und gemeinsamem Collectorbudget; manuelle/unklare Ziele bleiben unverändert gesperrt. Keine Reconnect-Freigabe.
+- Diagnose: letzter blockierender Peer-Audit, verwalteter Trust-View als Fallback, einzelne Monitoring-Phasenzeiten; Historien-JSON mit Build-Version und Source-Commit. OpenWrt-Rohdateien und neue Beobachtungssegmente prüfen die 10%-Dateisystemreserve vor Schreiben.
+- **Noch offen:** vollständige 365-Tage-Speicherarchitektur für V1/V2 und Reconnect einschließlich gemeinsamem 32-GiB-Budget, altersbasierter Segmentbereinigung, Wiederanlauf-/Rollback- und nativer Ressourcenqualifikation. Bestehende V1/V2-Retentionlimits unverändert. Kein vollständiger Patch-Abschluss oder Installationsfreigabe.
+
 # v0.9.4 – FMHC-80 Historienexporte und Endgeräte-UX
 
 - Historien-JSONs und Reconnect-Diagnoseexport mit lesbaren lokalen Geräte-/AP-Namen, stabilen Referenz-IDs, Modell soweit verfügbar, Namensherkunft und eindeutigen Dateinamen. Aktuelle Namensauflösung, keine Rekonstruktion historischer Namen oder Geräteabfragen. Nicht auflösbare Identitäten explizit unbekannt.

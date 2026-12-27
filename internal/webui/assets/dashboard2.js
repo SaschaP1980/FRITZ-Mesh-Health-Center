@@ -996,7 +996,7 @@ function createDashboard2(ui){
  // explicit buttons; routine redraws never retrieve historical data.
  const historical=new Map();let historyAbort=null;
  function historyLive(v){return historical.get(v.key)===v}
- const historyWindows=[['1h',3600000,'1 Stunde'],['6h',21600000,'6 Stunden'],['24h',86400000,'24 Stunden'],['7d',604800000,'7 Tage'],['30d',2592000000,'30 Tage']];
+ const historyWindows=[['1h',3600000,'1 Stunde'],['6h',21600000,'6 Stunden'],['24h',86400000,'24 Stunden'],['7d',604800000,'7 Tage'],['30d',2592000000,'30 Tage'],['365d',31536000000,'365 Tage']];
  function historyKey(kind,scope){return JSON.stringify([kind,scope])}
  function historyState(kind,scope){
   const key=historyKey(kind,scope);
@@ -1034,7 +1034,7 @@ function createDashboard2(ui){
   return 'fmhc-'+name+'-'+type+'-'+id+'.json';
  }
  function historyExport(v){
-  const meta=historyIdentityContext(v),a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,kind:v.kind,scope:v.scope,exported_at:meta.resolved_at,identity_context:meta,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,observations:v.observations||[],observation_state:v.observationState||null,evidence:v.evidence||null,series:v.series||null},null,2)],{type:'application/json'});
+  const meta=historyIdentityContext(v),a=element('a');const blob=new Blob([JSON.stringify({schema_version:1,build:{version:context?.build?.version||null,source_commit:context?.build?.source_commit||null},kind:v.kind,scope:v.scope,exported_at:meta.resolved_at,identity_context:meta,from:v.from,to:v.to,complete:v.complete,coverage:v.coverage||null,rows:v.rows,observations:v.observations||[],observation_state:v.observationState||null,evidence:v.evidence||null,series:v.series||null},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);a.href=url;a.download=historyFilename(v,meta);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  function calculateHistory(v){
@@ -1067,7 +1067,7 @@ function createDashboard2(ui){
     const q={identity:v.scope,from:v.from,to:v.to};
     const x=await ui.readHistorical(v.kind,q,ctl.signal);if(!historyLive(v)||ctl.signal.aborted)return;
     v.rows=arr(x.rows);v.observations=arr(x.observations);v.observationState=x.observation_state;v.coverage=x.coverage;v.loaded=true;v.complete=x.complete===true;
-    v.evidence=v.kind==='watch'?{deviation_state:x.deviation_state,observation_state:x.observation_state,observed_first:x.observed_first,observed_last:x.observed_last,raw_client_history_available:x.raw_client_history_available,observation_limit:x.observation_limit,deviation_limit:x.limit}:{retained_count:x.retained_count,retained_first:x.retained_first,retained_last:x.retained_last,attempt_limit:x.attempt_limit,diagnostic_limit:x.diagnostic_limit};
+    v.evidence=v.kind==='watch'?{deviation_state:x.deviation_state,observation_state:x.observation_state,segment_scan_complete:x.segment_scan_complete,observed_first:x.observed_first,observed_last:x.observed_last,raw_client_history_available:x.raw_client_history_available,observation_limit:x.observation_limit,deviation_limit:x.limit}:{retained_count:x.retained_count,retained_first:x.retained_first,retained_last:x.retained_last,attempt_limit:x.attempt_limit,diagnostic_limit:x.diagnostic_limit};
     v.message=v.kind==='watch'?'Begrenzte gespeicherte Abweichungen und Endgerätebeobachtungen. Die Infrastruktur-Rohhistorie enthält keine Endgeräteverbindungen. Fehlende Beobachtungen bleiben unbekannt.':'Geschütztes, begrenztes Aktionsprotokoll zum gewählten Zeitraum; keine erneute Aktion.';
    }
   }catch(e){if(!ctl.signal.aborted){v.message='Abruf unterbrochen: '+e.message;v.loaded=v.rows.length>0}}
@@ -1079,7 +1079,7 @@ function createDashboard2(ui){
   const key=historyKey(kind,scope),v=historical.get(key)||null;
   const section=element('section',undefined,'mesh2-row');section.append(element('h4',title));
   const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');
-  {select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
+  {select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows.filter(x=>x[0]!=='365d'||kind==='watch')){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
   const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
   if(v?.busy)controls.append(button('Abbrechen',()=>v.controller?.abort(),'history-cancel'));
   if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<10000)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}
@@ -1089,7 +1089,7 @@ function createDashboard2(ui){
     const criteria=['Frequenzband','Access Point','Gesamt'];
     const evidence=v.evidence||{};
     section.append(element('p',evidence.observed_first?'Gespeicherte Endgerätebeobachtungen im Suchbereich: '+dateText(evidence.observed_first)+' bis '+dateText(evidence.observed_last)+'. Keine Aussage über die Zeit davor, danach oder Messlücken.':'Keine gespeicherten Endgerätebeobachtungen im Suchbereich. Der frühere Ist-Zustand ist unbekannt.','mesh2-note'));
-    if(evidence.deviation_state!=='ready'||evidence.observation_state!=='ready')section.append(element('p','Mindestens eine historische Quelle ist derzeit nicht verfügbar. Ergebnis unvollständig.','mesh2-note'));
+    if(evidence.deviation_state!=='ready'||evidence.observation_state!=='ready'||evidence.segment_scan_complete===false)section.append(element('p','Mindestens eine historische Quelle ist derzeit nicht verfügbar. Ergebnis unvollständig.','mesh2-note'));
     section.append(element('h4','Gespeicherte Sollabweichungsperioden (separater Altbestand)'));
     const deviations=v.rows.filter(r=>['requirement_deviation','preference_deviation'].includes(r.period.state));
     for(let k=0;k<3;k++){

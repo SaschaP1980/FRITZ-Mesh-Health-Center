@@ -18,6 +18,7 @@ import (
 // Separate protected file: prior versions can still read their deviation store.
 // A period is a sequence of observed samples, not a continuous availability claim.
 const watchObservationLimit = 256
+const watchObservationMaxAge = 365 * 24 * time.Hour
 
 type watchObservationPeriod struct {
 	Scope         watchHistoryScope `json:"scope"`
@@ -46,7 +47,7 @@ type watchObservationBook struct {
 }
 
 func (p watchObservationPeriod) valid() bool {
-	if !p.Scope.valid() || !managedIDValid(p.Session) || p.Cycle < 1 || p.First.IsZero() || p.Last.Before(p.First) || p.Last.Sub(p.First) > watchHistoryMaxAge || p.Samples == 0 || (p.Samples == 1) != p.First.Equal(p.Last) || !watchStateValid(p.BandMatch) || !watchStateValid(p.APMatch) {
+	if !p.Scope.valid() || !managedIDValid(p.Session) || p.Cycle < 1 || p.First.IsZero() || p.Last.Before(p.First) || p.Last.Sub(p.First) > watchObservationMaxAge || p.Samples == 0 || (p.Samples == 1) != p.First.Equal(p.Last) || !watchStateValid(p.BandMatch) || !watchStateValid(p.APMatch) {
 		return false
 	}
 	if p.Connectivity != "online" && p.Connectivity != "offline" && p.Connectivity != "unknown" {
@@ -98,7 +99,7 @@ func (b *watchObservationBook) add(p watchObservationPeriod, gap time.Duration) 
 		if old.Scope.WatchIdentity != p.Scope.WatchIdentity {
 			continue
 		}
-		if !old.Boundary && old.Scope == p.Scope && old.Session == p.Session && old.Cycle+1 == p.Cycle && p.First.After(old.Last) && p.First.Sub(old.Last) <= gap && p.Last.Sub(old.First) <= watchHistoryMaxAge && old.Connectivity == p.Connectivity && old.AP == p.AP && old.Band == p.Band && old.BandMatch == p.BandMatch && old.APMatch == p.APMatch && slices.Equal(old.ExpectedBands, p.ExpectedBands) && old.ExpectedAP == p.ExpectedAP && old.BandPolicy == p.BandPolicy && old.APPolicy == p.APPolicy {
+		if !old.Boundary && old.Scope == p.Scope && old.Session == p.Session && old.Cycle+1 == p.Cycle && p.First.After(old.Last) && p.First.Sub(old.Last) <= gap && p.Last.Sub(old.First) <= watchObservationMaxAge && old.Connectivity == p.Connectivity && old.AP == p.AP && old.Band == p.Band && old.BandMatch == p.BandMatch && old.APMatch == p.APMatch && slices.Equal(old.ExpectedBands, p.ExpectedBands) && old.ExpectedAP == p.ExpectedAP && old.BandPolicy == p.BandPolicy && old.APPolicy == p.APPolicy {
 			p.First = old.First
 			p.Samples += old.Samples
 			if old.SignalSamples > 0 {
@@ -115,9 +116,6 @@ func (b *watchObservationBook) add(p watchObservationPeriod, gap time.Duration) 
 		break
 	}
 	b.Rows = append(b.Rows, p)
-	if len(b.Rows) > watchObservationLimit {
-		b.Rows = b.Rows[len(b.Rows)-watchObservationLimit:]
-	}
 }
 func (b *watchObservationBook) retain(profiles []watchProfile, now time.Time) {
 	allowed := map[discovery.WatchIdentity]string{}
@@ -126,7 +124,7 @@ func (b *watchObservationBook) retain(profiles []watchProfile, now time.Time) {
 	}
 	out := b.Rows[:0]
 	for _, p := range b.Rows {
-		if allowed[p.Scope.WatchIdentity] == p.Scope.TargetID && !p.Last.After(now) && now.Sub(p.Last) <= watchHistoryMaxAge {
+		if allowed[p.Scope.WatchIdentity] == p.Scope.TargetID && !p.Last.After(now) && now.Sub(p.Last) <= watchObservationMaxAge {
 			out = append(out, p)
 		}
 	}
@@ -179,18 +177,21 @@ func (s *Server) initWatchObservationsLocked() {
 }
 func (s *Server) saveWatchObservationsLocked(b watchObservationBook) {
 	st := s.watchObservationStore()
-	if st == nil || !b.valid() {
+	if st == nil || b.Version != 1 {
 		s.watchObservationState = "blocked"
 		return
 	}
 	raw, err := json.Marshal(b)
-	for err == nil && len(raw) > watchHistoryMaxBytes && len(b.Rows) > 0 {
+	for err == nil && (len(raw) > watchHistoryMaxBytes || len(b.Rows) > watchObservationLimit) {
 		clear(raw)
-		b.Rows = b.Rows[1:]
+		if e := s.spillWatchObservations(&b); e != nil {
+			s.watchObservationState = "blocked"
+			return
+		}
 		raw, err = json.Marshal(b)
 	}
 	defer clear(raw)
-	if err != nil || st.writeProtected(raw) != nil {
+	if err != nil || !b.valid() || st.writeProtected(raw) != nil {
 		s.watchObservationState = "blocked"
 		return
 	}

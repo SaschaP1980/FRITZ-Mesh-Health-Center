@@ -66,6 +66,7 @@ type Config struct {
 	MeshOnly            bool                       `json:"mesh_only,omitempty"`
 	ExtendedOnly        bool                       `json:"-"`
 	PeerQualification   bool                       `json:"-"`
+	MonitorPeerTrust    bool                       `json:"-"`
 	CollectPeers        bool                       `json:"-"`
 	PeerTargets         []Target                   `json:"-"`
 	CollectClients      bool                       `json:"-"`
@@ -209,6 +210,9 @@ func ValidateConfig(cfg Config) error {
 			return errors.New("peer_qualification_scope_invalid")
 		}
 	}
+	if cfg.MonitorPeerTrust && (!cfg.CollectPeers || !cfg.NetworkClients || cfg.PeerQualification) {
+		return errors.New("collector_scope_invalid")
+	}
 	if cfg.CollectPeers || cfg.PeerQualification || len(cfg.PeerTargets) != 0 {
 		if !cfg.MeshOnly || (!cfg.CollectPeers && !cfg.PeerQualification) || len(cfg.PeerTargets) > 15 {
 			return errors.New("collector_scope_invalid")
@@ -216,7 +220,7 @@ func ValidateConfig(cfg Config) error {
 		seen := map[string]bool{strings.ToLower(cfg.Targets[0].Endpoint): true}
 		for _, t := range cfg.PeerTargets {
 			key := strings.ToLower(t.Endpoint)
-			if t.Preparation != nil && (!cfg.PeerQualification || t.Preparation.Pin == nil || t.Fingerprint == "" || !clientLiteralAddress(t.Endpoint).IsValid()) {
+			if t.Preparation != nil && (!cfg.PeerQualification && !cfg.MonitorPeerTrust || t.Preparation.Pin == nil || t.Fingerprint == "" || !clientLiteralAddress(t.Endpoint).IsValid()) {
 				return errors.New("collector_scope_invalid")
 			}
 			if seen[key] || !strings.HasPrefix(t.Endpoint, "https://") || tr064.ValidateEndpoint(t.Endpoint, tr064.Credentials{Username: t.Username, Password: t.Password}, t.Fingerprint) != nil {

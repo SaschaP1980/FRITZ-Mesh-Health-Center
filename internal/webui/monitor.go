@@ -42,6 +42,11 @@ type monitorStatus struct {
 	LastStartedAt       *time.Time    `json:"last_started_at,omitempty"`
 	LastFinishedAt      *time.Time    `json:"last_finished_at,omitempty"`
 	NextAt              *time.Time    `json:"next_at,omitempty"`
+	LastCollectMS       int64         `json:"last_collect_ms"`
+	LastV1WriteMS       int64         `json:"last_v1_write_ms"`
+	LastWatchWriteMS    int64         `json:"last_watch_write_ms"`
+	LastV2WriteMS       int64         `json:"last_v2_write_ms"`
+	LastHealthMS        int64         `json:"last_health_ms"`
 	LastDurationMS      int64         `json:"last_duration_ms"`
 	Reason              string        `json:"reason,omitempty"`
 	LastErrorClass      string        `json:"last_error_class,omitempty"`
@@ -63,10 +68,11 @@ type monitorProbe struct {
 }
 
 type monitorSession struct {
-	status monitorStatus
-	cancel context.CancelFunc
-	done   chan struct{}
-	wake   chan struct{}
+	status       monitorStatus
+	blockedAudit *app.PeerReadAudit
+	cancel       context.CancelFunc
+	done         chan struct{}
+	wake         chan struct{}
 }
 
 type monitorStart struct {
@@ -359,6 +365,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		before := req.Revision
 		s.attachManagedTrust(&cfg, p, &req.Revision)
+		s.attachMonitorPeerTrust(&cfg, p, &req.Revision, id, done)
 		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
 		s.mu.Unlock()
 
@@ -370,6 +377,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 		})
 		runCancel()
+		collectMS := time.Since(start).Milliseconds()
 		result.Report.RunID = id
 		if result.Collector != nil {
 			result.Collector.RunID = id
@@ -385,6 +393,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
+		v.LastCollectMS = collectMS
+		v.LastWatchWriteMS, v.LastHealthMS = 0, 0
 		v.PeerQueries, v.PeerOperations = 0, 0
 		v.PeerReadState = "not_observed"
 		if !cfg.CollectPeers {
@@ -404,13 +414,16 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			v.PeerBlockedReason = "terminal_peer_failure"
 			v.PeerBlockedRun = id
 			if result.PeerServiceAudit != nil && result.PeerServiceAudit.BlockedReason != "" {
+				s.monitor.blockedAudit = result.PeerServiceAudit
 				v.PeerBlockedReason = result.PeerServiceAudit.BlockedReason
 				v.PeerBlockedStage = result.PeerServiceAudit.BlockedStage
 				v.PeerBlockedDevice = result.PeerServiceAudit.BlockedDevice
 				v.PeerBlockedTarget = result.PeerServiceAudit.BlockedTarget
 			}
 		}
+		writeStart := time.Now()
 		s.recordTelemetryDeferredHealth(req.Revision, result.Report)
+		v.LastV1WriteMS = time.Since(writeStart).Milliseconds()
 		v.ProfileRevision = req.Revision
 		if s.lifecycleContext().Err() == nil {
 			s.observeAliasesLocked(req.Revision, result)
@@ -442,7 +455,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		status := s.history.Status()
 		stored := (status.State == "ready" || status.State == "validating") && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
 		if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+			watchStart := time.Now()
 			s.recordWatchHistoryLocked(*v)
+			v.LastWatchWriteMS = time.Since(watchStart).Milliseconds()
 		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
 		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
@@ -474,9 +489,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if probe != nil {
 			v.LastProbe = probe
 		}
+		v2Start := time.Now()
 		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+		v.LastV2WriteMS = time.Since(v2Start).Milliseconds()
 		if stored && s.lifecycleContext().Err() == nil {
+			healthStart := time.Now()
 			s.refreshHealthLocked(v.IntervalSeconds, id)
+			v.LastHealthMS = time.Since(healthStart).Milliseconds()
 		}
 		end := time.Now()
 		endedAt := end.UTC()

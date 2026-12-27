@@ -296,6 +296,10 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if ctx.Err() != nil {
 		return nil
 	}
+	if openwrtCredentials {
+		historyStore.EnableStorageReserve()
+		extendedStore.EnableStorageReserve()
+	}
 	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
 		cacheKey := provider.HistoryValidationKey()
 		historyStore.EnableQualifiedStartupCache(cacheKey)

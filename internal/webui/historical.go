@@ -58,7 +58,7 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 		From     time.Time               `json:"from"`
 		To       time.Time               `json:"to"`
 	}
-	if decode(w, r, &q) != nil || !q.Identity.Valid() || !q.To.After(q.From) || q.To.Sub(q.From) > watchHistoryMaxAge || q.To.After(time.Now().Add(time.Minute)) {
+	if decode(w, r, &q) != nil || !q.Identity.Valid() || !q.To.After(q.From) || q.To.Sub(q.From) > watchObservationMaxAge || q.To.After(time.Now().Add(time.Minute)) {
 		http.Error(w, "watch_history_invalid", 400)
 		return
 	}
@@ -106,6 +106,24 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+	// Do not hold the monitor lock for the potentially longer segment scan.
+	if s.historyPageBusy || s.stopping {
+		http.Error(w, "watch_history_busy", 409)
+		return
+	}
+	s.historyPageBusy = true
+	revision := s.watchBook.Revision
+	observationState, deviationState := s.watchObservationState, s.watchHistoryState
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	observations, segmentsComplete := s.readObservationSegments(ctx, q.Identity, target, q.From, q.To, observations)
+	cancel()
+	s.mu.Lock()
+	s.historyPageBusy = false
+	if s.watchBook.Revision != revision || s.watchState != "ready" {
+		http.Error(w, "watch_history_scope_changed", 409)
+		return
+	}
 	sort.SliceStable(observations, func(i, j int) bool { return observations[i].First.Before(observations[j].First) })
 	// Separate actual evidence bounds from the requested time range. Legacy
 	// periods and new observation periods overlap: do not sum them.
@@ -122,8 +140,8 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "complete": false,
 		"coverage":                     "bounded_device_observations_and_legacy_deviation_periods",
-		"raw_client_history_available": false, "deviation_state": s.watchHistoryState,
-		"limit": watchHistoryMaxClosed, "observations": observations, "observation_state": s.watchObservationState,
+		"raw_client_history_available": false, "deviation_state": deviationState,
+		"limit": watchHistoryMaxClosed, "observations": observations, "observation_state": observationState, "segment_scan_complete": segmentsComplete,
 		"observation_limit": watchObservationLimit, "observed_first": first, "observed_last": last})
 }
 

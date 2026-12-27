@@ -114,3 +114,47 @@ func TestQ73CancellationBeforeTransport(t *testing.T) {
 		t.Fatal("cancellation during preparation not honored")
 	}
 }
+
+func TestMonitorPeerPreparationFreshBinding(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		want bool
+	}{{"10.123.0.2", true}, {"10.123.0.9", false}, {"10.123.0.1", false}} {
+		t.Run(tc.addr, func(t *testing.T) {
+			m := &collectorMock{telemetryMock: telemetryMock{services: 1, raw: []byte(collectorFixture)}, channel: "36"}
+			e := NewEngine(make([]byte, 32), "0.9.5", "unknown")
+			cfg := telemetryConfig()
+			cfg.CollectPeers, cfg.NetworkClients, cfg.MonitorPeerTrust = true, true, true
+			calls, factories := 0, 0
+			nextPin := strings.Repeat("c", 64)
+			cfg.PeerTargets = []Target{{Endpoint: "https://" + tc.addr + ":49443/", Fingerprint: strings.Repeat("b", 64), Preparation: &TargetPreparation{Pin: func(ctx context.Context) (string, error) {
+				calls++
+				if d, ok := ctx.Deadline(); !ok || time.Until(d) > collectorExtraBudget {
+					t.Error("unbounded preparation")
+				}
+				return nextPin, nil
+			}}}}
+			e.Factory = func(_ context.Context, tgt Target) (Transport, error) {
+				if tgt.Endpoint == cfg.Targets[0].Endpoint {
+					return m, nil
+				}
+				factories++
+				if tgt.Fingerprint != nextPin || tgt.Preparation != nil {
+					t.Error("factory not bound to exact new pin")
+				}
+				return nil, tr064.ErrPinMismatch
+			}
+			r := e.Run(context.Background(), cfg, nil)
+			if r.Collector == nil {
+				t.Fatalf("missing collector: %+v", r.Report)
+			}
+			if tc.want {
+				if calls != 1 || factories != 1 || r.Collector.PeerState != "blocked" {
+					t.Fatalf("qualified terminal: %d %d %s", calls, factories, r.Collector.PeerState)
+				}
+			} else if calls != 0 || factories != 0 {
+				t.Fatal("unqualified peer contacted")
+			}
+		})
+	}
+}

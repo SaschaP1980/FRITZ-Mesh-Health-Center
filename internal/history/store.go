@@ -103,6 +103,7 @@ type Store struct {
 	startupBytes      int64
 	startupValidated  int
 	startupPending    bool
+	storageReserve    bool
 	cache             *validationCache
 	startupCacheHits  int
 	startupFullChecks int
@@ -671,6 +672,12 @@ func encodeRecord(r Record) ([]byte, error) {
 
 // Append is idempotent for identical run IDs and batch content. Conflicting
 // duplicate IDs block subsequent writes; never overwrite committed records.
+// EnableStorageReserve is used only by the explicit OpenWrt USB service.
+func (s *Store) EnableStorageReserve() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.storageReserve = true
+}
 func (s *Store) Append(b telemetry.Batch) error {
 	return s.appendRecord(Record{Version: SchemaVersion, Batch: b})
 }
@@ -729,6 +736,11 @@ func (s *Store) appendRecord(record Record) error {
 	}
 	if int64(len(compressed)) > s.limits.Bytes {
 		return fail("history_record_exceeds_retention", false)
+	}
+	if s.storageReserve {
+		if err := CheckStorageReserve(s.dir, int64(len(compressed))); err != nil {
+			return fail(err.Error(), false)
+		}
 	}
 	dst, tmp := filepath.Join(s.dir, id+suffix), filepath.Join(s.dir, pending)
 	if _, err := os.Lstat(dst); !os.IsNotExist(err) {

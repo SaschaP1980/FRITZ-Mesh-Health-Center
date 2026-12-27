@@ -139,8 +139,31 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 	// Shared projection, cache and budget mutations are serialized. Only network
 	// operations on different, prequalified device addresses overlap.
 	var prepareMu sync.Mutex
+	literalMatches := map[string]int{}
+	for _, t := range targets {
+		if addr := clientLiteralAddress(t.Endpoint); addr.IsValid() {
+			if candidate := collectorTarget(mesh, addr.String(), stable); candidate.ID != "" {
+				literalMatches[candidate.ID]++
+			}
+		}
+	}
 	runPeer := func(i int, t Target) {
+		expectedAddress := netip.Addr{}
 		b.mu.Lock()
+		if t.Preparation != nil {
+			expectedAddress = clientLiteralAddress(t.Endpoint)
+			candidate := collectorTarget(mesh, expectedAddress.String(), stable)
+			if !expectedAddress.IsValid() || candidate.ID == "" || seen[candidate.ID] || literalMatches[candidate.ID] != 1 ||
+				ext.BoundDevice(expectedAddress.String(), candidate.Model) != candidate.ID || !ext.HasCollectorPeer(candidate.ID, stable) {
+				b.mu.Unlock()
+				return
+			}
+			// Reserve the extra credential-free TLS observation under the same budget.
+			if !b.take(ctx) {
+				b.mu.Unlock()
+				return
+			}
+		}
 		if !b.take(ctx) {
 			b.mu.Unlock()
 			return
@@ -188,7 +211,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 			b.mu.Unlock()
 			return
 		}
-		if !collectorTrust(c) {
+		if !collectorTrust(c) || expectedAddress.IsValid() && c.Address() != expectedAddress {
 			b.state = "blocked"
 			b.cache.reset()
 			cancel()

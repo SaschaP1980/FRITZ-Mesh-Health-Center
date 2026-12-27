@@ -58,6 +58,11 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		collector, sanitizedReport = r.Collector, report.Sanitize(r.Report)
 		peerDiagnostics, peerAudit, peerQualification, extended = r.PeerDiagnostics, r.PeerServiceAudit, r.PeerQualification, r.Extended
 	}
+	managed := s.state.ManagedView
+	if p, err := loadManaged(s.managedStore()); managed == nil && err == nil {
+		v := p.view()
+		managed = &v
+	}
 	return map[string]any{
 		"schema_version": 1, "captured_at": now.UTC(), "build_version": s.buildVersion, "source_commit": s.buildCommit,
 		"run_id": s.state.RunID, "running": s.state.Running, "monitor": monitor, "monitor_preferences": s.monitorPreference,
@@ -70,7 +75,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		"dashboard_cached":   s.dashboard, "health_cached": s.healthReport, "telemetry": s.state.normalized,
 		"collector": collector, "report": sanitizedReport, "target_diagnostics": s.state.Diagnostics,
 		"peer_diagnostics": peerDiagnostics, "peer_service_audit": peerAudit, "peer_qualification": peerQualification, "extended": extended,
-		"managed": diagnosticManaged(s.state.ManagedView), "security_events": s.security.snapshot(), "ad01": s.ad01,
+		"peer_blocked_audit": s.monitor.blockedAudit, "managed": diagnosticManaged(managed), "security_events": s.security.snapshot(), "ad01": s.ad01,
 		"history_v1_status": historyV1, "history_v2_status": historyV2,
 		"reconnect_audit": s.reconnectBook, "reconnect_audit_blocked": s.reconnectBlocked,
 		"coverage": map[string]string{
