@@ -454,13 +454,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		status := s.history.Status()
 		stored := (status.State == "ready" || status.State == "validating") && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
-		if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+		if stored && !s.history.Unified() && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
 			watchStart := time.Now()
 			s.recordWatchHistoryLocked(*v)
 			v.LastWatchWriteMS = time.Since(watchStart).Milliseconds()
 		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
-		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
+		doProbe := (stored || (s.history.Unified() && status.AppendReady)) && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
 		if doProbe {
 			v.Phase = "probing"
 		}
@@ -473,6 +473,18 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 
 		s.mu.Lock()
+		if s.history.Unified() {
+			writeStart := time.Now()
+			stored = s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+			v.LastV1WriteMS, v.LastV2WriteMS = time.Since(writeStart).Milliseconds(), 0
+			status = s.history.Status()
+			stored = stored && (status.State == "ready" || status.State == "validating")
+			if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+				watchStart := time.Now()
+				s.recordWatchHistoryLocked(*v)
+				v.LastWatchWriteMS = time.Since(watchStart).Milliseconds()
+			}
+		}
 		s.clearNetworkLocked()
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && stored && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
 			p.Revision = req.Revision
@@ -490,8 +502,10 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			v.LastProbe = probe
 		}
 		v2Start := time.Now()
-		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
-		v.LastV2WriteMS = time.Since(v2Start).Milliseconds()
+		if !s.history.Unified() {
+			s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+			v.LastV2WriteMS = time.Since(v2Start).Milliseconds()
+		}
 		if stored && s.lifecycleContext().Err() == nil {
 			healthStart := time.Now()
 			s.refreshHealthLocked(v.IntervalSeconds, id)

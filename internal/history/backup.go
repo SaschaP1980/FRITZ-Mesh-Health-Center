@@ -310,6 +310,11 @@ func BackupHistory(source, dest string) (BackupResult, error) {
 	if err != nil {
 		return BackupResult{}, err
 	}
+	// The old fixed-directory manifest cannot represent retired V1 data
+	// or the unified/cold store. Never report a partial backup as complete.
+	if retired, err := filepath.Glob(filepath.Join(src, "history-v1-retired-*")); err != nil || len(retired) > 0 {
+		return BackupResult{}, backupError("history_backup_unified_unsupported")
+	}
 	for _, name := range backupDirs {
 		dir := filepath.Join(src, name)
 		if !backupDirectory(dir) {

@@ -12,7 +12,7 @@ import (
 // failed acquisitions. The normalized export is bound to the current run.
 func (s *Server) recordTelemetry(revision string, r model.Report) {
 	s.recordTelemetryDeferredHealth(revision, r)
-	if s.history != nil && revision != "" && (s.history.Status().LastWrite == "saved" || s.history.Status().LastWrite == "duplicate") {
+	if s.history != nil && !s.history.Unified() && revision != "" && (s.history.Status().LastWrite == "saved" || s.history.Status().LastWrite == "duplicate") {
 		s.refreshHealthLocked(s.monitor.status.IntervalSeconds, s.state.normalized.Snapshot.RunID)
 	}
 }
@@ -29,7 +29,7 @@ func (s *Server) recordTelemetryDeferredHealth(revision string, r model.Report) 
 		batch.ComparisonStatus = "configuration_changed"
 	}
 	s.state.normalized = &batch
-	if s.history != nil && revision != "" {
+	if s.history != nil && revision != "" && !s.history.Unified() {
 		// Store owns the write outcome and exposes it in the local status.
 		// A failed local write does not invalidate the current M02 evidence.
 		if err := s.history.Append(batch); err != nil {

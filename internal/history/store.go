@@ -45,40 +45,42 @@ type Limits struct {
 func DefaultLimits() Limits { return Limits{Days: 30, Records: 10000, Bytes: 128 << 20} }
 
 type Status struct {
-	AppendReady                    bool           `json:"append_ready"`
-	StartupID                      string         `json:"startup_id,omitempty"`
-	StartupTotal                   int            `json:"startup_total"`
-	StartupValidated               int            `json:"startup_validated,omitempty"`
-	StartupCacheHits               int            `json:"startup_cache_hits"`
-	StartupFullChecks              int            `json:"startup_full_checks"`
-	StartupDurationMS              int64          `json:"startup_duration_ms"`
-	StartupReadHashMS              int64          `json:"startup_read_hash_ms"`
-	StartupDecodeMS                int64          `json:"startup_decode_ms"`
-	StartupFinalizeMS              int64          `json:"startup_finalize_ms"`
-	StartupCacheLoadReason         string         `json:"startup_cache_load_reason,omitempty"`
-	StartupCacheState              string         `json:"startup_cache_state,omitempty"`
-	CacheCheckpointIntervalSeconds int            `json:"cache_checkpoint_interval_seconds,omitempty"`
-	CacheLastCheckpointAt          *time.Time     `json:"cache_last_checkpoint_at,omitempty"`
-	CacheLastAttemptAt             *time.Time     `json:"cache_last_attempt_at,omitempty"`
-	CacheDirty                     bool           `json:"cache_dirty"`
-	State                          string         `json:"state"`
-	Error                          string         `json:"error,omitempty"`
-	LastWrite                      string         `json:"last_write,omitempty"`
-	Records                        int            `json:"records"`
-	Bytes                          int64          `json:"bytes"`
-	Oldest                         *time.Time     `json:"oldest_stored_at,omitempty"`
-	Newest                         *time.Time     `json:"newest_stored_at,omitempty"`
-	Pruned                         int            `json:"pruned_this_process"`
-	Limits                         Limits         `json:"limits"`
-	ExportLimit                    int            `json:"export_limit"`
-	StorageBudgetUsed              int64          `json:"storage_budget_used,omitempty"`
-	StorageBudgetLimit             int64          `json:"storage_budget_limit,omitempty"`
-	StorageBudgetReady             *bool          `json:"storage_budget_ready,omitempty"`
-	ColdRetentionError             string         `json:"cold_retention_error,omitempty"`
-	ColdRecords                    int            `json:"cold_records,omitempty"`
-	ColdBytes                      int64          `json:"cold_bytes,omitempty"`
-	HotLimits                      *Limits        `json:"hot_limits,omitempty"`
-	Archive                        *ArchiveStatus `json:"archive,omitempty"`
+	EngineVersion                  int              `json:"engine_version,omitempty"`
+	Migration                      *MigrationStatus `json:"migration,omitempty"`
+	AppendReady                    bool             `json:"append_ready"`
+	StartupID                      string           `json:"startup_id,omitempty"`
+	StartupTotal                   int              `json:"startup_total"`
+	StartupValidated               int              `json:"startup_validated,omitempty"`
+	StartupCacheHits               int              `json:"startup_cache_hits"`
+	StartupFullChecks              int              `json:"startup_full_checks"`
+	StartupDurationMS              int64            `json:"startup_duration_ms"`
+	StartupReadHashMS              int64            `json:"startup_read_hash_ms"`
+	StartupDecodeMS                int64            `json:"startup_decode_ms"`
+	StartupFinalizeMS              int64            `json:"startup_finalize_ms"`
+	StartupCacheLoadReason         string           `json:"startup_cache_load_reason,omitempty"`
+	StartupCacheState              string           `json:"startup_cache_state,omitempty"`
+	CacheCheckpointIntervalSeconds int              `json:"cache_checkpoint_interval_seconds,omitempty"`
+	CacheLastCheckpointAt          *time.Time       `json:"cache_last_checkpoint_at,omitempty"`
+	CacheLastAttemptAt             *time.Time       `json:"cache_last_attempt_at,omitempty"`
+	CacheDirty                     bool             `json:"cache_dirty"`
+	State                          string           `json:"state"`
+	Error                          string           `json:"error,omitempty"`
+	LastWrite                      string           `json:"last_write,omitempty"`
+	Records                        int              `json:"records"`
+	Bytes                          int64            `json:"bytes"`
+	Oldest                         *time.Time       `json:"oldest_stored_at,omitempty"`
+	Newest                         *time.Time       `json:"newest_stored_at,omitempty"`
+	Pruned                         int              `json:"pruned_this_process"`
+	Limits                         Limits           `json:"limits"`
+	ExportLimit                    int              `json:"export_limit"`
+	StorageBudgetUsed              int64            `json:"storage_budget_used,omitempty"`
+	StorageBudgetLimit             int64            `json:"storage_budget_limit,omitempty"`
+	StorageBudgetReady             *bool            `json:"storage_budget_ready,omitempty"`
+	ColdRetentionError             string           `json:"cold_retention_error,omitempty"`
+	ColdRecords                    int              `json:"cold_records,omitempty"`
+	ColdBytes                      int64            `json:"cold_bytes,omitempty"`
+	HotLimits                      *Limits          `json:"hot_limits,omitempty"`
+	Archive                        *ArchiveStatus   `json:"archive,omitempty"`
 }
 
 type Record struct {
@@ -104,6 +106,8 @@ type entry struct {
 }
 
 type Store struct {
+	unified            bool
+	migration          MigrationStatus
 	mu                 sync.Mutex
 	validationMu       sync.Mutex
 	startupID          string
@@ -465,6 +469,11 @@ func (s *Store) statusLocked() Status {
 	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, StartupCacheLoadReason: s.cacheLoadReason, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
 	v.StartupID = s.startupID
+	if s.unified {
+		v.EngineVersion = 3
+		m := s.migration
+		v.Migration = &m
+	}
 	if s.budget != nil {
 		s.budget.mu.Lock()
 		used, limit, ready := s.budget.used, s.budget.limit, s.budget.ready
@@ -760,9 +769,19 @@ func (s *Store) AppendExtended(b telemetry.Batch, c *telemetry.CollectorCycle, p
 	return s.appendRecord(Record{Version: ExtendedSchemaVersion, Batch: b, Collector: c, Path: p})
 }
 
-func (s *Store) appendRecord(record Record) error {
+func (s *Store) appendRecord(record Record) (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Import results have their own counters; do not make a historical
+	// import appear to be the latest live monitoring write.
+	if !record.StoredAt.IsZero() {
+		prior := s.lastWrite
+		defer func() {
+			if retErr == nil {
+				s.lastWrite = prior
+			}
+		}()
+	}
 	if !s.appendReadyLocked() {
 		s.lastWrite = "not_saved"
 		return errors.New("history_not_ready")
@@ -820,7 +839,9 @@ func (s *Store) appendRecord(record Record) error {
 		}
 	}
 	now := s.now().UTC()
-	record.StoredAt = now
+	if record.StoredAt.IsZero() {
+		record.StoredAt = now
+	}
 	compressed, err := encodeRecord(record)
 	if err != nil {
 		return fail(err.Error(), false)
@@ -864,7 +885,7 @@ func (s *Store) appendRecord(record Record) error {
 		return fail("history_commit_failed", true)
 	}
 	committed = true
-	s.entries = append(s.entries, entry{id: id, digest: digest, at: now, observed: observedAt(record), size: int64(len(compressed)), compressed: sha256.Sum256(compressed)})
+	s.entries = append(s.entries, entry{id: id, digest: digest, at: record.StoredAt, observed: observedAt(record), size: int64(len(compressed)), compressed: sha256.Sum256(compressed)})
 	if s.cache != nil {
 		s.cache.dirty = true
 	}
@@ -953,7 +974,7 @@ func (s *Store) ExportRecent() ([]byte, error) { return s.ExportRecentContext(co
 func (s *Store) ExportRecentContext(ctx context.Context) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state != "ready" {
+	if !s.historicalReadyLocked() {
 		return nil, errors.New("history_not_ready")
 	}
 	out := Export{SchemaVersion: s.schema, Status: s.statusLocked(), Records: []json.RawMessage{}}

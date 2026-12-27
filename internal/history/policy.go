@@ -65,7 +65,7 @@ func (s *Store) Policy() (PolicyView, error) {
 }
 
 func (s *Store) policyLocked() (PolicyView, error) {
-	if s.schema != ExtendedSchemaVersion || s.state != "ready" || s.lock == nil || s.archive == nil || s.archive.state != "ready" {
+	if s.schema != ExtendedSchemaVersion || !s.historicalReadyLocked() || s.lock == nil || s.archive == nil || s.archive.state != "ready" {
 		return PolicyView{}, errors.New("history_policy_unavailable")
 	}
 	next, revision, err := readPolicyRevision(filepath.Join(filepath.Dir(s.dir), policyName))

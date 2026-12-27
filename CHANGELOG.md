@@ -1,3 +1,9 @@
+## 0.9.7 – History V3 (FMHC-80)
+
+- One canonical V2-compatible record per new monitoring run (batch, optional collector and optional ICMP path); topology, live health and history use the same physical store and startup validation.
+- Non-destructive V1 import checks Run-ID and canonical batch, including cold partitions; copies unmatched records with original times, retains conflicts and the original source. On complete import the source is atomically retired, not deleted. Explicit historical reads remain unavailable if migration is incomplete; live collection continues if the canonical store is healthy.
+- Existing V2 envelope, rollup digests and 365-day USB retention contract unchanged. Protected watch/reconnect journals remain separate. Existing offline backup command is not qualified for cold/unified storage; whole-data-directory offline backup and native acceptance are required before production deployment.
+
 # v0.9.5 CP1 – FMHC-80 Historien- und Peer-Korrekturen (Teilcheckpoint)
 
 ## v0.9.6 – Storage-Checkpoint 1 (FMHC-80)

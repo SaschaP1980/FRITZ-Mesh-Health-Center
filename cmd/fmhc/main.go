@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -276,7 +275,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if ctx.Err() != nil {
 		return nil
 	}
-	ui.SetHistoryStartupPhase("history_v1_validation")
+	ui.SetHistoryStartupPhase("history_v3_validation")
 	srv := &http.Server{Handler: ui, BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fail := make(chan error, 1)
 	go func() {
@@ -288,51 +287,39 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}()
 	defer srv.Close()
 	fmt.Println("FMHC_STARTUP=http_ready")
-	fmt.Println("FMHC_STARTUP=history_v1_validation")
-	var historyStore, extendedStore *history.Store
+	fmt.Println("FMHC_STARTUP=history_v3_validation")
+	var budget *history.StorageBudget
 	if openwrtCredentials {
-		budget := history.NewStorageBudget(ctx, dir)
-		historyStore = history.BeginOpenLongContext(ctx, filepath.Join(dir, "history-v1"), false, budget)
-		extendedStore = history.BeginOpenLongContext(ctx, filepath.Join(dir, "history-v2"), true, budget)
-	} else {
-		historyStore = history.BeginOpenContext(ctx, filepath.Join(dir, "history-v1"))
-		extendedStore = history.BeginOpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
+		budget = history.NewStorageBudget(ctx, dir)
 	}
+	var cacheKey []byte
+	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
+		cacheKey = provider.HistoryValidationKey()
+	}
+	defer clear(cacheKey)
+	historyStore := history.BeginUnifiedContext(ctx, dir, openwrtCredentials, budget, cacheKey)
 	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); historyStore.Close() }()
-	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); extendedStore.Close() }()
 	if ctx.Err() != nil {
 		return nil
-	}
-	if openwrtCredentials {
-		historyStore.EnableStorageReserve()
-		extendedStore.EnableStorageReserve()
-	}
-	if provider, ok := protector.(interface{ HistoryValidationKey() []byte }); ok {
-		cacheKey := provider.HistoryValidationKey()
-		historyStore.EnableQualifiedStartupCache(cacheKey)
-		extendedStore.EnableQualifiedStartupCache(cacheKey)
-		clear(cacheKey)
 	}
 	ui.SetHistory(historyStore)
-	ui.SetExtendedHistory(extendedStore)
+	ui.SetExtendedHistory(historyStore)
 	ui.StartMonitoringOnStartup()
 	fmt.Println("FMHC_STARTUP=monitor_initialized")
-	v1Start := time.Now()
+	start := time.Now()
 	historyStore.ValidateStartup(ctx)
-	statusV1 := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V1=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s cache_load=%s\n", statusV1.State, statusV1.Records, statusV1.Error, time.Since(v1Start).Milliseconds(), statusV1.Bytes, statusV1.StartupCacheHits, statusV1.StartupFullChecks, statusV1.StartupReadHashMS, statusV1.StartupDecodeMS, statusV1.StartupFinalizeMS, statusV1.StartupCacheState, statusV1.StartupCacheLoadReason)
 	if ctx.Err() != nil {
 		return nil
 	}
-	ui.SetHistoryStartupPhase("history_v2_validation")
-	fmt.Println("FMHC_STARTUP=history_v2_validation")
-	v2Start := time.Now()
-	extendedStore.ValidateStartup(ctx)
-	statusV2 := extendedStore.Status()
-	fmt.Printf("FMHC_HISTORY_V2=%s records=%d reason=%s validation_ms=%d bytes=%d cache_hits=%d full_checks=%d read_hash_ms=%d decode_ms=%d finalize_ms=%d cache=%s cache_load=%s\n", statusV2.State, statusV2.Records, statusV2.Error, time.Since(v2Start).Milliseconds(), statusV2.Bytes, statusV2.StartupCacheHits, statusV2.StartupFullChecks, statusV2.StartupReadHashMS, statusV2.StartupDecodeMS, statusV2.StartupFinalizeMS, statusV2.StartupCacheState, statusV2.StartupCacheLoadReason)
+	if err := historyStore.MigrateLegacy(ctx, cacheKey); err != nil {
+		fmt.Println("FMHC_HISTORY_V3_MIGRATION=" + err.Error())
+	}
+	status := historyStore.Status()
+	fmt.Printf("FMHC_HISTORY_V3=%s records=%d reason=%s validation_ms=%d cache_hits=%d full_checks=%d migration=%+v\n", status.State, status.Records, status.Error, time.Since(start).Milliseconds(), status.StartupCacheHits, status.StartupFullChecks, status.Migration)
 	if ctx.Err() != nil {
 		return nil
 	}
+	clear(cacheKey)
 	ui.FinishHistoryStartup()
 	address := "http://" + host + "/"
 	fmt.Println("FMHC", version, "· Read-only Mesh Health Center")

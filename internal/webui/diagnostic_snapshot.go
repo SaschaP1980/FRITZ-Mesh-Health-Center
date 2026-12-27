@@ -46,12 +46,19 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 			enrollment[d.ID] = d.EnrollmentReasons
 		}
 	}
-	var historyV1, historyV2 any
+	var historyV1, historyV2, historyV3 any
 	if s.history != nil {
 		historyV1 = s.history.Status()
+		if s.history.Unified() {
+			historyV3 = historyV1
+		}
 	}
 	if s.historyExtended != nil {
-		historyV2 = s.historyExtended.Status()
+		if historyV3 != nil && s.historyExtended == s.history {
+			historyV2 = historyV3
+		} else {
+			historyV2 = s.historyExtended.Status()
+		}
 	}
 	var collector, sanitizedReport, peerDiagnostics, peerAudit, peerQualification, extended any
 	if r := s.state.Result; r != nil {
@@ -76,7 +83,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		"collector": collector, "report": sanitizedReport, "target_diagnostics": s.state.Diagnostics,
 		"peer_diagnostics": peerDiagnostics, "peer_service_audit": peerAudit, "peer_qualification": peerQualification, "extended": extended,
 		"peer_blocked_audit": s.monitor.blockedAudit, "managed": diagnosticManaged(managed), "security_events": s.security.snapshot(), "ad01": s.ad01,
-		"history_v1_status": historyV1, "history_v2_status": historyV2,
+		"history_v1_status": historyV1, "history_v2_status": historyV2, "history_v3_status": historyV3, "history_status_legacy_aliases": historyV3 != nil,
 		"reconnect_audit": s.reconnectBook, "reconnect_audit_blocked": s.reconnectBlocked,
 		"coverage": map[string]string{
 			"inventory":    "null means no retained network acquisition; limited flag indicates bounds",

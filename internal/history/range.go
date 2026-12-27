@@ -269,9 +269,12 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if strings.HasPrefix(q.Kind, "archive_") {
+		if s.unified && !s.historicalReadyLocked() {
+			return out, errors.New("history_range_unavailable")
+		}
 		return s.rangeArchive(ctx, out)
 	}
-	if s.state != "ready" || (q.Kind == "legacy") != (s.schema == SchemaVersion) {
+	if !s.historicalReadyLocked() || (!s.unified && (q.Kind == "legacy") != (s.schema == SchemaVersion)) {
 		return out, errors.New("history_range_unavailable")
 	}
 	duration, width := rangeWindow(q.Window)

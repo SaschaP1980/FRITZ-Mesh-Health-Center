@@ -498,7 +498,9 @@ async function diagnosticChunks(ids,read){
 }
 function renderDashboardHistoryProgress(v1,v2){
  const el=$('mesh2-history-validation');if(!el)return;
- const stores=[v1,v2],failed=stores.find(h=>h?.state==='blocked');
+ const stores=v1?.engine_version===3?[v1]:[v1,v2],migration=v1?.migration;
+ if(migration?.state==='running'||(migration?.state==='pending'&&v1?.state==='ready')||migration?.state==='failed'){el.hidden=false;el.validationSignature=null;el.setAttribute('data-state',migration.state==='failed'?'blocked':'running');el.replaceChildren(node('strong',migration.state==='failed'?'Historienmigration unvollständig · '+migration.error:'Historie V3 wird konsolidiert'),node('span',(migration.checked||0)+' geprüft · '+(migration.matched||0)+' identisch · '+(migration.imported||0)+' übernommen'));return}
+ const failed=stores.find(h=>h?.state==='blocked');
  const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
  const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
  try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
@@ -516,7 +518,7 @@ function renderDashboardHistoryProgress(v1,v2){
  if(complete){
   const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
   close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
-  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
+  el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))+(migration?.state==='complete'?' · Migration: '+migration.checked+' geprüft, '+migration.imported+' übernommen':'')),close);
   return
  }
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
@@ -537,8 +539,8 @@ function renderDashboardHistoryProgress(v1,v2){
  el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
- historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
- if(h?.state==='validating'){$('history-status').textContent='Historie V1 wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
+ historyLong=!!h?.hot_limits;historyReady=h?.state==='ready'&&!['pending','running','failed'].includes(h?.migration?.state);historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
+ if(h?.state==='validating'){$('history-status').textContent='Historie wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
  const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};
@@ -1626,11 +1628,11 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes','history2-policy-save'])$(id).disabled=policyLocked||!history2Policy;
 }
 function renderHistory2Storage(v){
- history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
+ history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready'&&!['pending','running','failed'].includes(v?.migration?.state);history2ArchiveReady=history2Ready&&v?.archive?.state==='ready';
  const a=v?.archive;
  $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
  if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';
- $('history2-storage').textContent=v?'V2: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.hot_limits?' · 365 Tage Rohdaten · '+(v.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(v.cold_retention_error?' · Aufbewahrung: '+v.cold_retention_error:''):v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+ $('history2-storage').textContent=v?'Historie: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.hot_limits?' · 365 Tage Rohdaten · '+(v.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(v.cold_retention_error?' · Aufbewahrung: '+v.cold_retention_error:''):v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'Historienspeicher nicht verfügbar.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
 function history2Label(m){
@@ -1687,7 +1689,7 @@ async function history2Load(selected){
  finally{history2Toggle()}
 }
 $('history2-archive-build').onclick=async()=>{
- if($('history2-archive-build').disabled||!confirm('Vorhandene V2-Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;
+ if($('history2-archive-build').disabled||!confirm('Vorhandene Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;
  history2Pending=true;setBusy(true);$('history2-archive-feedback').textContent='Archiv wird ergänzt …';
  try{const v=await(await request('/api/history/archive','POST',{confirmed:true})).json();$('history2-archive-feedback').textContent=v.added_runs+' Läufe verdichtet · '+v.remaining_raw_runs+' noch nicht archiviert'+(v.limited?' · Erneut aufrufen für weitere Daten.':' · Fertig.');history2Reset()}
  catch(e){$('history2-archive-feedback').textContent='Archivierung nicht vollständig: '+e.message}
@@ -1705,7 +1707,7 @@ async function history2PolicyAction(save){
  if(save){
   const limits={days:Number($('history2-policy-days').value),records:Number($('history2-policy-records').value),bytes:Number($('history2-policy-bytes').value)};
   if(!Object.values(limits).every(Number.isSafeInteger)||limits.days<1||limits.days>30||limits.records<1||limits.records>10000||limits.bytes<262144||limits.bytes>134217728){$('history2-policy-status').textContent='Ungültige Aufbewahrungsgrenzen. Bitte korrigieren.';return}
-  if(!confirm('Diese V2-Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
+  if(!confirm('Diese Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
   body={confirmed:true,revision:history2Policy.revision,limits};
  }
  history2Pending=true;setBusy(true);const at=epoch;

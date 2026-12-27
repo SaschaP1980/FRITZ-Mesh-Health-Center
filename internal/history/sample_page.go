@@ -87,7 +87,7 @@ func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage
 		return out, errors.New("history_page_invalid")
 	}
 	s.mu.Lock()
-	if s.state != "ready" || (!s.longRetention && q.To.Sub(q.From) > 30*24*time.Hour) || (q.Kind == "legacy" || q.Kind == "topology") != (s.schema == SchemaVersion) {
+	if !s.historicalReadyLocked() || (!s.longRetention && q.To.Sub(q.From) > 30*24*time.Hour) || (!s.unified && (q.Kind == "legacy" || q.Kind == "topology") != (s.schema == SchemaVersion)) {
 		s.mu.Unlock()
 		return out, errors.New("history_page_unavailable")
 	}

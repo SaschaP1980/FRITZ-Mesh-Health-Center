@@ -81,3 +81,5 @@ Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuel
 
 
 - FMHC-80 v0.9.6 CP1: USB-Rohdatenpartitionen, 32-GiB-Accounting und geschützte Reconnect-Verdrängung implementiert; native Skalierung und Backup-/Rollback für Cold-Struktur offen. Keine vollständige Abnahme oder Main-Integration.
+
+- FMHC-80 v0.9.7 CP1: History V3 konsolidiert den Live-Schreibpfad und die validierte Rohdatenquelle; einmalige nicht destruktive V1-Migration, native Migration/Performance/Backup-Rollback noch zu qualifizieren. Kein Merge/Close.

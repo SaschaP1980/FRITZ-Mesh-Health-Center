@@ -36,7 +36,7 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 	}
 	s.mu.Lock()
 	selected := map[string]entry{}
-	ready := s.state == "ready"
+	ready := s.historicalReadyLocked()
 	if ready {
 		for _, e := range s.entries {
 			if wanted[e.id] {

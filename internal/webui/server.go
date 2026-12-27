@@ -772,6 +772,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
 			s.recordExtendedLocked(revision, r, nil, "")
+			if s.history != nil && s.history.Unified() && revision != "" {
+				s.refreshHealthLocked(s.monitor.status.IntervalSeconds, id)
+			}
 		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)

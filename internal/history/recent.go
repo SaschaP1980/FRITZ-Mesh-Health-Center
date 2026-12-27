@@ -26,7 +26,7 @@ type recentRecord struct {
 func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state != "ready" || s.schema != SchemaVersion {
+	if s.state != "ready" || (s.schema != SchemaVersion && !s.unified) {
 		return nil, false, errors.New("history_not_ready")
 	}
 	out := make([]telemetry.Batch, 0, exportLimit)
