@@ -79,3 +79,5 @@ Keine bestätigte Störungsursache, keine empirischen Langzeit-Baselines oder va
 
 Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuelle Issue-/Ref-/CI-Evidenz gemäß dortigem Gate rekonstruieren. Keine alte ZIP-Version oder frühere Chat-Aussage ungeprüft als aktuellen Repository-Stand übernehmen. Nächsten Auftrag gegen offene Punkte abgleichen. Reale Messdaten und Secrets lokal halten.
 
+
+- FMHC-80 v0.9.6 CP1: USB-Rohdatenpartitionen, 32-GiB-Accounting und geschützte Reconnect-Verdrängung implementiert; native Skalierung und Backup-/Rollback für Cold-Struktur offen. Keine vollständige Abnahme oder Main-Integration.

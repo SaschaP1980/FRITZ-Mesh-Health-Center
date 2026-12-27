@@ -99,6 +99,9 @@ func scanBackup(root string, source bool) (BackupResult, error) {
 		count := 0
 		var total int64
 		for _, file := range list {
+			if file.Name() == coldName && file.IsDir() {
+				return BackupResult{}, backupError("history_backup_cold_tier_requires_offline_volume_backup")
+			}
 			info, err := file.Info()
 			if err != nil || !info.Mode().IsRegular() {
 				return BackupResult{}, backupError("history_backup_invalid_file")

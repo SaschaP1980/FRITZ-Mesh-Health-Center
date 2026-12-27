@@ -79,7 +79,7 @@ type SamplePage struct {
 
 func ValidSamplePage(q SamplePageRequest) bool {
 	return ((q.Kind == "topology" && validDeviceID.MatchString(q.DeviceID) && q.SeriesID == "") || ((q.Kind == "legacy" || q.Kind == "collector" || q.Kind == "path") && q.DeviceID == "" && seriesID.MatchString(q.SeriesID))) && validDeviceID.MatchString(q.MasterID) &&
-		!q.From.IsZero() && q.To.After(q.From) && q.To.Sub(q.From) <= 30*24*time.Hour && (q.Before == "" || validRunID.MatchString(q.Before))
+		!q.From.IsZero() && q.To.After(q.From) && q.To.Sub(q.From) <= 365*24*time.Hour && (q.Before == "" || validRunID.MatchString(q.Before))
 }
 func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage, error) {
 	out := SamplePage{Request: q, Rows: []SamplePageRow{}}
@@ -87,26 +87,56 @@ func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage
 		return out, errors.New("history_page_invalid")
 	}
 	s.mu.Lock()
-	if s.state != "ready" || (q.Kind == "legacy" || q.Kind == "topology") != (s.schema == SchemaVersion) {
+	if s.state != "ready" || (!s.longRetention && q.To.Sub(q.From) > 30*24*time.Hour) || (q.Kind == "legacy" || q.Kind == "topology") != (s.schema == SchemaVersion) {
 		s.mu.Unlock()
 		return out, errors.New("history_page_unavailable")
 	}
 	out.Epoch = s.startupID
-	start := len(s.entries) - 1
-	if q.Before != "" {
-		for start >= 0 && s.entries[start].id != q.Before {
-			start--
-		}
-		if start < 0 {
-			s.mu.Unlock()
-			return out, errors.New("history_cursor_expired")
-		}
-		start--
-	}
 	const pageRecords = 6
 	selected := make([]entry, 0, pageRecords+1)
-	for i := start; i >= 0; i-- {
-		e := s.entries[i]
+	it := s.iterator(ctx)
+	it.from, it.to = q.From.Add(-time.Minute), q.To
+	cursor := q.Before == ""
+	// Jump directly to a cold partition for a cold cursor; the hot index is bounded.
+	if q.Before != "" && s.cold != nil {
+		foundHot := false
+		for _, e := range s.entries {
+			if e.id == q.Before {
+				foundHot = true
+				break
+			}
+		}
+		if !foundHot {
+			e, found, err := s.cold.lookup(q.Before)
+			if err != nil || !found {
+				s.mu.Unlock()
+				return out, errors.New("history_cursor_expired")
+			}
+			it.hot = -1
+			for it.days >= 0 && s.cold.days[it.days].name > e.at.UTC().Format(coldDayFormat) {
+				it.days--
+			}
+		}
+	}
+	for {
+		e, ok, err := it.next()
+		if err != nil {
+			s.mu.Unlock()
+			if ctx.Err() != nil {
+				out.Reason = "time_budget"
+				return out, nil
+			}
+			return out, err
+		}
+		if !ok {
+			break
+		}
+		if !cursor {
+			if e.id == q.Before {
+				cursor = true
+			}
+			continue
+		}
 		if e.observed.Before(q.From.Add(-time.Minute)) || e.observed.After(q.To) {
 			continue
 		}
@@ -114,6 +144,10 @@ func (s *Store) SamplePage(ctx context.Context, q SamplePageRequest) (SamplePage
 		if len(selected) > pageRecords {
 			break
 		}
+	}
+	if !cursor {
+		s.mu.Unlock()
+		return out, errors.New("history_cursor_expired")
 	}
 	s.mu.Unlock()
 	var decoder recordDecoder

@@ -289,9 +289,16 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	defer srv.Close()
 	fmt.Println("FMHC_STARTUP=http_ready")
 	fmt.Println("FMHC_STARTUP=history_v1_validation")
-	historyStore := history.BeginOpenContext(ctx, filepath.Join(dir, "history-v1"))
+	var historyStore, extendedStore *history.Store
+	if openwrtCredentials {
+		budget := history.NewStorageBudget(ctx, dir)
+		historyStore = history.BeginOpenLongContext(ctx, filepath.Join(dir, "history-v1"), false, budget)
+		extendedStore = history.BeginOpenLongContext(ctx, filepath.Join(dir, "history-v2"), true, budget)
+	} else {
+		historyStore = history.BeginOpenContext(ctx, filepath.Join(dir, "history-v1"))
+		extendedStore = history.BeginOpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
+	}
 	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); historyStore.Close() }()
-	extendedStore := history.BeginOpenExtendedContext(ctx, filepath.Join(dir, "history-v2"))
 	defer func() { _ = srv.Shutdown(context.Background()); ui.Stop(); extendedStore.Close() }()
 	if ctx.Err() != nil {
 		return nil

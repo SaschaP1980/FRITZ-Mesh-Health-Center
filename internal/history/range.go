@@ -120,8 +120,7 @@ func rangeWindow(v string) (time.Duration, time.Duration) {
 
 func ValidRangeRequest(q RangeRequest) bool {
 	d, _ := rangeWindow(q.Window)
-	archived := strings.HasPrefix(q.Kind, "archive_")
-	return d != 0 && (archived || d <= 30*24*time.Hour) && slices.Contains([]string{"legacy", "collector", "path"}, strings.TrimPrefix(q.Kind, "archive_")) &&
+	return d != 0 && slices.Contains([]string{"legacy", "collector", "path"}, strings.TrimPrefix(q.Kind, "archive_")) &&
 		(q.SeriesID == "" && q.MasterID == "" || seriesID.MatchString(q.SeriesID) && validDeviceID.MatchString(q.MasterID))
 }
 
@@ -276,6 +275,9 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		return out, errors.New("history_range_unavailable")
 	}
 	duration, width := rangeWindow(q.Window)
+	if !s.longRetention && duration > 30*24*time.Hour {
+		return out, errors.New("history_range_unavailable")
+	}
 	out.To = s.now().UTC()
 	out.From = out.To.Add(-duration)
 	out.BucketSeconds, out.Status = int(width.Seconds()), s.statusLocked()
@@ -291,13 +293,21 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	nextValid := false
 	var decoder recordDecoder
 	defer decoder.close()
-	for i := len(s.entries) - 1; i >= 0; i-- {
+	it := s.iterator(ctx)
+	it.from, it.to = out.From.Add(-time.Minute), out.To
+	for {
+		e, ok, iterErr := it.next()
 		if ctx.Err() != nil {
 			out.Truncated = true
 			out.LimitReason = "time_budget"
 			break
 		}
-		e := s.entries[i]
+		if iterErr != nil {
+			return RangeResult{}, iterErr
+		}
+		if !ok {
+			break
+		}
 		// Optional observations may be acquired shortly after the master.
 		if e.observed.Before(out.From.Add(-time.Minute)) || e.observed.After(out.To) {
 			continue

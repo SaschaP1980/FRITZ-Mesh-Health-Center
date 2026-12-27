@@ -163,6 +163,9 @@ func (s *Server) saveReconnectLocked(b reconnectBook) bool {
 		}
 	}
 	store := s.reconnectStore()
+	if err == nil {
+		err = s.preserveEvictedReconnect(b)
+	}
 	if err != nil || store == nil || store.writeProtected(raw) != nil {
 		s.reconnectBlocked = true
 		return false

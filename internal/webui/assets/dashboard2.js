@@ -1079,7 +1079,7 @@ function createDashboard2(ui){
   const key=historyKey(kind,scope),v=historical.get(key)||null;
   const section=element('section',undefined,'mesh2-row');section.append(element('h4',title));
   const controls=element('div',undefined,'mesh2-range-controls'),select=element('select');
-  {select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows.filter(x=>x[0]!=='365d'||kind==='watch')){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
+  {select.setAttribute('aria-label','Historischer Zeitraum');for(const [id,,name] of historyWindows){const opt=element('option',name);opt.value=id;select.append(opt)}select.value=v?.window||'24h';select.onchange=()=>{const state=historyState(kind,scope);historyAbort?.abort();state.window=select.value;state.rows=[];state.observations=[];state.loaded=false;state.busy=false;draw(true)};controls.append(select)}
   const start=button(kind==='reconnect'?'Aktionsverlauf laden':'Auswertung starten',()=>{const state=historyState(kind,scope);state.window=select.value;loadHistorical(state)},'history-start-'+kind);start.disabled=!!v?.busy;controls.append(start);
   if(v?.busy)controls.append(button('Abbrechen',()=>v.controller?.abort(),'history-cancel'));
   if(v?.loaded&&!v.busy){controls.append(button('JSON exportieren',()=>historyExport(v),'history-export'));if(kind==='page'&&!v.complete&&v.next&&v.rows.length<10000)controls.append(button('Weitere Daten laden',()=>loadHistorical(v,true),'history-next'))}

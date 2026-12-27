@@ -54,3 +54,11 @@ ROLLBACK:
 PASSWORT:
   Nicht leer, gültiges UTF-8. Bestehende Passwörter bleiben unverändert.
   PBKDF2 20.000 neue, Legacy 600.000 weiterhin lesbar. Keine WAN-Freigabe.
+
+WICHTIG ab v0.9.6 CP1: Die 365-Tage-Rohdatenhaltung verwendet Hardlinks auf
+dem USB-Datenträger und signierte Tagesindizes. Vor Installation Dienst
+stoppen und das gesamte FMHC-Datenverzeichnis offline auf ein separates
+sicheres Medium sichern (inklusive lokaler Identitätsschlüssel, vertraulich).
+Der bisherige --backup-history/--restore-history-Vertrag unterstützt die
+Cold-Struktur noch nicht und bricht ausdrücklich ab. Keine Rückstufung auf
+ein älteres Binary mit neuer Cold-Struktur. Native Abnahme ausstehend.

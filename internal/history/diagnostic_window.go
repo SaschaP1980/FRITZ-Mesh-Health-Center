@@ -43,6 +43,19 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 				selected[e.id] = e
 			}
 		}
+		if s.cold != nil {
+			for id := range wanted {
+				if _, exists := selected[id]; exists {
+					continue
+				}
+				e, found, err := s.cold.lookup(id)
+				if err != nil {
+					out.Missing[id] = "cold_index_unavailable"
+				} else if found {
+					selected[id] = e
+				}
+			}
+		}
 	}
 	s.mu.Unlock()
 	var decoder recordDecoder
@@ -59,7 +72,9 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 		}
 		e, ok := selected[id]
 		if !ok {
-			out.Missing[id] = "record_not_retained"
+			if out.Missing[id] == "" {
+				out.Missing[id] = "record_not_retained"
+			}
 			continue
 		}
 		started := time.Now()

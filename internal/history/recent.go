@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
@@ -36,12 +35,19 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 	buffer := make([]byte, maxCompressed+1)
 	var decoder recordDecoder
 	defer decoder.close()
-	for i := len(s.entries) - 1; i >= 0 && len(out) < exportLimit; i-- {
+	it := s.iterator(ctx)
+	for len(out) < exportLimit {
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()
 		}
-		e := s.entries[i]
-		data, err := readCompressed(filepath.Join(s.dir, e.id+suffix), buffer)
+		e, ok, err := it.next()
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			break
+		}
+		data, err := readCompressed(s.entryPath(e), buffer)
 		if err != nil || int64(len(data)) != e.size {
 			s.state, s.code = "blocked", "history_record_corrupt"
 			s.recent = nil
@@ -56,7 +62,7 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 		r, ok := s.recent[e.id]
 		if !ok || r.fingerprint != fp {
 			rec, digest, err := decoder.decode(data, e.id, s.schema)
-			if err != nil || digest != e.digest || !rec.StoredAt.Equal(e.at) {
+			if err != nil || (e.digest != "" && digest != e.digest) || !rec.StoredAt.Equal(e.at) || (e.coldPath != "" && !observedAt(rec).Equal(e.observed)) {
 				s.state, s.code = "blocked", "history_record_corrupt"
 				s.recent = nil
 				return nil, false, errors.New(s.code)
@@ -81,5 +87,5 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 		out[i], out[j] = out[j], out[i]
 	}
 	s.recent = next
-	return out, len(out) < len(s.entries), nil
+	return out, len(out) < s.statusLocked().Records, nil
 }

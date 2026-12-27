@@ -100,6 +100,12 @@ func (s *Store) StagePolicy(revision string, limits Limits) (PolicyView, error) 
 	if err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
 	}
+	done, err := ReserveFileWrite(path, int64(len(raw)))
+	if err != nil {
+		return PolicyView{}, err
+	}
+	committed := false
+	defer func() { done(committed) }()
 	f, err := os.CreateTemp(dir, ".history-policy-")
 	if err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
@@ -128,6 +134,7 @@ func (s *Store) StagePolicy(revision string, limits Limits) (PolicyView, error) 
 	if err := os.Rename(tmp, path); err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
 	}
+	committed = true
 	if err := syncDirectory(dir); err != nil {
 		return PolicyView{}, errors.New("history_policy_commit_uncertain")
 	}

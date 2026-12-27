@@ -1,5 +1,15 @@
 # v0.9.5 CP1 – FMHC-80 Historien- und Peer-Korrekturen (Teilcheckpoint)
 
+## v0.9.6 – Storage-Checkpoint 1 (FMHC-80)
+
+- OpenWrt: V1/V2 behalten verifizierte Rohdateien nach Erreichen der bisherigen Hot-Grenzen byteidentisch in UTC-Tagespartitionen auf demselben USB-Dateisystem (Hardlinks erforderlich). Der bisherige RAM-Index bleibt begrenzt; der kalte Index nutzt authentifizierte Dateinamen, pro Tag geladene Metadaten und Run-ID-Verweise. Unterbrochene Auslagerung wird idempotent abgeglichen.
+- Explizite historische Seiten, Bereichsabfragen, Diagnose und jüngste Exporte lesen beide Tiers; 365-Tage-Auswahl, weiterhin begrenzte Abfragebudgets und ehrliche Abdeckung. Alte Daten werden nicht rekonstruiert.
+- Gemeinsames 32-GiB-Budget für verwaltete Rohdaten, Archiv-, Cache- und geschützte lokale Dateischreibvorgänge; 10 % verfügbarer USB-Speicher verbleiben. Initiale begrenzte Metadateninventur; konservative logische Dateigrößenrechnung.
+- Cold-Retention arbeitet in kleinen Batches; V2-Rohdaten erst nach verifizierter Archivierung entfernen. Archivfehler werden separat gemeldet; bei Kapazitätsgrenze keine jüngeren Daten löschen.
+- Verdrängte Reconnect-Einträge vor Hot-Book-Commit geschützt und readback-geprüft archivieren; historischer Abruf bis 365 Tage ohne Geräteaktion.
+- Einschränkungen: Legacy-Backup/Restore unterstützt die neue Cold-Struktur noch nicht, blockiert statt unvollständig zu sichern. Vor nativer Installation vollständige Offline-Sicherung des USB-Datenverzeichnisses auf separatem Medium erforderlich, einschließlich lokal geschützter Identitätsschlüssel; kein Downgrade auf ältere Binaries mit aktiver neuer Cold-Struktur. Skalierungs-/Datenträger-/Backup-/Rollback-Abnahme auf OpenWrt ausstehend; keine Freigabe zur Produktion.
+
+
 - V2-Stundenarchiv: bei Überschreiten des serialisierten Chunk-Limits kleinere Gruppen vollständiger Läufe versuchen, statt das Archiv sofort zu blockieren; Rohdatenintegritäts- und Readback-Gates bleiben erhalten. Einzelne nicht archivierbare Läufe bleiben fail-closed.
 - Endgerätehistorie: ältere Beobachtungsperioden vor Verdrängung in identitätsgebundene, geschützte und content-adressierte Blöcke schreiben und zurücklesen; begrenzter expliziter Abruf mit Deduplikation, 365-Tage-Auswahl und transparenter Teilabdeckung. Bestehende Daten nicht rekonstruieren. Keine vollständige Retention-/Backup-/Rollback-Qualifikation.
 - Automatische Peer-Pinvorbereitung nur bei explizit automatischer Richtlinie, bestehendem Pin, eindeutigem frischem Mesh-Bezug, fester privater IPv4, Lifecycle-/Revisionsbindung und gemeinsamem Collectorbudget; manuelle/unklare Ziele bleiben unverändert gesperrt. Keine Reconnect-Freigabe.

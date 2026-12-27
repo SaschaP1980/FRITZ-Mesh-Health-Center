@@ -17,6 +17,7 @@ function setUIFeedback(id,message,kind='persistent'){
 }
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false,historyCollectReady=false;
+let historyLong=false,history2Long=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
@@ -536,13 +537,13 @@ function renderDashboardHistoryProgress(v1,v2){
  el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
- historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
+ historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
  if(h?.state==='validating'){$('history-status').textContent='Historie V1 wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
  const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};
  $('history-status').textContent=(historyReady?'Speicher bereit':'Speicher blockiert oder nicht verfügbar')+' · '+h.records+' Datensätze · '+(h.bytes/1048576).toFixed(2)+' MiB'+(h.last_write?' · '+(states[h.last_write]||h.last_write):'')+(h.error?' · '+(errors[h.error]||'Speicherfehler: '+h.error):'');
- $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
+ $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process+(h.hot_limits?' · 365 Tage Rohdaten · '+(h.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(h.cold_retention_error?' · Aufbewahrung: '+h.cold_retention_error:''):''):'Noch keine gespeicherten Läufe.';
 }
 
 let lastDashboardValidation=false;
@@ -1609,13 +1610,13 @@ $('history-export').onclick=async()=>{
 function history2Kind(){return $('history2-kind').value||'legacy'}
 function history2Window(){return $('history2-window').value||'30m'}
 function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
- const archived=history2Kind().startsWith('archive_');
+ const archived=history2Kind().startsWith('archive_');const long=history2Kind()==='legacy'?historyLong:history2Long;
  const available=archived?history2ArchiveReady:history2Kind()==='legacy'?historyReady:history2Ready;
  $('history2-lock').hidden=!monitorActive();
  const busyRange=locked||history2Pending;
  $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
  $('history2-archive-build').disabled=busyRange||!history2Ready||!history2ArchiveReady;
- for(const o of $('history2-window').querySelectorAll('option'))o.disabled=!archived&&['90d','180d','365d'].includes(o.value);
+ for(const o of $('history2-window').querySelectorAll('option'))o.disabled=!archived&&!long&&['90d','180d','365d'].includes(o.value);
  $('history2-catalog').disabled=busyRange||!available;
  $('history2-series').disabled=busyRange||!available||!history2Catalog.length;
  $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
@@ -1625,11 +1626,11 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes','history2-policy-save'])$(id).disabled=policyLocked||!history2Policy;
 }
 function renderHistory2Storage(v){
- history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
+ history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
  const a=v?.archive;
  $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
  if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';
- $('history2-storage').textContent=v?'V2: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+ $('history2-storage').textContent=v?'V2: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.hot_limits?' · 365 Tage Rohdaten · '+(v.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(v.cold_retention_error?' · Aufbewahrung: '+v.cold_retention_error:''):v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
 function history2Label(m){
@@ -1639,7 +1640,7 @@ function history2Label(m){
  return scope+' · '+metric+' · '+m.unit+(m.band?' · '+m.band:'')+(m.direction?' · '+m.direction:'')+' · Master '+dashShort(m.master_id)
 }
 function history2Reset(){
- if(!history2Kind().startsWith('archive_')&&['90d','180d','365d'].includes(history2Window()))$('history2-window').value='30d';
+ if(!history2Kind().startsWith('archive_')&&!(history2Kind()==='legacy'?historyLong:history2Long)&&['90d','180d','365d'].includes(history2Window()))$('history2-window').value='30d';
  history2Catalog=[];history2Result=null;$('history2-series').replaceChildren();$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();
  $('history2-status').textContent='Messreihen für den gewählten Zeitraum laden.';history2Toggle()
 }

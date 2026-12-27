@@ -226,6 +226,12 @@ func (s *Store) saveValidationCacheLocked() {
 	} else if !os.IsNotExist(err) {
 		return
 	}
+	done, err := ReserveFileWrite(s.cachePath(), int64(len(raw)))
+	if err != nil {
+		return
+	}
+	committed := false
+	defer func() { done(committed) }()
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return
@@ -245,6 +251,7 @@ func (s *Store) saveValidationCacheLocked() {
 	if os.Rename(tmp, s.cachePath()) != nil {
 		return
 	}
+	committed = true
 	if syncDirectory(filepath.Dir(s.cachePath())) != nil {
 		return
 	}

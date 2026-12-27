@@ -157,6 +157,7 @@ check(!$('history2-catalog').disabled&&!$('history2-archive-build').disabled,'ar
 history2Render({schema_version:1,request:{kind:'archive_collector',window:'90d',master_id:h2meta.master_id,series_id:h2meta.id},selected:h2meta,archived:true,archive_chunks:1,boundary_skipped:1,scanned:2,unscoped_gaps:0,bucket_seconds:3600,buckets:[{segment:1,valid:2,missing:0,categories:{'80':1,'20':1}}],points:[]});
 check($('history2-status').textContent.includes('Keine Exaktwerte/Mediane')&&$('history2-status').textContent.includes('Randabschnitte ausgelassen: 1'),'archive limitations visible');
 $('history2-kind').value='legacy';history2Reset();check($('history2-window').value==='30d','long window reset on raw source');
+historyLong=true;$('history2-window').value='365d';history2Reset();check($('history2-window').value==='365d','OpenWrt long raw window preserved');historyLong=false;
 history2Toggle();
 check(!$('history2-policy-load').disabled&&$('history2-policy-save').disabled,'policy requires explicit load');
 history2PolicyRender({active:{days:30,records:10000,bytes:134217728},next:{days:7,records:5000,bytes:67108864},revision:'a'.repeat(64),restart_required:true});

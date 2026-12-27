@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/platform"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
@@ -114,6 +115,12 @@ func (s *profileStore) writeProtected(raw []byte) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
+	done, err := history.ReserveFileWrite(s.path, int64(len(sealed)))
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() { done(committed) }()
 	file, err := os.CreateTemp(filepath.Dir(s.path), ".setup-*")
 	if err != nil {
 		return err
@@ -130,7 +137,9 @@ func (s *profileStore) writeProtected(raw []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), s.path)
+	err = os.Rename(file.Name(), s.path)
+	committed = err == nil
+	return err
 }
 
 func (s *profileStore) readProtected() ([]byte, error) {

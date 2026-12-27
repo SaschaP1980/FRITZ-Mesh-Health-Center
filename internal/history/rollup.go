@@ -377,6 +377,12 @@ func (a *rollupStore) commit(c rollupChunk) error {
 	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
 		return a.block("history_archive_destination")
 	}
+	done, err := ReserveFileWrite(dst, size)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() { done(committed) }()
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return a.block("history_archive_write")
@@ -390,7 +396,11 @@ func (a *rollupStore) commit(c rollupChunk) error {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
-	if err != nil || closeErr != nil || os.Rename(tmp, dst) != nil || syncDirectory(a.dir) != nil {
+	if err != nil || closeErr != nil || os.Rename(tmp, dst) != nil {
+		return a.block("history_archive_write")
+	}
+	committed = true
+	if syncDirectory(a.dir) != nil {
 		return a.block("history_archive_write")
 	}
 	got, readDigest, readSize, err := readRollup(dst, id)
@@ -432,7 +442,11 @@ func (s *Store) archiveHourBounded(ctx context.Context, first entry, maxRuns int
 	}
 	c := rollupChunk{Version: 1, Hour: first.at.Truncate(time.Hour)}
 	last := map[RangeSeries]int{}
-	for _, e := range s.entries {
+	entries := s.entries
+	if first.coldPath != "" {
+		entries = []entry{first}
+	}
+	for _, e := range entries {
 		if ctx.Err() != nil {
 			if len(c.Runs) == 0 {
 				return ctx.Err()

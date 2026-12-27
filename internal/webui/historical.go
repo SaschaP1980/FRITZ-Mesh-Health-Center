@@ -169,7 +169,7 @@ func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Reque
 		From     time.Time               `json:"from"`
 		To       time.Time               `json:"to"`
 	}
-	if decode(w, r, &q) != nil || !q.Identity.Valid() || q.From.IsZero() || !q.To.After(q.From) || q.To.Sub(q.From) > watchHistoryMaxAge || q.To.After(time.Now().Add(time.Minute)) {
+	if decode(w, r, &q) != nil || !q.Identity.Valid() || q.From.IsZero() || !q.To.After(q.From) || q.To.Sub(q.From) > reconnectRetention || q.To.After(time.Now().Add(time.Minute)) {
 		http.Error(w, "reconnect_history_invalid", 400)
 		return
 	}
@@ -179,31 +179,45 @@ func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "reconnect_history_unavailable", 409)
 		return
 	}
+	if s.historyPageBusy || s.stopping {
+		http.Error(w, "reconnect_history_busy", 409)
+		return
+	}
+	s.historyPageBusy = true
+	hot := []reconnectEntry{}
+	for _, entries := range [][]reconnectEntry{s.reconnectBook.Entries, s.reconnectBook.Diagnostics} {
+		for _, e := range entries {
+			if e.Identity == q.Identity {
+				hot = append(hot, e)
+			}
+		}
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	entries, complete := s.readReconnectSegments(ctx, q.Identity, q.From, q.To, hot)
+	cancel()
+	s.mu.Lock()
+	s.historyPageBusy = false
 	rows := []historicalReconnectRow{}
 	var first, last *time.Time
 	retained := 0
-	for _, entries := range [][]reconnectEntry{s.reconnectBook.Entries, s.reconnectBook.Diagnostics} {
-		for _, e := range entries {
-			if e.Identity != q.Identity {
-				continue
-			}
-			retained++
-			if first == nil || e.At.Before(*first) {
-				v := e.At
-				first = &v
-			}
-			if last == nil || e.At.After(*last) {
-				v := e.At
-				last = &v
-			}
-			if e.At.Before(q.From) || e.At.After(q.To) {
-				continue
-			}
-			p := e.projectResult()
-			rows = append(rows, historicalReconnectRow{e.ID, e.Identity.ClientID, e.At, e.State, p.State, p.Attempted, p.Loss, p.Return, p.AuditVerified(), e.Band, e.AP, e.BeforeBand, p.AfterBand, e.BeforeAP, p.AfterAP})
+	for _, e := range entries {
+		retained++
+		if first == nil || e.At.Before(*first) {
+			v := e.At
+			first = &v
 		}
+		if last == nil || e.At.After(*last) {
+			v := e.At
+			last = &v
+		}
+		if e.At.Before(q.From) || e.At.After(q.To) {
+			continue
+		}
+		p := e.projectResult()
+		rows = append(rows, historicalReconnectRow{e.ID, e.Identity.ClientID, e.At, e.State, p.State, p.Attempted, p.Loss, p.Return, p.AuditVerified(), e.Band, e.AP, e.BeforeBand, p.AfterBand, e.BeforeAP, p.AfterAP})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.After(rows[j].At) })
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "complete": false, "coverage": "bounded_audit", "retained_count": retained, "retained_first": first, "retained_last": last, "attempt_limit": reconnectAuditLimit, "diagnostic_limit": 64})
+	writeJSON(w, map[string]any{"rows": rows, "from": q.From, "to": q.To, "complete": false, "coverage": "bounded_audit", "segment_scan_complete": complete, "retained_count": retained, "retained_first": first, "retained_last": last, "attempt_limit": reconnectAuditLimit, "diagnostic_limit": 64})
 }
