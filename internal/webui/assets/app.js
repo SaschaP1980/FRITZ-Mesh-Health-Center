@@ -499,14 +499,14 @@ async function diagnosticChunks(ids,read){
 function renderDashboardHistoryProgress(v1,v2){
  const el=$('mesh2-history-validation');if(!el)return;
  const stores=v1?.engine_version===3?[v1]:[v1,v2],migration=v1?.migration;
- if(migration?.state==='running'||(migration?.state==='pending'&&v1?.state==='ready')||migration?.state==='failed'){el.hidden=false;el.validationSignature=null;el.setAttribute('data-state',migration.state==='failed'?'blocked':'running');el.replaceChildren(node('strong',migration.state==='failed'?'Historienmigration unvollständig · '+migration.error:'Historie V3 wird konsolidiert'),node('span',(migration.checked||0)+' geprüft · '+(migration.matched||0)+' identisch · '+(migration.imported||0)+' übernommen'));return}
+ if(migration?.state==='running'||(migration?.state==='pending'&&v1?.state==='ready')||migration?.state==='failed'){el.hidden=false;el.validationSignature=null;el.setAttribute('data-state',migration.state==='failed'?'blocked':'running');el.replaceChildren(node('strong',migration.state==='failed'?'Historienmigration unvollständig · '+migration.error:'Historie V3 wird konsolidiert'),node('span',(migration.checked||0)+(migration.total?' / '+migration.total:'')+' geprüft · '+(migration.matched||0)+' identisch · '+(migration.imported||0)+' übernommen · '+(migration.archive_unresolved||0)+' Archivüberschneidungen ungeklärt · '+(migration.batch_conflicts||0)+' Batch-Konflikte'));return}
  const failed=stores.find(h=>h?.state==='blocked');
  const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
  const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
  try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
  el.hidden=!failed&&(complete?hiddenValidation===id:!stores.some(h=>h?.state==='validating'));
  if(el.hidden)return;
- const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms]));
+ const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms,h?.startup_phase]));
  if(el.validationSignature===signature)return;
  el.validationSignature=signature;
  el.replaceChildren();
@@ -522,17 +522,19 @@ function renderDashboardHistoryProgress(v1,v2){
   return
  }
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
- const title=node('strong','Historienvalidierung läuft'+(known?' · '+Math.min(99,Math.floor(done*100/total))+' %':''));
+ const phases={cold_index:'Kaltbestand wird geprüft',archive_validation:'Langzeitarchiv wird validiert',finalizing:'Validierung wird abgeschlossen'};
+ const phase=stores.find(h=>h?.state==='validating'&&phases[h.startup_phase])?.startup_phase;
+ const title=node('strong',phase?phases[phase]:'Historienvalidierung läuft'+(known?' · '+Math.min(100,Math.floor(done*100/total))+' %':''));
  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
  for(const [k,v] of Object.entries({width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','aria-hidden':true}))icon.setAttribute(k,v);
  const path=document.createElementNS(icon.namespaceURI,'path');
  path.setAttribute('d','M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0');icon.append(path);title.append(icon);
- const bar=node('progress');bar.max=100;if(known)bar.value=Math.min(99,100*done/total);
+ const bar=node('progress');bar.max=100;if(known&&!phase)bar.value=Math.min(100,100*done/total);
  bar.setAttribute('aria-label','Historienvalidierung');
- let eta='Restdauer wird ermittelt …';
+ let eta=phase?'Dauer dieser Phase ist noch nicht bekannt':'Restdauer wird ermittelt …';
  // A waiting phase has no measured rate. Do not extrapolate V1 costs to V2.
  const remaining=stores.filter(h=>h?.state==='validating'&&h.startup_total>0);
- if(known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
+ if(!phase&&known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
   const ms=remaining.reduce((t,h)=>t+(h.startup_total-h.startup_validated)*h.startup_duration_ms/h.startup_validated,0);
   eta='Restdauer ca. '+duration(Math.ceil(ms/1000)*1000)
  }
@@ -1469,9 +1471,11 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
+let statusPollError='';
 async function poll(){if(adminChanging||stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
+  if(statusPollError&&$('error').textContent===statusPollError)err('');statusPollError='';
   if(stopped||startPending||monitorPending||at!==epoch)return;
   const id=validRunID(s.run_id)?s.run_id:'';
   if(expectedRun&&id!==expectedRun){
@@ -1492,7 +1496,7 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
- }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);statusPollError=e.httpStatus===503?'Server beschäftigt – Statusabruf wird wiederholt.':'Statusabruf fehlgeschlagen – Verbindung oder Sitzung prüfen.';err(statusPollError);if(typeof meshMsg==='function')meshMsg(statusPollError)}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;

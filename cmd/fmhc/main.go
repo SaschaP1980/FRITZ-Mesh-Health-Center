@@ -306,7 +306,6 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	ui.SetExtendedHistory(historyStore)
 	ui.StartMonitoringOnStartup()
 	fmt.Println("FMHC_STARTUP=monitor_initialized")
-	start := time.Now()
 	historyStore.ValidateStartup(ctx)
 	if ctx.Err() != nil {
 		return nil
@@ -315,7 +314,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 		fmt.Println("FMHC_HISTORY_V3_MIGRATION=" + err.Error())
 	}
 	status := historyStore.Status()
-	fmt.Printf("FMHC_HISTORY_V3=%s records=%d reason=%s validation_ms=%d cache_hits=%d full_checks=%d migration=%+v\n", status.State, status.Records, status.Error, time.Since(start).Milliseconds(), status.StartupCacheHits, status.StartupFullChecks, status.Migration)
+	fmt.Printf("FMHC_HISTORY_V3=%s records=%d reason=%s validation_ms=%d cache_hits=%d full_checks=%d migration=%+v\n", status.State, status.Records, status.Error, status.StartupDurationMS, status.StartupCacheHits, status.StartupFullChecks, status.Migration)
 	if ctx.Err() != nil {
 		return nil
 	}

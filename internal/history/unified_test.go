@@ -145,3 +145,45 @@ func TestUnifiedRestoresRawWhenOnlyRollupMatches(t *testing.T) {
 		t.Fatal("raw missing")
 	}
 }
+
+func TestUnifiedArchiveOverlapDoesNotPoisonOtherImports(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	now := time.Now().UTC().Add(-time.Hour)
+	v1 := Open(filepath.Join(root, "history-v1"))
+	zero := 0.0
+	first := history2Fixture(1, &zero, nil)
+	if err := v1.Append(first); err != nil {
+		t.Fatal(err)
+	}
+	add(t, v1, fixture(3))
+	v1.Close()
+	v2 := openWithArchive(filepath.Join(root, "history-v2"), Limits{Days: 30, Records: 1, Bytes: 8 << 20}, func() time.Time { return now }, ExtendedSchemaVersion, filepath.Join(root, "history-rollup-v1"))
+	if err := v2.AppendExtended(first, history2Width(first, "80 MHz"), nil); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Second)
+	if err := v2.AppendExtended(fixture(2), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	v2.Close()
+	s := BeginUnifiedContext(ctx, root, false, nil, nil)
+	defer s.Close()
+	s.ValidateStartup(ctx)
+	if err := s.MigrateLegacy(ctx, nil); err == nil {
+		t.Fatal("unprovable archived digest must not be accepted")
+	}
+	st := s.Status()
+	if st.Archive.State != "ready" || st.Records != 2 || st.Migration.Imported != 1 || st.Migration.Checked != 2 || st.Migration.ArchiveUnresolved != 1 || st.Migration.BatchConflicts != 0 {
+		t.Fatalf("other imports or archive poisoned: %+v / %+v / %+v", st, st.Archive, st.Migration)
+	}
+	if _, err := os.Stat(filepath.Join(root, "history-v1", first.Snapshot.RunID+suffix)); err != nil {
+		t.Fatal("source lost", err)
+	}
+	if err := s.AppendExtended(fixture(4), nil, nil); err != nil {
+		t.Fatal("live writes poisoned", err)
+	}
+	if _, err := s.ExportRecent(); err == nil {
+		t.Fatal("incomplete migration falsely exposed as complete")
+	}
+}

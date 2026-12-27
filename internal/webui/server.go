@@ -423,7 +423,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/aliases/edit":
 		s.aliasRequest(w, r)
 	case "GET /api/status":
-		s.mu.Lock()
+		if !s.mu.TryLock() {
+			http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+			return
+		}
 		v := s.state
 		if s.lanPort != "" && v.ManagedView != nil {
 			view := s.managedViewForClient(*v.ManagedView)
@@ -432,12 +435,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		monitor := s.monitorViewLocked()
 		v.Monitor = &monitor
 		if s.history != nil {
-			status := s.history.Status()
+			status, ok := s.history.TryUIStatus()
+			if !ok {
+				s.mu.Unlock()
+				http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+				return
+			}
 			v.History = &status
 		}
 		if s.historyExtended != nil {
-			status := s.historyExtended.Status()
-			v.HistoryExtended = &status
+			if s.historyExtended == s.history && v.History != nil {
+				v.HistoryExtended = v.History
+			} else {
+				status, ok := s.historyExtended.TryUIStatus()
+				if !ok {
+					s.mu.Unlock()
+					http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+					return
+				}
+				v.HistoryExtended = &status
+			}
 		}
 		if s.historyStartupPhase != "" {
 			if v.History == nil {

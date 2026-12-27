@@ -30,13 +30,20 @@ func BeginUnifiedContext(ctx context.Context, root string, long bool, budget *St
 	return s
 }
 
+var errMigrationArchiveOverlap = errors.New("history_migration_archive_conflict")
+var errMigrationBatchConflict = errors.New("history_migration_batch_conflict")
+
 type MigrationStatus struct {
-	State    string `json:"state"`
-	Checked  int    `json:"checked"`
-	Matched  int    `json:"matched"`
-	Imported int    `json:"imported"`
-	Error    string `json:"error,omitempty"`
-	Retired  string `json:"retired_directory,omitempty"`
+	State             string `json:"state"`
+	Total             int    `json:"total,omitempty"`
+	DurationMS        int64  `json:"duration_ms"`
+	ArchiveUnresolved int    `json:"archive_unresolved"`
+	BatchConflicts    int    `json:"batch_conflicts"`
+	Checked           int    `json:"checked"`
+	Matched           int    `json:"matched"`
+	Imported          int    `json:"imported"`
+	Error             string `json:"error,omitempty"`
+	Retired           string `json:"retired_directory,omitempty"`
 }
 
 func (s *Store) Unified() bool { return s.unified }
@@ -58,12 +65,14 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 		s.mu.Unlock()
 		return errors.New("history_migration_target_unavailable")
 	}
+	started := time.Now()
 	s.migration = MigrationStatus{State: "running"}
 	s.mu.Unlock()
 	fail := func(err error) error {
 		s.mu.Lock()
 		s.migration.State = "failed"
 		s.migration.Error = err.Error()
+		s.migration.DurationMS = time.Since(started).Milliseconds()
 		s.mu.Unlock()
 		return err
 	}
@@ -79,14 +88,20 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 	if src.state != "validating" {
 		return fail(errors.New("history_migration_source_" + src.code))
 	}
-	var decoder recordDecoder
+	var decoder, targetDecoder recordDecoder
 	defer decoder.close()
+	defer targetDecoder.close()
+	buffer := make([]byte, maxCompressed+1)
+	s.mu.Lock()
+	s.migration.Total = len(src.startup)
+	s.mu.Unlock()
+	var unresolved error
 	hot := map[string][32]byte{}
 	migrate := func(e entry, path string, cold bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		data, err := readCompressed(path, nil)
+		data, err := readCompressed(path, buffer)
 		if err != nil || int64(len(data)) != e.size {
 			return errors.New("history_migration_source_corrupt")
 		}
@@ -103,18 +118,28 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 				if prev != fp {
 					return errors.New("history_migration_source_conflict")
 				}
+				s.mu.Lock()
+				s.migration.Total--
+				s.mu.Unlock()
 				return nil
 			}
 		} else {
 			hot[e.id] = fp
 		}
-		matched, err := s.mergeLegacy(r)
-		if err != nil {
+		matched, err := s.mergeLegacy(r, &targetDecoder)
+		if err != nil && !errors.Is(err, errMigrationArchiveOverlap) && !errors.Is(err, errMigrationBatchConflict) {
 			return err
 		}
 		s.mu.Lock()
 		s.migration.Checked++
-		if matched {
+		s.migration.DurationMS = time.Since(started).Milliseconds()
+		if errors.Is(err, errMigrationArchiveOverlap) {
+			s.migration.ArchiveUnresolved++
+			unresolved = err
+		} else if errors.Is(err, errMigrationBatchConflict) {
+			s.migration.BatchConflicts++
+			unresolved = err
+		} else if matched {
 			s.migration.Matched++
 		} else {
 			s.migration.Imported++
@@ -136,6 +161,9 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 		if err := c.refresh(ctx); err != nil {
 			return fail(err)
 		}
+		s.mu.Lock()
+		s.migration.Total += c.count
+		s.mu.Unlock()
 		for _, day := range c.days {
 			rows, err := c.loadDay(ctx, day.name)
 			if err != nil {
@@ -157,6 +185,12 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
+	// Keep the entire old source for conflicts/unverifiable overlap. We
+	// can still import the remaining provably independent records, without
+	// overwriting archived evidence or pretending the migration completed.
+	if unresolved != nil {
+		return fail(unresolved)
+	}
 	// Atomic retirement: only after every source record was verified and
 	// matched or durably imported. A later old-version run creates a fresh V1
 	// source, which can be migrated again without overwriting this copy.
@@ -174,11 +208,12 @@ func (s *Store) MigrateLegacy(ctx context.Context, key []byte) error {
 	s.mu.Lock()
 	s.migration.State = "complete"
 	s.migration.Retired = retired
+	s.migration.DurationMS = time.Since(started).Milliseconds()
 	s.mu.Unlock()
 	return nil
 }
 
-func (s *Store) mergeLegacy(r Record) (bool, error) {
+func (s *Store) mergeLegacy(r Record, decoder *recordDecoder) (bool, error) {
 	s.mu.Lock()
 	id := r.Batch.Snapshot.RunID
 	var found *entry
@@ -199,13 +234,13 @@ func (s *Store) mergeLegacy(r Record) (bool, error) {
 		}
 	}
 	if found != nil {
-		other, err := s.verify(*found)
+		other, err := s.verifyWithDecoder(*found, decoder)
 		s.mu.Unlock()
 		if err != nil {
 			return false, err
 		}
 		if batchDigest(other.Batch) != batchDigest(r.Batch) {
-			return false, errors.New("history_migration_batch_conflict")
+			return false, errMigrationBatchConflict
 		}
 		return true, nil
 	}

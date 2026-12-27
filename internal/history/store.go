@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
@@ -48,6 +49,7 @@ type Status struct {
 	EngineVersion                  int              `json:"engine_version,omitempty"`
 	Migration                      *MigrationStatus `json:"migration,omitempty"`
 	AppendReady                    bool             `json:"append_ready"`
+	StartupPhase                   string           `json:"startup_phase,omitempty"`
 	StartupID                      string           `json:"startup_id,omitempty"`
 	StartupTotal                   int              `json:"startup_total"`
 	StartupValidated               int              `json:"startup_validated,omitempty"`
@@ -110,6 +112,8 @@ type Store struct {
 	migration          MigrationStatus
 	mu                 sync.Mutex
 	validationMu       sync.Mutex
+	startupPhase       string
+	uiFinalizing       atomic.Pointer[Status]
 	startupID          string
 	startup            []entry
 	startupBytes       int64
@@ -308,6 +312,7 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 		return
 	}
 	old := append([]entry(nil), s.startup...)
+	s.startupPhase = "raw_validation"
 	started := time.Now()
 	s.mu.Unlock()
 	fail := func(code string) {
@@ -388,6 +393,9 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 			return
 		}
 	}
+	s.mu.Lock()
+	s.startupPhase = "cold_index"
+	s.mu.Unlock()
 	if err := s.initCold(ctx); err != nil {
 		fail(err.Error())
 		return
@@ -396,12 +404,20 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 	cached = nil
 	decoder.close()
 	buffer = nil
+	s.mu.Lock()
+	s.startupPhase = "archive_validation"
+	s.mu.Unlock()
 	var archive *rollupStore
 	if s.archiveDir != "" {
 		archive = openRollupContext(ctx, s.archiveDir)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.startupPhase = "finalizing"
+	view := s.statusLocked()
+	view.AppendReady = false
+	s.uiFinalizing.Store(&view)
+	defer s.uiFinalizing.Store(nil)
 	if s.state != "validating" || ctx.Err() != nil {
 		if archive != nil {
 			archive.close()
@@ -445,6 +461,7 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 		return
 	}
 	s.state, s.code = "ready", ""
+	s.startupPhase = ""
 	s.saveValidationCacheLocked()
 	s.startupDuration = time.Since(started)
 	s.startupFinalize = time.Since(finalStart)
@@ -469,6 +486,7 @@ func (s *Store) statusLocked() Status {
 	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, StartupCacheLoadReason: s.cacheLoadReason, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
 	v.StartupID = s.startupID
+	v.StartupPhase = s.startupPhase
 	if s.unified {
 		v.EngineVersion = 3
 		m := s.migration
@@ -530,6 +548,19 @@ func (s *Store) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.statusLocked()
+}
+
+// TryUIStatus is observational only. A status poll must not hold the
+// server mutex while waiting for on-disk retention or manifest writes.
+func (s *Store) TryUIStatus() (Status, bool) {
+	if s.mu.TryLock() {
+		defer s.mu.Unlock()
+		return s.statusLocked(), true
+	}
+	if view := s.uiFinalizing.Load(); view != nil {
+		return *view, true
+	}
+	return Status{}, false
 }
 
 func (s *Store) Close() {
@@ -829,15 +860,22 @@ func (s *Store) appendRecord(record Record) (retErr error) {
 		}
 	}
 	if s.archive != nil {
-		found, err := s.archive.has(id, digest)
-		if err != nil {
-			if s.unified && !record.StoredAt.IsZero() {
-				// A legacy record cannot prove the identity of a V2-only
-				// aggregate with different extensions. Preserve the source
-				// and don't disable new canonical writes.
-				return errors.New("history_migration_archive_conflict")
+		var found bool
+		var err error
+		if s.unified && !record.StoredAt.IsZero() {
+			var matched bool
+			found, matched, err = s.archive.compareRun(id, digest)
+			if err != nil {
+				return errors.New("history_migration_archive_integrity_failed")
 			}
-			return fail("history_archive_integrity_failed", true)
+			if found && !matched {
+				return errMigrationArchiveOverlap
+			}
+		} else {
+			found, err = s.archive.has(id, digest)
+			if err != nil {
+				return fail("history_archive_integrity_failed", true)
+			}
 		}
 		if found && record.StoredAt.IsZero() {
 			s.code, s.lastWrite = "", "duplicate"

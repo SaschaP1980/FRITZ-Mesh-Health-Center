@@ -17,7 +17,18 @@ type ReconnectPlan struct {
 	DiagnoseOnly bool
 }
 
+type ReconnectTiming struct {
+	EngineMS         int64                             `json:"engine_ms"`
+	PreflightMS      *int64                            `json:"preflight_ms,omitempty"`
+	Observation      *tr064.ReconnectObservationTiming `json:"observation,omitempty"`
+	MasterSettingsMS *int64                            `json:"master_settings_ms,omitempty"`
+	MeshPostflightMS *int64                            `json:"mesh_postflight_ms,omitempty"`
+}
+
+func elapsedReconnectMS(start time.Time) *int64 { v := time.Since(start).Milliseconds(); return &v }
+
 type ReconnectResult struct {
+	Timing              *ReconnectTiming                 `json:"timing,omitempty"`
 	State               string                           `json:"state"`
 	Attempted           bool                             `json:"attempted"`
 	HTTPStatus          int                              `json:"http_status,omitempty"`
@@ -130,11 +141,15 @@ func readReconnectDeviceInfo(ctx context.Context, c *tr064.Client, desc tr064.De
 }
 
 func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientSnapshot, selection discovery.ClientSelection, mesh discovery.Mesh, meshRaw []byte, master Transport, desc tr064.DeviceDescription, meshService tr064.Service, apPlan *ClientAPPlan, plan *ReconnectPlan) (out ReconnectResult) {
+	started := time.Now()
+	timing := &ReconnectTiming{}
 	trace := &tr064.ReconnectTrace{}
 	var masterInfo, apInfo *ReconnectDeviceInfo
 	ctx = tr064.WithReconnectTrace(ctx, trace, "master")
 	defer func() {
 		out.Trace = trace
+		timing.EngineMS = time.Since(started).Milliseconds()
+		out.Timing = timing
 		out.MasterDeviceInfo, out.APDeviceInfo = masterInfo, apInfo
 		out.DiagnoseOnly = plan != nil && plan.DiagnoseOnly
 	}()
@@ -304,9 +319,11 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 			return false
 		}
 		tr064.TraceReconnectCheck(ctx, "reservation", true)
+		timing.PreflightMS = elapsedReconnectMS(started)
 		stage("observing_return")
 		return true
 	})
+	timing.Observation = observed.Timing
 	out = ReconnectResult{State: observed.Reason, Attempted: observed.Attempted, HTTPStatus: observed.HTTPStatus, Loss: observed.Loss, Return: observed.Return, SettingsUnchanged: observed.SettingsUnchanged, OtherMissing: observed.OtherMissing, Incomplete: observed.Incomplete, Diagnostic: observed.Diagnostic, DispatchState: observed.DispatchState, SettingsState: observed.SettingsState, IdentityConflict: observed.IdentityConflict}
 	if observed.Diagnostic != nil {
 		out.DiagnosticScope = "local_recheck"
@@ -319,7 +336,9 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 	afterCtx := tr064.WithReconnectTrace(ctx, nil, "")
 	masterSettings := out.SettingsState
 	if remote {
+		start := time.Now()
 		masterSettings = mw.VerifyProtectedSettings(afterCtx, mp, true)
+		timing.MasterSettingsMS = elapsedReconnectMS(start)
 	}
 	if masterSettings == "changed" || out.SettingsState == "changed" {
 		out.SettingsState = "changed"
@@ -340,6 +359,8 @@ func (e *Engine) runClientReconnect(ctx context.Context, snap *discovery.ClientS
 		out.MeshEvidence = "identity_conflict"
 		return
 	}
+	postflight := time.Now()
+	defer func() { timing.MeshPostflightMS = elapsedReconnectMS(postflight) }()
 	raw, err := m.ReadMesh(ctx, meshService)
 	if err != nil {
 		out.MeshEvidence = "mesh_read_failed"

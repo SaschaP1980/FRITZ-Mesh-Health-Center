@@ -1,3 +1,12 @@
+## 0.9.8 CP1 – OpenWrt stabilization (FMHC-80, native acceptance pending)
+
+- History V3: verified archive digest disagreements are distinguished from corrupt archives; import continues for other provably independent records, with source retained and unresolved overlaps explicitly counted. Historical queries remain gated until all conflicts are resolved. No unverified data is overwritten or reconstructed.
+- Startup: separate raw/rollup/finalization/migration progress and elapsed times, nonblocking status during history finalization, explicit temporary busy response. No integrity gates removed.
+- Reconnect: monotonic per-step and HTTP timing plus preflight, dispatch and observation timing. Existing 60-second observation and peer optimization defaults retained until native qualification.
+- Standalone Windows deployment helper in scripts/Install-FMHC.ps1: metadata-first ZIP selection, verified payload, offline full data/key/service/release archive with local SHA-256 verification before upgrade; no automatic destructive rollback. PowerShell/native execution and restored-image qualification pending.
+- End-device observations: opportunistic bounded cleanup of verified segments entirely older than 365 days; mixed-age, corrupt and inactive scopes remain untouched. No complete retention sweep yet.
+- Open: genuine archive overlap resolution, complete built-in V3 backup/restore, native performance and retention qualification. This checkpoint is not a production release.
+
 ## 0.9.7 – History V3 (FMHC-80)
 
 - One canonical V2-compatible record per new monitoring run (batch, optional collector and optional ICMP path); topology, live health and history use the same physical store and startup validation.

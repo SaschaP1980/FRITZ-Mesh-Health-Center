@@ -34,7 +34,20 @@ type ReconnectProof struct {
 	device    reconnectObject
 }
 
+// Timing is diagnostic only; first observations are not physical outage
+// boundaries. Nil means the phase was never observed.
+type ReconnectObservationTiming struct {
+	DispatchMS          *int64 `json:"dispatch_ms,omitempty"`
+	LossObservedMS      *int64 `json:"loss_observed_ms,omitempty"`
+	ReturnObservedMS    *int64 `json:"return_observed_ms,omitempty"`
+	ObservationWindowMS *int64 `json:"observation_window_ms,omitempty"`
+	ProtectedSettingsMS *int64 `json:"protected_settings_ms,omitempty"`
+}
+
+func reconnectElapsed(start time.Time) *int64 { v := time.Since(start).Milliseconds(); return &v }
+
 type ReconnectObservation struct {
+	Timing            *ReconnectObservationTiming
 	Attempted         bool
 	HTTPStatus        int
 	Loss              bool
@@ -720,7 +733,8 @@ func qualifiedHostUIDs(ids []string, uid string, history map[string]bool) bool {
 // Fixed Web read paths and one exact consumed local station token. No
 // arbitrary path/method is exposed through a browser-facing or public API.
 func (s *WebSession) reconnectRequest(ctx context.Context, action, uid string) (data []byte, status int, failure error) {
-	defer func() { traceReconnect(ctx, "http_"+action, failure, status, nil, nil) }()
+	started := time.Now()
+	defer func() { traceReconnectHTTP(ctx, "http_"+action, failure, status, started) }()
 	if s == nil || s.client == nil || !validWebSID(s.sid) || ctx.Err() != nil {
 		return nil, 0, ErrTarget
 	}
@@ -1514,8 +1528,12 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 	}
 	s.reconnectUsed = true
 	out.Attempted, out.Reason = true, "reconnect_unverified"
+	timing := &ReconnectObservationTiming{}
+	out.Timing = timing
+	dispatch := time.Now()
 	var err error
 	_, out.HTTPStatus, err = s.reconnectRequest(ctx, "disconnect", before.uid)
+	timing.DispatchMS = reconnectElapsed(dispatch)
 	out.DispatchState = "unknown"
 	if err == nil && out.HTTPStatus == http.StatusOK {
 		out.DispatchState = "accepted"
@@ -1527,7 +1545,13 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 		return out
 	}
 	ctx = WithReconnectTrace(ctx, nil, "")
-	deadline := time.Now().Add(60 * time.Second)
+	observing := time.Now()
+	deadline := observing.Add(60 * time.Second)
+	defer func() {
+		if timing.ObservationWindowMS == nil {
+			timing.ObservationWindowMS = reconnectElapsed(observing)
+		}
+	}()
 	for ctx.Err() == nil && time.Now().Before(deadline) {
 		raw, err := s.ReadWLANStations(ctx)
 		if err != nil {
@@ -1562,9 +1586,15 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 				}
 				if row, err := reconnectStation(rows, before.mac, false); err == nil && row["UID"] == before.uid {
 					if out.Loss {
+						if !out.Return {
+							timing.ReturnObservedMS = reconnectElapsed(dispatch)
+						}
 						out.Return = true
 					}
 				} else if targetRows == 0 || inactive {
+					if !out.Loss {
+						timing.LossObservedMS = reconnectElapsed(dispatch)
+					}
 					out.Loss = true
 				}
 				// An active target on another station is not a failure.
@@ -1578,8 +1608,11 @@ func (s *WebSession) ExecuteReconnect(ctx context.Context, before *ReconnectProo
 		case <-timer.C:
 		}
 	}
+	timing.ObservationWindowMS = reconnectElapsed(observing)
 	if ctx.Err() == nil {
+		settingsStart := time.Now()
 		out.SettingsState = s.VerifyProtectedSettings(ctx, before, strict)
+		timing.ProtectedSettingsMS = reconnectElapsed(settingsStart)
 		out.SettingsUnchanged = out.SettingsState == "unchanged"
 	}
 	if out.Loss && out.Return && out.SettingsUnchanged && !out.Incomplete && !out.OtherMissing {

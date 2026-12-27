@@ -51,3 +51,26 @@ func TestWatchObservationOverflowRetainsAndDeduplicates(t *testing.T) {
 		t.Fatalf("duplicate rows: complete=%v rows=%d", complete, len(all))
 	}
 }
+
+func TestObservationSegmentRetentionVerifiedAge(t *testing.T) {
+	s, _, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result { return app.Result{} })
+	id := func(c string) string { return "dev-" + strings.Repeat(c, 24) }
+	token := func(c string) string { return strings.Repeat(c, 32) }
+	identity := discovery.WatchIdentity{MasterID: id("a"), ClientID: id("b")}
+	now := time.Now().UTC()
+	row := func(at time.Time) watchObservationPeriod {
+		return watchObservationPeriod{Scope: watchHistoryScope{identity, token("a"), token("b")}, Session: token("c"), Cycle: 1, First: at, Last: at, Samples: 1, Connectivity: "online", AP: id("d"), Band: "5 GHz", BandMatch: "match", APMatch: "match"}
+	}
+	old, recent := row(now.Add(-366*24*time.Hour)), row(now.Add(-time.Hour))
+	if err := s.persistObservationSegment([]watchObservationPeriod{old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.persistObservationSegment([]watchObservationPeriod{recent}); err != nil {
+		t.Fatal(err)
+	}
+	s.pruneExpiredObservationSegments(identity, token("a"), now)
+	got, complete := s.readObservationSegments(context.Background(), identity, token("a"), old.First, now, nil)
+	if !complete || len(got) != 1 || !got[0].First.Equal(recent.First) {
+		t.Fatalf("unexpected retention %#v %v", got, complete)
+	}
+}

@@ -132,6 +132,7 @@ func (s *Server) spillWatchObservations(b *watchObservationBook) error {
 		if err := s.persistObservationSegment(rows); err != nil {
 			return err
 		}
+		s.pruneExpiredObservationSegments(rows[0].Scope.WatchIdentity, rows[0].Scope.TargetID, time.Now().UTC())
 	}
 	b.Rows = keep
 	return nil
@@ -215,6 +216,69 @@ func (s *Server) readObservationSegments(ctx context.Context, identity discovery
 		}
 		if err != nil {
 			return hot, false
+		}
+	}
+}
+
+// Opportunistic, bounded age-only retention. Verify the complete immutable
+// segment and scope before deleting; corrupt or mixed-age segments remain.
+// This does not constitute a complete sweep of inactive identities.
+func (s *Server) pruneExpiredObservationSegments(identity discovery.WatchIdentity, target string, now time.Time) {
+	if s.profile == nil || !s.profile.available() {
+		return
+	}
+	root := s.observationSegmentRoot()
+	dir := filepath.Join(root, observationScopeKey(identity, target))
+	for _, path := range []string{root, dir} {
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return
+		}
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	ext := s.profile.protector.Info().Extension
+	cutoff := now.Add(-watchObservationMaxAge)
+	files, _ := f.ReadDir(128)
+	for _, file := range files {
+		name := file.Name()
+		if !file.Type().IsRegular() || !strings.HasSuffix(name, ext) {
+			continue
+		}
+		parts := strings.Split(strings.TrimSuffix(name, ext), "_")
+		if len(parts) != 3 || len(parts[2]) != 64 {
+			continue
+		}
+		day, err := time.Parse("20060102", parts[1])
+		if err != nil || !day.Before(cutoff) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		b, err := readWatchObservations(&profileStore{path: path, protector: s.profile.protector})
+		if err != nil || len(b.Rows) == 0 {
+			continue
+		}
+		raw, err := json.Marshal(b)
+		verified := err == nil && observationSegmentName(b, raw, ext) == name
+		clear(raw)
+		if !verified {
+			continue
+		}
+		for _, r := range b.Rows {
+			if r.Scope.WatchIdentity != identity || r.Scope.TargetID != target || !r.Last.Before(cutoff) {
+				verified = false
+				break
+			}
+		}
+		if !verified {
+			continue
+		}
+		info, err := file.Info()
+		if err == nil && os.Remove(path) == nil {
+			history.ReleaseFileBytes(path, info.Size())
 		}
 	}
 }
