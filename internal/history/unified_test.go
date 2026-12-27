@@ -112,3 +112,36 @@ func TestUnifiedMigrationConflictAndCancellation(t *testing.T) {
 		t.Fatal("live recording stopped", err)
 	}
 }
+
+func TestUnifiedRestoresRawWhenOnlyRollupMatches(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	now := time.Now().UTC().Add(-time.Hour)
+	v1 := Open(filepath.Join(root, "history-v1"))
+	add(t, v1, fixture(1))
+	v1.Close()
+	v2 := openWithArchive(filepath.Join(root, "history-v2"), Limits{Days: 30, Records: 1, Bytes: 8 << 20}, func() time.Time { return now }, ExtendedSchemaVersion, filepath.Join(root, "history-rollup-v1"))
+	for _, i := range []int{1, 2} {
+		if err := v2.AppendExtended(fixture(i), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+	}
+	if v2.Status().Records != 1 {
+		t.Fatal("fixture has not pruned")
+	}
+	v2.Close()
+	s := BeginUnifiedContext(ctx, root, false, nil, nil)
+	defer s.Close()
+	s.ValidateStartup(ctx)
+	if err := s.MigrateLegacy(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.Status().Records != 2 {
+		t.Fatal("raw replaced by rollup")
+	}
+	_, r := exported(t, s)
+	if len(r) != 2 {
+		t.Fatal("raw missing")
+	}
+}

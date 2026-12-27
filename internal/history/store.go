@@ -831,12 +831,21 @@ func (s *Store) appendRecord(record Record) (retErr error) {
 	if s.archive != nil {
 		found, err := s.archive.has(id, digest)
 		if err != nil {
+			if s.unified && !record.StoredAt.IsZero() {
+				// A legacy record cannot prove the identity of a V2-only
+				// aggregate with different extensions. Preserve the source
+				// and don't disable new canonical writes.
+				return errors.New("history_migration_archive_conflict")
+			}
 			return fail("history_archive_integrity_failed", true)
 		}
-		if found {
+		if found && record.StoredAt.IsZero() {
 			s.code, s.lastWrite = "", "duplicate"
 			return nil
 		}
+		// During V3 import an exact rollup match does not replace raw data.
+		// Restore the verified original raw record; archive queries remain
+		// independent and the rollup's run ID remains unique.
 	}
 	now := s.now().UTC()
 	if record.StoredAt.IsZero() {
