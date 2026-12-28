@@ -72,6 +72,7 @@ document.body.setAttribute('data-q24',[q24Open,q24Draft,q24Stale,q24Close,q24Foc
 ui.setTargets(null,null);ui.backMesh();
 const cid='dev-'+'1'.repeat(24),master='dev-'+'a'.repeat(24),ap='dev-'+'b'.repeat(24);
 const p2={...p,master_id:master,devices:[{id:master,role:'master'},{id:ap,role:'slave',parent_id:master,parent_evidence:'inferred_unique_shortest_path'}],interfaces:[],links:[{id:'one',medium:'LAN',endpoints:[{device_id:master},{device_id:ap}]}]};
+get('mesh2-layout').value='topology';get('mesh2-layout').dispatchEvent(new Event('change'));
 ui.render(p2,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
 const wrow=(id,parent)=>({profile:{master_id:master,client_id:id,name:'Fixture TV '+id.slice(-2),purpose:'streaming'},run_id:'r',band_match:'match',ap_match:'not_configured',observation:{client_id:id,state:'observed',ap_id:parent,medium:'WLAN',band:'5 GHz',fields:[{field:'cur_data_rate_tx',unit:'kbit/s',direction:'ap_to_client',source:'mesh_json',state:'reported',value:'1201000'},{field:'cur_data_rate_rx',unit:'kbit/s',direction:'client_to_ap',source:'mesh_json',state:'reported',value:'650000'}]}});
 ui.setWatch({state:'ready',active:true,rows:[wrow(cid,ap),wrow('dev-'+'2'.repeat(24),ap),wrow('dev-'+'3'.repeat(24),ap),wrow('dev-'+'4'.repeat(24),master)]});

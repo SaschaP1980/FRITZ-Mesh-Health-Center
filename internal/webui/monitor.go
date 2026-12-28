@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -56,6 +57,12 @@ type monitorStatus struct {
 	CacheHits           int           `json:"cache_hits"`
 	CacheMisses         int           `json:"cache_misses"`
 	AuditCycles         int           `json:"audit_cycles"`
+	CompletedCycles     int           `json:"completed_cycles"`
+	RecentDurationCount int           `json:"recent_duration_count"`
+	RecentP95MS         int64         `json:"recent_p95_ms"`
+	PrimaryPeakWorkers  int           `json:"primary_peak_workers"`
+	ListPeakWorkers     int           `json:"list_peak_workers"`
+	LastBudgetStop      string        `json:"last_budget_stop,omitempty"`
 	Reason              string        `json:"reason,omitempty"`
 	LastErrorClass      string        `json:"last_error_class,omitempty"`
 	LastProbe           *monitorProbe `json:"last_probe,omitempty"`
@@ -289,6 +296,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 	}()
 	rotation := 0
 	shortenedPreviousPause := false
+	var durationSamples [128]int64
+	durationCount, durationOffset := 0, 0
 	listSchedule := app.NewWLANListSchedule()
 	var serviceCache *app.CollectorServiceCache
 	if req.ServiceCache {
@@ -589,7 +598,15 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
 		v.CompletedDurationMS += v.LastDurationMS
-		if v.Cycles == 1 || v.LastDurationMS < v.MinDurationMS {
+		v.CompletedCycles++
+		durationSamples[durationOffset] = v.LastDurationMS
+		durationOffset = (durationOffset + 1) % len(durationSamples)
+		durationCount = min(durationCount+1, len(durationSamples))
+		v.RecentDurationCount = durationCount
+		ordered := append([]int64(nil), durationSamples[:durationCount]...)
+		sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
+		v.RecentP95MS = ordered[(95*durationCount+99)/100-1]
+		if v.CompletedCycles == 1 || v.LastDurationMS < v.MinDurationMS {
 			v.MinDurationMS = v.LastDurationMS
 		}
 		v.MaxDurationMS = max(v.MaxDurationMS, v.LastDurationMS)
@@ -597,6 +614,9 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			v.AuditCycles++
 			v.CacheHits += audit.ServiceCacheHits
 			v.CacheMisses += audit.ServiceCacheMisses
+			v.PrimaryPeakWorkers = max(v.PrimaryPeakWorkers, audit.PrimaryPeakInFlight)
+			v.ListPeakWorkers = max(v.ListPeakWorkers, audit.ListPeakInFlight)
+			v.LastBudgetStop = audit.BudgetStop
 		}
 		if !stored {
 			block("history_write_failed")

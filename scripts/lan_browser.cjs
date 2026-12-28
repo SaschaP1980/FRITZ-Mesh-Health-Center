@@ -96,8 +96,8 @@ async function run(lan){
   const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
   async function login(){
    await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login page');
-   assert.equal(await evaluate("!!document.querySelector('input[autocomplete=username]')"),false);
-   assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input').length===1 && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
+   assert.equal(await evaluate("document.querySelector('input[name=username][autocomplete=username]')?.value"),"fmhc");
+   assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input').length===2 && document.getElementById('login-password').name==='password' && document.getElementById('login-password').autocomplete==='current-password' && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
    await evaluate("document.getElementById('login-password').value="+JSON.stringify(password)+";document.getElementById('login-submit').click();true");
    await until(async()=>{
     const message=await evaluate("document.getElementById('managed-message')?.textContent||''");

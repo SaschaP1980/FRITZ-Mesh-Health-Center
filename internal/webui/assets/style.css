@@ -403,7 +403,7 @@ header .nav-tab:hover,header .nav-tab[aria-current=page]{background:#294447;colo
 .mesh2-history-icon{font-size:22px;color:var(--blue)}
 .mesh2-history-chevron{font-size:22px}
 .mesh2-history-overview{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px;background:#f2f6fa;border-radius:9px}
-.mesh2-history-ring{width:100px;height:100px;display:grid;place-items:center;position:relative;border-radius:50%;background:conic-gradient(#18845d var(--pct),#d39b43 0)}
+.mesh2-history-ring{width:100px;height:100px;display:grid;place-items:center;position:relative;border-radius:50%;background:conic-gradient(#18845d 0 var(--pct),#d39b43 var(--pct) var(--prefEnd),#ba4447 var(--prefEnd) 100%)}
 .mesh2-history-ring[data-empty=true]{background:#aaa}
 .mesh2-history-ring strong{display:grid;place-items:center;border-radius:50%;background:#fff;width:76px;height:76px}
 .mesh2-history-timeline{position:relative;height:34px;background:#e4e9ef;border-radius:5px;margin:12px 0}
@@ -419,3 +419,5 @@ header .nav-tab:hover,header .nav-tab[aria-current=page]{background:#294447;colo
 #monitor-info{padding:0 6px;font-size:16px;line-height:1.2}
 #monitor-statistics{max-width:min(90vw,340px);border:1px solid #c3cfdb;border-radius:12px;padding:16px;box-shadow:0 8px 26px #162c4730;color:var(--text);background:#fff}
 #monitor-statistics-data{white-space:pre-line;line-height:1.7;margin-top:8px}
+
+.mesh2-timeline-segment[aria-pressed=true]{box-shadow:inset 0 0 0 2px #142b48}
