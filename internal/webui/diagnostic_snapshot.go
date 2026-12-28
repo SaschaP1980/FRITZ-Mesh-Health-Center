@@ -61,7 +61,13 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		}
 	}
 	var collector, sanitizedReport, peerDiagnostics, peerAudit, peerQualification, extended any
-	if r := s.state.Result; r != nil {
+	r := s.state.Result
+	if r == nil && monitor.Active {
+		r = s.monitor.lastResult
+	}
+	evidenceRun := ""
+	if r != nil {
+		evidenceRun = r.Report.RunID
 		collector, sanitizedReport = r.Collector, report.Sanitize(r.Report)
 		peerDiagnostics, peerAudit, peerQualification, extended = r.PeerDiagnostics, r.PeerServiceAudit, r.PeerQualification, r.Extended
 	}
@@ -72,7 +78,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 	}
 	return map[string]any{
 		"schema_version": 1, "captured_at": now.UTC(), "build_version": s.buildVersion, "source_commit": s.buildCommit,
-		"run_id": s.state.RunID, "running": s.state.Running, "monitor": monitor, "monitor_preferences": s.monitorPreference,
+		"run_id": s.state.RunID, "running": s.state.Running, "report_run_id": evidenceRun, "monitor": monitor, "monitor_preferences": s.monitorPreference,
 		"network": network, "client_rows": rows, "inventory": inventory, "enrollment_reasons": enrollment,
 		"last_observed_associations": s.lastNetworkAssociations,
 		"watch":                      s.watchViewLocked(), "aliases": s.aliasViewLocked(), "manual_targets": s.manualViewLocked(),

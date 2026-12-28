@@ -16,6 +16,9 @@ type monitorPreference struct {
 	IntervalMinutes int    `json:"interval_minutes"`
 	Probe           bool   `json:"probe"`
 	PeerReads       bool   `json:"peer_reads"`
+	PeerEvery       int    `json:"peer_every"`
+	ParallelLists   bool   `json:"parallel_lists"`
+	ServiceCache    bool   `json:"service_cache"`
 }
 
 type monitorPreferenceEdit struct {
@@ -24,6 +27,9 @@ type monitorPreferenceEdit struct {
 	IntervalMinutes int    `json:"interval_minutes"`
 	Probe           bool   `json:"probe"`
 	PeerReads       bool   `json:"peer_reads"`
+	PeerEvery       int    `json:"peer_every"`
+	ParallelLists   bool   `json:"parallel_lists"`
+	ServiceCache    bool   `json:"service_cache"`
 }
 
 func (s *Server) monitorPreferenceStore() *profileStore {
@@ -34,7 +40,7 @@ func (s *Server) monitorPreferenceStore() *profileStore {
 }
 
 func validMonitorPreference(p monitorPreference) bool {
-	return p.State == "ready" && managedIDValid(p.Revision) && p.IntervalMinutes >= 1 && p.IntervalMinutes <= 60
+	return p.State == "ready" && managedIDValid(p.Revision) && p.IntervalMinutes >= 1 && p.IntervalMinutes <= 60 && p.PeerEvery >= 1 && p.PeerEvery <= 60
 }
 
 func loadMonitorPreference(store *profileStore) (monitorPreference, error) {
@@ -44,13 +50,13 @@ func loadMonitorPreference(store *profileStore) (monitorPreference, error) {
 	raw, err := store.readProtected()
 	if os.IsNotExist(err) {
 		rev, err := newManagedID()
-		return monitorPreference{State: "ready", Revision: rev, IntervalMinutes: 1}, err
+		return monitorPreference{State: "ready", Revision: rev, IntervalMinutes: 1, PeerEvery: 1, ParallelLists: true, ServiceCache: true}, err
 	}
 	if err != nil {
 		return monitorPreference{}, err
 	}
 	defer clear(raw)
-	var p monitorPreference
+	p := monitorPreference{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || !validMonitorPreference(p) {
@@ -74,8 +80,8 @@ func (s *Server) initMonitorPreferenceLocked() {
 }
 
 func (s *Server) monitorPreferenceRequest(w http.ResponseWriter, r *http.Request) {
-	var req monitorPreferenceEdit
-	if decode(w, r, &req) != nil || !req.Confirmed || req.IntervalMinutes < 1 || req.IntervalMinutes > 60 {
+	req := monitorPreferenceEdit{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
+	if decode(w, r, &req) != nil || !req.Confirmed || req.IntervalMinutes < 1 || req.IntervalMinutes > 60 || req.PeerEvery < 0 || req.PeerEvery > 60 {
 		http.Error(w, "monitor_preferences_invalid", 400)
 		return
 	}
@@ -86,7 +92,7 @@ func (s *Server) monitorPreferenceRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rev, err := newManagedID()
-	p := monitorPreference{State: "ready", Revision: rev, IntervalMinutes: req.IntervalMinutes, Probe: req.Probe, PeerReads: req.PeerReads}
+	p := monitorPreference{State: "ready", Revision: rev, IntervalMinutes: req.IntervalMinutes, Probe: req.Probe, PeerReads: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: req.ParallelLists, ServiceCache: req.ServiceCache}
 	if err != nil || !validMonitorPreference(p) {
 		http.Error(w, "monitor_preferences_invalid", 500)
 		return

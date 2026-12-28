@@ -176,6 +176,7 @@ async function checkCP11(){
  const rule={state:'ready',revision:'q42',entries:[{master_id:master,link_id:target.id,band:'5 GHz',peers:[master,ap].sort(),min_rate_mbps:400,peer_width_mhz:80}],can_edit:true};
  const rows=Array.from({length:25},(_,i)=>{const id='dev-'+(i+1).toString(16).padStart(24,'0'),r=wrow(id,i>=22?'dev-'+'0'.repeat(24):i%3===0?master:i%3===1?ap:deep);return {...r,run_id:'r3',profile:{...r.profile,name:'Fixture Client '+String(i).padStart(2,'0')},band_match:i===0?'requirement_deviation':i===1?'not_configured':'match',ap_match:i===0?'preference_deviation':'not_configured'}});
  rows[2].observation.fields=[{field:'max_data_rate_tx',unit:'kbit/s',direction:'ap_to_client',source:'mesh_json',state:'reported',value:'999000'}];
+ get('mesh2-layout').value='topology';get('mesh2-layout').dispatchEvent(new Event('change'));
  ui.render(p3,h3);ui.setTargets(rule,ident);ui.setWatch({state:'ready',active:true,rows});
  const widthLeft={id:'width-q42',metric:'peer_channel_width',scope:'peer',scope_id:target.id,device_id:master,peer_id:ap,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80'};
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[widthLeft]},{run_kind:'mesh_telemetry',run_id:'r3'});
@@ -184,7 +185,7 @@ async function checkCP11(){
  const primary=()=>[...g().querySelectorAll('.mesh2-pair')].find(e=>e.getAttribute('aria-label').includes('Instanz 2'));
  const metricStates=(pair,key)=>[...pair.querySelectorAll('[data-metric="'+key+'"]')].map(e=>[e.textContent,e.getAttribute('data-state')]);
  const compactPair=primary(),compactHeight=Number(compactPair.querySelector('.mesh2-edge-label').getAttribute('height'));
- const q42Compact=compactPair.getAttribute('aria-expanded')==='false'&&metricStates(compactPair,'width-left').length===0&&metricStates(compactPair,'rate-forward').length===1&&metricStates(compactPair,'rate-forward')[0][0].includes('—')&&metricStates(compactPair,'rate-reverse').length===0&&compactHeight<=34;
+ const q42Compact=compactPair.getAttribute('aria-expanded')==='false'&&metricStates(compactPair,'width-left').length===0&&metricStates(compactPair,'rate-forward').length===1&&metricStates(compactPair,'rate-forward')[0][0].includes('—')&&metricStates(compactPair,'rate-reverse').length===0&&compactHeight<=50&&compactPair.textContent.includes("80 MHz");
  compactPair.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const details=()=>get('mesh2-detail');
  const lanes=()=>[...details().querySelectorAll('.mesh2-connection-lane')];
@@ -243,7 +244,9 @@ async function checkCP11(){
  const stale=details().textContent.includes('Historischer / pausierter Abruf')&&ui.evidence().ui.selection.id===focusId;
  ui.backMesh();
  map.style.width='360px';window.dispatchEvent(new Event('resize'));
- const narrow=map.scrollWidth>map.clientWidth&&size()/Number(g().getAttribute('viewBox').split(' ')[2])>=.649;
+ get('mesh2-layout').value='auto';get('mesh2-layout').dispatchEvent(new Event('change'));
+ const narrow=!!map.querySelector('.mesh2-compact-tree')&&map.scrollWidth<=map.clientWidth+1;
+ get('mesh2-layout').value='topology';get('mesh2-layout').dispatchEvent(new Event('change'));map.style.width='700px';window.dispatchEvent(new Event('resize'));
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
  const hidden=g().querySelectorAll('.mesh2-client').length===0&&g().querySelectorAll('.mesh2-device').length===devs.length;
  // Qualified two-band sum only; reverse is deliberately different.

@@ -1,3 +1,10 @@
+## 0.9.11 CP1 – OpenWrt follow-up (FMHC-80, native acceptance pending)
+
+- Password-manager form semantics; persisted peer cache, parallelism and cadence defaults (cache/parallel enabled, cadence 1). Existing peer opt-in and ICMP settings unchanged.
+- Auto-fit and compact topology, directional width evidence in link details, history launch tiles and contextual timeline; no extra queries.
+- Monitoring statistics, explicitly labelled retained report during collection, and a single shortened pause after a successful stale acquisition; original freshness and reconnect safeguards remain unchanged.
+- Pending: native acceptance, precise session performance/resource evidence, full history/backup/restore qualification and remaining FMHC-80 gates.
+
 ## 0.9.10 CP1 – History UX and OpenWrt performance (FMHC-80, native acceptance pending)
 
 - Separate on-demand history dialogs for deviations, connection quality and reconnect audit, with local scroll, explicit range/load, cancellation, focus return and no persistent acknowledged result card. German sample-based summaries exclude boundary-spanning periods from exact counts; the raw export keeps them. Reconnect audit rows expose the retained result, completion timestamp and acknowledgement; filter uses the operation start timestamp, including the exact boundary.

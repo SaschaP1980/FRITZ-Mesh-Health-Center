@@ -50,6 +50,12 @@ type monitorStatus struct {
 	LastV2WriteMS       int64         `json:"last_v2_write_ms"`
 	LastHealthMS        int64         `json:"last_health_ms"`
 	LastDurationMS      int64         `json:"last_duration_ms"`
+	CompletedDurationMS int64         `json:"completed_duration_ms"`
+	MinDurationMS       int64         `json:"min_duration_ms"`
+	MaxDurationMS       int64         `json:"max_duration_ms"`
+	CacheHits           int           `json:"cache_hits"`
+	CacheMisses         int           `json:"cache_misses"`
+	AuditCycles         int           `json:"audit_cycles"`
 	Reason              string        `json:"reason,omitempty"`
 	LastErrorClass      string        `json:"last_error_class,omitempty"`
 	LastProbe           *monitorProbe `json:"last_probe,omitempty"`
@@ -72,6 +78,7 @@ type monitorProbe struct {
 type monitorSession struct {
 	status       monitorStatus
 	blockedAudit *app.PeerReadAudit
+	lastResult   *app.Result
 	cancel       context.CancelFunc
 	done         chan struct{}
 	wake         chan struct{}
@@ -160,7 +167,7 @@ func (s *Server) monitorRequest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.monitorViewLocked())
 		return
 	}
-	var req monitorStart
+	req := monitorStart{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
 	if decode(w, r, &req) != nil || !validMonitorStart(req) {
 		http.Error(w, "monitor_invalid", 400)
 		return
@@ -197,7 +204,7 @@ func (s *Server) StartMonitoringOnStartup() {
 		return
 	}
 	pref := s.monitorPreference
-	req := monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: pref.IntervalMinutes * 60, Probe: pref.Probe, PeerReads: pref.PeerReads}
+	req := monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: pref.IntervalMinutes * 60, Probe: pref.Probe, PeerReads: pref.PeerReads, PeerEvery: pref.PeerEvery, ParallelLists: pref.ParallelLists, ServiceCache: pref.ServiceCache}
 	if reason, _ := s.tryStartMonitorLocked(req); reason != "" {
 		block(reason)
 	}
@@ -281,6 +288,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		close(done)
 	}()
 	rotation := 0
+	shortenedPreviousPause := false
 	listSchedule := app.NewWLANListSchedule()
 	var serviceCache *app.CollectorServiceCache
 	if req.ServiceCache {
@@ -563,6 +571,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		p, cfg = managedProfile{}, app.Config{}
 		s.state.Running = false
 		s.state.Result = &result
+		s.monitor.lastResult = &result
 		if probe != nil {
 			v.LastProbe = probe
 		}
@@ -579,6 +588,16 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		end := time.Now()
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
+		v.CompletedDurationMS += v.LastDurationMS
+		if v.Cycles == 1 || v.LastDurationMS < v.MinDurationMS {
+			v.MinDurationMS = v.LastDurationMS
+		}
+		v.MaxDurationMS = max(v.MaxDurationMS, v.LastDurationMS)
+		if audit := result.PeerServiceAudit; audit != nil {
+			v.AuditCycles++
+			v.CacheHits += audit.ServiceCacheHits
+			v.CacheMisses += audit.ServiceCacheMisses
+		}
 		if !stored {
 			block("history_write_failed")
 			s.mu.Unlock()
@@ -593,11 +612,14 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
-		// Start-to-start is interval plus work duration, never a catch-up queue.
-		next := end.Add(interval).UTC()
+		// Keep the normal pause; after a successful but already stale
+		// acquisition allow one earlier refresh, never a catch-up queue.
+		pause := monitorRefreshPause(interval, end, s.healthReport, available, shortenedPreviousPause)
+		shortenedPreviousPause = pause < interval
+		next := end.Add(pause).UTC()
 		v.Phase, v.NextAt = "waiting", &next
 		s.mu.Unlock()
-		timer := time.NewTimer(interval)
+		timer := time.NewTimer(pause)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -607,6 +629,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		case <-timer.C:
 		}
 	}
+}
+
+func monitorRefreshPause(interval time.Duration, now time.Time, r health.Report, available, previousShortened bool) time.Duration {
+	if available && !previousShortened && r.AcquiredAt != nil && r.View(now.UTC(), true).Freshness == "stale" {
+		return min(interval, 5*time.Second)
+	}
+	return interval
 }
 
 // Terminal trust/authentication failures require a new explicit operator start.

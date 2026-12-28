@@ -141,6 +141,9 @@ function renderMonitor(m){
  const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
  $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
+ const stats=$('monitor-statistics-data');if(stats){const seconds=n=>Number.isFinite(n)?(n/1000).toFixed(2)+' s':'Nicht verfügbar';const cycles=m?.cycles||0;
+  stats.textContent=cycles?cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken\nLetzte Dauer: '+seconds(m.last_duration_ms)+'\nØ / Min / Max: '+seconds(m.completed_duration_ms/cycles)+' / '+seconds(m.min_duration_ms)+' / '+seconds(m.max_duration_ms)+'\nService-Cache: '+(m.audit_cycles?m.cache_hits+' Treffer / '+m.cache_misses+' Fehlschläge':'Nicht verfügbar'):'Noch keine abgeschlossenen Zyklen.';
+ }
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
  $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+[m.peer_blocked_stage,m.peer_blocked_reason,m.peer_blocked_device_id].filter(Boolean).join(' · ')+')':''):m?.peer_reads_enabled?'Peer-Abfragen: alle '+(m.peer_every||1)+' Zyklen · '+(m.peer_read_state==='cadence_skip'?'Kadenzpause':(m.peer_read_state||'noch kein Ergebnis'))+' · '+(m.peer_queries||0)+' Peer-Queries / '+(m.peer_operations||0)+' Operationen.':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
@@ -1574,6 +1577,7 @@ function renderMonitorPreferences(v){
  if(v?.state==='ready'&&v.revision!==old?.revision){
   $('monitor-interval').value=String(v.interval_minutes);
   $('monitor-probe').checked=v.probe===true;$('monitor-peer-reads').checked=v.peer_reads===true;
+  $('monitor-peer-every').value=String(v.peer_every||1);$('monitor-peer-parallel').checked=v.parallel_lists!==false;$('monitor-peer-cache').checked=v.service_cache!==false;
  }
  $('monitor-preferences-status').textContent=v?.state==='ready'?'Lokale Monitoring-Einstellungen geladen. Änderungen ausdrücklich speichern.':v?.state==='blocked'?'Gespeicherte Einstellungen nicht lesbar; kein automatischer Ersatz.':'Geschützter Einstellungsspeicher nicht verfügbar.';
  monitorToggle();
@@ -1582,9 +1586,10 @@ $('monitor-preferences-save').onclick=async()=>{
  if($('monitor-preferences-save').disabled)return;
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-preferences-status').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
+ const every=Number($('monitor-peer-every').value);if(!Number.isInteger(every)||every<1||every>60){$('monitor-preferences-status').textContent='Peer-Kadenz: 1 bis 60 ganze Zyklen wählen.';return}
  const at=++epoch;monitorPreferencesPending=true;setBusy(true);
  try{
-  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked})).json();
+  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked,peer_every:every,parallel_lists:$('monitor-peer-parallel').checked,service_cache:$('monitor-peer-cache').checked})).json();
   if(at!==epoch||stopped)return;
   renderMonitorPreferences(v);$('monitor-preferences-status').textContent='Geschützt gespeichert. Gilt beim nächsten bestätigten Start.';
  }catch(e){if(at===epoch&&!stopped)$('monitor-preferences-status').textContent='Speicherung nicht bestätigt: '+e.message}

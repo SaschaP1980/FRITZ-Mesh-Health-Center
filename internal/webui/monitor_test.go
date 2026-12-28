@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/history"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/model"
 )
@@ -599,5 +600,25 @@ func TestUnifiedMonitorBuffersOneCycleUntilStartupAppendReady(t *testing.T) {
 	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" && v.Cycles == 1 })
 	if calls.Load() != 1 || h.Status().Records != 1 || v.Available != 1 {
 		t.Fatalf("pending run lost or duplicated: %+v %+v", v, h.Status())
+	}
+}
+
+func TestMonitorRefreshPauseAfterStaleAcquisition(t *testing.T) {
+	now := time.Now().UTC()
+	at := now.Add(-3 * time.Minute)
+	r := health.Unavailable("fixture", 60)
+	r.AcquiredAt = &at
+	if pause := monitorRefreshPause(time.Minute, now, r, true, false); pause != 5*time.Second {
+		t.Fatalf("expected one earlier refresh, got %v", pause)
+	}
+	if pause := monitorRefreshPause(time.Minute, now, r, true, true); pause != time.Minute {
+		t.Fatal("repeated catch-up")
+	}
+	if pause := monitorRefreshPause(time.Minute, now, r, false, false); pause != time.Minute {
+		t.Fatal("unavailable snapshot shortened pause")
+	}
+	at = now.Add(-20 * time.Second)
+	if pause := monitorRefreshPause(time.Minute, now, r, true, false); pause != time.Minute {
+		t.Fatal("fresh snapshot changed pause")
 	}
 }
