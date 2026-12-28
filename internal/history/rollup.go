@@ -108,6 +108,10 @@ func (a *rollupStore) block(code string) error {
 
 func openRollup(dir string) *rollupStore { return openRollupContext(context.Background(), dir) }
 func openRollupContext(ctx context.Context, dir string) *rollupStore {
+	return openRollupProgress(ctx, dir, nil)
+}
+
+func openRollupProgress(ctx context.Context, dir string, progress func(int, int)) *rollupStore {
 	a := &rollupStore{dir: dir, state: "blocked", files: map[string]rollupEntry{}, runs: map[string]string{}}
 	if ctx.Err() != nil {
 		a.block("history_startup_cancelled")
@@ -139,6 +143,15 @@ func openRollupContext(ctx context.Context, dir string) *rollupStore {
 		return a
 	}
 	tmp := false
+	total, done := 0, 0
+	for _, file := range list {
+		if file.Name() != lockName && file.Name() != pending {
+			total++
+		}
+	}
+	if progress != nil {
+		progress(done, total)
+	}
 	for _, file := range list {
 		if ctx.Err() != nil {
 			a.block("history_startup_cancelled")
@@ -166,6 +179,10 @@ func openRollupContext(ctx context.Context, dir string) *rollupStore {
 		if err != nil || a.index(c, digest, size) != nil {
 			a.block("history_archive_corrupt_or_limit")
 			return a
+		}
+		done++
+		if progress != nil {
+			progress(done, total)
 		}
 	}
 	if ctx.Err() != nil {
@@ -338,6 +355,47 @@ func (a *rollupStore) has(id, digest string) (bool, error) {
 		}
 	}
 	return false, a.block("history_archive_corrupt")
+}
+
+// Group references by immutable chunk; verify each referenced chunk once.
+func (a *rollupStore) verifyOverlaps(ctx context.Context, groups ...[]entry) error {
+	byChunk := map[string]map[string]string{}
+	for _, group := range groups {
+		for _, e := range group {
+			chunk, ok := a.runs[e.id]
+			if !ok {
+				continue
+			}
+			if byChunk[chunk] == nil {
+				byChunk[chunk] = map[string]string{}
+			}
+			byChunk[chunk][e.id] = e.digest
+		}
+	}
+	if len(byChunk) != 0 && a.state != "ready" {
+		return errors.New("history_archive_not_ready")
+	}
+	for chunk, wanted := range byChunk {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		c, err := a.verify(chunk)
+		if err != nil {
+			return err
+		}
+		for _, run := range c.Runs {
+			if digest, ok := wanted[run.ID]; ok {
+				if digest != run.Digest {
+					return a.block("history_archive_run_conflict")
+				}
+				delete(wanted, run.ID)
+			}
+		}
+		if len(wanted) != 0 {
+			return a.block("history_archive_corrupt")
+		}
+	}
+	return nil
 }
 
 func (a *rollupStore) commit(c rollupChunk) error {

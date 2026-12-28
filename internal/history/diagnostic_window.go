@@ -78,7 +78,7 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 			continue
 		}
 		started := time.Now()
-		r, err := s.verifyWithDecoder(e, &decoder)
+		r, err := s.readVerifiedProjection(e, &decoder)
 		out.VerifyMS += time.Since(started).Milliseconds()
 		if ctx.Err() != nil {
 			out.Missing[id] = diagnosticCancellation(ctx)

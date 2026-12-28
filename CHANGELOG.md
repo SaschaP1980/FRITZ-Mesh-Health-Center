@@ -1,3 +1,10 @@
+## 0.9.10 CP1 – History UX and OpenWrt performance (FMHC-80, native acceptance pending)
+
+- Separate on-demand history dialogs for deviations, connection quality and reconnect audit, with local scroll, explicit range/load, cancellation, focus return and no persistent acknowledged result card. German sample-based summaries exclude boundary-spanning periods from exact counts; the raw export keeps them. Reconnect audit rows expose the retained result, completion timestamp and acknowledgement; filter uses the operation start timestamp, including the exact boundary.
+- During V3 startup with no append capacity, retain a single acquired result in RAM while validation continues; display passive topology only, explicitly pending persistence, no additional buffered cycles/active actions. Durable append and health/safety gates remain mandatory. Archive progress counts verified files; grouped startup overlap checks avoid redundant reads of the same archive chunk.
+- Diagnostic export verifies exact immutable fingerprints and validates record payloads, avoids redundant digest re-encoding, defers retries until after first-pass requests, increases bounded request budgets and reports visible progress/timing. Health window cache weight reflects the retained batch rather than the discarded extended data; exact compressed fingerprints still checked.
+- Open: measured V2→V3 native restart/health/export performance, full 20/20 diagnostic completeness, peer defaults and coverage, interval semantics, native reconnect timing/root causes, built-in V3 backup/restore and other FMHC-80 acceptance gates. No legacy V1 modification, no changed recovery policy.
+
 ## 0.9.9 CP1 – History V3 / V2-only (FMHC-80, native acceptance pending)
 
 - Owner decision: V2 is the sole canonical history for V3. Previous V1-to-V2 import, comparison and retirement are removed from the runtime. V1-only records are deliberately not included in historical results. Existing V1 files and retired directories are left untouched; valid records already imported into V2 stay in V2.

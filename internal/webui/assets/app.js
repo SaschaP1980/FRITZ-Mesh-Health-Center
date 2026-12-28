@@ -102,6 +102,7 @@ function updateMapTiming(now=Date.now()){
   const phase=monitorState.phase,at=Date.parse(monitorState.next_at||'');
   if(['reconnect_queued','reconnecting'].includes(phase))next='Pausiert';
   else if(phase==='stopping')next='—';
+  else if(monitorState.reason==='history_validation_capacity')next='Speicherfreigabe …';
   else if(['starting','collecting','probing'].includes(phase))next='Läuft …';
   else if(phase==='waiting'&&Number.isFinite(at)){
    next=at>now?'in '+mapTimeSpan(Math.ceil((at-now)/1000)):'Fällig';
@@ -458,17 +459,17 @@ function render(result,targetDiagnostics=[]){
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
 let hiddenValidation='';
-async function diagnosticChunks(ids,read){
+async function diagnosticChunks(ids,read,progress=()=>{}){
  const out={schema_version:1,state:'ready',requested_run_ids:ids,records:[],missing:{},limited:false,chunks:[]};
  const records=new Map(),start=performance.now(),enc=new TextEncoder();
- let bytes=16384;
+ let bytes=16384;const retryIDs=[];
  async function chunk(group,retry){
-  const left=45000-(performance.now()-start);
+  const left=75000-(performance.now()-start);
   if(left<=0||bytes>=8388608){
    for(const id of group)out.missing[id]=left<=0?'export_deadline':'export_byte_limit';
    out.limited=true;return
   }
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(7000,left));
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(11000,left));
   const began=performance.now();
   let result,reason='history_read_unavailable';
   try{result=await read(group,controller.signal)}
@@ -487,11 +488,13 @@ async function diagnosticChunks(ids,read){
    const why=out.missing[id]==='export_byte_limit'?'export_byte_limit':result?.missing?.[id]||(ok?'record_missing_in_response':reason);
    out.missing[id]=why;
    if(why==='export_byte_limit')out.limited=true;
-   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))await chunk([id],true)
+   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))retryIDs.push(id)
   }
+  progress(records.size,ids.length);
  }
  if(ids.length>40)throw Error('Zu viele Historienläufe');
  for(let i=0;i<ids.length;i+=4)await chunk(ids.slice(i,i+4),false);
+ for(const id of retryIDs)if(!records.has(id))await chunk([id],true);
  out.records=ids.filter(id=>records.has(id)).map(id=>records.get(id));
  if(out.records.length!==ids.length)out.state='partial';
  return out
@@ -505,7 +508,7 @@ function renderDashboardHistoryProgress(v1,v2){
  try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
  el.hidden=!failed&&(complete?hiddenValidation===id:!stores.some(h=>h?.state==='validating'));
  if(el.hidden)return;
- const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms,h?.startup_phase]));
+ const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms,h?.startup_phase,h?.startup_archive_total,h?.startup_archive_validated,h?.startup_archive_ms]));
  if(el.validationSignature===signature)return;
  el.validationSignature=signature;
  el.replaceChildren();
@@ -523,12 +526,14 @@ function renderDashboardHistoryProgress(v1,v2){
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
  const phases={cold_index:'Kaltbestand wird geprüft',archive_validation:'Langzeitarchiv wird validiert',finalizing:'Validierung wird abgeschlossen'};
  const phase=stores.find(h=>h?.state==='validating'&&phases[h.startup_phase])?.startup_phase;
- const title=node('strong',phase?phases[phase]:'Historienvalidierung läuft'+(known?' · '+Math.min(100,Math.floor(done*100/total))+' %':''));
+ const archiveTotal=sum('startup_archive_total'),archiveDone=sum('startup_archive_validated'),archiveMS=sum('startup_archive_ms');
+ const archiveKnown=phase==='archive_validation'&&archiveTotal>0;
+ const title=node('strong',phase?phases[phase]+(archiveKnown?' · '+Math.floor(100*archiveDone/archiveTotal)+' %':''):'Historienvalidierung läuft'+(known?' · '+Math.min(100,Math.floor(done*100/total))+' %':''));
  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
  for(const [k,v] of Object.entries({width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','aria-hidden':true}))icon.setAttribute(k,v);
  const path=document.createElementNS(icon.namespaceURI,'path');
  path.setAttribute('d','M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0');icon.append(path);title.append(icon);
- const bar=node('progress');bar.max=100;if(known&&!phase)bar.value=Math.min(100,100*done/total);
+ const bar=node('progress');bar.max=100;if(known&&!phase)bar.value=Math.min(100,100*done/total);else if(archiveKnown)bar.value=100*archiveDone/archiveTotal;
  bar.setAttribute('aria-label','Historienvalidierung');
  let eta=phase?'Dauer dieser Phase ist noch nicht bekannt':'Restdauer wird ermittelt …';
  // A waiting phase has no measured rate. Do not extrapolate V1 costs to V2.
@@ -537,7 +542,7 @@ function renderDashboardHistoryProgress(v1,v2){
   const ms=remaining.reduce((t,h)=>t+(h.startup_total-h.startup_validated)*h.startup_duration_ms/h.startup_validated,0);
   eta='Restdauer ca. '+duration(Math.ceil(ms/1000)*1000)
  }
- el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
+ if(archiveKnown){if(archiveDone>=3&&archiveMS>=1000&&archiveDone<archiveTotal)eta='Restdauer ca. '+duration(Math.ceil((archiveTotal-archiveDone)*archiveMS/archiveDone/1000)*1000);el.append(title,bar,node('span',archiveDone+' / '+archiveTotal+' Archivdateien geprüft · '+eta))}else el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
  historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
@@ -667,7 +672,7 @@ const dashboard2=createDashboard2({
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
  readHistorical:(kind,q,signal)=>request('/api/history/'+kind,'POST',q,'',signal).then(r=>r.json()),
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
- readDiagnosticHistory:ids=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json()),
+ readDiagnosticHistory:(ids,progress)=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json(),progress),
  diagnosticClientEvidence:()=>clientSnapshot?{schema_version:clientSnapshot.schema_version,state:clientSnapshot.state,master_id:clientSnapshot.master_id,acquired_at:clientSnapshot.acquired_at,profile_revision:clientRevision,ap_names:clientSnapshot.ap_names||{},watch_aps:clientSnapshot.watch_aps||{},rows:clientSnapshot.rows.map(r=>({id:r.id,name:r.name||null,ap_id:r.ap_id||null,ap_model:r.ap_model||null,interface_id:r.interface_id||null,association_id:r.association_id||null,link_id:r.link_id||null,state:r.state,medium:r.medium,band:r.band,readiness:r.readiness||null,query_ready:r.query_ready===true,watch_eligible:r.watch_eligible===true,test_ready:r.test_ready===true,fields:(r.fields||[]).map(f=>({field:f.field,value:f.value,unit:f.unit,direction:f.direction,state:f.state,source:f.source,limit:f.limit,acquired_at:f.acquired_at})),association_checks:(r.association_checks||[]).map(c=>({check:c.check,state:c.state,reason:c.reason}))})),selected:clientSelectionProjection(clientSelected(),clientSnapshot.master_id),selected_state:clientSnapshot.selected_state,binding_state:clientSnapshot.binding_state,operations:clientSnapshot.operations,read_steps:clientSnapshot.read_steps,client_timing:clientSnapshot.client_timing}:null,
  diagnosticRuleState:()=>({rule_ui_locked:ruleUILocked(),watch_locked:watchLocked(),watch_dialog_open:!!watchDialogMode,profile_revision:meshViewSafeRevision(),manual_pending:manualPending}),
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
@@ -1495,7 +1500,7 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
   dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
- }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);statusPollError=e.httpStatus===503?'Server beschäftigt – Statusabruf wird wiederholt.':'Statusabruf fehlgeschlagen – Verbindung oder Sitzung prüfen.';err(statusPollError);if(typeof meshMsg==='function')meshMsg(statusPollError)}}finally{polling=false}
+ }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);statusPollError=e.httpStatus===503?'Server beschäftigt – Statusabruf wird wiederholt.':e.httpStatus===401?'Sitzung abgelaufen oder ungültig – bitte erneut anmelden.':'Statusabruf fehlgeschlagen – Verbindung prüfen.';err(statusPollError);if(typeof meshMsg==='function')meshMsg(statusPollError)}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -560,5 +562,42 @@ func TestMonitorCollectsAndPersistsDuringHistoryValidation(t *testing.T) {
 	s.FinishHistoryStartup()
 	if h.Status().Records != 1 || ext.Status().Records != 1 || h.Status().State != "ready" || ext.Status().State != "ready" {
 		t.Fatal("startup merge lost measurement")
+	}
+}
+
+func TestUnifiedMonitorBuffersOneCycleUntilStartupAppendReady(t *testing.T) {
+	var calls atomic.Int32
+	s, _, _ := monitorFixture(t, func(context.Context, app.Config, func(app.Progress)) app.Result {
+		calls.Add(1)
+		return syntheticMonitorResult("complete")
+	})
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "history-v2")
+	if err := os.MkdirAll(raw, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(raw, ".pending"), []byte("interrupted write"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := history.BeginUnifiedContext(context.Background(), dir, false, nil, nil)
+	defer func() { s.Stop(); h.Close() }()
+	s.SetHistory(h)
+	s.SetExtendedHistory(h)
+	s.StartMonitoringOnStartup()
+	waitMonitor(t, s, func(v monitorStatus) bool { return v.Reason == "history_validation_capacity" })
+	if calls.Load() != 1 || h.Status().Records != 0 {
+		t.Fatalf("pending run not bounded: calls=%d status=%+v", calls.Load(), h.Status())
+	}
+	s.mu.Lock()
+	preview := s.dashboard.RunID != "" && s.healthReport.Reason == "history_validating" && s.state.Running
+	s.mu.Unlock()
+	if !preview {
+		t.Fatal("passive preview unavailable")
+	}
+	h.ValidateStartup(context.Background())
+	s.FinishHistoryStartup()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Phase == "waiting" && v.Cycles == 1 })
+	if calls.Load() != 1 || h.Status().Records != 1 || v.Available != 1 {
+		t.Fatalf("pending run lost or duplicated: %+v %+v", v, h.Status())
 	}
 }

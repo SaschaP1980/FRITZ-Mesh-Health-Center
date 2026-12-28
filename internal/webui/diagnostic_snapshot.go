@@ -152,7 +152,7 @@ func (s *Server) diagnosticHistoryRequest(w http.ResponseWriter, r *http.Request
 		http.Error(w, "history_unavailable", 409)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 	defer cancel()
 	// Also stop when the application lifecycle ends.
 	ctx, abort := context.WithCancelCause(ctx)

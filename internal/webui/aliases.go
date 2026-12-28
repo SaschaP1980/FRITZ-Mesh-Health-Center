@@ -209,8 +209,8 @@ func (s *Server) aliasViewLocked() aliasView {
 	if !s.historyCollectLocked() || s.dashboard.State != "ready" || !aliasID.MatchString(s.dashboard.MasterID) {
 		return v
 	}
-	status := s.history.Status()
-	if status.LastWrite == "not_saved" || status.LastWrite == "committed_with_error" {
+	status, ok := s.history.TryUIStatus()
+	if !ok || status.LastWrite == "not_saved" || status.LastWrite == "committed_with_error" {
 		return v
 	}
 	v.MasterID, v.SnapshotRunID = s.dashboard.MasterID, s.dashboard.SnapshotRunID

@@ -18,6 +18,7 @@ const recentCacheBytes = 2 << 20
 type recentRecord struct {
 	batch       telemetry.Batch
 	bytes       int
+	cacheBytes  int
 	fingerprint [32]byte
 }
 
@@ -61,8 +62,9 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 		}
 		r, ok := s.recent[e.id]
 		if !ok || r.fingerprint != fp {
-			rec, digest, err := decoder.decode(data, e.id, s.schema)
-			if err != nil || (e.digest != "" && digest != e.digest) || !rec.StoredAt.Equal(e.at) || (e.coldPath != "" && !observedAt(rec).Equal(e.observed)) {
+			qualified := e.compressed != ([32]byte{})
+			rec, digest, err := decoder.decodeWithDigest(data, e.id, s.schema, !qualified)
+			if err != nil || (!qualified && e.digest != "" && digest != e.digest) || !rec.StoredAt.Equal(e.at) || (e.coldPath != "" && !observedAt(rec).Equal(e.observed)) {
 				s.state, s.code = "blocked", "history_record_corrupt"
 				s.recent = nil
 				return nil, false, errors.New(s.code)
@@ -71,16 +73,20 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 			if err != nil {
 				return nil, false, errors.New("history_export_failed")
 			}
-			r = recentRecord{batch: rec.Batch, bytes: len(raw), fingerprint: fp}
+			batchRaw, err := json.Marshal(rec.Batch)
+			if err != nil {
+				return nil, false, errors.New("history_export_failed")
+			}
+			r = recentRecord{batch: rec.Batch, bytes: len(raw), cacheBytes: len(batchRaw), fingerprint: fp}
 		}
 		if used+r.bytes+1 > exportBytes {
 			break
 		}
 		used += r.bytes + 1
 		out = append(out, r.batch)
-		if retained+r.bytes <= recentCacheBytes {
+		if retained+r.cacheBytes <= recentCacheBytes {
 			next[e.id] = r
-			retained += r.bytes
+			retained += r.cacheBytes
 		}
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {

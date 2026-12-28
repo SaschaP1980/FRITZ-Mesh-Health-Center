@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
 
 // One session owns the existing global run boundary, including the idle
@@ -113,23 +115,31 @@ func (s *Server) monitorStopLocked(reason string) {
 }
 
 func (s *Server) historyReadyLocked() bool {
-	return s.history != nil && s.history.Status().State == "ready"
+	if s.history == nil {
+		return false
+	}
+	status, ok := s.history.TryUIStatus()
+	return ok && status.State == "ready"
 }
 
 func (s *Server) historyCollectLocked() bool {
 	if s.history == nil {
 		return false
 	}
-	state := s.history.Status().State
-	return state == "ready" || state == "validating"
+	status, ok := s.history.TryUIStatus()
+	return ok && (status.State == "ready" || status.State == "validating")
 }
 func (s *Server) historyAppendReadyLocked() bool {
-	if s.history == nil || !s.history.Status().AppendReady {
+	if s.history == nil {
 		return false
 	}
-	if s.historyExtended != nil {
-		status := s.historyExtended.Status()
-		if status.State == "validating" && !status.AppendReady {
+	status, ok := s.history.TryUIStatus()
+	if !ok || !status.AppendReady {
+		return false
+	}
+	if s.historyExtended != nil && s.historyExtended != s.history {
+		status, ok := s.historyExtended.TryUIStatus()
+		if !ok || (status.State == "validating" && !status.AppendReady) {
 			return false
 		}
 	}
@@ -296,12 +306,27 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		block := func(reason string) {
 			v.Phase, v.Reason, v.NextAt = "blocked", reason, nil
 		}
-		if !s.historyCollectLocked() {
+		if s.history == nil {
 			block("history_unavailable")
 			s.mu.Unlock()
 			return
 		}
-		if !s.historyAppendReadyLocked() {
+		startupStatus, ok := s.history.TryUIStatus()
+		if !ok {
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+			continue
+		}
+		if startupStatus.State != "ready" && startupStatus.State != "validating" {
+			block("history_unavailable")
+			s.mu.Unlock()
+			return
+		}
+		if !s.historyAppendReadyLocked() && !s.history.Unified() {
 			v.Phase, v.Reason, v.NextAt = "starting", "history_validation_capacity", nil
 			s.mu.Unlock()
 			select {
@@ -392,6 +417,46 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.state.Running = false
 			s.mu.Unlock()
 			return
+		}
+		// When startup retention has no append capacity, publish one passive
+		// live topology and retain exactly this run in RAM until it can be
+		// durably committed. No next collection, probe, rule/action or
+		// persistence is allowed to bypass the existing write gate.
+		preview := false
+		if s.history.Unified() && !s.historyAppendReadyLocked() {
+			current := telemetry.Normalize(result.Report)
+			if current.Status == "available" {
+				s.dashboard = projectDashboard([]telemetry.Batch{telemetry.Compare(nil, current)}, false, v.IntervalSeconds)
+				s.healthReport = health.Unavailable("history_validating", v.IntervalSeconds)
+				s.healthReport.RunID, s.healthReport.AcquiredAt = id, s.dashboard.AcquiredAt
+				preview = true
+			}
+			v.Phase, v.Reason = "starting", "history_validation_capacity"
+			for {
+				status, ok := s.history.TryUIStatus()
+				if ctx.Err() != nil || s.stopping || (ok && status.State == "blocked") {
+					if preview {
+						s.dashboard = dashboardUnavailable()
+						s.healthReport = health.Unavailable("history_unavailable", v.IntervalSeconds)
+					}
+					s.state.Running = false
+					if ctx.Err() == nil && !s.stopping {
+						block("history_unavailable")
+					}
+					s.mu.Unlock()
+					return
+				}
+				if ok && status.AppendReady {
+					break
+				}
+				s.mu.Unlock()
+				select {
+				case <-ctx.Done():
+				case <-time.After(250 * time.Millisecond):
+				}
+				s.mu.Lock()
+			}
+			v.Phase, v.Reason = "collecting", ""
 		}
 		v.LastCollectMS = collectMS
 		v.LastWatchWriteMS, v.LastHealthMS = 0, 0

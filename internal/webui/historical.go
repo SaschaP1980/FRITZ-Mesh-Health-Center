@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -146,21 +147,24 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 }
 
 type historicalReconnectRow struct {
-	ID          string    `json:"id"`
-	ClientID    string    `json:"client_id"`
-	At          time.Time `json:"at"`
-	State       string    `json:"state"`
-	ResultState string    `json:"result_state"`
-	Attempted   bool      `json:"attempted"`
-	Loss        bool      `json:"loss"`
-	Returned    bool      `json:"returned"`
-	Verified    bool      `json:"verified"`
-	Band        string    `json:"band_match,omitempty"`
-	AP          string    `json:"ap_match,omitempty"`
-	BeforeBand  string    `json:"before_band,omitempty"`
-	AfterBand   string    `json:"after_band,omitempty"`
-	BeforeAP    string    `json:"before_ap,omitempty"`
-	AfterAP     string    `json:"after_ap,omitempty"`
+	ID          string        `json:"id"`
+	ClientID    string        `json:"client_id"`
+	At          time.Time     `json:"at"`
+	State       string        `json:"state"`
+	ResultState string        `json:"result_state"`
+	Attempted   bool          `json:"attempted"`
+	Loss        bool          `json:"loss"`
+	Returned    bool          `json:"returned"`
+	Verified    bool          `json:"verified"`
+	Band        string        `json:"band_match,omitempty"`
+	AP          string        `json:"ap_match,omitempty"`
+	BeforeBand  string        `json:"before_band,omitempty"`
+	AfterBand   string        `json:"after_band,omitempty"`
+	BeforeAP    string        `json:"before_ap,omitempty"`
+	AfterAP     string        `json:"after_ap,omitempty"`
+	Detail      reconnectView `json:"detail"`
+	CompletedAt *time.Time    `json:"completed_at,omitempty"`
+	Dismissed   bool          `json:"dismissed"`
 }
 
 func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +205,12 @@ func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Reque
 	rows := []historicalReconnectRow{}
 	var first, last *time.Time
 	retained := 0
+	seen := map[string]bool{}
 	for _, e := range entries {
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
 		retained++
 		if first == nil || e.At.Before(*first) {
 			v := e.At
@@ -215,7 +224,17 @@ func (s *Server) historicalReconnectRequest(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		p := e.projectResult()
-		rows = append(rows, historicalReconnectRow{e.ID, e.Identity.ClientID, e.At, e.State, p.State, p.Attempted, p.Loss, p.Return, p.AuditVerified(), e.Band, e.AP, e.BeforeBand, p.AfterBand, e.BeforeAP, p.AfterAP})
+		detail := reconnectView{OperationID: e.ID, Stage: e.State, At: e.At, DiagnoseOnly: p.DiagnoseOnly,
+			BeforeBand: e.BeforeBand, BeforeAP: e.BeforeAP, LastCheck: e.LastCheck, Result: &p,
+			Followup: e.Followup, Band: e.Band, AP: e.AP}
+		dismissed := s.reconnectDismissals.Version == 1 && slices.Contains(s.reconnectDismissals.IDs, e.ID) && reconnectDismissible(detail)
+		rows = append(rows, historicalReconnectRow{
+			ID: e.ID, ClientID: e.Identity.ClientID, At: e.At, State: e.State, ResultState: p.State,
+			Attempted: p.Attempted, Loss: p.Loss, Returned: p.Return, Verified: p.AuditVerified(),
+			Band: e.Band, AP: e.AP, BeforeBand: e.BeforeBand, AfterBand: p.AfterBand,
+			BeforeAP: e.BeforeAP, AfterAP: p.AfterAP, CompletedAt: e.CompletedAt,
+			Detail: detail, Dismissed: dismissed,
+		})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.After(rows[j].At) })
 	w.Header().Set("Cache-Control", "no-store")

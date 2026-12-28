@@ -1073,7 +1073,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!retainDashboardDuringCycle({...inflight,history:{state:'blocked'}}),'UX-10 history failure clears continuity');
   displayedCycle.maxAge=1;check(!retainDashboardDuringCycle(inflight),'UX-10 freshness budget expiry');displayedCycle.maxAge=135;
   await syncDashboard(null,epoch,{...inflight,monitor:{...inflight.monitor,session_id:'other'}});
-  check($('mesh2-graph').children.length===0,'UX-10 session change never retains stale live graph');
+  check($('mesh2-graph').children.every(n=>n.className==='mesh2-topology-placeholder'),'UX-10 session change never retains stale live graph');
   await syncDashboard(null,epoch);check($('dashboard-series').disabled&&$('dashboard-chart').children.length===0&&$('dashboard-topology').children.length===0,'no stale projection after missing status');
  })()`,context);
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');

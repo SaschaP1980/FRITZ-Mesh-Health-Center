@@ -49,8 +49,17 @@ func TestHistoricalReconnectTimeRangeAndIdentity(t *testing.T) {
 	if got := query(24 * time.Hour); len(got.Rows) != 0 || got.Count != 1 || got.First == nil || got.Complete {
 		t.Fatalf("misleading empty range: %+v", got)
 	}
-	if got := query(7 * 24 * time.Hour); len(got.Rows) != 1 || got.Rows[0].BeforeBand != "2.4 GHz" || got.Rows[0].AfterBand != "5 GHz" || got.Rows[0].BeforeAP != id("d") || got.Rows[0].AfterAP != id("e") {
+	if got := query(7 * 24 * time.Hour); len(got.Rows) != 1 || got.Rows[0].BeforeBand != "2.4 GHz" || got.Rows[0].AfterBand != "5 GHz" || got.Rows[0].BeforeAP != id("d") || got.Rows[0].AfterAP != id("e") || got.Rows[0].Detail.OperationID != token("a") || got.Rows[0].Detail.Result == nil || !got.Rows[0].Detail.Result.Attempted {
 		t.Fatalf("older action not returned: %+v", got)
+	}
+	// Exactly on the from boundary, with an explicit local UTC offset.
+	raw, _ := json.Marshal(map[string]any{"identity": identity, "from": now.Add(-48 * time.Hour).In(time.FixedZone("CET", 3600)), "to": now})
+	w := monitorPost(s, "/api/history/reconnect", string(raw))
+	var boundary struct {
+		Rows []historicalReconnectRow `json:"rows"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &boundary) != nil || len(boundary.Rows) != 1 || boundary.Rows[0].ID != token("a") {
+		t.Fatalf("inclusive UTC boundary: %d %s", w.Code, w.Body.String())
 	}
 }
 

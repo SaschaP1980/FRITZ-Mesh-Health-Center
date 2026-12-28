@@ -59,6 +59,9 @@ type Status struct {
 	StartupDurationMS              int64          `json:"startup_duration_ms"`
 	StartupReadHashMS              int64          `json:"startup_read_hash_ms"`
 	StartupDecodeMS                int64          `json:"startup_decode_ms"`
+	StartupArchiveTotal            int            `json:"startup_archive_total"`
+	StartupArchiveValidated        int            `json:"startup_archive_validated"`
+	StartupArchiveMS               int64          `json:"startup_archive_ms"`
 	StartupFinalizeMS              int64          `json:"startup_finalize_ms"`
 	StartupCacheLoadReason         string         `json:"startup_cache_load_reason,omitempty"`
 	StartupCacheState              string         `json:"startup_cache_state,omitempty"`
@@ -109,44 +112,47 @@ type entry struct {
 }
 
 type Store struct {
-	unified            bool
-	mu                 sync.Mutex
-	validationMu       sync.Mutex
-	startupPhase       string
-	uiFinalizing       atomic.Pointer[Status]
-	startupID          string
-	startup            []entry
-	startupBytes       int64
-	startupValidated   int
-	startupPending     bool
-	storageReserve     bool
-	longRetention      bool
-	cold               *coldStore
-	coldRetentionError string
-	budget             *StorageBudget
-	cache              *validationCache
-	startupCacheHits   int
-	startupFullChecks  int
-	startupDuration    time.Duration
-	startupReadHash    time.Duration
-	startupDecode      time.Duration
-	startupFinalize    time.Duration
-	cacheState         string
-	cacheLoadReason    string
-	recent             map[string]recentRecord
-	archiveDir         string
-	dir                string
-	lock               *os.File
-	limits             Limits
-	schema             int
-	now                func() time.Time
-	entries            []entry
-	state              string
-	code               string
-	lastWrite          string
-	pruned             int
-	total              int64
-	archive            *rollupStore
+	unified                 bool
+	mu                      sync.Mutex
+	validationMu            sync.Mutex
+	startupPhase            string
+	uiFinalizing            atomic.Pointer[Status]
+	startupID               string
+	startup                 []entry
+	startupBytes            int64
+	startupValidated        int
+	startupPending          bool
+	storageReserve          bool
+	longRetention           bool
+	cold                    *coldStore
+	coldRetentionError      string
+	budget                  *StorageBudget
+	cache                   *validationCache
+	startupCacheHits        int
+	startupFullChecks       int
+	startupDuration         time.Duration
+	startupReadHash         time.Duration
+	startupDecode           time.Duration
+	startupFinalize         time.Duration
+	startupArchiveTotal     int
+	startupArchiveValidated int
+	startupArchiveDuration  time.Duration
+	cacheState              string
+	cacheLoadReason         string
+	recent                  map[string]recentRecord
+	archiveDir              string
+	dir                     string
+	lock                    *os.File
+	limits                  Limits
+	schema                  int
+	now                     func() time.Time
+	entries                 []entry
+	state                   string
+	code                    string
+	lastWrite               string
+	pruned                  int
+	total                   int64
+	archive                 *rollupStore
 }
 
 // Open never silently recreates a damaged or newer history. A blocked store
@@ -409,7 +415,13 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 	s.mu.Unlock()
 	var archive *rollupStore
 	if s.archiveDir != "" {
-		archive = openRollupContext(ctx, s.archiveDir)
+		archiveStarted := time.Now()
+		archive = openRollupProgress(ctx, s.archiveDir, func(done, total int) {
+			s.mu.Lock()
+			s.startupArchiveTotal, s.startupArchiveValidated = total, done
+			s.startupArchiveDuration = time.Since(archiveStarted)
+			s.mu.Unlock()
+		})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -428,13 +440,10 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 		return
 	}
 	s.archive = archive
-	for _, e := range s.entries {
-		if archive != nil {
-			_, err := archive.has(e.id, e.digest)
-			if err != nil {
-				s.state, s.code = "blocked", "history_archive_integrity_failed"
-				return
-			}
+	if archive != nil {
+		if err := archive.verifyOverlaps(ctx, s.entries); err != nil {
+			s.state, s.code = "blocked", "history_archive_integrity_failed"
+			return
 		}
 	}
 	if s.startupPending {
@@ -485,6 +494,9 @@ func (s *Store) sort() {
 func (s *Store) statusLocked() Status {
 	v := Status{AppendReady: s.appendReadyLocked(), StartupTotal: len(s.startup), StartupValidated: s.startupValidated, StartupCacheHits: s.startupCacheHits, StartupFullChecks: s.startupFullChecks, StartupDurationMS: s.startupDuration.Milliseconds(), StartupReadHashMS: s.startupReadHash.Milliseconds(), StartupDecodeMS: s.startupDecode.Milliseconds(), StartupFinalizeMS: s.startupFinalize.Milliseconds(), StartupCacheState: s.cacheState, StartupCacheLoadReason: s.cacheLoadReason, State: s.state, Error: s.code, LastWrite: s.lastWrite, Records: len(s.entries),
 		Bytes: s.total, Pruned: s.pruned, Limits: s.limits, ExportLimit: exportLimit}
+	v.StartupArchiveTotal = s.startupArchiveTotal
+	v.StartupArchiveValidated = s.startupArchiveValidated
+	v.StartupArchiveMS = s.startupArchiveDuration.Milliseconds()
 	v.StartupID = s.startupID
 	v.StartupPhase = s.startupPhase
 	if s.unified {
