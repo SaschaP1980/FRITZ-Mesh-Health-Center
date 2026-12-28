@@ -1226,25 +1226,27 @@ function createDashboard2(ui){
 
  function compactTopology(ds,ls,entries,pairs,map){
   const tree=element('div',undefined,'mesh2-compact-tree'),seen=new Set(),byID=new Map(ds.map(d=>[d.id,d])),children=new Map();
-  for(const d of ds){if(d.id!==p.master_id&&byID.has(d.parent_id)&&rootedDepth().has(d.id)){const a=children.get(d.parent_id)||[];a.push(d);children.set(d.parent_id,a)}}
-  const attach=(root,d,depth)=>{
+  const depths=rootedDepth();
+  for(const d of ds){if(d.id!==p.master_id&&byID.has(d.parent_id)&&depths.has(d.id)){const a=children.get(d.parent_id)||[];a.push(d);children.set(d.parent_id,a)}}
+  const linkIcon=medium=>svg('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','aria-hidden':'true'});
+  function connectionIcon(medium){const icon=linkIcon(medium);icon.append(svg('path',{d:medium==='LAN'?'M4 3h16v13H4z M8 16v5m8-5v5M8 7v4m4-4v4m4-4v4':medium==='WLAN'?'M2 8a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M9 16a5 5 0 0 1 6 0 M12 20h.01':'M5 12h14'}));return icon}
+  const attach=(root,d)=>{
    if(seen.has(d.id))return;seen.add(d.id);
-   const branch=element('div',undefined,'mesh2-compact-branch');branch.style.setProperty('--indent',String(Math.min(depth,3)));
-   const q=pairs.find(q=>q.peers.includes(d.id)&&q.peers.includes(d.parent_id));
-   if(q){const a=button(compactPairBand(q)+' · '+rateSummary(q,pairRates(q)[0]||{valid_links:0,total_links:q.links.length}),()=>choose('pair',q.key),'compact-pair|'+q.key);a.className='mesh2-compact-edge';branch.append(a);for(const l of q.links.filter(l=>l.medium==='WLAN'))branch.append(element('small',widthEvidenceText(l),'mesh2-compact-width'))}
-   const card=element('div',undefined,'mesh2-compact-card');card.append(button(dname(d.id),()=>choose('device',d.id),'device|'+d.id),pill(mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))))));
+   const branch=element('div',undefined,'mesh2-compact-branch'),q=pairs.find(q=>q.peers.includes(d.id)&&q.peers.includes(d.parent_id));
+   if(q){const a=button('',()=>choose('pair',q.key),'compact-pair|'+q.key),summary=mapForwardSummary(q,false),band=compactPairBand(q),rate=summary.value==null?'—':(summary.aggregate?'Σ ':'→ ')+mapRate(summary.value);a.className='mesh2-compact-edge';a.append(connectionIcon(q.links.every(l=>l.medium==='LAN')?'LAN':q.links.every(l=>l.medium==='WLAN')?'WLAN':'unknown'),element('span',band.replace(/^WLAN /,'')),element('strong',rate));a.setAttribute('aria-label',band+' · '+rate+' · '+summary.status.reason);branch.append(a)}
+   const card=element('div',undefined,'mesh2-compact-card'),name=button('',()=>choose('device',d.id),'device|'+d.id),tag=mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))));name.className='mesh2-compact-name';name.append(networkIcon('router'),element('span',dname(d.id)));name.setAttribute('aria-label',dname(d.id)+' · '+tag[1]);card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);
    const kids=children.get(d.id)||[],clients=entries.filter(e=>e.ap===d.id);
-   if(kids.length||clients.length){const expanded=!collapsedBranches.has(d.id),toggle=button(expanded?'−':'+',()=>{if(expanded)collapsedBranches.add(d.id);else collapsedBranches.delete(d.id);draw(true)},'compact-toggle|'+d.id);toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',(expanded?'Zweig einklappen: ':'Zweig ausklappen: ')+dname(d.id));card.append(toggle)}
+   if(kids.length||clients.length){const expanded=!collapsedBranches.has(d.id),toggle=button('',()=>{if(expanded)collapsedBranches.add(d.id);else collapsedBranches.delete(d.id);draw(true)},'compact-toggle|'+d.id);toggle.className='mesh2-compact-toggle';toggle.append(networkIcon(expanded?'expanded':'details'));toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',(expanded?'Zweig einklappen: ':'Zweig ausklappen: ')+dname(d.id));card.append(toggle)}
    branch.append(card);root.append(branch);
-   if(collapsedBranches.has(d.id))return;
-   for(const k of kids)attach(root,k,depth+1);
-   for(const e of clients)client(root,e,depth+1);
+   if(collapsedBranches.has(d.id)||!kids.length&&!clients.length)return;
+   const nested=element('div',undefined,'mesh2-compact-children');branch.append(nested);
+   for(const k of kids)attach(nested,k);
+   for(const e of clients)client(nested,e);
   };
-  function client(root,e,depth){const branch=element('div',undefined,'mesh2-compact-branch');branch.style.setProperty('--indent',String(Math.min(depth,3)));if(e.ap)branch.append(button(clientBand(e)+' · → '+clientRate(e,'ap_to_client')+' Mbit/s',()=>chooseClientLink(e),'compact-client-link|'+e.id));const card=element('div',undefined,'mesh2-compact-card mesh2-compact-client');card.append(button(clientName(e),()=>choose('client',e.id),'client|'+e.id),pill(mapDisplayTag(clientTag(e))));branch.append(card);root.append(branch)}
-  const master=byID.get(p.master_id);if(master)attach(tree,master,0);
-  // Only unrooted devices, not descendants hidden by a collapsed AP.
-  for(const d of ds.filter(d=>!rootedDepth().has(d.id))){tree.append(element('small','Ohne belegten Uplink','mesh2-note'));attach(tree,d,0)}
-  for(const e of entries.filter(e=>!byID.has(e.ap))){tree.append(element('small','Ohne belegte Zuordnung','mesh2-note'));client(tree,e,0)}
+  function client(root,e){const branch=element('div',undefined,'mesh2-compact-branch'),card=element('div',undefined,'mesh2-compact-card mesh2-compact-client'),name=button('',()=>choose('client',e.id),'client|'+e.id),tag=mapDisplayTag(clientTag(e));name.className='mesh2-compact-name';name.append(networkIcon('device'),element('span',clientName(e)));card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);if(e.ap){const rate=clientRate(e,'ap_to_client'),edge=button('',()=>chooseClientLink(e),'compact-client-link|'+e.id);edge.className='mesh2-compact-client-link';edge.append(connectionIcon(clientBand(e)==='LAN'?'LAN':clientBand(e).includes('GHz')?'WLAN':'unknown'),element('span',clientBand(e)),element('strong',rate==='—'?'—':'→ '+rate+' Mbit/s'));card.append(edge)}branch.append(card);root.append(branch)}
+  const master=byID.get(p.master_id);if(master)attach(tree,master);
+  for(const d of ds.filter(d=>!depths.has(d.id))){tree.append(element('small','Ohne belegten Uplink','mesh2-note'));attach(tree,d)}
+  for(const e of entries.filter(e=>!byID.has(e.ap))){tree.append(element('small','Ohne belegte Zuordnung','mesh2-note'));client(tree,e)}
   map.replaceChildren(tree);
  }
  function widthEvidenceText(l){
@@ -1956,6 +1958,8 @@ function createDashboard2(ui){
   function serviceAuditProjection(cc){
    const a=cc?.peer_service_audit,dev=x=>typeof x==='string'&&/^dev-[0-9a-f]{24}$/.test(x),bounded=x=>Number.isInteger(x)&&x>=0&&x<=99;
    if(!a||a.schema_version!==1||!dev(a.master_id)||a.master_id!==cc.master_id||!id(a.run_id)||a.run_id!==cc.run_id||!id(a.source_commit)||a.source_commit!==cc.source_commit||!time(a.acquired_at)||a.acquired_at!==cc.acquired_at||!['collector_extra','parent_reserve'].includes(a.deadline_scope)||!['none','operation_limit','query_limit','context_deadline','context_cancelled'].includes(a.budget_stop)||((cc.peer_state==='budget_exhausted')!==(a.budget_stop!=='none'))||!Number.isSafeInteger(a.elapsed_ms)||a.elapsed_ms<0||typeof a.truncated!=='boolean'||!Array.isArray(a.services)||a.services.length>256)return null;
+   const configured=a.configured_budget_ms??8000,effective=a.effective_budget_ms??configured;
+   if(!Number.isInteger(configured)||configured<8000||configured>15000||!Number.isInteger(effective)||effective<0||effective>configured)return null;
    const stages=['not_examined','unsupported_type','duplicate_control','description_error','action_contract_rejected','info_not_examined','info_error','no_candidate_match','matched'];
    const q2count=x=>Number.isInteger(x)&&x>=0&&x<=4096;
    const q2states=['missing','invalid','valid'];
@@ -1981,6 +1985,12 @@ function createDashboard2(ui){
     services.push(service);
    }
    const result={schema_version:1,run_id:a.run_id,master_id:a.master_id,source_commit:a.source_commit,acquired_at:a.acquired_at,deadline_scope:a.deadline_scope,budget_stop:a.budget_stop,elapsed_ms:a.elapsed_ms,truncated:a.truncated,services};
+   if(a.configured_budget_ms!==undefined){
+    const keys=['operations_started','operations_succeeded','operations_failed','operations_aborted','operations_unknown'];
+    if(!keys.every(k=>Number.isInteger(a[k])&&a[k]>=0&&a[k]<=48)||a.operations_started!==keys.slice(1).reduce((sum,k)=>sum+a[k],0))return null;
+    Object.assign(result,{configured_budget_ms:configured,effective_budget_ms:effective},Object.fromEntries(keys.map(k=>[k,a[k]])));
+   }
+
    if(Object.hasOwn(a,'candidate_prefilters')){
     if(!Array.isArray(a.candidate_prefilters)||a.candidate_prefilters.length>256)return null;
     const seen=new Set(),prefilters=[];
@@ -2024,7 +2034,7 @@ function createDashboard2(ui){
      const probe={device_id:q.device_id,service_version:q.service_version,control_instance:q.control_instance,state:q.state,operations:q.operations,failure_class:q.failure_class,row_count:q.row_count,sides};
      if(Object.hasOwn(q,'q6')){
       const x=q.q6,integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
-      if(!x||!integer(x.mesh_hop_count,-1,31)||!integer(x.wlan_hop_count,-1,31)||x.wlan_hop_count>x.mesh_hop_count||((x.mesh_hop_count===-1)!==(x.wlan_hop_count===-1))||x.probe_budget_ms!==(x.wlan_hop_count>=2?1500:700)||!integer(x.remaining_budget_ms,0,8000)||!integer(x.total_elapsed_ms,0,30000)||!integer(x.parse_elapsed_ms,-1,x.total_elapsed_ms)||!['none','unknown','preflight','soap','download','complete','parse'].includes(x.timeout_stage)||((q.state==='deadline')===(x.timeout_stage==='none'))||!Array.isArray(x.qualification)||x.qualification.length!==sides.length)return null;
+      if(!x||!integer(x.mesh_hop_count,-1,31)||!integer(x.wlan_hop_count,-1,31)||x.wlan_hop_count>x.mesh_hop_count||((x.mesh_hop_count===-1)!==(x.wlan_hop_count===-1))||x.probe_budget_ms!==(x.wlan_hop_count>=2?1500:700)||!integer(x.remaining_budget_ms,0,effective)||!integer(x.total_elapsed_ms,0,30000)||!integer(x.parse_elapsed_ms,-1,x.total_elapsed_ms)||!['none','unknown','preflight','soap','download','complete','parse'].includes(x.timeout_stage)||((q.state==='deadline')===(x.timeout_stage==='none'))||!Array.isArray(x.qualification)||x.qualification.length!==sides.length)return null;
       if(q.state.startsWith('skipped_')&&(x.total_elapsed_ms!==0||x.parse_elapsed_ms!==-1||x.transport!==undefined))return null;
       const out={mesh_hop_count:x.mesh_hop_count,wlan_hop_count:x.wlan_hop_count,probe_budget_ms:x.probe_budget_ms,remaining_budget_ms:x.remaining_budget_ms,total_elapsed_ms:x.total_elapsed_ms,parse_elapsed_ms:x.parse_elapsed_ms,timeout_stage:x.timeout_stage,qualification:[]};
       for(let i=0;i<sides.length;i++){
@@ -2058,6 +2068,7 @@ function createDashboard2(ui){
   const ev=evidence(),n=context?.network,visible=networkEntries();
   ev.display_names=devices().map(d=>({id:d.id,display_name:dname(d.id),role:d.role,ipv4:d.ipv4||null}));
   ev.coverage.private_names='original_display_names_included';
+  ev.monitor=context?.monitor||null;
   ev.ui.selection=selection?{type:selection.type,id:selection.id,master:selection.master}:null;
   ev.ui.network_filters=Object.fromEntries(['search','medium','watch','sort'].map(k=>[k,get('mesh2-network-'+k)?.value||'']));
   ev.ui.network_expanded=[...networkExpanded];ev.ui.network_results=[...networkResults];
@@ -2093,9 +2104,9 @@ function createDashboard2(ui){
     rendered_network_run_id:networkRun,backend_network_run_id:backend.network?.run_id||null,
     timing:{snapshot_ms:snapshotMS,history_ms:historyMS,before_zip_ms:Math.round(performance.now()-started)},
     note:'Zeitpunkte und Run-IDs vergleichen. Fehlende Daten werden nicht durch neue Geräteabfragen ersetzt. Nur privat weitergeben.'};
-   feedback('Diagnose-ZIP wird erstellt …','info');const blob=await fmhcDiagnosticZIP({'manifest.json':manifest,'dashboard.json':rendered,'backend.json':backend,'history-window.json':historyWindow});
-   const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-diagnose.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   if(historyWindow.state==='partial')feedback('Diagnose-ZIP exportiert · '+historyWindow.records.length+' von '+ids.length+' Historienläufen enthalten. Gründe in history-window.json.','warning');else feedback('Diagnose-ZIP erstellt · '+Math.round((performance.now()-started)/1000)+' Sek. (private Netzwerkdaten enthalten).','success');
+   feedback('Diagnose-ZIP wird erstellt …','info');const zipStart=performance.now();const blob=await fmhcDiagnosticZIP({'manifest.json':manifest,'dashboard.json':rendered,'backend.json':backend,'history-window.json':historyWindow});
+   const zipMS=Math.round(performance.now()-zipStart);const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='fmhc-diagnose.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   if(historyWindow.state==='partial')feedback('Diagnose-ZIP exportiert · '+historyWindow.records.length+' von '+ids.length+' Historienläufen enthalten. Gründe in history-window.json.','warning');else feedback('Diagnose-ZIP erstellt · '+((performance.now()-started)/1000).toFixed(1)+' s bis Downloadstart · ZIP-Erzeugung '+(zipMS/1000).toFixed(2)+' s (private Netzwerkdaten enthalten).','success');
   }catch(e){feedback('Export fehlgeschlagen: '+e.message)}
   finally{diagnosticExportPending=false;get('mesh2-export').disabled=!exportReady}
  };
@@ -2103,6 +2114,7 @@ function createDashboard2(ui){
 
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;if(compactActive){layoutMode='topology';draw(true)}zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
  get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;layoutMode='auto';const mode=get('mesh2-layout');if(mode)mode.value='auto';draw(true)};
+ const legendToggle=get('mesh2-legend-toggle');if(legendToggle)legendToggle.onclick=()=>legendToggle.setAttribute('aria-expanded',String(legendToggle.getAttribute('aria-expanded')!=='true'));
  const layoutSelect=get('mesh2-layout');if(layoutSelect)layoutSelect.onchange=()=>{layoutMode=layoutSelect.value;autoZoom=true;draw(true)};
  function resizeGraph(){if(!autoZoom||selection||!lastGraphWidth)return;const next=layoutMode==='compact'||(layoutMode==='auto'&&fitWidth(get('mesh2-graph'),lastGraphWidth)<.5);if(next!==compactActive)draw(true);else applyZoom()}
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{resizeGraph()});observer.observe(get('mesh2-graph'))}

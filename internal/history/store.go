@@ -673,8 +673,9 @@ func readRecordVersion(path, id string, schema int) (Record, string, error) {
 }
 
 type recordDecoder struct {
-	z   *gzip.Reader
-	raw bytes.Buffer
+	z                *gzip.Reader
+	raw              bytes.Buffer
+	compressedBuffer []byte
 }
 
 func (d *recordDecoder) close() {
@@ -683,6 +684,7 @@ func (d *recordDecoder) close() {
 	}
 	d.z = nil
 	d.raw = bytes.Buffer{}
+	d.compressedBuffer = nil
 }
 func decodeRecord(data []byte, id string, schema int) (Record, string, error) {
 	var d recordDecoder
@@ -745,7 +747,8 @@ func (s *Store) verify(e entry) (Record, error) {
 }
 func (s *Store) verifyWithDecoder(e entry, d *recordDecoder) (Record, error) {
 	path := s.entryPath(e)
-	data, err := readCompressed(path, nil)
+	data, err := readCompressed(path, d.compressedBuffer)
+	d.compressedBuffer = data
 	if err != nil || int64(len(data)) != e.size || (e.compressed != ([32]byte{}) && sha256.Sum256(data) != e.compressed) {
 		return Record{}, errors.New("history_record_corrupt")
 	}
@@ -764,7 +767,8 @@ func (s *Store) readVerifiedProjection(e entry, d *recordDecoder) (Record, error
 	if e.compressed == ([32]byte{}) {
 		return s.verifyWithDecoder(e, d)
 	}
-	data, err := readCompressed(s.entryPath(e), nil)
+	data, err := readCompressed(s.entryPath(e), d.compressedBuffer)
+	d.compressedBuffer = data
 	if err != nil || int64(len(data)) != e.size || sha256.Sum256(data) != e.compressed {
 		return Record{}, errors.New("history_record_corrupt")
 	}

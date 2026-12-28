@@ -1,3 +1,11 @@
+## 0.9.12 CP1 – OpenWrt monitoring and compact UI (FMHC-80, native acceptance pending)
+
+- Configurable peer workers (1–5) and extra budget (8–15 s), default 2/8, bounded distinct-device primary pool; existing operation/query/parent deadline, trust and join gates retained. Saved preferences use a protected V2 sidecar with legacy fallback; rollback uses the unchanged V1 settings.
+- Last completed peer sample reports actual logical operations, success/failure/abort/unknown counts, effective budget, duration and worker peaks. Bounded session statistics add slowest-cycle context, budget-stop count, Linux process CPU/RSS and system CPU/RAM samples. First CPU interval and absent OS sources remain unavailable.
+- Compact nested topology with horizontal branches, simple link summaries and established infrastructure icons; compact navigation/action icons, accessible labels, legend toggle and no ineffective compact zoom. Validation success auto-dismisses after 12 s; matching transient status error clears on recovery.
+- Reuse bounded buffers for verified history reads and archive startup reads; original verification and record schema remain unchanged. Separate ZIP creation and download-start timing in the UI (not disk-write completion). Actual performance gain requires native measurement.
+- Deferred by owner: Health reference continuity. Native comparative qualification, archive/diagnostic speed target, full historical coverage/range export, backup/restore and other individual #80 acceptance gates remain open.
+
 ## 0.9.11 CP1 – OpenWrt follow-up (FMHC-80, native acceptance pending)
 
 - Password-manager form semantics; persisted peer cache, parallelism and cadence defaults (cache/parallel enabled, cadence 1). Existing peer opt-in and ICMP settings unchanged.

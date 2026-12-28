@@ -38,6 +38,13 @@ type PeerReadAudit struct {
 	BlockedReason        string             `json:"blocked_reason,omitempty"`
 	BudgetStop           string             `json:"budget_stop"`
 	ElapsedMS            int64              `json:"elapsed_ms"`
+	ConfiguredBudgetMS   int64              `json:"configured_budget_ms,omitempty"`
+	EffectiveBudgetMS    int64              `json:"effective_budget_ms"`
+	OperationsStarted    int                `json:"operations_started"`
+	OperationsSucceeded  int                `json:"operations_succeeded"`
+	OperationsFailed     int                `json:"operations_failed"`
+	OperationsAborted    int                `json:"operations_aborted"`
+	OperationsUnknown    int                `json:"operations_unknown"`
 	Truncated            bool               `json:"truncated"`
 	Services             []PeerServiceAudit `json:"services"`
 

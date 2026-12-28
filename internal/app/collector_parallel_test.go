@@ -237,7 +237,7 @@ func TestBoundedListModesSameQualifiedProjection(t *testing.T) {
 		cfg.CollectPeers = true
 		r := e.Run(WithCollectorOptions(context.Background(), CollectorOptions{ParallelLists: parallel}), cfg, nil)
 		a := r.PeerServiceAudit
-		if a == nil || len(a.WLANListProbes) != 1 || a.WLANListProbes[0].State != "complete" || m.peerCalls != 1 || m.listCalls != 1 || r.Collector.Operations != 5 {
+		if a == nil || len(a.WLANListProbes) != 1 || a.WLANListProbes[0].State != "complete" || m.peerCalls != 1 || m.listCalls != 1 || r.Collector.Operations != 5 || a.OperationsStarted != 5 || a.OperationsSucceeded != 5 {
 			t.Fatalf("mode %v changed evidence", parallel)
 		}
 		raw, _ := json.Marshal(a.WLANListProbes[0].Sides)
@@ -336,6 +336,24 @@ func TestPrimaryCollectorTwoDistinctDevices(t *testing.T) {
 		}
 		if terminal && (r.state != "blocked" || r.audit.BlockedReason == "" || r.audit.BlockedStage != "service_description") {
 			t.Fatalf("terminal gate: %+v", r)
+		}
+	}
+}
+
+func TestConfiguredCollectorLimits(t *testing.T) {
+	for _, tc := range []struct {
+		options CollectorOptions
+		workers int
+		seconds int
+	}{
+		{CollectorOptions{}, 1, 8},
+		{CollectorOptions{ParallelLists: true}, 2, 8},
+		{CollectorOptions{PeerWorkers: 5, PeerBudgetSec: 15}, 5, 15},
+		{CollectorOptions{PeerWorkers: 1, PeerBudgetSec: 12, ParallelLists: true}, 1, 12},
+		{CollectorOptions{PeerWorkers: 6, PeerBudgetSec: 16}, 1, 8},
+	} {
+		if tc.options.workers() != tc.workers || tc.options.budget() != time.Duration(tc.seconds)*time.Second {
+			t.Fatal(tc)
 		}
 	}
 }

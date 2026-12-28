@@ -54,6 +54,22 @@ func (b *collectorBudget) take(ctx context.Context) bool {
 	return true
 }
 
+// Count actual logical calls, not admission reservations or cache hits.
+func (b *collectorBudget) countOperation(err error) {
+	if b.audit == nil {
+		return
+	}
+	b.audit.OperationsStarted++
+	switch {
+	case err == nil:
+		b.audit.OperationsSucceeded++
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		b.audit.OperationsAborted++
+	default:
+		b.audit.OperationsFailed++
+	}
+}
+
 func collectorTerminal(err error) bool {
 	return tr064.AuthTerminal(err) || errors.Is(err, tr064.ErrPinMismatch) || errors.Is(err, tr064.ErrPinInvalid) ||
 		errors.Is(err, tr064.ErrTLSUntrusted) || errors.Is(err, tr064.ErrTLSHostname) || errors.Is(err, tr064.ErrTLSCertificate) ||
@@ -113,13 +129,16 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		return "identity_unverified", 0, nil
 	}
 	started := time.Now()
-	deadline := started.Add(collectorExtraBudget)
+	options := collectorOptions(parent)
+	deadline := started.Add(options.budget())
 	audit := &PeerReadAudit{SchemaVersion: 1, DeadlineScope: "collector_extra", BudgetStop: "none", Services: []PeerServiceAudit{}}
 	audit.CandidatePrefilters, audit.Truncated = ext.PeerPrefilterAudits(stable)
 	if d, ok := parent.Deadline(); ok && d.Add(-time.Second).Before(deadline) {
 		deadline = d.Add(-time.Second)
 		audit.DeadlineScope = "parent_reserve"
 	}
+	audit.ConfiguredBudgetMS = options.budget().Milliseconds()
+	audit.EffectiveBudgetMS = max(0, deadline.Sub(started).Milliseconds())
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	b := &collectorBudget{state: "complete", audit: audit, cancel: cancel, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
@@ -173,16 +192,23 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		// Never run two of these hooks concurrently.
 		if t.Preparation != nil {
 			prepareMu.Lock()
+			attempted := false
 			pin, err := func() (string, error) {
 				if ctx.Err() != nil {
 					return "", ctx.Err()
 				}
+				attempted = true
 				return t.Preparation.Pin(ctx)
 			}()
 			prepareMu.Unlock()
 			if err == nil && pin == "" {
 				err = tr064.ErrPinInvalid
 			}
+			b.mu.Lock()
+			if attempted {
+				b.countOperation(err)
+			}
+			b.mu.Unlock()
 			if err != nil {
 				b.mu.Lock()
 				b.recordAt(err, "connect", "", i+1)
@@ -196,6 +222,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		}
 		c, err := e.connect(ctx, t)
 		b.mu.Lock()
+		b.countOperation(err)
 		if err != nil {
 			b.recordAt(err, "connect", "", i+1)
 			b.mu.Unlock()
@@ -234,6 +261,7 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		b.beginPrimaryIO()
 		d, _, err := c.Describe(ctx)
 		b.endPrimaryIO()
+		b.countOperation(err)
 		if err != nil {
 			b.recordAt(err, "describe", candidate.ID, i+1)
 			b.mu.Unlock()
@@ -275,29 +303,48 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		}
 		jobs = append(jobs, primaryJob{addr, func() { runPeer(i, t) }})
 	}
-	audit.PrimaryWorkers = 1
-	if collectorOptions(ctx).ParallelLists {
-		audit.PrimaryWorkers = 2
-	}
+	audit.PrimaryWorkers = options.workers()
+	// Admit consecutive distinct qualified addresses to a bounded, work-
+	// conserving pool. Ambiguous/DNS/duplicate addresses remain barriers.
 	for i := 0; i < len(jobs); {
 		if ctx.Err() != nil || b.state == "blocked" || b.state == "budget_exhausted" {
 			break
 		}
-		j := jobs[i]
-		i++
-		if audit.PrimaryWorkers == 2 && i < len(jobs) && j.address.IsValid() && jobs[i].address.IsValid() && j.address != jobs[i].address {
-			k := jobs[i]
+		if audit.PrimaryWorkers == 1 || !jobs[i].address.IsValid() {
+			jobs[i].run()
 			i++
-			var wg sync.WaitGroup
-			wg.Add(2)
-			go func() { defer wg.Done(); j.run() }()
-			go func() { defer wg.Done(); k.run() }()
-			wg.Wait()
-		} else {
-			j.run()
+			continue
 		}
+		end := i
+		addresses := map[netip.Addr]bool{}
+		for end < len(jobs) && jobs[end].address.IsValid() && !addresses[jobs[end].address] {
+			addresses[jobs[end].address] = true
+			end++
+		}
+		queue := make(chan primaryJob)
+		var wg sync.WaitGroup
+		for range min(audit.PrimaryWorkers, end-i) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := range queue {
+					b.mu.Lock()
+					ok := ctx.Err() == nil && b.state != "blocked" && b.state != "budget_exhausted"
+					b.mu.Unlock()
+					if ok {
+						j.run()
+					}
+				}
+			}()
+		}
+		for _, j := range jobs[i:end] {
+			queue <- j
+		}
+		close(queue)
+		wg.Wait()
+		i = end
 	}
-	if audit.PrimaryWorkers == 2 {
+	if audit.PrimaryWorkers > 1 {
 		sort.SliceStable(b.lists, func(i, j int) bool { return b.lists[i].id < b.lists[j].id })
 	}
 
@@ -407,6 +454,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 			b.beginPrimaryIO()
 			actions, _, err = c.DescribeService(ctx, s)
 			b.endPrimaryIO()
+			b.countOperation(err)
 			if err == nil && (ctx.Err() != nil || b.state == "blocked") {
 				return
 			}
@@ -448,6 +496,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		b.beginPrimaryIO()
 		values, _, err := c.Read(ctx, s, "GetInfo")
 		b.endPrimaryIO()
+		b.countOperation(err)
 		if err == nil && (ctx.Err() != nil || b.state == "blocked") {
 			return
 		}
@@ -519,6 +568,7 @@ func collectDeviceWidths(ctx context.Context, ext *discovery.ExtendedReport, c T
 		b.beginPrimaryIO()
 		values, err := reader.ReadSpecificAssociated(ctx, m.service, m.peer.MAC)
 		b.endPrimaryIO()
+		b.countOperation(err)
 		if err == nil && (ctx.Err() != nil || b.state == "blocked") {
 			return
 		}

@@ -18,6 +18,8 @@ type monitorPreference struct {
 	PeerReads       bool   `json:"peer_reads"`
 	PeerEvery       int    `json:"peer_every"`
 	ParallelLists   bool   `json:"parallel_lists"`
+	PeerWorkers     int    `json:"peer_workers,omitempty"`
+	PeerBudgetSec   int    `json:"peer_budget_seconds,omitempty"`
 	ServiceCache    bool   `json:"service_cache"`
 }
 
@@ -29,6 +31,8 @@ type monitorPreferenceEdit struct {
 	PeerReads       bool   `json:"peer_reads"`
 	PeerEvery       int    `json:"peer_every"`
 	ParallelLists   bool   `json:"parallel_lists"`
+	PeerWorkers     int    `json:"peer_workers,omitempty"`
+	PeerBudgetSec   int    `json:"peer_budget_seconds,omitempty"`
 	ServiceCache    bool   `json:"service_cache"`
 }
 
@@ -36,7 +40,24 @@ func (s *Server) monitorPreferenceStore() *profileStore {
 	if s.profile == nil || !s.profile.available() {
 		return nil
 	}
-	return &profileStore{path: filepath.Join(filepath.Dir(s.profile.path), "monitor-preferences-v1"+s.profile.protector.Info().Extension), protector: s.profile.protector}
+	return &profileStore{path: filepath.Join(filepath.Dir(s.profile.path), "monitor-preferences-v2"+s.profile.protector.Info().Extension), protector: s.profile.protector}
+}
+
+func validPeerOptions(workers, budget int) bool {
+	return (workers == 0 || workers >= 1 && workers <= 5) && (budget == 0 || budget >= 8 && budget <= 15)
+}
+
+func normalizePeerOptions(workers, budget int, legacyParallel bool) (int, int) {
+	if workers == 0 {
+		workers = 1
+		if legacyParallel {
+			workers = 2
+		}
+	}
+	if budget == 0 {
+		budget = 8
+	}
+	return workers, budget
 }
 
 func validMonitorPreference(p monitorPreference) bool {
@@ -49,8 +70,12 @@ func loadMonitorPreference(store *profileStore) (monitorPreference, error) {
 	}
 	raw, err := store.readProtected()
 	if os.IsNotExist(err) {
+		legacy := &profileStore{path: filepath.Join(filepath.Dir(store.path), "monitor-preferences-v1"+store.protector.Info().Extension), protector: store.protector}
+		raw, err = legacy.readProtected()
+	}
+	if os.IsNotExist(err) {
 		rev, err := newManagedID()
-		return monitorPreference{State: "ready", Revision: rev, IntervalMinutes: 1, PeerEvery: 1, ParallelLists: true, ServiceCache: true}, err
+		return monitorPreference{State: "ready", Revision: rev, IntervalMinutes: 1, PeerEvery: 1, ParallelLists: true, ServiceCache: true, PeerWorkers: 2, PeerBudgetSec: 8}, err
 	}
 	if err != nil {
 		return monitorPreference{}, err
@@ -59,9 +84,11 @@ func loadMonitorPreference(store *profileStore) (monitorPreference, error) {
 	p := monitorPreference{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || !validMonitorPreference(p) {
+	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || !validPeerOptions(p.PeerWorkers, p.PeerBudgetSec) || !validMonitorPreference(p) {
 		return monitorPreference{}, errors.New("monitor_preferences_invalid")
 	}
+	p.PeerWorkers, p.PeerBudgetSec = normalizePeerOptions(p.PeerWorkers, p.PeerBudgetSec, p.ParallelLists)
+	p.ParallelLists = p.PeerWorkers > 1
 	return p, nil
 }
 
@@ -81,7 +108,7 @@ func (s *Server) initMonitorPreferenceLocked() {
 
 func (s *Server) monitorPreferenceRequest(w http.ResponseWriter, r *http.Request) {
 	req := monitorPreferenceEdit{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
-	if decode(w, r, &req) != nil || !req.Confirmed || req.IntervalMinutes < 1 || req.IntervalMinutes > 60 || req.PeerEvery < 0 || req.PeerEvery > 60 {
+	if decode(w, r, &req) != nil || !req.Confirmed || req.IntervalMinutes < 1 || req.IntervalMinutes > 60 || req.PeerEvery < 0 || req.PeerEvery > 60 || !validPeerOptions(req.PeerWorkers, req.PeerBudgetSec) {
 		http.Error(w, "monitor_preferences_invalid", 400)
 		return
 	}
@@ -92,7 +119,8 @@ func (s *Server) monitorPreferenceRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rev, err := newManagedID()
-	p := monitorPreference{State: "ready", Revision: rev, IntervalMinutes: req.IntervalMinutes, Probe: req.Probe, PeerReads: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: req.ParallelLists, ServiceCache: req.ServiceCache}
+	workers, budget := normalizePeerOptions(req.PeerWorkers, req.PeerBudgetSec, req.ParallelLists)
+	p := monitorPreference{State: "ready", Revision: rev, IntervalMinutes: req.IntervalMinutes, Probe: req.Probe, PeerReads: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: workers > 1, ServiceCache: req.ServiceCache, PeerWorkers: workers, PeerBudgetSec: budget}
 	if err != nil || !validMonitorPreference(p) {
 		http.Error(w, "monitor_preferences_invalid", 500)
 		return

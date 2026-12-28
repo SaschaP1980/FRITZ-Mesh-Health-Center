@@ -143,6 +143,8 @@ func openRollupProgress(ctx context.Context, dir string, progress func(int, int)
 		return a
 	}
 	tmp := false
+	var decoder rollupDecoder
+	defer decoder.close()
 	total, done := 0, 0
 	for _, file := range list {
 		if file.Name() != lockName && file.Name() != pending {
@@ -175,7 +177,7 @@ func openRollupProgress(ctx context.Context, dir string, progress func(int, int)
 			a.block("history_archive_corrupt")
 			return a
 		}
-		c, digest, size, err := readRollup(filepath.Join(dir, file.Name()), id)
+		c, digest, size, err := decoder.read(filepath.Join(dir, file.Name()), id)
 		if err != nil || a.index(c, digest, size) != nil {
 			a.block("history_archive_corrupt_or_limit")
 			return a
@@ -236,6 +238,25 @@ func (a *rollupStore) index(c rollupChunk, digest string, size int64) error {
 // Validate every committed chunk on read, including the semantic bounds.
 // V2 retains the original full record until the exact chunk is read back.
 func readRollup(path, id string) (rollupChunk, string, int64, error) {
+	var d rollupDecoder
+	defer d.close()
+	return d.read(path, id)
+}
+
+type rollupDecoder struct {
+	z   *gzip.Reader
+	raw bytes.Buffer
+}
+
+func (d *rollupDecoder) close() {
+	if d.z != nil {
+		d.z.Close()
+	}
+	d.z = nil
+	d.raw = bytes.Buffer{}
+}
+
+func (d *rollupDecoder) read(path, id string) (rollupChunk, string, int64, error) {
 	var c rollupChunk
 	bad := errors.New("history_archive_corrupt")
 	info, err := os.Lstat(path)
@@ -247,12 +268,18 @@ func readRollup(path, id string) (rollupChunk, string, int64, error) {
 		return c, "", 0, bad
 	}
 	defer f.Close()
-	z, err := gzip.NewReader(io.LimitReader(f, archiveMaxFile+1))
+	source := io.LimitReader(f, archiveMaxFile+1)
+	if d.z == nil {
+		d.z, err = gzip.NewReader(source)
+	} else {
+		err = d.z.Reset(source)
+	}
 	if err != nil {
 		return c, "", 0, bad
 	}
-	defer z.Close()
-	raw, err := io.ReadAll(io.LimitReader(z, archiveMaxRaw+1))
+	d.raw.Reset()
+	_, err = io.Copy(&d.raw, io.LimitReader(d.z, archiveMaxRaw+1))
+	raw := d.raw.Bytes()
 	var env envelope
 	if err != nil || len(raw) > archiveMaxRaw || strictDecode(raw, &env) != nil || hash(env.Payload) != env.SHA256 ||
 		strictDecode(env.Payload, &c) != nil || !validRollup(c, id) {

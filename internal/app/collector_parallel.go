@@ -12,6 +12,8 @@ import (
 type collectorOptionsKey struct{}
 type CollectorOptions struct {
 	ParallelLists bool
+	PeerWorkers   int
+	PeerBudgetSec int
 	Cache         *CollectorServiceCache
 	Revision      string
 }
@@ -23,6 +25,24 @@ func WithCollectorOptions(ctx context.Context, options CollectorOptions) context
 func collectorOptions(ctx context.Context) CollectorOptions {
 	v, _ := ctx.Value(collectorOptionsKey{}).(CollectorOptions)
 	return v
+}
+
+// Zero-valued options preserve the existing serial/parallel API contract.
+func (o CollectorOptions) workers() int {
+	if o.PeerWorkers >= 1 && o.PeerWorkers <= 5 {
+		return o.PeerWorkers
+	}
+	if o.ParallelLists {
+		return 2
+	}
+	return 1
+}
+
+func (o CollectorOptions) budget() time.Duration {
+	if o.PeerBudgetSec >= 8 && o.PeerBudgetSec <= 15 {
+		return time.Duration(o.PeerBudgetSec) * time.Second
+	}
+	return collectorExtraBudget
 }
 
 type listReadResult struct {
@@ -65,7 +85,7 @@ func readParallelList(ctx context.Context, t wlanListTarget, budget time.Duratio
 	return r
 }
 
-// Only the central owner reserves and merges results. At most two different
+// Only the central owner reserves and merges results. At most the configured number of different
 // devices per batch, no new dispatch after a terminal result, no shared maps
 // in workers, all workers joined before a transport is closed.
 func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discovery.ExtendedReport, stable map[string]bool, schedule *WLANListSchedule, workers int) {
@@ -163,6 +183,18 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 				r := results[k]
 				p.Operations = r.ops
 				b.ops += r.ops
+				// For two-step list reads, a successful SOAP step is known
+				// only when the transport reached the download stage.
+				for op := 0; op < r.ops; op++ {
+					if r.err == nil || op == 0 && r.ops == 2 && r.timing != nil && r.timing.DownloadMS >= 0 {
+						b.countOperation(nil)
+					} else if op == 0 && r.ops == 2 {
+						b.audit.OperationsStarted++
+						b.audit.OperationsUnknown++
+					} else {
+						b.countOperation(r.err)
+					}
+				}
 				p.Q6.Transport = r.timing
 				p.Q6.TotalElapsedMS = r.elapsed
 				p.Q6.QueueMS = r.queueMS

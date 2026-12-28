@@ -759,6 +759,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[{...probeQ6,q6:bad}]});
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q6 invalid timing or unsupported qualification rejected');
   }
+  const extendedBudget={...q5,configured_budget_ms:12000,effective_budget_ms:12000,operations_started:5,operations_succeeded:5,operations_failed:0,operations_aborted:0,operations_unknown:0,wlan_list_probes:[{...probeQ6,q6:{...timingQ6,remaining_budget_ms:9000}}]};
+  dashboard2.collector(listCollector,ar,null,extendedBudget);
+  check(dashboard2.evidence().peer_service_audit?.configured_budget_ms===12000,'v0.9.12 configured audit budget accepted');
+  dashboard2.collector(listCollector,ar,null,{...extendedBudget,operations_succeeded:6});
+  check(dashboard2.evidence().peer_service_audit===null,'v0.9.12 inconsistent operation counters rejected');
   const skippedQ6={...probeQ6,state:'skipped_after_deadline',operations:0,row_count:0,sides:[],q6:{mesh_hop_count:1,wlan_hop_count:1,probe_budget_ms:700,remaining_budget_ms:200,total_elapsed_ms:0,parse_elapsed_ms:-1,timeout_stage:'none',qualification:[]}};
   dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[skippedQ6]});
   check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].state==='skipped_after_deadline','DATA07 Q6 optional timeout skip distinct from primary');

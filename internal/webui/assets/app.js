@@ -129,9 +129,9 @@ function monitorToggle(){
  const label=monitorPending?(active?'Monitoring stoppt …':'Monitoring startet …'):ending?'Monitoring stoppt …':active?'Monitoring stoppen':'Monitoring starten';
  $('monitor-action-label').textContent=label;
  $('monitor-action-icon').setAttribute('d',active?'M6 6h12v12H6z':'M8 5l12 7-12 7z');
- action.setAttribute('aria-label',label);
+ action.setAttribute('aria-label',label);action.title=label;
  updateMapTiming();
- $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-parallel','monitor-peer-cache'])$(id).disabled=!canStart;
+ $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-cache'])$(id).disabled=!canStart;
  $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
 }
 function renderMonitor(m){
@@ -143,6 +143,12 @@ function renderMonitor(m){
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
  const stats=$('monitor-statistics-data');if(stats){const seconds=n=>Number.isFinite(n)?(n/1000).toFixed(2)+' s':'Nicht verfügbar';const cycles=m?.completed_cycles||0;
   stats.textContent=cycles?cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken\nLetzte Dauer: '+seconds(m.last_duration_ms)+'\nØ / Min / Max: '+seconds(m.completed_duration_ms/cycles)+' / '+seconds(m.min_duration_ms)+' / '+seconds(m.max_duration_ms)+'\nP95 (letzte '+m.recent_duration_count+' Zyklen): '+seconds(m.recent_p95_ms)+'\nWorker-Spitzen Primär/Liste: '+(m.audit_cycles?m.primary_peak_workers+' / '+m.list_peak_workers:'Nicht verfügbar')+'\nBudget: '+(m.last_budget_stop||'Nicht verfügbar')+'\nService-Cache: '+(m.audit_cycles?m.cache_hits+' Treffer / '+m.cache_misses+' Fehlschläge':'Nicht verfügbar'):'Noch keine abgeschlossenen Zyklen.';
+  if(cycles){
+   const peer=m.last_peer,a=peer?.audit,r=m.resources,slow=m.slowest_cycle;
+   stats.textContent+='\nPeer (letzter abgeschlossener Zyklus): '+(a?a.succeeded+'/'+a.started+' erfolgreich · '+seconds(a.elapsed_ms)+' · Budget '+seconds(a.effective_budget_ms)+' / '+seconds(a.configured_budget_ms)+'\nFehler '+a.failed+' · Abgebrochen '+a.aborted+' · Unklar '+a.unknown+' · Worker '+a.primary_peak+'/'+a.list_peak:(peer?.state||'Nicht verfügbar'))+'\nBudgetabbrüche: '+(m.budget_stops??'Nicht verfügbar')+'/'+m.audit_cycles;
+   if(r){const mib=n=>Number.isFinite(n)?(n/1024).toFixed(1)+' MiB':'Nicht verfügbar';const percent=n=>Number.isFinite(n)?n.toFixed(1)+' %':'Nicht verfügbar';stats.textContent+='\nCPU Prozess (je logischer CPU): '+percent(r.process_cpu_percent)+' · System: '+percent(r.system_cpu_percent)+'\nProzess CPU-Zeit (seit Start): '+seconds(r.process_cpu_time_ms)+' · RSS '+mib(r.process_rss_kib)+' · Spitze '+mib(r.process_peak_rss_kib)+'\nSystem RAM verfügbar / gesamt: '+mib(r.system_mem_available_kib)+' / '+mib(r.system_mem_total_kib)}
+   if(slow)stats.textContent+='\nLangsamster Zyklus: '+seconds(slow.duration_ms)+' · '+fmt(slow.started_at)+'\nAbruf / Historie / Watch / Health: '+[slow.collect_ms,slow.history_ms,slow.watch_ms,slow.health_ms].map(seconds).join(' / ');
+  }
  }
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
@@ -524,6 +530,7 @@ function renderDashboardHistoryProgress(v1,v2){
   const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
   close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
   el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
+  setTimeout(()=>{if(el.validationSignature===signature&&!el.hidden){hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}}},12000);
   return
  }
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
@@ -1482,7 +1489,7 @@ let statusPollError='';
 async function poll(){if(adminChanging||stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
-  if(statusPollError&&$('error').textContent===statusPollError)err('');statusPollError='';
+  if(statusPollError){if($('error').textContent===statusPollError)err('');if($('managed-message')?.textContent===statusPollError)setUIFeedback('managed-message','')}statusPollError='';
   if(stopped||startPending||monitorPending||at!==epoch)return;
   const id=validRunID(s.run_id)?s.run_id:'';
   if(expectedRun&&id!==expectedRun){
@@ -1577,7 +1584,7 @@ function renderMonitorPreferences(v){
  if(v?.state==='ready'&&v.revision!==old?.revision){
   $('monitor-interval').value=String(v.interval_minutes);
   $('monitor-probe').checked=v.probe===true;$('monitor-peer-reads').checked=v.peer_reads===true;
-  $('monitor-peer-every').value=String(v.peer_every||1);$('monitor-peer-parallel').checked=v.parallel_lists!==false;$('monitor-peer-cache').checked=v.service_cache!==false;
+  $('monitor-peer-every').value=String(v.peer_every||1);$('monitor-peer-workers').value=String(v.peer_workers||(v.parallel_lists===false?1:2));$('monitor-peer-budget').value=String(v.peer_budget_seconds||8);$('monitor-peer-cache').checked=v.service_cache!==false;
  }
  $('monitor-preferences-status').textContent=v?.state==='ready'?'Lokale Monitoring-Einstellungen geladen. Änderungen ausdrücklich speichern.':v?.state==='blocked'?'Gespeicherte Einstellungen nicht lesbar; kein automatischer Ersatz.':'Geschützter Einstellungsspeicher nicht verfügbar.';
  monitorToggle();
@@ -1587,9 +1594,10 @@ $('monitor-preferences-save').onclick=async()=>{
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-preferences-status').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
  const every=Number($('monitor-peer-every').value);if(!Number.isInteger(every)||every<1||every>60){$('monitor-preferences-status').textContent='Peer-Kadenz: 1 bis 60 ganze Zyklen wählen.';return}
+ const workers=Number($('monitor-peer-workers').value),budget=Number($('monitor-peer-budget').value);if(!Number.isInteger(workers)||workers<1||workers>5||!Number.isInteger(budget)||budget<8||budget>15){$('monitor-preferences-status').textContent='Peer-Worker: 1–5, Budget: 8–15 ganze Sekunden.';return}
  const at=++epoch;monitorPreferencesPending=true;setBusy(true);
  try{
-  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked,peer_every:every,parallel_lists:$('monitor-peer-parallel').checked,service_cache:$('monitor-peer-cache').checked})).json();
+  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked,peer_every:every,parallel_lists:workers>1,peer_workers:workers,peer_budget_seconds:budget,service_cache:$('monitor-peer-cache').checked})).json();
   if(at!==epoch||stopped)return;
   renderMonitorPreferences(v);$('monitor-preferences-status').textContent='Geschützt gespeichert. Gilt beim nächsten bestätigten Start.';
  }catch(e){if(at===epoch&&!stopped)$('monitor-preferences-status').textContent='Speicherung nicht bestätigt: '+e.message}
@@ -1602,8 +1610,9 @@ async function startMonitoring(){
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
  const probe=$('monitor-probe').checked,peerReads=$('monitor-peer-reads').checked===true;
  const every=Number($('monitor-peer-every').value);if(!Number.isInteger(every)||every<1||every>60){$('monitor-feedback').textContent='Peer-Kadenz: 1 bis 60 ganze Zyklen wählen.';return}
+ const workers=Number($('monitor-peer-workers').value),budget=Number($('monitor-peer-budget').value);if(!Number.isInteger(workers)||workers<1||workers>5||!Number.isInteger(budget)||budget<8||budget>15){$('monitor-feedback').textContent='Peer-Worker: 1–5, Budget: 8–15 ganze Sekunden.';return}
  const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='';
- try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads,peer_every:every,parallel_lists:$('monitor-peer-parallel').checked,service_cache:$('monitor-peer-cache').checked})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
+ try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads,peer_every:every,parallel_lists:workers>1,peer_workers:workers,peer_budget_seconds:budget,service_cache:$('monitor-peer-cache').checked})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
  catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}
  finally{if(at===epoch){monitorPending=false;toggle(running)}}
  if(!stopped&&at===epoch)await poll();

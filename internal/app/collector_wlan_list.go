@@ -82,7 +82,12 @@ func (b *collectorBudget) queueWLANList(ext *discovery.ExtendedReport, c Transpo
 }
 
 func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.ExtendedReport, stable map[string]bool) {
-	if b.audit == nil || len(b.lists) == 0 {
+	if b.audit == nil {
+		return
+	}
+	workers := collectorOptions(ctx).workers()
+	b.audit.ListWorkers = workers
+	if len(b.lists) == 0 {
 		return
 	}
 	schedule := wlanListScheduleFrom(ctx)
@@ -105,10 +110,6 @@ func (b *collectorBudget) probeWLANLists(ctx context.Context, ext *discovery.Ext
 		copy(b.lists, append(ordered[offset:], ordered[:offset]...))
 	}
 
-	workers := 1
-	if collectorOptions(ctx).ParallelLists {
-		workers = 2
-	}
 	b.probeWLANListsBounded(ctx, ext, stable, schedule, workers)
 
 }
