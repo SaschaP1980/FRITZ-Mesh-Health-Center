@@ -259,12 +259,14 @@ async function checkCP11(){
  const q42NoSummary=get('mesh2-summary').children.length===0&&getComputedStyle(get('mesh2-summary')).display==='none';
  const sw=get('mesh2-show-clients'),track=document.querySelector('.mesh2-switch-track'),toggleLabel=sw.closest('label');
  const toolbar=toggleLabel.closest('.mesh2-map-heading'),zoomTools=document.querySelector('.mesh2-overview-tools');
- const responsiveToolbar=[1050,320].every(w=>{
-   toolbar.style.width=w+'px';
-   const rects=[get('mesh2-heading'),toggleLabel,zoomTools].map(e=>e.getBoundingClientRect());
-   return toolbar.scrollWidth<=w+1&&(w<1000||rects.every(r=>Math.abs((r.top+r.bottom-rects[0].top-rects[0].bottom)/2)<2));
+ const meta=zoomTools.closest('.mesh2-map-meta'),legendButton=get('mesh2-legend-toggle');
+ const responsiveToolbar=!!meta&&meta.contains(legendButton)&&[1050,320].every(w=>{
+   toolbar.style.width=w+'px';meta.style.width=w+'px';
+   const legendVisible=legendButton.getClientRects().length?legendButton:get('mesh2-legend');
+   const rects=[legendVisible,zoomTools].map(e=>e.getBoundingClientRect());
+   return toolbar.scrollWidth<=w+1&&meta.scrollWidth<=w+1&&(w<1000||rects[0].right<=rects[1].left+1&&Math.abs(rects[0].top-rects[1].top)<2);
  });
- toolbar.style.width='';
+ toolbar.style.width='';if(meta)meta.style.width='';
  const q42Toolbar=responsiveToolbar&&document.querySelectorAll('.mesh2-map-heading h2').length===1&&get('mesh2-heading').textContent==='Mesh-Übersicht'&&!document.querySelector('.mesh2-map-heading .eyebrow')&&!!document.querySelector('.mesh2-map-timing #mesh2-cycle-progress')&&!!document.querySelector('.mesh2-actions #monitor-action')&&!document.querySelector('.mesh2-actions #managed-telemetry')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-last-read')&&!!document.querySelector('.mesh2-shared .mesh2-map-timing #mesh2-next-read')&&sw.getAttribute('role')==='switch'&&track.textContent==='01'&&!!document.querySelector('.mesh2-overview-tools #mesh2-zoom-reset')&&document.querySelectorAll('.mesh2-actions button').length===3;
  toggleLabel.click();const q42SwitchOn=sw.checked&&getComputedStyle(track).backgroundColor!=='';
  toggleLabel.click();const q42SwitchOff=!sw.checked;
