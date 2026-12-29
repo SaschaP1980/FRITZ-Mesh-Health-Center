@@ -476,3 +476,43 @@ header .nav-tab svg{display:none;width:22px;height:22px}
 .mesh2-compact-card .mesh2-pencil{min-width:44px;min-height:44px;flex:none}
 .mesh2-compact-card[data-selected=true]{outline:2px solid #245b91;outline-offset:1px}
 .mesh2-compact-card .mesh2-compact-client-link{min-height:44px;gap:10px}
+
+/* FMHC-80 v0.9.14: compact topology controls and detail readability. */
+header .nav-tab svg{display:block;width:18px;height:18px;flex:none}
+header .nav-tab{display:inline-flex;align-items:center;gap:7px}
+#mesh2-legend-toggle,#mesh2-layout{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;box-sizing:border-box}
+#mesh2-layout{appearance:none;padding-right:27px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 8px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.mesh2-map-meta{position:relative;align-items:center}
+.mesh2-map-meta #mesh2-legend:not([hidden]){display:block;position:absolute;z-index:10;top:calc(100% - 2px);left:8px;width:min(420px,calc(100% - 16px));max-height:55vh;overflow:auto;box-sizing:border-box;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 22px #17273a30}
+.mesh2-map-meta #mesh2-legend[hidden]{display:none}
+.mesh2-map-meta #mesh2-legend .mesh2-map-key-grid{display:flex;flex-direction:column;gap:6px}
+.mesh2-compact-card{position:relative}
+.mesh2-compact-card.mesh2-has-toggle{padding-right:50px}
+.mesh2-compact-card .mesh2-compact-toggle{position:absolute;inset:0 0 0 auto;width:44px;height:100%;border-radius:0 7px 7px 0;border-left:1px solid #9aadc180;background:#526b8510}
+.mesh2-compact-card .mesh2-pencil{background:transparent;border:0;color:var(--muted);min-width:44px;min-height:44px;padding:12px}
+.mesh2-compact-card .mesh2-pencil svg{width:15px;height:15px}
+.mesh2-compact-card .mesh2-tag{border:0;background:transparent;font-size:16px;min-width:18px;text-align:center;padding:0}
+.mesh2-compact-card .mesh2-compact-name{flex:1 1 70px}
+.mesh2-tag[data-state=none]{color:var(--muted)}
+.mesh2-compact-client-link{column-gap:12px}
+@media(max-width:600px){
+ .mesh2-responsive-status thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .mesh2-responsive-status,.mesh2-responsive-status tbody,.mesh2-responsive-status tr{display:block;width:100%}
+ .mesh2-responsive-status tr{padding:8px 0;border-bottom:1px solid var(--line)}
+ .mesh2-responsive-status td{display:grid;grid-template-columns:minmax(64px,30%) minmax(0,1fr);gap:8px;white-space:normal;overflow-wrap:anywhere;border:0}
+ .mesh2-responsive-status td::before{content:attr(data-label);font-weight:600;color:var(--muted)}
+ .mesh2-responsive-status td .mesh2-tag{justify-self:start}
+}
+.fmhc-confirm .mesh2-reconnect-head{background:#1b2334;color:white}
+.fmhc-confirm .mesh2-reconnect-head button{color:white;background:transparent;border-color:#637186}
+.fmhc-confirm .mesh2-reconnect-footer button:last-child{background:#257e78;border-color:#257e78;color:white}
+#monitor-statistics{width:min(420px,90vw);max-width:90vw;max-height:80dvh;overflow:auto;box-sizing:border-box}
+#monitor-statistics-data{white-space:normal;line-height:1.45}
+.fmhc-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:12px}
+.fmhc-stat-grid>div{display:grid;gap:3px;padding:8px;background:#f2f6fa;border-radius:8px}
+.fmhc-stat-grid strong{font-size:17px}
+.fmhc-stat-row{display:flex;justify-content:space-between;align-items:start;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.fmhc-stat-row strong{text-align:right;font-size:12px}
+#monitor-statistics-data details{border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:8px}
+#monitor-statistics-data summary{cursor:pointer;font-weight:600;min-height:32px}
+[data-state=none]{--mesh-color:#64748b;--mesh-bg:#eef2f6}

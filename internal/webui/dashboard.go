@@ -48,20 +48,21 @@ type dashboardFrame struct {
 }
 
 type dashboardView struct {
-	SchemaVersion int                   `json:"schema_version"`
-	State         string                `json:"state"`
-	RunID         string                `json:"run_id,omitempty"`
-	SnapshotRunID string                `json:"snapshot_run_id,omitempty"`
-	MasterID      string                `json:"master_id,omitempty"`
-	AcquiredAt    *time.Time            `json:"acquired_at,omitempty"`
-	Truncated     bool                  `json:"truncated"`
-	SeriesLimited bool                  `json:"series_limited"`
-	EventsLimited bool                  `json:"events_limited"`
-	Devices       []telemetry.Device    `json:"devices,omitempty"`
-	Interfaces    []telemetry.Interface `json:"interfaces,omitempty"`
-	Links         []telemetry.Link      `json:"links,omitempty"`
-	Series        []dashboardSeries     `json:"series,omitempty"`
-	Frames        []dashboardFrame      `json:"frames,omitempty"`
+	TopologyPreview *topologyPreview      `json:"topology_preview,omitempty"`
+	SchemaVersion   int                   `json:"schema_version"`
+	State           string                `json:"state"`
+	RunID           string                `json:"run_id,omitempty"`
+	SnapshotRunID   string                `json:"snapshot_run_id,omitempty"`
+	MasterID        string                `json:"master_id,omitempty"`
+	AcquiredAt      *time.Time            `json:"acquired_at,omitempty"`
+	Truncated       bool                  `json:"truncated"`
+	SeriesLimited   bool                  `json:"series_limited"`
+	EventsLimited   bool                  `json:"events_limited"`
+	Devices         []telemetry.Device    `json:"devices,omitempty"`
+	Interfaces      []telemetry.Interface `json:"interfaces,omitempty"`
+	Links           []telemetry.Link      `json:"links,omitempty"`
+	Series          []dashboardSeries     `json:"series,omitempty"`
+	Frames          []dashboardFrame      `json:"frames,omitempty"`
 }
 
 func dashboardUnavailable() dashboardView {
@@ -241,6 +242,11 @@ func (s *Server) dashboardRequest(w http.ResponseWriter) {
 		if ok && (status.State == "ready" || status.State == "validating") && status.LastWrite != "not_saved" && status.LastWrite != "committed_with_error" &&
 			s.dashboard.RunID != "" && s.dashboard.RunID == s.healthReport.RunID {
 			v = s.dashboard
+		}
+	}
+	if v.State != "ready" && s.topologyPreview != nil {
+		if s.monitor.status.Active && s.monitor.status.ProfileRevision == s.topologyPreview.Revision {
+			v.TopologyPreview = s.topologyPreview
 		}
 	}
 	s.mu.Unlock()

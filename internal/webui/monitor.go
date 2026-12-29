@@ -60,6 +60,12 @@ type monitorStatus struct {
 	LastWatchWriteMS     int64                   `json:"last_watch_write_ms"`
 	LastV2WriteMS        int64                   `json:"last_v2_write_ms"`
 	LastHealthMS         int64                   `json:"last_health_ms"`
+	HistoryWaitMS        int64                   `json:"history_wait_ms"`
+	LastOtherMS          int64                   `json:"last_other_ms"`
+	StartupCycle         *monitorCycle           `json:"startup_cycle,omitempty"`
+	FirstHealthMS        *int64                  `json:"first_health_ms,omitempty"`
+	RegularDuration      *phaseSummary           `json:"regular_duration,omitempty"`
+	FailedWLANProbes     []failedWLANProbe       `json:"failed_wlan_probes,omitempty"`
 	LastDurationMS       int64                   `json:"last_duration_ms"`
 	CompletedDurationMS  int64                   `json:"completed_duration_ms"`
 	MinDurationMS        int64                   `json:"min_duration_ms"`
@@ -313,6 +319,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 	rotation := 0
 	shortenedPreviousPause := false
 	var durationSamples [128]int64
+	var regularSamples [128]int64
+	var regularOffset, regularCount int
 	var profiles [128]*app.CollectorProfile
 	var listSamples [128]*listCycleCoverage
 	durationCount, durationOffset := 0, 0
@@ -458,6 +466,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		// durably committed. No next collection, probe, rule/action or
 		// persistence is allowed to bypass the existing write gate.
 		preview := false
+		var historyWaitMS int64
 		if s.history.Unified() && !s.historyAppendReadyLocked() {
 			current := telemetry.Normalize(result.Report)
 			if current.Status == "available" {
@@ -466,6 +475,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 				s.healthReport.RunID, s.healthReport.AcquiredAt = id, s.dashboard.AcquiredAt
 				preview = true
 			}
+			waitStart := time.Now()
 			v.Phase, v.Reason = "starting", "history_validation_capacity"
 			for {
 				status, ok := s.history.TryUIStatus()
@@ -491,6 +501,7 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 				}
 				s.mu.Lock()
 			}
+			historyWaitMS = time.Since(waitStart).Milliseconds()
 			v.Phase, v.Reason = "collecting", ""
 		}
 		v.LastCollectMS = collectMS
@@ -610,7 +621,14 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		if stored && s.lifecycleContext().Err() == nil {
 			healthStart := time.Now()
 			s.refreshHealthLocked(v.IntervalSeconds, id)
+			if available && s.state.normalized != nil && result.Report.CompletionStatus == "complete" {
+				s.rememberTopologyPreviewLocked(req.Revision, s.state.normalized.Snapshot)
+			}
 			v.LastHealthMS = time.Since(healthStart).Milliseconds()
+			if v.FirstHealthMS == nil {
+				first := v.LastHealthMS
+				v.FirstHealthMS = &first
+			}
 		}
 		v.Resources = resourceInterval(v.Resources, sampleMonitorResources())
 		end := time.Now()
@@ -639,9 +657,22 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.MaxDurationMS = max(v.MaxDurationMS, v.LastDurationMS)
 		v.LastCollectorProfile = result.CollectorProfile
 		v.LastPeer = &monitorPeer{RunID: id, State: v.PeerReadState, Audit: peerCycleStats(result.PeerServiceAudit)}
-		if v.SlowestCycle == nil || v.LastDurationMS > v.SlowestCycle.DurationMS {
-			v.SlowestCycle = &monitorCycle{CollectorProfile: result.CollectorProfile, RunID: id, StartedAt: at, DurationMS: v.LastDurationMS, CollectMS: v.LastCollectMS, HistoryMS: v.LastV1WriteMS + v.LastV2WriteMS, WatchMS: v.LastWatchWriteMS, HealthMS: v.LastHealthMS, Status: v.Reason, ErrorClass: v.LastErrorClass, PeerState: v.PeerReadState}
+		v.HistoryWaitMS = historyWaitMS
+		v.LastOtherMS = max(0, v.LastDurationMS-v.LastCollectMS-v.LastV1WriteMS-v.LastV2WriteMS-v.LastWatchWriteMS-v.LastHealthMS-historyWaitMS)
+		sample := &monitorCycle{CollectorProfile: result.CollectorProfile, RunID: id, StartedAt: at, DurationMS: v.LastDurationMS, CollectMS: v.LastCollectMS, HistoryMS: v.LastV1WriteMS + v.LastV2WriteMS, WatchMS: v.LastWatchWriteMS, HealthMS: v.LastHealthMS, HistoryWaitMS: historyWaitMS, OtherMS: v.LastOtherMS, Status: v.Reason, ErrorClass: v.LastErrorClass, PeerState: v.PeerReadState}
+		if historyWaitMS > 0 {
+			v.StartupCycle = sample
+		} else {
+			regularSamples[regularOffset] = v.LastDurationMS
+			regularOffset = (regularOffset + 1) % len(regularSamples)
+			regularCount = min(regularCount+1, len(regularSamples))
+			v.RegularDuration = durationSummary(regularSamples[:regularCount], v.LastDurationMS)
 		}
+		if v.SlowestCycle == nil || v.LastDurationMS > v.SlowestCycle.DurationMS {
+			v.SlowestCycle = sample
+		}
+		v.FailedWLANProbes = appendFailedWLANProbes(v.FailedWLANProbes, id, at, result.PeerServiceAudit)
+
 		if audit := result.PeerServiceAudit; audit != nil {
 			v.AuditCycles++
 			v.CacheHits += audit.ServiceCacheHits

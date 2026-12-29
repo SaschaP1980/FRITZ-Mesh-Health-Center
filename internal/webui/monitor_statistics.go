@@ -71,6 +71,8 @@ type monitorCycle struct {
 	CollectMS        int64                 `json:"collect_ms"`
 	HistoryMS        int64                 `json:"history_ms"`
 	WatchMS          int64                 `json:"watch_ms"`
+	HistoryWaitMS    int64                 `json:"history_wait_ms"`
+	OtherMS          int64                 `json:"other_ms"`
 	HealthMS         int64                 `json:"health_ms"`
 	Status           string                `json:"status"`
 	ErrorClass       string                `json:"error_class"`
@@ -166,6 +168,47 @@ func listCoverageSummary(samples []*listCycleCoverage) *listCycleCoverage {
 	}
 	if count == 0 {
 		return nil
+	}
+	return out
+}
+
+// Bounded session statistics; no storage or additional device requests.
+func durationSummary(samples []int64, last int64) *phaseSummary {
+	if len(samples) == 0 {
+		return nil
+	}
+	v := append([]int64(nil), samples...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	r := &phaseSummary{Count: len(v), Last: last, Min: v[0], Max: v[len(v)-1], P95: v[(95*len(v)+99)/100-1]}
+	for _, n := range v {
+		r.Total += n
+	}
+	r.Mean = float64(r.Total) / float64(r.Count)
+	return r
+}
+
+type failedWLANProbe struct {
+	RunID        string               `json:"run_id"`
+	At           time.Time            `json:"at"`
+	DeviceID     string               `json:"device_id"`
+	State        string               `json:"state"`
+	FailureClass string               `json:"failure_class,omitempty"`
+	Timing       *app.WLANListQ6Audit `json:"timing,omitempty"`
+}
+
+func appendFailedWLANProbes(previous []failedWLANProbe, run string, at time.Time, a *app.PeerReadAudit) []failedWLANProbe {
+	if a == nil {
+		return previous
+	}
+	out := append([]failedWLANProbe(nil), previous...)
+	for _, p := range a.WLANListProbes {
+		if p.State == "complete" || p.State == "skipped_duplicate_device" {
+			continue
+		}
+		out = append(out, failedWLANProbe{RunID: run, At: at, DeviceID: p.DeviceID, State: p.State, FailureClass: p.FailureClass, Timing: p.Q6})
+	}
+	if len(out) > 10 {
+		out = append([]failedWLANProbe(nil), out[len(out)-10:]...)
 	}
 	return out
 }

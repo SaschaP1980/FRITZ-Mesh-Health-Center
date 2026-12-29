@@ -181,6 +181,8 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 				r.queueMS = queue
 				if r.err == nil && !r.expired {
 					started := time.Now()
+					remaining := r.deadline.Sub(started).Milliseconds()
+					p.Q6.ParseRemainingMS = &remaining
 					rows, sides, err := ext.ObserveWLANList(t.id, stable, r.raw)
 					p.Q6.ParseElapsedMS = time.Since(started).Milliseconds()
 					p.Q6.TotalElapsedMS = r.elapsed + p.Q6.ParseElapsedMS

@@ -90,6 +90,7 @@ type Server struct {
 	aliasState                string
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
+	topologyPreview           *topologyPreview
 
 	watchBook               watchBook
 	watchState              string
@@ -197,6 +198,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.history = store
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
+	s.initTopologyPreviewLocked()
 	s.initManualLocked()
 	s.initWatchLocked()
 	s.initWatchHistoryLocked()

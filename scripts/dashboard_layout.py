@@ -185,6 +185,8 @@ async function checkCP11(){
  const map=get('mesh2-graph'),g=()=>map.querySelector('svg');
  const primary=()=>[...g().querySelectorAll('.mesh2-pair')].find(e=>e.getAttribute('aria-label').includes('Instanz 2'));
  const metricStates=(pair,key)=>[...pair.querySelectorAll('[data-metric="'+key+'"]')].map(e=>[e.textContent,e.getAttribute('data-state')]);
+ const evaluation=ui.evidence().link_evaluations[ls.indexOf(target)];
+ if(evaluation.observation_state!=='ok'||evaluation.checks.filter(c=>c.expected!=null).length!==2||evaluation.checks.filter(c=>c.expected!=null).some(c=>c.status!=='ok'))throw Error('Mesh direction regression: '+JSON.stringify(evaluation));
  const compactPair=primary(),compactHeight=Number(compactPair.querySelector('.mesh2-edge-label').getAttribute('height'));
  const q42Compact=compactPair.getAttribute('aria-expanded')==='false'&&metricStates(compactPair,'width-left').length===0&&metricStates(compactPair,'rate-forward').length===1&&metricStates(compactPair,'rate-forward')[0][0].includes('—')&&metricStates(compactPair,'rate-reverse').length===0&&compactHeight<=50&&compactPair.textContent.includes("80 MHz");
  compactPair.dispatchEvent(new MouseEvent('click',{bubbles:true}));

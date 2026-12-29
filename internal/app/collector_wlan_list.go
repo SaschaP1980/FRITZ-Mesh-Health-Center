@@ -52,6 +52,7 @@ type WLANListQ6Audit struct {
 	ProbeBudgetMS     int64                   `json:"probe_budget_ms"`
 	RemainingBudgetMS int64                   `json:"remaining_budget_ms"`
 	TotalElapsedMS    int64                   `json:"total_elapsed_ms"`
+	ParseRemainingMS  *int64                  `json:"parse_remaining_ms,omitempty"`
 	ParseElapsedMS    int64                   `json:"parse_elapsed_ms"`
 	QueueMS           int64                   `json:"queue_ms"`
 	ReservedOps       int                     `json:"reserved_ops"`

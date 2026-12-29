@@ -1,5 +1,14 @@
 ## 0.9.13 CP1 – OpenWrt patch candidate (FMHC-80)
 
+## v0.9.14 CP1 – FMHC-80
+
+- Mesh-Sollvergleich: gerichtete qualifizierte Sollwerte; nicht gesetzte Vorgaben und Gegenrichtung nicht im Nenner; Health weiterhin unabhängig.
+- Kompakte Statussymbole, dezenter Stift, seitlicher Klappbereich, Legenden-Popover, Navigation mit Symbolen, responsive Soll/Ist-Tabellen.
+- FMHC-Bestätigungen für Abmeldung und Neustart; Reconnect-Dialog mit Soll/Ist, ausdrücklicher Risikoannahme und konservativer weiterer Bestätigung bei unbekannter Nutzung.
+- Geschützter, begrenzter Infrastruktur-Snapshot für Startup, nur bei Strukturänderung; keine Live-/Safety-Evidenz.
+- Getrennte Historienwartezeit und reguläre Dauerstatistik, erster Health-Durchlauf, restliche Zykluszeit, begrenztes WLAN-Fehlerfenster und Parsing-Restbudget; keine zusätzlichen Polls.
+- Native Abnahme, genaue Performance-/History-Optimierung und isolierte Recovery-Tests noch offen.
+
 - Collector phase wall-time and bounded recent statistics; list admission/coverage diagnostics, configurable peer-operation limit (32–96, step 8; default 48, query limit 16, worker/budget defaults unchanged). New protected preferences V3 falls back to V2/V1; history validation accepts up to 96 operations. Rollback to older executables may reject cycles above 48; keep pre-upgrade backup and qualify before raising the limit.
 - Reworked bounded WLAN-list scheduling: individual read and parse deadline, continuous admission, central reservations, terminal cancellation and join; no primary/list overlap.
 - Reduce raw-object JSON re-encoding on canonical compact fields; legacy fallback for unusual keys/content. No raw-data migration or source promotion.

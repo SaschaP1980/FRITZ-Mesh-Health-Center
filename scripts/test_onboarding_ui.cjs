@@ -657,11 +657,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   dashboard2.setTargets({state:'ready',revision:'fixture3',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
   const peer={id:'width',metric:'peer_channel_width',scope:'peer',scope_id:linkID,device_id:deviceA,peer_id:deviceB,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80',observed_at:greenFixture.acquired_at};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer]},{run_kind:'mesh_telemetry',run_id:dashID});
-  check(dashboard2.evidence().link_evaluations[0].observation_state==='unknown'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','UX-14 omitted query side cannot produce green');
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','Mesh direction: omitted reverse query side does not block green');
   const peerReverse={...peer,id:'width2',device_id:deviceB,peer_id:deviceA};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID});
   $('mesh2-graph').querySelectorAll('g').find(n=>n.class==='mesh2-pair').onclick();
-  check(adText($('mesh2-detail')).includes('3 von 4 Anforderungen erfüllt'),'UX-14 exact configured coverage');
+  check(adText($('mesh2-detail')).includes('2 von 2 Anforderungen erfüllt'),'UX-14 exact configured coverage');
   check($('mesh2-detail').querySelectorAll('span,small').some(n=>String(n.title).includes('Peer-MAC-Adresse nicht eindeutig')),'UX-13 specific missing evidence tooltip');
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID},{width2:'remote_mld_alias_candidate',width:'no_verified_eligible_service_match'});
   check(adText($('mesh2-detail')).includes('virtueller MLD-Schnittstelle'),'DATA-01 MLD candidate diagnosis without granting a read');
@@ -673,7 +673,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check($('mesh2-caption').textContent===''&&adText($('mesh2-link-list')).includes('kein Paketpfadnachweis')&&adText($('mesh2-link-list')).includes('Health nicht qualifiziert')&&adText($('mesh2-link-list')).includes('Abgeschlossener Monitoringzyklus'),'CP16 routine caption removed; diagnostic context retained in disclosure');
 
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'partial',rows:[peer,{...peer,id:'width2',device_id:deviceB,peer_id:deviceA,value:'40'}]},{run_kind:'mesh_telemetry',run_id:dashID});
-  check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='unknown','conflicting peer widths do not create false observations');
+  check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok','opposite peer width does not override qualified Mesh reference');
   const widthMismatch={...peer,value:'40'};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[widthMismatch]},{run_kind:'mesh_telemetry',run_id:dashID});
   check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].state==='unknown','verified width deviation is an observation, not a qualified health verdict');
@@ -858,12 +858,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!rcButton().disabled,'FMHC21 qualified reconnect button enabled');
   rcButton().onclick();
   const rcDialog=()=>document.body.querySelectorAll('dialog').find(n=>n.className==='mesh2-reconnect-modal');
-  const rcSubmit=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Reconnect auslösen');
-  const rcRisk=()=>rcDialog().querySelectorAll('input')[0];
-  check(rcDialog()&&rcSubmit().disabled,'CP3 integrated modal requires acknowledgement');
+  const rcSubmit=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Risiko akzeptieren & Reconnect');
+  check(rcDialog()&&!rcSubmit().disabled&&rcDialog().querySelectorAll('input').length===0,'Explicit action replaces checkbox');
   const rcDiagnose=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Diagnose (nur lesen)');
   check(rcDiagnose()&&!rcDiagnose().disabled,'CP6 read-only diagnosis without risk acceptance');
-  rcRisk().checked=true;rcRisk().onchange();check(!rcSubmit().disabled,'CP3 explicit risk acknowledgement');
+  rcSubmit().onclick();check(rcDialog().querySelectorAll('button').some(n=>n.textContent==='Risiko akzeptieren und trennen'),'Second explicit confirmation for uncertain usage');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcSubmit().disabled&&rcDiagnose().disabled,'CP3/6 open modal rejects stale selection');
   rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
@@ -962,7 +961,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!cp10Toggle()&&!cp10Body()&&adText($('mesh2-detail')).includes('kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 historical uncertain remains visible but does not block a fresh operation');
   cp10Set({...uncertain,stage:'reserved',result:null,allowed:false,reason:'cooldown',can_diagnose:true});
   check(!cp10Toggle()&&adText($('mesh2-detail')).includes('Kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 reserved warning visible, diagnostic dialog accessible during cooldown');
-  rcButton().onclick();rcRisk().checked=true;rcRisk().onchange();
+  rcButton().onclick();
   check(rcSubmit().disabled&&!rcDiagnose().disabled,'CP5 cooldown allows only read-only diagnosis even with risk acknowledgement');
   rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
   cp10Set({...recentActive,operation_id:'f'.repeat(32)});

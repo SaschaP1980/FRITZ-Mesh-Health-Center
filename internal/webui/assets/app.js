@@ -24,6 +24,13 @@ let monitorState=null,monitorPending=false,mapAcquiredAt=null;
 // The binary/session is the only version authority. Unknown builds do not
 // get a fabricated version; development builds are explicitly marked.
 let adminChanging=false;
+function fmhcConfirm(title,message,notice,action,warning=false){
+ return new Promise(resolve=>{
+  const dialog=node('dialog',undefined,'mesh2-reconnect-modal fmhc-confirm'),head=node('div',undefined,'mesh2-reconnect-head'),heading=node('h3',title),x=node('button','×','secondary'),body=node('div',undefined,'mesh2-reconnect-body'),footer=node('div',undefined,'mesh2-reconnect-footer'),cancel=node('button','Abbrechen','secondary'),ok=node('button',action);
+  heading.id='fmhc-confirm-title';dialog.setAttribute('aria-labelledby',heading.id);x.setAttribute('aria-label','Schließen');head.append(heading,x);body.append(node('p',message));if(notice)body.append(node('p',notice,warning?'mesh2-reconnect-warning':'mesh2-note'));footer.append(cancel,ok);dialog.append(head,body,footer);document.body.append(dialog);
+  const finish=value=>{dialog.close();dialog.remove();resolve(value)};x.onclick=cancel.onclick=()=>finish(false);ok.onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false)};dialog.showModal();cancel.focus();
+ });
+}
 function renderAdminPassword(mode){
  const panel=$('admin-security'),feedback=$('admin-password-status'),submit=$('admin-password-save');
  if(!panel||!feedback||!submit)return;
@@ -36,7 +43,7 @@ function renderAdminPassword(mode){
   toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
  }
  $('admin-password-relogin').onclick=()=>location.replace('/');
- $('auth-logout').onclick=async()=>{try{await request('/api/logout','POST');location.replace('/')}catch(e){feedback.textContent=e.message}};
+ $('auth-logout').onclick=async()=>{const b=$('auth-logout');if(b.disabled)return;b.disabled=true;if(!await fmhcConfirm('Abmelden?','Möchtest du dich vom FRITZ!Mesh Health Center abmelden?','Das Monitoring läuft im Hintergrund weiter.','Abmelden')){b.disabled=false;return}try{await request('/api/logout','POST');location.replace('/')}catch(e){b.disabled=false;feedback.textContent=e.message}};
  $('security-export').onclick=async()=>{
   try{const response=await request('/api/export/security'),blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='fmhc-api-security.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){feedback.textContent=e.message}
  };
@@ -65,8 +72,8 @@ function renderServerMode(mode){
  if(restart&&restartStatus&&restartControls){
   restartControls.hidden=mode.service_restart!==true;
   restart.onclick=async()=>{
-   if(!confirm('FMHC-Dienst neu starten? Das Monitoring wird kurz unterbrochen. Der Neustart ist erst nach erneuter Anmeldung und vollständiger Historienvalidierung bestätigt.'))return;
-   restart.disabled=true;
+   if(restart.disabled)return;restart.disabled=true;
+   if(!await fmhcConfirm('FMHC-Dienst neu starten?','Möchtest du den FMHC-Dienst neu starten?','Monitoring wird unterbrochen. Nach dem Neustart ist eine erneute Anmeldung erforderlich. Anschließend wird die Historie vollständig validiert.','Neu starten',true)){restart.disabled=false;return}
    try{
     const v=await(await request('/api/service/restart','POST',{confirmed:true})).json();
     if(v.restart_requested!==true)throw Error('Keine eindeutige Anforderung.');
@@ -126,7 +133,7 @@ function updateMapTiming(now=Date.now()){
   const phase=monitorState.phase,at=Date.parse(monitorState.next_at||'');
   if(['reconnect_queued','reconnecting'].includes(phase))next='Pausiert';
   else if(phase==='stopping')next='—';
-  else if(monitorState.reason==='history_validation_capacity')next='Speicherfreigabe …';
+  else if(monitorState.reason==='history_validation_capacity')next='Warte auf Historienvalidierung …';
   else if(['starting','collecting','probing'].includes(phase))next='Läuft …';
   else if(phase==='waiting'&&Number.isFinite(at)){
    next=at>now?'in '+mapTimeSpan(Math.ceil((at-now)/1000)):'Fällig';
@@ -161,21 +168,28 @@ function monitorToggle(){
 function renderMonitor(m){
  monitorState=m||null;
  const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',reconnect_queued:'Reconnect angefordert',reconnecting:'Manueller Reconnect – Monitoring pausiert',stopping:'Stop angefordert',blocked:'Angehalten'};
- const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Speicherfreigabe während Historienprüfung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
+ const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Historienvalidierung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
  const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
  $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
- const stats=$('monitor-statistics-data');if(stats){const seconds=n=>Number.isFinite(n)?(n/1000).toFixed(2)+' s':'Nicht verfügbar';const cycles=m?.completed_cycles||0;
-  stats.textContent=cycles?cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken\nLetzte Dauer: '+seconds(m.last_duration_ms)+'\nØ / Min / Max: '+seconds(m.completed_duration_ms/cycles)+' / '+seconds(m.min_duration_ms)+' / '+seconds(m.max_duration_ms)+'\nP95 (letzte '+m.recent_duration_count+' Zyklen): '+seconds(m.recent_p95_ms)+'\nWorker-Spitzen Primär/Liste: '+(m.audit_cycles?m.primary_peak_workers+' / '+m.list_peak_workers:'Nicht verfügbar')+'\nBudget: '+(m.last_budget_stop||'Nicht verfügbar')+'\nService-Cache: '+(m.audit_cycles?m.cache_hits+' Treffer / '+m.cache_misses+' Fehlschläge':'Nicht verfügbar'):'Noch keine abgeschlossenen Zyklen.';
-  if(cycles){
-   const peer=m.last_peer,a=peer?.audit,r=m.resources,slow=m.slowest_cycle;
-   stats.textContent+='\nPeer (letzter abgeschlossener Zyklus): '+(a?a.succeeded+'/'+a.started+' erfolgreich · '+seconds(a.elapsed_ms)+' · Budget '+seconds(a.effective_budget_ms)+' / '+seconds(a.configured_budget_ms)+'\nFehler '+a.failed+' · Abgebrochen '+a.aborted+' · Unklar '+a.unknown+' · Worker '+a.primary_peak+'/'+a.list_peak:(peer?.state||'Nicht verfügbar'))+'\nBudgetabbrüche: '+(m.budget_stops??'Nicht verfügbar')+'/'+m.audit_cycles;
-   if(a?.lists)stats.textContent+='\nWLAN-Listen: '+a.lists.completed+'/'+a.lists.eligible+' vollständig · '+a.lists.started+' gestartet · Operationslimit '+a.operation_limit+'\nNicht vollständig: '+Object.entries(a.lists.not_completed_by_reason||{}).map(([k,v])=>k+': '+v).join(' · ');
-   if(m.last_collector_profile)stats.textContent+='\nCollector-Phasen: '+Object.entries(m.last_collector_profile.phases_ms||{}).map(([k,v])=>k+' '+seconds(v)).join(' · ')+' · Rest '+seconds(m.last_collector_profile.other_ms);
-   if(r){const mib=n=>Number.isFinite(n)?(n/1024).toFixed(1)+' MiB':'Nicht verfügbar';const percent=n=>Number.isFinite(n)?n.toFixed(1)+' %':'Nicht verfügbar';stats.textContent+='\nCPU Prozess (je logischer CPU): '+percent(r.process_cpu_percent)+' · System: '+percent(r.system_cpu_percent)+'\nProzess CPU-Zeit (seit Start): '+seconds(r.process_cpu_time_ms)+' · RSS '+mib(r.process_rss_kib)+' · Spitze '+mib(r.process_peak_rss_kib)+'\nSystem RAM verfügbar / gesamt: '+mib(r.system_mem_available_kib)+' / '+mib(r.system_mem_total_kib)}
-   if(slow)stats.textContent+='\nLangsamster Zyklus: '+seconds(slow.duration_ms)+' · '+fmt(slow.started_at)+'\nAbruf / Historie / Watch / Health: '+[slow.collect_ms,slow.history_ms,slow.watch_ms,slow.health_ms].map(seconds).join(' / ');
+ const stats=$('monitor-statistics-data');if(stats){
+  const seconds=n=>Number.isFinite(n)?(n/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' s':'Nicht verfügbar',mib=n=>Number.isFinite(n)?(n/1024).toLocaleString('de-DE',{maximumFractionDigits:1})+' MiB':'Nicht verfügbar',percent=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'Nicht verfügbar';
+  const cycles=m?.completed_cycles||0,peer=m?.last_peer,a=peer?.audit,r=m?.resources,slow=m?.slowest_cycle,regular=m?.regular_duration;
+  const signature=JSON.stringify(m);if(stats.fmhcSignature!==signature){stats.fmhcSignature=signature;const opened=new Set([...stats.querySelectorAll('details[open]')].map(e=>e.dataset.section));stats.replaceChildren();
+  if(!cycles){stats.append(node('p','Noch keine abgeschlossenen Zyklen.'));}else{
+   const grid=node('div',undefined,'fmhc-stat-grid');
+   for(const [label,value,extra] of [['Verfügbarkeit',m.available+'/'+cycles,m.unavailable+' Datenlücken'],['Letzter Zyklus',seconds(m.last_duration_ms),'Ø regulär '+seconds(regular?.mean_ms)],['WLAN-Listen',a?.lists?a.lists.completed+'/'+a.lists.eligible:'—','Letzter Zyklus'],['Budgetabbrüche',m.budget_stops+'/'+m.audit_cycles,'Peer-Zyklen']]){const k=node('div');k.append(node('small',label),node('strong',value),node('small',extra));grid.append(k)}stats.append(grid);
+   const fields=(root,rows)=>{for(const [k,v] of rows){const row=node('div',undefined,'fmhc-stat-row');row.append(node('span',k),node('strong',v??'Nicht verfügbar'));root.append(row)}};
+   fields(stats,[['Regulär · Min / Max / P95',[regular?.min_ms,regular?.max_ms,regular?.p95_ms].map(seconds).join(' / ')],['Reguläre Stichproben',regular?.count],['Startup-Wartezeit',seconds(m.startup_cycle?.history_wait_ms)],['System-CPU',percent(r?.system_cpu_percent)],['RAM verfügbar',mib(r?.system_mem_available_kib)]]);
+   const section=(id,title,rows)=>{const d=node('details');d.dataset.section=id;d.open=opened.has(id);d.append(node('summary',title));fields(d,rows);stats.append(d)};
+   for(const [label,value] of [['System-CPU',r?.system_cpu_percent],['RAM verfügbar',r?.system_mem_total_kib>0?100*r.system_mem_available_kib/r.system_mem_total_kib:null]]){if(Number.isFinite(value)){const meter=node('progress');meter.max=100;meter.value=Math.max(0,Math.min(100,value));meter.setAttribute('aria-label',label);stats.append(meter)}}
+   section('peer','Peer-Abfragen und Budget',[['Operationen',a?a.succeeded+'/'+a.started:'—'],['Operationslimit',a?.operation_limit],['Zeit effektiv / konfiguriert',seconds(a?.effective_budget_ms)+' / '+seconds(a?.configured_budget_ms)],['Dauer',seconds(a?.elapsed_ms)],['Worker-Spitzen zuletzt',a?a.primary_peak+' / '+a.list_peak:'—'],['Worker-Spitzen Sitzung',m.primary_peak_workers+' / '+m.list_peak_workers],['Fehler / abgebrochen / unklar',a?a.failed+' / '+a.aborted+' / '+a.unknown:'—'],['Cache Treffer / Fehlversuche',m.cache_hits+' / '+m.cache_misses],['Budgetstatus',m.last_budget_stop],...Object.entries(a?.lists?.not_completed_by_reason||{})]);
+   const labels={connect:'Verbindungsaufbau',description:'Gerätebeschreibung',mesh_parse:'Mesh-Verarbeitung',identity:'Identität',network:'Netzwerkgeräte',peer:'Peer-Abfragen',other:'Übrige Zeit'};
+   section('collector','Collector-Phasen',[...Object.entries(m.last_collector_profile?.phases_ms||{}).map(([k,v])=>[labels[k]||k,seconds(v)]),['Rest',seconds(m.last_collector_profile?.other_ms)]]);
+   section('resources','Ressourcenverbrauch',[['CPU Prozess je logischer CPU',percent(r?.process_cpu_percent)],['CPU System',percent(r?.system_cpu_percent)],['Prozess CPU-Zeit',seconds(r?.process_cpu_time_ms)],['RSS / Spitze',mib(r?.process_rss_kib)+' / '+mib(r?.process_peak_rss_kib)],['RAM verfügbar / gesamt',mib(r?.system_mem_available_kib)+' / '+mib(r?.system_mem_total_kib)]]);
+   section('slow','Langsamster Zyklus',[['Zeitpunkt',slow?fmt(slow.started_at):'—'],['Gesamt',seconds(slow?.duration_ms)],['Collector',seconds(slow?.collect_ms)],['Historie',seconds(slow?.history_ms)],['Historienwartezeit',seconds(slow?.history_wait_ms)],['Watch',seconds(slow?.watch_ms)],['Health',seconds(slow?.health_ms)],['Rest',seconds(slow?.other_ms)],['Erster Health-Durchlauf',seconds(m.first_health_ms)],['Alle Zyklen Ø / Min / Max / P95',[m.completed_duration_ms/cycles,m.min_duration_ms,m.max_duration_ms,m.recent_p95_ms].map(seconds).join(' / ')]]);
   }
- }
+ }}
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
  $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+[m.peer_blocked_stage,m.peer_blocked_reason,m.peer_blocked_device_id].filter(Boolean).join(' · ')+')':''):m?.peer_reads_enabled?'Peer-Abfragen: alle '+(m.peer_every||1)+' Zyklen · '+(m.peer_read_state==='cadence_skip'?'Kadenzpause':(m.peer_read_state||'noch kein Ergebnis'))+' · '+(m.peer_queries||0)+' Peer-Queries / '+(m.peer_operations||0)+' Operationen.':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
@@ -582,7 +596,7 @@ function renderDashboardHistoryProgress(v1,v2){
 }
 function renderHistory(h){
  historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
- if(h?.state==='validating'){$('history-status').textContent='Historie wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
+ if(h?.state==='validating'){$('history-status').textContent='Historie wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Historienvalidierung');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
  const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};

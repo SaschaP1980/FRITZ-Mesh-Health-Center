@@ -131,6 +131,8 @@ async function run(lan){
   await evaluate("document.getElementById('admin-password-relogin').click();true");
   await login();
   await evaluate("document.getElementById('auth-logout').click();true");
+  await until(async()=>await evaluate("!!document.querySelector('.fmhc-confirm[open]')"),'Logout confirmation');
+  await evaluate("document.querySelector('.fmhc-confirm .mesh2-reconnect-footer button:last-child').click();true");
   await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Logout');
   assert.equal(statuses.get('/api/logout'),200);
   console.log('FMHC_BROWSER_ADMIN_PASSWORD_CHANGE=PASS');
