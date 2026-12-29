@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Service struct {
@@ -184,8 +185,20 @@ func parseResponse(data []byte, service, action string) (map[string]string, erro
 
 // ReadMesh retrieves only a same-origin path returned by the verified Hosts action.
 // Caller must first obtain that path through Read; no auth retry/redirect.
+type MeshReadTiming struct {
+	SOAP     time.Duration
+	Download *time.Duration
+}
+
 func (c *Client) ReadMesh(ctx context.Context, s Service) ([]byte, error) {
+	return c.ReadMeshTimed(ctx, s, nil)
+}
+func (c *Client) ReadMeshTimed(ctx context.Context, s Service, timing *MeshReadTiming) ([]byte, error) {
+	started := time.Now()
 	m, _, err := c.Read(ctx, s, "X_AVM-DE_GetMeshListPath")
+	if timing != nil {
+		timing.SOAP = time.Since(started)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +210,13 @@ func (c *Client) ReadMesh(ctx context.Context, s Service) ([]byte, error) {
 	if e != nil || u.Path != "/meshlist.lua" {
 		return nil, ErrTarget
 	}
-	return c.request(ctx, "GET", p, "", nil, false)
+	started = time.Now()
+	raw, err := c.request(ctx, "GET", p, "", nil, false)
+	if timing != nil {
+		elapsed := time.Since(started)
+		timing.Download = &elapsed
+	}
+	return raw, err
 }
 
 var wlanControlPath = regexp.MustCompile("^/upnp/control/wlanconfig[1-9][0-9]?$")

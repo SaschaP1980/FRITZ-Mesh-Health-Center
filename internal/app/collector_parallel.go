@@ -115,6 +115,7 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 	inFlight, reserved := 0, 0
 	next := 0
 	terminal := false
+	deadlineStop := false
 	for next < len(b.lists) || inFlight > 0 {
 		for next < len(b.lists) && inFlight < workers {
 			t := b.lists[next]
@@ -141,6 +142,8 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 			case b.state != "complete":
 			case ctx.Err() != nil:
 				p.State, p.FailureClass = "skipped_after_deadline", "collector_budget_exceeded"
+			case deadlineStop:
+				p.State, p.FailureClass = "skipped_after_deadline", "individual_probe_deadline"
 			case b.ops+reserved > b.operationLimit()-2:
 				// Wait for outstanding reservations to settle if they may free capacity.
 				if inFlight > 0 {
@@ -234,6 +237,9 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 			}
 		case r.err != nil:
 			p.State, p.FailureClass = "read_error", tr064.Code(r.err)
+		}
+		if p.State == "deadline" {
+			deadlineStop = true
 		}
 		if p.State != "complete" {
 			p.RowCount, p.Sides = 0, []discovery.PeerWLANListSide{}

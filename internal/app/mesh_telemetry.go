@@ -104,6 +104,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		q := capability("Hosts", "X_AVM-DE_GetMeshListPath", field, st, code)
 		d.Capabilities = append(d.Capabilities, q)
 		attempt.ErrorClass = code
+		profile.ErrorClass = code
 	}
 	progress(Progress{0, 1, "mesh_telemetry"})
 	if ctx.Err() != nil {
@@ -201,8 +202,20 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		return
 	}
 	readStarted := time.Now()
-	raw, err := c.ReadMesh(ctx, service)
-	profile.record("mesh_read", readStarted)
+	var raw []byte
+	if timed, ok := c.(interface {
+		ReadMeshTimed(context.Context, tr064.Service, *tr064.MeshReadTiming) ([]byte, error)
+	}); ok {
+		var timing tr064.MeshReadTiming
+		raw, err = timed.ReadMeshTimed(ctx, service, &timing)
+		profile.PhasesMS["mesh_soap"] = timing.SOAP.Milliseconds()
+		if timing.Download != nil {
+			profile.PhasesMS["mesh_download"] = timing.Download.Milliseconds()
+		}
+	} else {
+		raw, err = c.ReadMesh(ctx, service)
+		profile.record("mesh_read", readStarted)
+	}
 	profile.MeshBytes = len(raw)
 	d.AuthPreflight = lastAuthentication(c, err)
 	if err != nil {
@@ -218,6 +231,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		fail("mesh_topology", model.Error, "mesh_schema_invalid")
 		return
 	}
+	phaseStarted = time.Now()
 	master := -1
 	matches := 0
 	for i, member := range mesh.Devices {
@@ -239,6 +253,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			addressMatches++
 		}
 	}
+	profile.record("master_identity_validation", phaseStarted)
 	if matches != 1 || addressMatches != 1 {
 		fail("master_identity", model.Unknown, "identity_conflict")
 		return
@@ -334,7 +349,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
 			profile.record("peer_reads", phaseStarted)
 		}
+		phaseStarted = time.Now()
 		extended.Finalize()
+		profile.record("extended_finalize", phaseStarted)
 	}
 	return
 }

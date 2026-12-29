@@ -35,6 +35,7 @@ func (s *Server) serviceRestartRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "restart_busy", 409)
 		return
 	}
+	s.restartInProgress = true
 	s.stopping = true
 	s.monitorStopLocked("service_restart")
 	s.mu.Unlock()

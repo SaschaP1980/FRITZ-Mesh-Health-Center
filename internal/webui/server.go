@@ -55,21 +55,22 @@ type state struct {
 }
 
 type Server struct {
-	host            string
-	auth            *AuthAccess
-	security        securityRing
-	lanPort         string
-	token           string
-	run             RunFunc
-	exit            func()
-	lifecycle       context.Context
-	cancelLifecycle context.CancelFunc
-	mu              sync.Mutex
-	state           state
-	cancel          context.CancelFunc
-	stopping        bool
-	serviceRestart  bool
-	mutationGate    sync.RWMutex
+	host               string
+	auth               *AuthAccess
+	security           securityRing
+	lanPort            string
+	token              string
+	run                RunFunc
+	exit               func()
+	lifecycle          context.Context
+	cancelLifecycle    context.CancelFunc
+	mu                 sync.Mutex
+	state              state
+	cancel             context.CancelFunc
+	stopping           bool
+	serviceRestart     bool
+	restartInProgress  bool
+	mutationGate       sync.RWMutex
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
@@ -383,7 +384,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mutationGate.RLock()
 			defer s.mutationGate.RUnlock()
 			s.mu.Lock()
-			restarting := s.stopping
+			restarting := s.restartInProgress
 			s.mu.Unlock()
 			if restarting {
 				http.Error(w, "service_stopping", 409)

@@ -206,7 +206,7 @@ func TestReconnectAuditTraceRoundTrip(t *testing.T) {
 	tr064.TraceReconnectCheck(ctx, "selection", true)
 	entry := reconnectEntry{ID: strings.Repeat("a", 32), Target: p.Devices[0].ID, At: time.Now().UTC(), State: "diagnostic_ready",
 		Identity: discovery.WatchIdentity{MasterID: "dev-1123456789abcdef01234567", ClientID: "dev-0123456789abcdef01234567"},
-		Result: app.ReconnectResult{State: "reconnect_diagnostic_ready", DiagnoseOnly: true, Trace: trace}}
+		Result:   app.ReconnectResult{State: "reconnect_diagnostic_ready", DiagnoseOnly: true, Trace: trace}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: []reconnectEntry{}, Diagnostics: []reconnectEntry{entry}}) {

@@ -115,12 +115,13 @@ func resourceInterval(previous, current *monitorResources) *monitorResources {
 
 // Phase summaries use only observed samples from the bounded session ring.
 type phaseSummary struct {
-	Count int   `json:"count"`
-	Last  int64 `json:"last_ms"`
-	Min   int64 `json:"min_ms"`
-	Max   int64 `json:"max_ms"`
-	Total int64 `json:"total_ms"`
-	P95   int64 `json:"p95_ms"`
+	Count int     `json:"count"`
+	Last  int64   `json:"last_ms"`
+	Min   int64   `json:"min_ms"`
+	Max   int64   `json:"max_ms"`
+	Total int64   `json:"total_ms"`
+	Mean  float64 `json:"mean_ms"`
+	P95   int64   `json:"p95_ms"`
 }
 
 func collectorPhaseSummary(samples []*app.CollectorProfile) map[string]phaseSummary {
@@ -140,6 +141,7 @@ func collectorPhaseSummary(samples []*app.CollectorProfile) map[string]phaseSumm
 		for _, ms := range v {
 			s.Total += ms
 		}
+		s.Mean = float64(s.Total) / float64(s.Count)
 		sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
 		s.Min, s.Max, s.P95 = v[0], v[len(v)-1], v[(95*len(v)+99)/100-1]
 		out[name] = s

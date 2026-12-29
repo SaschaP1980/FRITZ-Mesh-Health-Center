@@ -137,12 +137,12 @@ type Transport interface {
 }
 type Factory func(context.Context, Target) (Transport, error)
 type Engine struct {
-	Key          []byte
-	Version      string
-	SourceCommit string
-	Factory      Factory
-	Echo         probe.Echo
-	AD01Echo     probe.AD01Echo
+	Key            []byte
+	Version        string
+	SourceCommit   string
+	Factory        Factory
+	Echo           probe.Echo
+	AD01Echo       probe.AD01Echo
 	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 
