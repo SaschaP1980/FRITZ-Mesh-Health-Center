@@ -40,6 +40,7 @@ type PeerReadAudit struct {
 	ElapsedMS            int64              `json:"elapsed_ms"`
 	ConfiguredBudgetMS   int64              `json:"configured_budget_ms,omitempty"`
 	EffectiveBudgetMS    int64              `json:"effective_budget_ms"`
+	OperationLimit       int                `json:"operation_limit"`
 	OperationsStarted    int                `json:"operations_started"`
 	OperationsSucceeded  int                `json:"operations_succeeded"`
 	OperationsFailed     int                `json:"operations_failed"`

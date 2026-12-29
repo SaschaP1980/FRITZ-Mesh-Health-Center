@@ -55,19 +55,21 @@ type state struct {
 }
 
 type Server struct {
-	host               string
-	auth               *AuthAccess
-	security           securityRing
-	lanPort            string
-	token              string
-	run                RunFunc
-	exit               func()
-	lifecycle          context.Context
-	cancelLifecycle    context.CancelFunc
-	mu                 sync.Mutex
-	state              state
-	cancel             context.CancelFunc
-	stopping           bool
+	host            string
+	auth            *AuthAccess
+	security        securityRing
+	lanPort         string
+	token           string
+	run             RunFunc
+	exit            func()
+	lifecycle       context.Context
+	cancelLifecycle context.CancelFunc
+	mu              sync.Mutex
+	state           state
+	cancel          context.CancelFunc
+	stopping        bool
+	serviceRestart  bool
+	mutationGate    sync.RWMutex
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
@@ -111,6 +113,7 @@ type Server struct {
 
 	reconnectBook       reconnectBook
 	reconnectBlocked    bool
+	reconnectAuditError string
 	reconnectPending    *reconnectJob
 	reconnectActive     *reconnectJob
 	reconnectLast       reconnectView
@@ -354,7 +357,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
 			}
-			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs}})
+			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart}})
 			return
 		}
 	}
@@ -365,6 +368,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(csrf)) != 1 {
 		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
 		return
+	}
+	// Restart excludes all other authenticated API mutations until the
+	// shutdown flag is visible. Shared locks preserve existing concurrency
+	// between normal requests.
+	if r.Method == "POST" {
+		if r.URL.Path == "/api/service/restart" {
+			if !s.mutationGate.TryLock() {
+				http.Error(w, "restart_busy", 409)
+				return
+			}
+			defer s.mutationGate.Unlock()
+		} else {
+			s.mutationGate.RLock()
+			defer s.mutationGate.RUnlock()
+			s.mu.Lock()
+			restarting := s.stopping
+			s.mu.Unlock()
+			if restarting {
+				http.Error(w, "service_stopping", 409)
+				return
+			}
+		}
 	}
 	// During startup allow authenticated reads and shutdown, but never let
 	// state-changing operations race with initialization of protected stores.
@@ -566,6 +591,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
+	case "POST /api/service/restart":
+		s.serviceRestartRequest(w, r)
 	case "POST /api/shutdown":
 		s.mu.Lock()
 		s.stopping = true

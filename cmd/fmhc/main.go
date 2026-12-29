@@ -242,6 +242,11 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}
 	ui.SetLifecycle(ctx)
 	ui.SetBuildIdentity(version, commit)
+	if guard != nil && os.Getppid() == 1 {
+		if comm, err := os.ReadFile("/proc/1/comm"); err == nil && string(comm) == "procd\n" {
+			ui.EnableServiceRestart()
+		}
+	}
 	if protector != nil {
 		ui.SetDataDirectoryWithProtector(dir, protector)
 	} else {

@@ -823,7 +823,7 @@ function createDashboard2(ui){
   const dismissible=e.row.reconnect_dismissible??reconnectDismissible(v);
   if(dismissible&&(e.row.reconnect_dismissed===true||state.dismissed===true))return null;
   if(!state.manual&&state.deadline!==null&&Date.now()>=state.deadline)state.collapsed=true;
-  const ok=['verified','diagnostic_ready'].includes(v.stage)&&dismissible,box=element('div',undefined,'mesh2-reconnect-history'),head=element('div',undefined,'mesh2-reconnect-history-head'),copy=element('div',undefined,'mesh2-reconnect-history-copy');
+  const ok=v.stage==='diagnostic_ready'||v.stage==='verified'&&dismissible,box=element('div',undefined,'mesh2-reconnect-history'),head=element('div',undefined,'mesh2-reconnect-history-head'),copy=element('div',undefined,'mesh2-reconnect-history-copy');
   box.setAttribute('data-outcome',ok?'ok':'error');
   const label=v.stage==='uncertain'?'Letzter Reconnect: Rückkehr nachgewiesen, Sicherheitsnachweis unvollständig':v.stage==='verified'?(dismissible?'Letzter Reconnect: erfolgreich':'Letzter Reconnect: Rückkehr beobachtet, Sicherheitsnachweis unvollständig'):v.stage==='diagnostic_ready'?'Letzte Diagnose: Vorprüfung erfolgreich':v.stage==='cancelled'?'Letzter Vorgang: abgebrochen':v.result?.state==='reconnect_trust_refreshed'?'Reconnect: neue Bestätigung erforderlich':'Letzte Vorprüfung: fehlgeschlagen';
   copy.append(element('strong',label));
@@ -900,9 +900,10 @@ function createDashboard2(ui){
    for(const [j,key] of route.entries()){const n=element('li',reconnectStages[key]||key);n.setAttribute('data-step',i===j?'active':i>j?'passed':'waiting');steps.append(n)}
    box.append(steps);
   }
-  if(v.before_band||r?.after_band)box.append(element('p','Frequenzband: '+(v.before_band||'Unbekannt')+' → '+(r?.after_band||'Unbekannt')));
-  if(v.before_ap||r?.after_ap)box.append(element('p','Access Point: '+(v.before_ap?dname(v.before_ap):'Unbekannt')+' → '+(r?.after_ap?dname(r.after_ap):'Unbekannt'),'mesh2-note'));
+  if(v.before_band||r?.after_band)box.append(element('p','Frequenzband: '+(v.before_band||'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_band||'Unbekannt'))));
+  if(v.before_ap||r?.after_ap)box.append(element('p','Access Point: '+(v.before_ap?dname(v.before_ap):'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_ap?dname(r.after_ap):'Unbekannt')),'mesh2-note'));
   if(r){
+   if(v.audit_error)box.append(element('p','Speicherung des Prüfergebnisses nicht bestätigt. Reconnect bleibt gesperrt.','mesh2-note'));
    if(v.stage==='diagnostic_ready')box.append(element('p','Alle bis zum Trennversuch erforderlichen Geräteprüfungen bestanden. Keine Ausführungsreservierung und keine WLAN-Trennung. Bei einem späteren Reconnect werden alle Prüfungen erneut durchgeführt.'));
    else if(v.stage!=='verified'&&!actionOK&&!r.attempted)box.append(element('p',reconnectErrors[r.state]||'Vorprüfung oder Wirkung nicht bestätigt.'));
    box.append(element('p',r.attempted?'Trennversuch ausgelöst · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt'):v.stage==='preflight_blocked'||v.stage==='cancelled'||v.stage==='diagnostic_ready'?'Keine WLAN-Trennung ausgelöst.':'Ausführung nicht sicher bestätigt.'));
@@ -1224,27 +1225,27 @@ function createDashboard2(ui){
   appendClientHistory(root,e);
  }
 
- function compactTopology(ds,ls,entries,pairs,map){
+ function compactTopology(ds,ls,entries,pairs,map,localRoot=null,selectedID=null){
   const tree=element('div',undefined,'mesh2-compact-tree'),seen=new Set(),byID=new Map(ds.map(d=>[d.id,d])),children=new Map();
   const depths=rootedDepth();
-  for(const d of ds){if(d.id!==p.master_id&&byID.has(d.parent_id)&&depths.has(d.id)){const a=children.get(d.parent_id)||[];a.push(d);children.set(d.parent_id,a)}}
+  for(const d of ds){if(d.id!==(localRoot||p.master_id)&&byID.has(d.parent_id)&&depths.has(d.id)){const a=children.get(d.parent_id)||[];a.push(d);children.set(d.parent_id,a)}}
   const linkIcon=medium=>svg('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','aria-hidden':'true'});
   function connectionIcon(medium){const icon=linkIcon(medium);icon.append(svg('path',{d:medium==='LAN'?'M4 3h16v13H4z M8 16v5m8-5v5M8 7v4m4-4v4m4-4v4':medium==='WLAN'?'M2 8a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M9 16a5 5 0 0 1 6 0 M12 20h.01':'M5 12h14'}));return icon}
   const attach=(root,d)=>{
    if(seen.has(d.id))return;seen.add(d.id);
    const branch=element('div',undefined,'mesh2-compact-branch'),q=pairs.find(q=>q.peers.includes(d.id)&&q.peers.includes(d.parent_id));
-   if(q){const a=button('',()=>choose('pair',q.key),'compact-pair|'+q.key),summary=mapForwardSummary(q,false),band=compactPairBand(q),rate=summary.value==null?'—':(summary.aggregate?'Σ ':'→ ')+mapRate(summary.value);a.className='mesh2-compact-edge';a.append(connectionIcon(q.links.every(l=>l.medium==='LAN')?'LAN':q.links.every(l=>l.medium==='WLAN')?'WLAN':'unknown'),element('span',band.replace(/^WLAN /,'')),element('strong',rate));a.setAttribute('aria-label',band+' · '+rate+' · '+summary.status.reason);branch.append(a)}
-   const card=element('div',undefined,'mesh2-compact-card'),name=button('',()=>choose('device',d.id),'device|'+d.id),tag=mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))));name.className='mesh2-compact-name';name.append(networkIcon('router'),element('span',dname(d.id)));name.setAttribute('aria-label',dname(d.id)+' · '+tag[1]);card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);
+   if(q){const a=button('',()=>choose('pair',q.key),'compact-pair|'+q.key),summary=mapForwardSummary(q,false),band=compactPairBand(q),rate=summary.value==null?'—':(summary.aggregate?'Σ ':'→ ')+mapRate(summary.value);a.className='mesh2-compact-client-link';a.append(connectionIcon(q.links.every(l=>l.medium==='LAN')?'LAN':q.links.every(l=>l.medium==='WLAN')?'WLAN':'unknown'),element('span',band.replace(/^WLAN /,'')),element('strong',rate));a.setAttribute('aria-label',band+' · '+rate+' · '+summary.status.reason);branch.append(a)}
+   const card=element('div',undefined,'mesh2-compact-card'),name=button('',()=>choose('device',d.id),'device|'+d.id),tag=mapDisplayTag(aggregateObservations(ls.filter(l=>endpoints(l).includes(d.id))));name.className='mesh2-compact-name';name.append(networkIcon('router'),element('span',dname(d.id)));name.setAttribute('aria-label',dname(d.id)+' · '+tag[1]);card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);if(d.id===selectedID)card.setAttribute('data-selected','true');appendEdit(card,deviceEditor(d.id),'compact-edit|'+d.id);
    const kids=children.get(d.id)||[],clients=entries.filter(e=>e.ap===d.id);
-   if(kids.length||clients.length){const expanded=!collapsedBranches.has(d.id),toggle=button('',()=>{if(expanded)collapsedBranches.add(d.id);else collapsedBranches.delete(d.id);draw(true)},'compact-toggle|'+d.id);toggle.className='mesh2-compact-toggle';toggle.append(networkIcon(expanded?'expanded':'details'));toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',(expanded?'Zweig einklappen: ':'Zweig ausklappen: ')+dname(d.id));card.append(toggle)}
-   branch.append(card);root.append(branch);
-   if(collapsedBranches.has(d.id)||!kids.length&&!clients.length)return;
+   if(!localRoot&&(kids.length||clients.length)){const expanded=!collapsedBranches.has(d.id),toggle=button('',()=>{if(expanded)collapsedBranches.add(d.id);else collapsedBranches.delete(d.id);draw(true)},'compact-toggle|'+d.id);toggle.className='mesh2-compact-toggle';toggle.append(networkIcon(expanded?'expanded':'details'));toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',(expanded?'Zweig einklappen: ':'Zweig ausklappen: ')+dname(d.id));card.append(toggle)}
+   if(q)card.append(branch.firstChild);branch.append(card);root.append(branch);
+   if((!localRoot&&collapsedBranches.has(d.id))||!kids.length&&!clients.length)return;
    const nested=element('div',undefined,'mesh2-compact-children');branch.append(nested);
    for(const k of kids)attach(nested,k);
    for(const e of clients)client(nested,e);
   };
-  function client(root,e){const branch=element('div',undefined,'mesh2-compact-branch'),card=element('div',undefined,'mesh2-compact-card mesh2-compact-client'),name=button('',()=>choose('client',e.id),'client|'+e.id),tag=mapDisplayTag(clientTag(e));name.className='mesh2-compact-name';name.append(networkIcon('device'),element('span',clientName(e)));card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);if(e.ap){const rate=clientRate(e,'ap_to_client'),edge=button('',()=>chooseClientLink(e),'compact-client-link|'+e.id);edge.className='mesh2-compact-client-link';edge.append(connectionIcon(clientBand(e)==='LAN'?'LAN':clientBand(e).includes('GHz')?'WLAN':'unknown'),element('span',clientBand(e)),element('strong',rate==='—'?'—':'→ '+rate+' Mbit/s'));card.append(edge)}branch.append(card);root.append(branch)}
-  const master=byID.get(p.master_id);if(master)attach(tree,master);
+  function client(root,e){const branch=element('div',undefined,'mesh2-compact-branch'),card=element('div',undefined,'mesh2-compact-card mesh2-compact-client'),name=button('',()=>choose('client',e.id),'client|'+e.id),tag=mapDisplayTag(clientTag(e));name.className='mesh2-compact-name';name.append(networkIcon('device'),element('span',clientName(e)));card.append(name,pill(tag));card.setAttribute('data-state',tag[0]);appendEdit(card,clientEditor(e),'compact-edit-client|'+e.id);if(e.ap){const rate=clientRate(e,'ap_to_client'),edge=button('',()=>chooseClientLink(e),'compact-client-link|'+e.id);edge.className='mesh2-compact-client-link';edge.append(connectionIcon(clientBand(e)==='LAN'?'LAN':clientBand(e).includes('GHz')?'WLAN':'unknown'),element('span',clientBand(e)),element('strong',rate==='—'?'—':'→ '+rate+' Mbit/s'));card.append(edge)}branch.append(card);root.append(branch)}
+  const master=byID.get(localRoot||p.master_id);if(master)attach(tree,master);
   for(const d of ds.filter(d=>!depths.has(d.id))){tree.append(element('small','Ohne belegten Uplink','mesh2-note'));attach(tree,d)}
   for(const e of entries.filter(e=>!byID.has(e.ap))){tree.append(element('small','Ohne belegte Zuordnung','mesh2-note'));client(tree,e)}
   map.replaceChildren(tree);
@@ -1273,7 +1274,9 @@ function createDashboard2(ui){
   const {w,height,pos,sections,extraPos,treeKeys,unknownColumn}=horizontalLayout(ds,entries,pairs,local?.root);
   const targetMap=local?local.map:get('mesh2-graph');
   if(!local){lastGraphWidth=w;const fit=fitWidth(targetMap,w);compactActive=layoutMode==='compact'||(layoutMode==='auto'&&autoZoom&&fit<.5);
+   if(get('mesh2-layout'))get('mesh2-layout').value=compactActive?'compact':'topology';if(get('mesh2-overview-zoom'))get('mesh2-overview-zoom').hidden=compactActive;
    if(compactActive){graphSize=null;compactTopology(ds,ls,entries,pairs,targetMap);get('mesh2-zoom-label').textContent='Kompakt';return}}
+  if(local&&localAutoZoom&&fitWidth(targetMap,w)<.5){localGraphSize=null;compactTopology(ds,ls,entries,pairs,targetMap,local.root,local.id);if(local.controls)local.controls.hidden=true;return}
   const graph=svg('svg',{class:'mesh2-svg',viewBox:'0 0 '+w+' '+height,width:Math.round(w*zoom),height:Math.round(height*zoom),role:'group','aria-label':'Interaktive horizontale Mesh-Topologie','data-layout':'horizontal'});
   if(local)graph.setAttribute('data-scope',local.id);
   for(const section of sections)graph.append(svgText(18,section.y,section.text,'mesh2-client-unbound',{'data-max-width':w-36}));
@@ -1349,7 +1352,7 @@ function createDashboard2(ui){
   minus.setAttribute('aria-label','Detailkarte verkleinern');reset.setAttribute('aria-label','Detailkarte automatisch einpassen');plus.setAttribute('aria-label','Detailkarte vergrößern');
   controls.append(minus,reset,plus);tools.append(label,controls);root.append(tools);
   const map=element('div',undefined,'mesh2-map mesh2-local-map');root.append(map);
-  drawGraph(ds,edges,{id,root:parent?.id||id,entries,map,reset});
+  drawGraph(ds,edges,{id,root:parent?.id||id,entries,map,reset,controls});
   if(!depth.has(id))root.append(element('p','Uplink nicht eindeutig belegt.','mesh2-note'));
  }
  function appendPairRows(root,q,keyPrefix){
@@ -2008,7 +2011,7 @@ function createDashboard2(ui){
     result.candidate_prefilters=prefilters;
    }
    if(Object.hasOwn(a,'wlan_list_probes')){
-    if(!Array.isArray(a.wlan_list_probes)||a.wlan_list_probes.length>5||!Number.isInteger(cc.operations)||cc.operations<0||cc.operations>48)return null;
+    if(!Array.isArray(a.wlan_list_probes)||a.wlan_list_probes.length>5||!Number.isInteger(cc.operations)||cc.operations<0||cc.operations>96)return null;
     const seen=new Set(),probes=[];
     let ops=0;
     for(const q of a.wlan_list_probes){
@@ -2113,12 +2116,12 @@ function createDashboard2(ui){
 
 
  for(const [id,delta] of [['mesh2-zoom-in',.05],['mesh2-zoom-out',-.05]])get(id).onclick=()=>{autoZoom=false;if(compactActive){layoutMode='topology';draw(true)}zoom=Math.max(.01,Math.min(1.8,Math.round((zoom+delta)*100)/100));applyZoom()};
- get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;layoutMode='auto';const mode=get('mesh2-layout');if(mode)mode.value='auto';draw(true)};
+ get('mesh2-zoom-reset').onclick=()=>{autoZoom=true;layoutMode='auto';const mode=get('mesh2-layout');if(mode)mode.value='topology';draw(true)};
  const legendToggle=get('mesh2-legend-toggle');if(legendToggle)legendToggle.onclick=()=>legendToggle.setAttribute('aria-expanded',String(legendToggle.getAttribute('aria-expanded')!=='true'));
- const layoutSelect=get('mesh2-layout');if(layoutSelect)layoutSelect.onchange=()=>{layoutMode=layoutSelect.value;autoZoom=true;draw(true)};
+ const layoutSelect=get('mesh2-layout');if(layoutSelect)layoutSelect.onchange=()=>{layoutMode=layoutSelect.value||'auto';autoZoom=true;draw(true)};
  function resizeGraph(){if(!autoZoom||selection||!lastGraphWidth)return;const next=layoutMode==='compact'||(layoutMode==='auto'&&fitWidth(get('mesh2-graph'),lastGraphWidth)<.5);if(next!==compactActive)draw(true);else applyZoom()}
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>{resizeGraph()});observer.observe(get('mesh2-graph'))}
- if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{resizeGraph();if(localAutoZoom)applyLocalZoom()});
+ if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',()=>{resizeGraph();if(localAutoZoom&&selection)draw(true);else if(localAutoZoom)applyLocalZoom()});
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;}draw(true)};
  const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};

@@ -116,8 +116,9 @@ type Result struct {
 
 	PeerQualification *PeerQualificationReport `json:"peer_qualification,omitempty"`
 
-	PeerServiceAudit *PeerReadAudit   `json:"peer_service_audit,omitempty"`
-	Reconnect        *ReconnectResult `json:"-"`
+	PeerServiceAudit *PeerReadAudit    `json:"peer_service_audit,omitempty"`
+	CollectorProfile *CollectorProfile `json:"collector_profile,omitempty"`
+	Reconnect        *ReconnectResult  `json:"-"`
 }
 type Progress struct {
 	Completed int    `json:"completed"`
@@ -136,12 +137,12 @@ type Transport interface {
 }
 type Factory func(context.Context, Target) (Transport, error)
 type Engine struct {
-	Key            []byte
-	Version        string
-	SourceCommit   string
-	Factory        Factory
-	Echo           probe.Echo
-	AD01Echo       probe.AD01Echo
+	Key          []byte
+	Version      string
+	SourceCommit string
+	Factory      Factory
+	Echo         probe.Echo
+	AD01Echo     probe.AD01Echo
 	ThroughputSend func(context.Context, netip.Addr) (uint64, time.Duration, error)
 }
 

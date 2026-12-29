@@ -467,3 +467,12 @@ header .nav-tab svg{display:none;width:22px;height:22px}
  .mesh2-compact-children>.mesh2-compact-branch::before,.mesh2-compact-children>.mesh2-compact-branch::after{left:-9px}
  .mesh2-compact-children>.mesh2-compact-branch::after{width:9px}
 }
+
+/* v0.9.13: shared legend and mode controls; keep editing targets reachable. */
+.mesh2-map-meta{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.mesh2-map-meta .mesh2-map-key{flex:1 1 190px;min-width:0}
+.mesh2-map-meta .mesh2-overview-tools{margin:0 0 0 auto;align-items:center}
+.mesh2-overview-tools [hidden]{display:none!important}
+.mesh2-compact-card .mesh2-pencil{min-width:44px;min-height:44px;flex:none}
+.mesh2-compact-card[data-selected=true]{outline:2px solid #245b91;outline-offset:1px}
+.mesh2-compact-card .mesh2-compact-client-link{min-height:44px;gap:10px}

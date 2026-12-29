@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"sort"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
@@ -14,37 +15,66 @@ type monitorPeer struct {
 	Audit *peerCycleAudit `json:"audit,omitempty"`
 }
 
+type listCycleCoverage struct {
+	Eligible  int            `json:"eligible"`
+	Started   int            `json:"started"`
+	Completed int            `json:"completed"`
+	Reasons   map[string]int `json:"not_completed_by_reason"`
+}
+
 type peerCycleAudit struct {
-	Started     int   `json:"started"`
-	Succeeded   int   `json:"succeeded"`
-	Failed      int   `json:"failed"`
-	Aborted     int   `json:"aborted"`
-	Unknown     int   `json:"unknown"`
-	ElapsedMS   int64 `json:"elapsed_ms"`
-	BudgetMS    int64 `json:"configured_budget_ms"`
-	EffectiveMS int64 `json:"effective_budget_ms"`
-	PrimaryPeak int   `json:"primary_peak"`
-	ListPeak    int   `json:"list_peak"`
+	Limit       int                `json:"operation_limit"`
+	Lists       *listCycleCoverage `json:"lists,omitempty"`
+	Started     int                `json:"started"`
+	Succeeded   int                `json:"succeeded"`
+	Failed      int                `json:"failed"`
+	Aborted     int                `json:"aborted"`
+	Unknown     int                `json:"unknown"`
+	ElapsedMS   int64              `json:"elapsed_ms"`
+	BudgetMS    int64              `json:"configured_budget_ms"`
+	EffectiveMS int64              `json:"effective_budget_ms"`
+	PrimaryPeak int                `json:"primary_peak"`
+	ListPeak    int                `json:"list_peak"`
 }
 
 func peerCycleStats(a *app.PeerReadAudit) *peerCycleAudit {
 	if a == nil || a.ConfiguredBudgetMS == 0 {
 		return nil
 	}
-	return &peerCycleAudit{Started: a.OperationsStarted, Succeeded: a.OperationsSucceeded, Failed: a.OperationsFailed, Aborted: a.OperationsAborted, Unknown: a.OperationsUnknown, ElapsedMS: a.ElapsedMS, BudgetMS: a.ConfiguredBudgetMS, EffectiveMS: a.EffectiveBudgetMS, PrimaryPeak: a.PrimaryPeakInFlight, ListPeak: a.ListPeakInFlight}
+	coverage := &listCycleCoverage{Reasons: map[string]int{}}
+	for _, probe := range a.WLANListProbes {
+		if probe.State == "skipped_duplicate_device" {
+			continue
+		}
+		coverage.Eligible++
+		if probe.Q6 != nil && probe.Q6.ReservedOps > 0 {
+			coverage.Started++
+		}
+		if probe.State == "complete" {
+			coverage.Completed++
+		} else {
+			reason := probe.FailureClass
+			if reason == "" {
+				reason = probe.State
+			}
+			coverage.Reasons[reason]++
+		}
+	}
+	return &peerCycleAudit{Limit: a.OperationLimit, Lists: coverage, Started: a.OperationsStarted, Succeeded: a.OperationsSucceeded, Failed: a.OperationsFailed, Aborted: a.OperationsAborted, Unknown: a.OperationsUnknown, ElapsedMS: a.ElapsedMS, BudgetMS: a.ConfiguredBudgetMS, EffectiveMS: a.EffectiveBudgetMS, PrimaryPeak: a.PrimaryPeakInFlight, ListPeak: a.ListPeakInFlight}
 }
 
 type monitorCycle struct {
-	RunID      string    `json:"run_id"`
-	StartedAt  time.Time `json:"started_at"`
-	DurationMS int64     `json:"duration_ms"`
-	CollectMS  int64     `json:"collect_ms"`
-	HistoryMS  int64     `json:"history_ms"`
-	WatchMS    int64     `json:"watch_ms"`
-	HealthMS   int64     `json:"health_ms"`
-	Status     string    `json:"status"`
-	ErrorClass string    `json:"error_class"`
-	PeerState  string    `json:"peer_state"`
+	CollectorProfile *app.CollectorProfile `json:"collector_profile,omitempty"`
+	RunID            string                `json:"run_id"`
+	StartedAt        time.Time             `json:"started_at"`
+	DurationMS       int64                 `json:"duration_ms"`
+	CollectMS        int64                 `json:"collect_ms"`
+	HistoryMS        int64                 `json:"history_ms"`
+	WatchMS          int64                 `json:"watch_ms"`
+	HealthMS         int64                 `json:"health_ms"`
+	Status           string                `json:"status"`
+	ErrorClass       string                `json:"error_class"`
+	PeerState        string                `json:"peer_state"`
 }
 
 type monitorResources struct {
@@ -81,4 +111,59 @@ func resourceInterval(previous, current *monitorResources) *monitorResources {
 		}
 	}
 	return current
+}
+
+// Phase summaries use only observed samples from the bounded session ring.
+type phaseSummary struct {
+	Count int   `json:"count"`
+	Last  int64 `json:"last_ms"`
+	Min   int64 `json:"min_ms"`
+	Max   int64 `json:"max_ms"`
+	Total int64 `json:"total_ms"`
+	P95   int64 `json:"p95_ms"`
+}
+
+func collectorPhaseSummary(samples []*app.CollectorProfile) map[string]phaseSummary {
+	values := map[string][]int64{}
+	for _, p := range samples {
+		if p == nil {
+			continue
+		}
+		for name, ms := range p.PhasesMS {
+			values[name] = append(values[name], ms)
+		}
+		values["other"] = append(values["other"], p.OtherMS)
+	}
+	out := make(map[string]phaseSummary, len(values))
+	for name, v := range values {
+		s := phaseSummary{Count: len(v), Last: v[len(v)-1]}
+		for _, ms := range v {
+			s.Total += ms
+		}
+		sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+		s.Min, s.Max, s.P95 = v[0], v[len(v)-1], v[(95*len(v)+99)/100-1]
+		out[name] = s
+	}
+	return out
+}
+
+func listCoverageSummary(samples []*listCycleCoverage) *listCycleCoverage {
+	out := &listCycleCoverage{Reasons: map[string]int{}}
+	count := 0
+	for _, v := range samples {
+		if v == nil {
+			continue
+		}
+		count++
+		out.Eligible += v.Eligible
+		out.Started += v.Started
+		out.Completed += v.Completed
+		for reason, n := range v.Reasons {
+			out.Reasons[reason] += n
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	return out
 }

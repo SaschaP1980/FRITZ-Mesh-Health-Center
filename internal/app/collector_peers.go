@@ -27,6 +27,7 @@ type collectorBudget struct {
 	primaryActive int
 
 	ops      int
+	maxOps   int
 	cache    *CollectorServiceCache
 	firmware map[string]string
 	state    string
@@ -38,11 +39,18 @@ type collectorBudget struct {
 	qualification *qualificationReferenceAudit
 }
 
+func (b *collectorBudget) operationLimit() int {
+	if b.maxOps == 0 {
+		return collectorMaxOps
+	}
+	return b.maxOps
+}
+
 func (b *collectorBudget) take(ctx context.Context) bool {
 	if b.state == "blocked" || b.state == "budget_exhausted" {
 		return false
 	}
-	if b.ops >= collectorMaxOps {
+	if b.ops >= b.operationLimit() {
 		b.exhaust("operation_limit")
 		return false
 	}
@@ -138,10 +146,11 @@ func (e *Engine) collectPeerWidths(parent context.Context, ext *discovery.Extend
 		audit.DeadlineScope = "parent_reserve"
 	}
 	audit.ConfiguredBudgetMS = options.budget().Milliseconds()
+	audit.OperationLimit = options.operationLimit()
 	audit.EffectiveBudgetMS = max(0, deadline.Sub(started).Milliseconds())
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
-	b := &collectorBudget{state: "complete", audit: audit, cancel: cancel, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
+	b := &collectorBudget{state: "complete", maxOps: options.operationLimit(), audit: audit, cancel: cancel, masterID: masterID, hops: collectorMeshHops(mesh, masterID, stable)}
 	b.cache = serviceCacheFrom(ctx)
 	b.firmware = map[string]string{}
 	for _, d := range mesh.Devices {

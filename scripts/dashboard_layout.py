@@ -246,7 +246,7 @@ async function checkCP11(){
  ui.backMesh();
  map.style.width='360px';window.dispatchEvent(new Event('resize'));
  get('mesh2-layout').value='auto';get('mesh2-layout').dispatchEvent(new Event('change'));
- const narrow=!!map.querySelector('.mesh2-compact-tree')&&map.scrollWidth<=map.clientWidth+1&&map.querySelectorAll('.mesh2-compact-width').length===0&&[...map.querySelectorAll('.mesh2-compact-edge')].every(e=>e.querySelector('svg')&&e.getBoundingClientRect().bottom<=e.nextElementSibling.getBoundingClientRect().top+1);
+ const narrow=!!map.querySelector('.mesh2-compact-tree')&&map.scrollWidth<=map.clientWidth+1&&map.querySelectorAll('.mesh2-compact-width').length===0&&[...map.querySelectorAll('.mesh2-compact-client-link')].every(e=>e.querySelector('svg')&&e.parentNode.classList.contains('mesh2-compact-card'));
  get('mesh2-layout').value='topology';get('mesh2-layout').dispatchEvent(new Event('change'));map.style.width='700px';window.dispatchEvent(new Event('resize'));
  get('mesh2-show-clients').checked=false;get('mesh2-show-clients').dispatchEvent(new Event('change'));
  const hidden=g().querySelectorAll('.mesh2-client').length===0&&g().querySelectorAll('.mesh2-device').length===devs.length;

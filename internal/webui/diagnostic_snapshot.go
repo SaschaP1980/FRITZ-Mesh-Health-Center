@@ -60,7 +60,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 			historyV2 = s.historyExtended.Status()
 		}
 	}
-	var collector, sanitizedReport, peerDiagnostics, peerAudit, peerQualification, extended any
+	var collector, sanitizedReport, peerDiagnostics, peerAudit, peerQualification, extended, collectorProfile any
 	r := s.state.Result
 	if r == nil && monitor.Active {
 		r = s.monitor.lastResult
@@ -68,6 +68,7 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 	evidenceRun := ""
 	if r != nil {
 		evidenceRun = r.Report.RunID
+		collectorProfile = r.CollectorProfile
 		collector, sanitizedReport = r.Collector, report.Sanitize(r.Report)
 		peerDiagnostics, peerAudit, peerQualification, extended = r.PeerDiagnostics, r.PeerServiceAudit, r.PeerQualification, r.Extended
 	}
@@ -87,10 +88,10 @@ func (s *Server) diagnosticSnapshotLocked(now time.Time) map[string]any {
 		"action_context":     map[string]any{"stopping": s.stopping, "observing": s.observing, "pending_reconnect": diagnosticJob(s.reconnectPending), "active_reconnect": diagnosticJob(s.reconnectActive), "cooldown_seconds": int(reconnectCooldown.Seconds()), "return_window_seconds": int(reconnectReturnWindow.Seconds())},
 		"dashboard_cached":   s.dashboard, "health_cached": s.healthReport, "telemetry": s.state.normalized,
 		"collector": collector, "report": sanitizedReport, "target_diagnostics": s.state.Diagnostics,
-		"peer_diagnostics": peerDiagnostics, "peer_service_audit": peerAudit, "peer_qualification": peerQualification, "extended": extended,
+		"peer_diagnostics": peerDiagnostics, "peer_service_audit": peerAudit, "collector_profile": collectorProfile, "peer_qualification": peerQualification, "extended": extended,
 		"peer_blocked_audit": s.monitor.blockedAudit, "managed": diagnosticManaged(managed), "security_events": s.security.snapshot(), "ad01": s.ad01,
 		"history_v1_status": historyV1, "history_v2_status": historyV2, "history_v3_status": historyV3, "history_status_legacy_aliases": historyV3 != nil,
-		"reconnect_audit": s.reconnectBook, "reconnect_audit_blocked": s.reconnectBlocked,
+		"reconnect_audit": s.reconnectBook, "reconnect_audit_blocked": s.reconnectBlocked, "reconnect_audit_error": s.reconnectAuditError,
 		"coverage": map[string]string{
 			"inventory":    "null means no retained network acquisition; limited flag indicates bounds",
 			"history":      "dashboard frames and loaded ranges; exact retained input run IDs requested separately at export, not full persistent archive",

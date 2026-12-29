@@ -14,6 +14,7 @@ type CollectorOptions struct {
 	ParallelLists bool
 	PeerWorkers   int
 	PeerBudgetSec int
+	PeerMaxOps    int
 	Cache         *CollectorServiceCache
 	Revision      string
 }
@@ -43,6 +44,13 @@ func (o CollectorOptions) budget() time.Duration {
 		return time.Duration(o.PeerBudgetSec) * time.Second
 	}
 	return collectorExtraBudget
+}
+
+func (o CollectorOptions) operationLimit() int {
+	if o.PeerMaxOps >= 32 && o.PeerMaxOps <= 96 && o.PeerMaxOps%8 == 0 {
+		return o.PeerMaxOps
+	}
+	return collectorMaxOps
 }
 
 type listReadResult struct {
@@ -85,31 +93,32 @@ func readParallelList(ctx context.Context, t wlanListTarget, budget time.Duratio
 	return r
 }
 
-// Only the central owner reserves and merges results. At most the configured number of different
-// devices per batch, no new dispatch after a terminal result, no shared maps
-// in workers, all workers joined before a transport is closed.
+// The coordinator owns all admission and accounting. Workers read and parse
+// immutable diagnostic input; each deadline covers its own transport AND parse.
+// No worker may dispatch after the common context has been cancelled.
 func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discovery.ExtendedReport, stable map[string]bool, schedule *WLANListSchedule, workers int) {
-	stop := ""
 	phaseStart := time.Now()
-	defer func() { b.audit.ListWallMS = time.Since(phaseStart).Milliseconds() }()
 	b.audit.ListWorkers = workers
+	defer func() { b.audit.ListWallMS = time.Since(phaseStart).Milliseconds() }()
+	pool, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type completion struct {
+		index int
+		r     listReadResult
+		p     WLANListProbe
+	}
+	done := make(chan completion, workers)
 	var active, peak atomic.Int32
 	defer func() { b.audit.ListPeakInFlight = int(peak.Load()) }()
 	seen := map[string]bool{}
-	for i := 0; i < len(b.lists); {
-		type job struct {
-			t        wlanListTarget
-			p        WLANListProbe
-			budget   time.Duration
-			dispatch bool
-			result   chan listReadResult
-		}
-		jobs := []job{}
-		reserved := 0
-		for len(jobs) < workers && i < len(b.lists) {
-			t := b.lists[i]
-			i++
-			s := b.audit.Services[t.row]
+	probes := make([]WLANListProbe, len(b.lists))
+	inFlight, reserved := 0, 0
+	next := 0
+	terminal := false
+	for next < len(b.lists) || inFlight > 0 {
+		for next < len(b.lists) && inFlight < workers {
+			t := b.lists[next]
+			service := b.audit.Services[t.row]
 			budget := wlanListProbeBudget
 			hops, wlan := -1, -1
 			if t.hops.known {
@@ -118,128 +127,130 @@ func (b *collectorBudget) probeWLANListsBounded(ctx context.Context, ext *discov
 					budget = wlanListMultiHopBudget
 				}
 			}
-			p := WLANListProbe{DeviceID: t.id, ServiceVersion: s.ServiceVersion, ControlInstance: s.ControlInstance, State: "skipped_primary", Sides: []discovery.PeerWLANListSide{}, Q6: &WLANListQ6Audit{MeshHopCount: hops, WLANHopCount: wlan, ProbeBudgetMS: budget.Milliseconds(), ParseElapsedMS: -1, TimeoutStage: "none", Qualification: []WLANListQualification{}}}
+			p := WLANListProbe{DeviceID: t.id, ServiceVersion: service.ServiceVersion, ControlInstance: service.ControlInstance, State: "skipped_primary", Sides: []discovery.PeerWLANListSide{}, Q6: &WLANListQ6Audit{MeshHopCount: hops, WLANHopCount: wlan, ProbeBudgetMS: budget.Milliseconds(), ParseElapsedMS: -1, TimeoutStage: "none", Qualification: []WLANListQualification{}}}
 			deadline, ok := ctx.Deadline()
 			if ok {
 				p.Q6.RemainingBudgetMS = max(0, time.Until(deadline).Milliseconds())
 			}
 			dispatch := false
-			if seen[t.id] {
+			switch {
+			case seen[t.id]:
 				p.State = "skipped_duplicate_device"
-			} else if stop != "" {
-				p.State = stop
-			} else if b.state == "complete" {
-				p.State = "skipped_budget"
-				p.FailureClass = "remaining_time_insufficient"
-				if b.ops+reserved > collectorMaxOps-2 {
-					p.FailureClass = "operation_limit"
+			case terminal || (pool.Err() != nil && ctx.Err() == nil):
+				p.State = "skipped_after_terminal"
+			case b.state != "complete":
+			case ctx.Err() != nil:
+				p.State, p.FailureClass = "skipped_after_deadline", "collector_budget_exceeded"
+			case b.ops+reserved > b.operationLimit()-2:
+				// Wait for outstanding reservations to settle if they may free capacity.
+				if inFlight > 0 {
+					break
 				}
-				if ctx.Err() != nil {
-					p.FailureClass = "collector_budget_exceeded"
-				}
-				if ok && ctx.Err() == nil && b.ops+reserved <= collectorMaxOps-2 && time.Until(deadline) >= budget+wlanListReserve {
-					dispatch = true
-					p.FailureClass = ""
-					reserved += 2
-					p.Q6.ReservedOps = 2
-					b.audit.ListReservedOps += 2
-				}
+				p.State, p.FailureClass = "skipped_budget", "operation_limit"
+			case !ok || time.Until(deadline) < budget+wlanListReserve:
+				p.State, p.FailureClass = "skipped_budget", "remaining_time_insufficient"
+			default:
+				dispatch = true
 			}
+			if !dispatch && p.State == "skipped_primary" && b.state == "complete" && b.ops+reserved > b.operationLimit()-2 && inFlight > 0 {
+				break
+			}
+			index := next
+			next++
 			seen[t.id] = true
-			jobs = append(jobs, job{t: t, p: p, budget: budget, dispatch: dispatch, result: make(chan listReadResult, 1)})
-		}
-		batch, cancel := context.WithCancel(ctx)
-		for _, j := range jobs {
-			if j.dispatch {
-				if schedule != nil {
-					schedule.attempt(j.t.id)
-				}
-				go func(j job) {
-					n := active.Add(1)
-					for prev := peak.Load(); n > prev && !peak.CompareAndSwap(prev, n); prev = peak.Load() {
-					}
-					queue := time.Since(phaseStart).Milliseconds()
-					r := readParallelList(batch, j.t, j.budget, cancel)
-					r.queueMS = queue
-					active.Add(-1)
-					j.result <- r
-				}(j)
+			if !dispatch {
+				probes[index] = p
+				continue
 			}
-		}
-		results := make([]listReadResult, len(jobs))
-		terminal := false
-		for k, j := range jobs {
-			if j.dispatch {
-				results[k] = <-j.result
-				if collectorTerminal(results[k].err) {
-					terminal = true
-				}
+			p.Q6.ReservedOps = 2
+			reserved += 2
+			b.audit.ListReservedOps += 2
+			inFlight++
+			if schedule != nil {
+				schedule.attempt(t.id)
 			}
-		}
-		cancel()
-		for k, j := range jobs {
-			p := j.p
-			if j.dispatch {
-				r := results[k]
-				p.Operations = r.ops
-				b.ops += r.ops
-				// For two-step list reads, a successful SOAP step is known
-				// only when the transport reached the download stage.
-				for op := 0; op < r.ops; op++ {
-					if r.err == nil || op == 0 && r.ops == 2 && r.timing != nil && r.timing.DownloadMS >= 0 {
-						b.countOperation(nil)
-					} else if op == 0 && r.ops == 2 {
-						b.audit.OperationsStarted++
-						b.audit.OperationsUnknown++
-					} else {
-						b.countOperation(r.err)
-					}
+			go func(index int, t wlanListTarget, p WLANListProbe, budget time.Duration) {
+				n := active.Add(1)
+				for prev := peak.Load(); n > prev && !peak.CompareAndSwap(prev, n); prev = peak.Load() {
 				}
-				p.Q6.Transport = r.timing
-				p.Q6.TotalElapsedMS = r.elapsed
-				p.Q6.QueueMS = r.queueMS
-				b.audit.ListRequestMS += r.elapsed
-				b.audit.ListActualOps += r.ops
-				switch {
-				case collectorTerminal(r.err):
-					p.State, p.FailureClass = "terminal_error", tr064.Code(r.err)
-					b.recordAt(r.err, "wlan_list", j.t.id, 0)
-					stop = "skipped_after_terminal"
-				case terminal:
-					p.State, p.FailureClass = "skipped_after_terminal", "batch_cancelled"
-				case ctx.Err() != nil:
-					p.State, p.FailureClass = "deadline", "collector_budget_exceeded"
-					stop = "skipped_after_deadline"
-				case r.expired:
-					p.State, p.FailureClass = "deadline", "individual_probe_deadline"
-					stop = "skipped_after_deadline"
-					p.Q6.TimeoutStage = "unknown"
-					if r.timing != nil {
-						p.Q6.TimeoutStage = r.timing.Stage
-					}
-				case r.err != nil:
-					p.State, p.FailureClass = "read_error", tr064.Code(r.err)
-				default:
-					p.State = "invalid_list"
+				queue := time.Since(phaseStart).Milliseconds()
+				r := readParallelList(pool, t, budget, cancel)
+				r.queueMS = queue
+				if r.err == nil && !r.expired {
 					started := time.Now()
-					rows, sides, err := ext.ObserveWLANList(j.t.id, stable, r.raw)
+					rows, sides, err := ext.ObserveWLANList(t.id, stable, r.raw)
 					p.Q6.ParseElapsedMS = time.Since(started).Milliseconds()
-					p.Q6.MergeElapsedMS = p.Q6.ParseElapsedMS
-					if ctx.Err() != nil || time.Now().After(r.deadline) {
+					p.Q6.TotalElapsedMS = r.elapsed + p.Q6.ParseElapsedMS
+					p.State = "invalid_list"
+					if time.Now().After(r.deadline) {
 						p.State, p.FailureClass, p.Q6.TimeoutStage = "deadline", "individual_probe_deadline", "parse"
-						if ctx.Err() != nil {
-							p.FailureClass = "collector_budget_exceeded"
-						}
-						stop = "skipped_after_deadline"
 					} else if err == nil {
 						p.State, p.RowCount, p.Sides = "complete", rows, sides
-						if schedule != nil {
-							schedule.success(j.t.id)
-						}
 					}
 				}
+				r.raw = nil
+				active.Add(-1)
+				done <- completion{index: index, r: r, p: p}
+			}(index, t, p, budget)
+		}
+		if inFlight == 0 {
+			continue
+		}
+		c := <-done
+		inFlight--
+		reserved -= 2
+		r, p := c.r, c.p
+		b.ops += r.ops
+		p.Operations = r.ops
+		for op := 0; op < r.ops; op++ {
+			if r.err == nil || op == 0 && r.ops == 2 && r.timing != nil && r.timing.DownloadMS >= 0 {
+				b.countOperation(nil)
+			} else if op == 0 && r.ops == 2 {
+				b.audit.OperationsStarted++
+				b.audit.OperationsUnknown++
+			} else {
+				b.countOperation(r.err)
 			}
-			b.audit.WLANListProbes = append(b.audit.WLANListProbes, p)
+		}
+		p.Q6.Transport = r.timing
+		p.Q6.TotalElapsedMS = r.elapsed + max(0, p.Q6.ParseElapsedMS)
+		p.Q6.QueueMS = r.queueMS
+		b.audit.ListRequestMS += r.elapsed
+		b.audit.ListActualOps += r.ops
+		switch {
+		case collectorTerminal(r.err):
+			p.State, p.FailureClass = "terminal_error", tr064.Code(r.err)
+			b.recordAt(r.err, "wlan_list", p.DeviceID, 0)
+			terminal = true
+		case terminal || (pool.Err() != nil && ctx.Err() == nil):
+			p.State, p.FailureClass = "skipped_after_terminal", "batch_cancelled"
+		case ctx.Err() != nil:
+			p.State, p.FailureClass = "deadline", "collector_budget_exceeded"
+		case r.expired:
+			p.State, p.FailureClass = "deadline", "individual_probe_deadline"
+			p.Q6.TimeoutStage = "unknown"
+			if r.timing != nil {
+				p.Q6.TimeoutStage = r.timing.Stage
+			}
+		case r.err != nil:
+			p.State, p.FailureClass = "read_error", tr064.Code(r.err)
+		}
+		if p.State != "complete" {
+			p.RowCount, p.Sides = 0, []discovery.PeerWLANListSide{}
+		}
+		probes[c.index] = p
+	}
+	// A terminal error invalidates all list evidence from this phase. Keep
+	// accounting and exact failure diagnostics; never promote cancelled data.
+	for i := range probes {
+		p := &probes[i]
+		if terminal && p.State == "complete" {
+			p.State, p.FailureClass = "skipped_after_terminal", "batch_cancelled"
+			p.RowCount, p.Sides = 0, []discovery.PeerWLANListSide{}
+		}
+		if schedule != nil && p.State == "complete" {
+			schedule.success(p.DeviceID)
 		}
 	}
+	b.audit.WLANListProbes = append(b.audit.WLANListProbes, probes...)
 }

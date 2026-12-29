@@ -357,3 +357,43 @@ func TestConfiguredCollectorLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuousListScheduling(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var slow, fast, next atomic.Int32
+	got := make(chan *PeerReadAudit, 1)
+	go func() {
+		_, a := runBoundedFixture(ctx, 2, 0,
+			boundedListReader{450 * time.Millisecond, nil, &slow},
+			boundedListReader{20 * time.Millisecond, nil, &fast},
+			boundedListReader{20 * time.Millisecond, nil, &next})
+		got <- a
+	}()
+	select {
+	case a := <-got:
+		t.Fatal("scheduler finished early", a)
+	case <-time.After(220 * time.Millisecond):
+		if next.Load() != 1 {
+			t.Fatal("third job waited for unrelated slow worker")
+		}
+	}
+	a := <-got
+	if a.ListActualOps != 6 || a.ListPeakInFlight != 2 {
+		t.Fatal("operation or worker accounting changed", a)
+	}
+}
+
+func TestCollectorOperationsLimit(t *testing.T) {
+	for _, ops := range []int{32, 48, 96} {
+		b := collectorBudget{state: "complete", maxOps: ops, audit: &PeerReadAudit{}}
+		for i := 0; i < ops; i++ {
+			if !b.take(context.Background()) {
+				t.Fatal("premature exhaustion", i)
+			}
+		}
+		if b.take(context.Background()) {
+			t.Fatal("operation limit exceeded", ops)
+		}
+	}
+}

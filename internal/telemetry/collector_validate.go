@@ -15,7 +15,7 @@ func ValidCollectorCycle(s Snapshot, c *CollectorCycle) bool {
 		return true
 	}
 	if c.SchemaVersion != 1 || c.RunID != s.RunID || c.SourceCommit != s.SourceCommit || !collectorCommit.MatchString(c.SourceCommit) ||
-		c.PeerQueries < 0 || c.PeerQueries > 16 || c.Operations < 0 || c.Operations > 48 || len(c.Rows) > collectorRowsLimit ||
+		c.PeerQueries < 0 || c.PeerQueries > 16 || c.Operations < 0 || c.Operations > 96 || len(c.Rows) > collectorRowsLimit ||
 		!slices.Contains([]string{"disabled", "complete", "partial", "blocked", "budget_exhausted", "identity_unverified", "no_eligible_read"}, c.PeerState) {
 		return false
 	}

@@ -17,14 +17,14 @@ func TestMonitorPreferencePersistenceAndExclusion(t *testing.T) {
 	if !validMonitorPreference(initial) || initial.IntervalMinutes != 1 || initial.Probe || initial.PeerReads || initial.PeerEvery != 1 || !initial.ParallelLists || !initial.ServiceCache {
 		t.Fatal("invalid default preferences")
 	}
-	req := monitorPreferenceEdit{Confirmed: true, Revision: initial.Revision, IntervalMinutes: 5, Probe: true, PeerReads: true, PeerEvery: 1, ParallelLists: false, ServiceCache: false, PeerWorkers: 4, PeerBudgetSec: 12}
+	req := monitorPreferenceEdit{Confirmed: true, Revision: initial.Revision, IntervalMinutes: 5, Probe: true, PeerReads: true, PeerEvery: 1, ParallelLists: false, ServiceCache: false, PeerWorkers: 4, PeerBudgetSec: 12, PeerMaxOps: 64}
 	encode := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	path := "/api/monitor/preferences"
 	if monitorPost(s, path, encode(req)).Code != 200 || monitorView(s).Active {
 		t.Fatal("preference save failed or started monitor")
 	}
 	saved, err := loadMonitorPreference(s.monitorPreferenceStore())
-	if err != nil || saved.IntervalMinutes != 5 || !saved.Probe || !saved.PeerReads || !saved.ParallelLists || saved.ServiceCache || saved.PeerEvery != 1 || saved.PeerWorkers != 4 || saved.PeerBudgetSec != 12 {
+	if err != nil || saved.IntervalMinutes != 5 || !saved.Probe || !saved.PeerReads || !saved.ParallelLists || saved.ServiceCache || saved.PeerEvery != 1 || saved.PeerWorkers != 4 || saved.PeerBudgetSec != 12 || saved.PeerMaxOps != 64 {
 		t.Fatal("protected preference readback failed")
 	}
 	if monitorPost(s, path, encode(req)).Code != 409 {
@@ -60,5 +60,21 @@ func TestPeerPreferenceLegacyAndLimits(t *testing.T) {
 		if validPeerOptions(values[0], values[1]) {
 			t.Fatal("invalid options accepted", values)
 		}
+	}
+}
+
+func TestPeerOperationsLimit(t *testing.T) {
+	for _, i := range []int{0, 32, 48, 96} {
+		if !validPeerMaxOps(i) {
+			t.Fatal("valid limit rejected", i)
+		}
+	}
+	for _, i := range []int{-1, 31, 33, 97, 1000} {
+		if validPeerMaxOps(i) {
+			t.Fatal("invalid limit accepted", i)
+		}
+	}
+	if normalizePeerMaxOps(0) != 48 {
+		t.Fatal("legacy default changed")
 	}
 }

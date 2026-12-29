@@ -1,3 +1,12 @@
+## 0.9.13 CP1 – OpenWrt patch candidate (FMHC-80)
+
+- Collector phase wall-time and bounded recent statistics; list admission/coverage diagnostics, configurable peer-operation limit (32–96, step 8; default 48, query limit 16, worker/budget defaults unchanged). New protected preferences V3 falls back to V2/V1; history validation accepts up to 96 operations. Rollback to older executables may reject cycles above 48; keep pre-upgrade backup and qualify before raising the limit.
+- Reworked bounded WLAN-list scheduling: individual read and parse deadline, continuous admission, central reservations, terminal cancellation and join; no primary/list overlap.
+- Reduce raw-object JSON re-encoding on canonical compact fields; legacy fallback for unusual keys/content. No raw-data migration or source promotion.
+- Reconnect protected write/readback compares serialized content; errors remain fail-closed and startup reloads the persistent audit. Positive diagnostic presentation, no invented band/AP transition.
+- Publish monitoring state before dashboard synchronization; preserve prior view on transient transport errors. Gear icon, compact inline uplinks, responsive AP detail, existing Soll editors and combined view/zoom controls.
+- Guarded OpenWrt service restart requests use the existing graceful shutdown and procd respawn; authenticated confirmation, critical-operation exclusion, bounded browser reconnection. Native procd lifecycle, resource qualification, and full UI acceptance remain open.
+
 ## 0.9.12 CP1 – OpenWrt monitoring and compact UI (FMHC-80, native acceptance pending)
 
 - Configurable peer workers (1–5) and extra budget (8–15 s), default 2/8, bounded distinct-device primary pool; existing operation/query/parent deadline, trust and join gates retained. Saved preferences use a protected V2 sidecar with legacy fallback; rollback uses the unchanged V1 settings.

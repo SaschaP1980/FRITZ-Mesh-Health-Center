@@ -354,8 +354,7 @@ func (r *ExtendedReport) CaptureMesh(raw []byte, mesh Mesh, key []byte, address,
 				}
 			}
 			var parsed meshInterface
-			encoded, err := json.Marshal(i)
-			if err != nil || json.Unmarshal(encoded, &parsed) != nil {
+			if decodeRawProjection(i, &parsed) != nil {
 				continue
 			}
 			iid := Pseudonym(key, "interface", ik)
