@@ -242,7 +242,7 @@ function createDashboard2(ui){
   const child=devices().find(d=>d.id===peers[1]),depth=rootedDepth();
   const directed=depth.has(peers[0])&&depth.has(peers[1])&&child?.parent_id===peers[0]&&child.parent_evidence==='inferred_unique_shortest_path';
   for(const i of [1,3]){checks[i].expected=null;checks[i].status='unknown';checks[i].informational=true;delete checks[i].conflict}
-  if(checks[2].conflict){delete checks[2].conflict;checks[2].status=checks[2].actual==null||checks[2].expected==null?'unknown':checks[2].actual===checks[2].expected?'ok':'watch'}
+  if(checks[2].conflict){delete checks[2].conflict;checks[2].status=pending||checks[2].actual==null||checks[2].expected==null?'unknown':checks[2].actual===checks[2].expected?'ok':'watch'}
   const required=checks.filter(x=>x.expected!=null);
   const current=hasSollSnapshot(),eligible=current&&!pending&&!!band&&qualified(l)&&directed,missing=required.some(x=>x.status==='unknown'),deviation=required.some(x=>x.status==='watch');
   const comparable=required.filter(x=>x.status!=='unknown').length;

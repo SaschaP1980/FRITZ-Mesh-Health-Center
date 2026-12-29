@@ -240,7 +240,9 @@ async function checkCP11(){
  ui.backMesh();
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'complete',rows:[widthLeft,{...widthLeft,id:'width-q42-r',device_id:ap,peer_id:master,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
  primary().dispatchEvent(new MouseEvent('click',{bubbles:true}));
- const conflict=ui.evidence().link_evaluations[ls.indexOf(target)].checks.filter(c=>c.unit==='MHz').every(c=>c.conflict&&c.status==='unknown');
+ const widthChecks=ui.evidence().link_evaluations[ls.indexOf(target)].checks.filter(c=>c.unit==='MHz');
+ // Different verified query sides are preserved; only the rooted Mesh direction is normative.
+ const conflict=widthChecks.length===2&&widthChecks.every(c=>c.sideDisagreement)&&widthChecks[0].actual===80&&widthChecks[0].expected===80&&widthChecks[0].status==='ok'&&!widthChecks[0].conflict&&widthChecks[1].actual===40&&widthChecks[1].expected===null&&widthChecks[1].informational&&widthChecks[1].status==='unknown';
  ui.backMesh();
  g().querySelector('.mesh2-client[data-client-id="'+focusId+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
  ui.render(p3,{...h3,mode:'historical',freshness:'stale'});
