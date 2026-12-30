@@ -369,9 +369,9 @@ await checkCP11();
             html = pathlib.Path(d) / "layout.html"
             index = (ASSETS / "index.html").read_text(encoding="utf-8")
             start = index.index('<div class="mesh2-shared">')
-            end = index.index('<details id="dashboard2-expert">', start)
+            end = index.index('<section id="managed-inventory"', start)
             markup = '<meta charset="utf-8"><style>' + css + '</style><body>' + index[start:end].replace('id="mesh2-graph" class="mesh2-map"', 'id="mesh2-graph" class="mesh2-map" style="width:700px"')
-            markup += '<div id="dashboard2-expert"></div><div id="manual-target-rows"></div>'
+            markup += index[index.index('<details id="mesh2-links-extra">'):index.index('<details id="dashboard2-expert">')] + '<div id="dashboard2-expert"></div><div id="manual-target-rows"></div>'
             markup += '<div id="manual-targets"></div><p id="manual-feedback"></p><dialog id="manual-rule-dialog"><div id="manual-rule-host"></div><span id="manual-rule-status"></span><button id="manual-rule-x">X</button><button id="manual-rule-save">Save</button><button id="manual-rule-close">Close</button></dialog>'
             html.write_text(markup + '<script>' + js + '</script><script>' + fixture + '</script></body>', encoding="utf-8")
             output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
@@ -396,8 +396,8 @@ try{
  const ui=createDashboard2({get,node,svg,label:(ds,id)=>id,shortName:(p,d)=>d.id,metricName:x=>x.metric,valueText:(m,v)=>String(v),unitText:m=>m.unit,dateText:x=>x||'',reasonText:x=>x||'',linkContext:()=>'',table:()=>node('div'),canRange:()=>false,readRange:()=>Promise.reject(),requestReconnect:()=>Promise.reject()});
  const p={state:'ready',run_id:'r',snapshot_run_id:'r',master_id:'a',devices:[{id:'a',role:'master',model:'Fixture master'}],interfaces:[],links:[],series:[],frames:[]};
  ui.render(p,{run_id:'r',mode:'active_session',freshness:'recent_acquisition'});
- ui.setContext({monitor:{active:true,phase:'waiting',last_run_id:'r'},network:{state:'ready',master_id:'a',run_id:'r',rows:[{id:'c',name:'Fixture client with a very long name',ipv4:'192.168.10.11',links:[{medium:'WLAN',band:'5 GHz',ap_id:'a',fields:[{state:'reported',source:'mesh_json',field:'radio_width',value:'80 MHz'},{state:'reported',source:'mesh_json',field:'rx_rcpi',direction:'client_to_ap',unit:'dBm',value:'-61'}]}],can_enroll:true,reconnect:{allowed:true}},{id:'d',name:'Fixture LAN',links:[{medium:'LAN',ap_id:'a',fields:[]}],reconnect:{allowed:false,reason:'wlan_required'}}]}});
- const root=get('mesh2-network-rows'),panel=get('mesh2-network'),buttons=[...root.querySelectorAll('button')];
+ ui.setContext({monitor:{active:true,phase:'waiting',last_run_id:'r'},network:{state:'ready',master_id:'a',run_id:'r',rows:[{id:'c',name:'Fixture client with a very long name',ipv4:'192.168.10.11',links:[{state:'observed',medium:'WLAN',band:'5 GHz',ap_id:'a',fields:[{state:'reported',source:'mesh_json',field:'radio_width',value:'80 MHz'},{state:'reported',source:'mesh_json',field:'rx_rcpi',direction:'client_to_ap',unit:'dBm',value:'-61'}]}],can_enroll:true,reconnect:{allowed:true}},{id:'d',name:'Fixture LAN',links:[],reconnect:{allowed:false,reason:'wlan_required'}}]}});
+ const root=get('mesh2-network-rows'),panel=get('mesh2-network'),buttons=[...root.querySelectorAll('.mesh2-network-icon-button')];
  const icons=buttons.length===7&&buttons.every(b=>b.textContent===''&&b.querySelector('svg')&&b.getAttribute('aria-label'));
  const contained=()=>[...panel.querySelectorAll('.mesh2-network-row,.mesh2-network-tools,input,select,.mesh2-network-actions')].every(e=>{const r=e.getBoundingClientRect(),p=panel.getBoundingClientRect();return !e.getClientRects().length||(r.left>=p.left-1&&r.right<=p.right+1)});
  const layout=contained()&&panel.scrollWidth<=panel.clientWidth+1;
@@ -409,7 +409,13 @@ try{
  const search=get('mesh2-network-count').textContent==='1 von 3 Geräten';
  get('mesh2-network-reset').click();
  const reset=get('mesh2-network-count').textContent==='3 von 3 Geräten'&&get('mesh2-network-search').value==='';
- document.body.setAttribute('data-inventory',[icons,layout,tip,details,search,reset].join(','));
+ const groups=[...root.querySelectorAll('.mesh2-network-group-toggle')];
+ const grouping=groups.length===2&&groups.every(b=>b.textContent.endsWith('(1)'));
+ groups[0].click();const collapse=!root.querySelector('[data-network-focus="c-open"]')&&!!root.querySelector('[data-network-focus="d-open"]');
+ get('mesh2-network-search').dispatchEvent(new Event('input'));
+ const preserved=root.querySelector('.mesh2-network-group-toggle').getAttribute('aria-expanded')==='false';
+ root.querySelector('.mesh2-network-group-toggle').click();
+ document.body.setAttribute('data-inventory',[icons,layout,tip,details,search,reset,grouping,collapse,preserved].join(','));
 }catch(e){document.body.setAttribute('data-error',String(e))}
 """
         for width in (1120, 420):
@@ -419,7 +425,7 @@ try{
                 output = subprocess.check_output([chrome, "--headless", "--no-sandbox", "--disable-gpu",
                     "--no-first-run", "--disable-background-networking", "--user-data-dir=" + d + "/profile",
                     "--window-size="+str(width)+",900", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
-                self.assertTrue('data-inventory="true,true,true,true,true,true"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
+                self.assertTrue('data-inventory="true,true,true,true,true,true,true,true,true"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
     def test_header_build_version(self):
         import re

@@ -44,6 +44,16 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+ check(fmhcOverallState(['ok','alert','unknown'],true)==='alert','Overall red outranks unknown');
+ check(fmhcOverallState(['ok','watch','unknown'],true)==='watch','Overall warning outranks unknown');
+ check(fmhcOverallState(['ok','unknown'],true)==='unknown','Overall incomplete');
+ check(fmhcOverallState(['none'],true)==='none','Overall no rules');
+ check(fmhcOverallState(['ok','none'],true)==='ok','Overall qualified');
+ check(fmhcOverallState(['alert'],false)==='historical','Overall never upgrades historical');
+ check(fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},true),'Observed client link');
+ check(!fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},false),'Historical link not current');
+ check(!fmhcNetworkConnection({links:[{state:'unknown',medium:'WLAN',ap_id:'a'}]},true),'Unknown not connected');
+ check(!fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a'},{state:'observed',medium:'WLAN',ap_id:'b'}]},true),'Ambiguous not connected');
  renderBuildVersion('0.2.0');check($('build-version').textContent==='v0.2.0'&&!$('build-version').hidden,'FMHC-44 version from supplied build');
  renderBuildVersion('12.3.4');check($('build-version').textContent==='v12.3.4','FMHC-44 not hardcoded');
  renderBuildVersion('dev');check($('build-version').textContent==='dev'&&!$('build-version').hidden,'FMHC-44 dev distinct');
@@ -183,8 +193,10 @@ const cp72Settings=html.slice(html.indexOf('id="managed-settings"'),html.indexOf
 for(const id of ['client-telemetry-panel','watch-rows','managed-refresh','managed-discover','managed-extended','managed-setup'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Mgmt.includes('id="'+id+'"'),id+' belongs to Mesh Management');
 for(const id of ['monitor-interval','monitor-probe','monitor-peer-reads','history2-policy-save'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Settings.includes('id="'+id+'"'),id+' belongs to Settings');
 assert.ok(cp72Dash.indexOf('id="mesh2-detail"')<cp72Dash.indexOf('id="mesh2-overview"'));
-assert.match(cp72Dash,/<details id="mesh2-links-extra">/);
-assert.match(cp72Dash,/<details id="mesh2-issues-extra">/);
+assert.doesNotMatch(cp72Dash,/<details id="mesh2-links-extra">/);
+assert.match(html,/<section id="diagnostic-mesh"[^>]*>[^]*<details id="mesh2-links-extra">/);
+assert.doesNotMatch(cp72Dash,/<details id="mesh2-issues-extra">/);
+assert.match(html,/<details id="mesh2-issues-extra">/);
 const allIDs=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(allIDs).size,allIDs.length,'CP7.2 no duplicated controls');
 assert.match(html, /id="client-refresh"[^>]*disabled/);
 assert.match(html, /id="client-read"[^>]*disabled/);
@@ -639,6 +651,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
   check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='alert'&&graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-health-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
   check(dashboard2.evidence().link_evaluations[0].observation_state==='alert'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','D01: manual shortfall and missing coverage remain visible');
+  check($('mesh2-overview')['data-overall']==='alert','FMHC80 Overall mirrors required infra violation');
   const q42Metrics=()=> $('mesh2-graph').querySelectorAll('text').filter(n=>n['data-metric']);
   const q42Forward=q42Metrics().find(n=>n['data-metric']==='rate-forward');
   const q42Reverse=q42Metrics().find(n=>n['data-metric']==='rate-reverse');
@@ -653,6 +666,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(evidence.coverage.private_names==='omitted'&&!serialized.includes('PRIVATE_')&&!serialized.includes('192.168.10.2'),'export excludes aliases, tokens and endpoints');
   dashboard2.setTargets({state:'ready',revision:'fixture2',entries:[{master_id:deviceA,link_id:linkID,band:'2.4 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:40}]},identity);
   check(dashboard2.evidence().link_evaluations[0].state==='unknown','different band must not reuse target');
+  dashboard2.setTargets({state:'ready',revision:'old-link',entries:[{master_id:deviceA,link_id:'dev-'+'f'.repeat(24),band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400}]},identity);
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='unknown'&&adText($('mesh2-overall-content')).includes('frühere Link-ID'),'FMHC80 orphaned target is not silently reapplied or treated as no Soll');
+
   const reverse={...manualFixture.series[0],id:'reverse',from_device_id:deviceB,to_device_id:deviceA};
   const greenFixture={...manualFixture,series:[...manualFixture.series,reverse],frames:manualFixture.frames.map(f=>({...f,values:{...f.values,[seriesID]:500000,reverse:450000}}))};
   renderDashboardTopology(greenFixture,activeHealth);
@@ -1063,7 +1079,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(wlanDiagnostic?.can_enroll===true&&wlanDiagnostic.reconnect_button_enabled===true&&lanDiagnostic?.can_enroll===false&&lanDiagnostic.reconnect_button_enabled===false&&lanDiagnostic.server_reason==='wlan_required'&&lanDiagnostic.observed_ipv4[0]==='192.168.178.42'&&lanDiagnostic.enrollment_reasons[0]==='enrollment_identity_not_qualified','FMHC-70 export matches original names and action state');
 
   check(adText(inventory).includes('192.168.178.42 (nur beobachtet)'),'FMHC-70 unqualified observed address displayed');
-  check(inventory.querySelectorAll('button').every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
+  check(inventory.querySelectorAll('button').filter(b=>b['data-network-focus']?.startsWith('group-')!==true).every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
   check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
   $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();
   check(inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect').length===1,'FMHC-46 search retains matching device');

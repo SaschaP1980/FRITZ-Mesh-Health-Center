@@ -1,3 +1,12 @@
+## v0.9.16 CP1 – FMHC-80
+
+- Mesh overall status based on existing individual link and monitored-client assessments; thin frame and on-demand details, no subtree propagation.
+- Split network inventory into independently collapsible observed/not-established connection groups. Unknown or historical evidence does not establish a current connection.
+- Move expert data, history, latest links, Soll observations and run status to diagnostics; retain existing actions and data.
+- More compact mobile connection checks, viewport-bounded Soll editors, compact topology spacing and reorganized monitoring statistics.
+- Preserve stored Soll targets when a manufacturer link ID changes; surface unresolved previous identifiers rather than silently applying a rule to an unproven interface. Automatic reassignment remains pending identity evidence.
+- No new polling, persistence, history migration or peer-budget defaults. Native acceptance, performance comparisons and independent recovery qualification remain open.
+
 ## v0.9.15 CP1 – FMHC-80
 
 - Freshness: retain the last qualified completed acquisition during subsequent collection, bounded by the existing freshness gate.
