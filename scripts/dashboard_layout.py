@@ -427,6 +427,30 @@ try{
                     "--window-size="+str(width)+",900", "--dump-dom", html.as_uri()], stderr=subprocess.DEVNULL, timeout=30, text=True)
                 self.assertTrue('data-inventory="true,true,true,true,true,true,true,true,true"' in output, 'Browser state: ' + str(re.findall(r'<body[^>]*>', output)[:1]))
 
+    def test_rule_viewport_scrolled(self):
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text()
+        js = (ASSETS / "dashboard2.js").read_text()
+        fixture = """
+        window.scrollTo(0,600);
+        const d=document.getElementById('manual-rule-dialog'),before=scrollY;
+        fmhcOpenRuleDialog(d);
+        const r=d.getBoundingClientRect(),v=visualViewport;
+        const bounds=r.left>=v.offsetLeft && r.right<=v.offsetLeft+v.width+1 && r.top>=v.offsetTop && r.bottom<=v.offsetTop+v.height+1;
+        const inner=d.querySelector('.rule-scroll'),footer=d.querySelector('.rule-footer').getBoundingClientRect();
+        const locked=document.body.style.position==='fixed' && document.documentElement.style.overflow==='hidden';
+        const scrollable=inner.scrollHeight>inner.clientHeight && footer.bottom<=r.bottom;
+        d.close();d.fmhcRelease?.();
+        document.body.dataset.ruleViewport=[bounds,locked,scrollable,Math.abs(scrollY-before)<2,document.body.style.position!=='fixed'].join(',');
+        """
+        for width,height in [(420,720),(850,360)]:
+            with self.subTest(width=width,height=height), tempfile.TemporaryDirectory() as d:
+                html=pathlib.Path(d)/"rule.html"
+                html.write_text('<meta charset="utf-8"><style>'+css+'</style><body><div style="height:2500px"></div><dialog class="rule-dialog mesh2-reconnect-modal" id="manual-rule-dialog"><h3>Test</h3><button class="rule-x" autofocus>×</button><div class="rule-scroll"><div style="height:1800px">Long form</div></div><div class="rule-footer"><button>Close</button><button>Save</button></div></dialog><script>'+js+'</script><script>'+fixture+'</script></body>',encoding="utf-8")
+                output=subprocess.check_output([chrome,"--headless","--no-sandbox","--disable-gpu","--no-first-run","--user-data-dir="+d+"/profile","--window-size="+str(width)+","+str(height),"--dump-dom",html.as_uri()],stderr=subprocess.DEVNULL,timeout=30,text=True)
+                self.assertIn('data-rule-viewport="true,true,true,true,true"',output)
+
     def test_header_build_version(self):
         import re
         chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)

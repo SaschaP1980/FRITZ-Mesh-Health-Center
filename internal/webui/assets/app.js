@@ -165,19 +165,6 @@ function monitorToggle(){
  $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).disabled=!canStart;
  $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
 }
-// Position modal dialogs in the visual rather than scrolled layout viewport.
-if(typeof window!=='undefined'&&window.visualViewport){
- const vv=window.visualViewport,fitRules=()=>{
-  for(const id of ['manual-rule-dialog','watch-rule-dialog']){
-   const d=document.getElementById(id);if(!d)continue;
-   d.setAttribute('data-visual-viewport','true');
-   d.style.setProperty('--rule-vv-x',(vv.offsetLeft+vv.width/2)+'px');
-   d.style.setProperty('--rule-vv-y',(vv.offsetTop+vv.height/2)+'px');
-   d.style.setProperty('--rule-vv-width',Math.max(1,vv.width-24)+'px');
-   d.style.setProperty('--rule-vv-height',Math.max(1,vv.height-24)+'px');
-  }
- };vv.addEventListener('resize',fitRules);vv.addEventListener('scroll',fitRules);fitRules();
-}
 function renderMonitor(m){
  monitorState=m||null;
  const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',reconnect_queued:'Reconnect angefordert',reconnecting:'Manueller Reconnect – Monitoring pausiert',stopping:'Stop angefordert',blocked:'Angehalten'};
@@ -193,7 +180,7 @@ function renderMonitor(m){
    const grid=node('div',undefined,'fmhc-stat-grid');
    for(const [label,value,extra] of [['Verfügbarkeit',m.available+'/'+cycles,m.unavailable+' Datenlücken'],['Letzter Zyklus',seconds(m.last_duration_ms),'Ø regulär '+seconds(regular?.mean_ms)],['WLAN-Listen',a?.lists?a.lists.completed+'/'+a.lists.eligible:'—','Letzter Zyklus'],['Budgetabbrüche',m.budget_stops+'/'+m.audit_cycles,'Peer-Zyklen']]){const k=node('div');k.append(node('small',label),node('strong',value),node('small',extra));grid.append(k)}stats.append(grid);
    const fields=(root,rows)=>{for(const [k,v] of rows){const row=node('div',undefined,'fmhc-stat-row');row.append(node('span',k),node('strong',v??'Nicht verfügbar'));root.append(row)}};
-   fields(stats,[['Regulär · Min / Max / P95',[regular?.min_ms,regular?.max_ms,regular?.p95_ms].map(seconds).join(' / ')],['Reguläre Stichproben',regular?.count]]);
+
    const ratio=(n,d)=>Number.isFinite(n)&&Number.isFinite(d)&&d>0?100*n/d:null;
    const meter=(root,label,value,display=percent(value))=>{const row=node('div',undefined,'fmhc-resource-meter');row.append(node('span',label),node('strong',display));if(Number.isFinite(value)&&value>=0){const bar=node('progress');bar.max=100;bar.value=Math.min(100,value);bar.setAttribute('aria-label',label);row.append(bar)}root.append(row)};
    const ramRatio=ratio(r?.system_mem_available_kib,r?.system_mem_total_kib),cacheRatio=ratio(m.cache_hits,m.cache_hits+m.cache_misses);
@@ -223,7 +210,9 @@ function renderMonitor(m){
     values.forEach(([k,v],i)=>{const row=node('div',undefined,'fmhc-stat-row'),name=node('span'),dot=node('i',undefined,'fmhc-phase-dot');dot.setAttribute('data-phase',String(i));name.append(dot,node('span',k));row.append(name,node('strong',seconds(v)+(valid?' · '+percent(ratio(v,c.duration_ms)):'')));d.append(row);if(i===4&&first!=null){const sub=node('div',undefined,'fmhc-stat-row fmhc-stat-sub');sub.append(node('span','Erster Health-Durchlauf (Teilmenge)'),node('strong',seconds(first)));d.append(sub)}})
    };
    cycle('startup','Startzyklus',m.startup_cycle,m.first_health_ms);cycle('slow','Langsamster regulärer Zyklus',slow);
-   section('all','Alle Zyklen · '+cycles,[['Ø / Min / Max / P95',[m.completed_duration_ms/cycles,m.min_duration_ms,m.max_duration_ms,m.recent_p95_ms].map(seconds).join(' / ')]]);
+   const durationGrid=(root,values,note)=>{const grid=node('div',undefined,'fmhc-duration-grid');['Durchschnitt','Minimum','Maximum','P95'].forEach((label,i)=>{const item=node('div');item.append(node('small',label),node('strong',seconds(values[i])));grid.append(item)});root.append(grid,node('small',note+' · P95: 95 % der berücksichtigten Laufzeiten liegen höchstens bei diesem Wert (begrenztes jüngstes Fenster).'))};
+   durationGrid(section('regular','Reguläre Zyklen · '+(regular?.count??'—')),[regular?.mean_ms,regular?.min_ms,regular?.max_ms,regular?.p95_ms],'Ohne Startzyklus');
+   durationGrid(section('all','Alle Zyklen · '+cycles),[Number.isFinite(m.completed_duration_ms)?m.completed_duration_ms/cycles:null,m.min_duration_ms,m.max_duration_ms,m.recent_p95_ms],'Inklusive Startzyklus');
 
   }
   if(Number.isFinite(oldScroll))stats.scrollTop=oldScroll;if(focusedSection)[...stats.querySelectorAll('details')].find(e=>e.dataset.section===focusedSection)?.querySelector('summary')?.focus({preventScroll:true});
@@ -1218,7 +1207,7 @@ function openWatchEditor(p,dialog=false){
   $('watch-rule-host').append($('watch-profile-editor'));
   $('watch-rule-footer').append($('watch-save'));
   $('watch-reset-draft').hidden=true;
-  watchToggle();$('watch-rule-dialog').showModal();
+  watchToggle();fmhcOpenRuleDialog($('watch-rule-dialog'));
   $('watch-rule-x').focus?.({preventScroll:true});
  }else{watchToggle();$('watch-selection-status').scrollIntoView({block:'start'})}
 }
@@ -1227,7 +1216,7 @@ function closeWatchEditor(){
  if(watchDialogMode){
   watchDialogMode=false;$('watch-profile-anchor').append($('watch-profile-editor'));
   $('watch-profile-actions').append($('watch-save'));$('watch-reset-draft').hidden=false;
-  if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
+  if($('watch-rule-dialog').open)$('watch-rule-dialog').close();$('watch-rule-dialog').fmhcRelease?.();
   if(watchReturnFocus?.isConnected)watchReturnFocus.focus?.({preventScroll:true});else if(!dashboard2.focusControl(watchReturnFocus?.getAttribute?.('data-mesh-focus')))$('watch-add').focus?.({preventScroll:true});watchReturnFocus=null;
  }
  networkWatchDraft=null;watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()

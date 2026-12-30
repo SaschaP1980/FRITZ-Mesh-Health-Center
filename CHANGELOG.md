@@ -1,3 +1,12 @@
+## v0.9.17 CP1 – FMHC-80 final 0.9.x patch candidate
+
+- Fix Soll editor visual viewport positioning and lock background scrolling; preserve draft/save and native zoom behavior.
+- Mesh overall outlined status badge, compact heading, continuous 2px topology border and grouped status details.
+- Full-width startup preview, compact directional technical matrix, integrated connection group headings.
+- Separate historical status, RSSI range/AP distribution and reconnect audit presentations; explicit selected versus observed time bounds, no interpolation or new reads.
+- Readable regular/all-cycle duration grids, with startup clearly separated.
+- Native OpenWrt/iPhone qualification and #80 integration gates remain pending. No new history storage, peer defaults or network operations.
+
 ## v0.9.16 CP1 – FMHC-80
 
 - Mesh overall status based on existing individual link and monitored-client assessments; thin frame and on-demand details, no subtree propagation.
