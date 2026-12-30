@@ -196,9 +196,9 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.history = store
+	s.initTopologyPreviewLocked()
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
-	s.initTopologyPreviewLocked()
 	s.initManualLocked()
 	s.initWatchLocked()
 	s.initWatchHistoryLocked()

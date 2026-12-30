@@ -1,3 +1,12 @@
+## v0.9.15 CP1 – FMHC-80
+
+- Freshness: retain the last qualified completed acquisition during subsequent collection, bounded by the existing freshness gate.
+- Live infrastructure Soll/Ist reevaluation after saving; explicit requirement mismatch is red, independent of health.
+- Mobile dialog sizing/focus, centered navigation, compact spacing, Testlauf and confirmation palette.
+- Separate startup from slowest regular cycle, label resource bars and add statistics close control.
+- Fetch the protected, presentation-only startup topology before a first run ID exists; retain rooted observed infrastructure subset and qualified band labels.
+- Native OpenWrt acceptance remains pending.
+
 ## 0.9.13 CP1 – OpenWrt patch candidate (FMHC-80)
 
 ## v0.9.14 CP1 – FMHC-80

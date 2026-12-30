@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
@@ -75,6 +76,76 @@ func (s *Server) initTopologyPreviewLocked() {
 		s.topologyPreview = &v
 	}
 }
+
+// Include only infrastructure whose entire observed path is rooted at the master.
+func topologyPreviewNodes(snap telemetry.Snapshot, nameFor func(telemetry.Device) string) []topologyPreviewNode {
+	nodes := map[string]topologyPreviewNode{}
+	interfaces := map[string]telemetry.Interface{}
+	for _, i := range snap.Interfaces {
+		interfaces[i.ID] = i
+	}
+	for _, d := range snap.Devices {
+		if d.Role != "master" && d.Role != "slave" {
+			continue
+		}
+		if d.ID == snap.MasterID && d.Role == "master" {
+			nodes[d.ID] = topologyPreviewNode{ID: d.ID, Name: nameFor(d)}
+			continue
+		}
+		if d.ParentEvidence != "inferred_unique_shortest_path" || d.ParentID == "" {
+			continue
+		}
+		bands := map[string]bool{}
+		observed := false
+		for _, l := range snap.Links {
+			a, b := l.Endpoints[0], l.Endpoints[1]
+			if !((a.DeviceID == d.ID && b.DeviceID == d.ParentID) || (b.DeviceID == d.ID && a.DeviceID == d.ParentID)) {
+				continue
+			}
+			observed = true
+			if l.Medium == "WLAN" {
+				ai, bi := interfaces[a.InterfaceID], interfaces[b.InterfaceID]
+				if ai.DeviceID == a.DeviceID && bi.DeviceID == b.DeviceID && ai.ChannelContext == "valid" && bi.ChannelContext == "valid" && ai.Band == bi.Band {
+					switch ai.Band {
+					case "2.4 GHz", "5 GHz", "6 GHz":
+						bands[ai.Band] = true
+					}
+				}
+			}
+		}
+		if !observed {
+			continue
+		}
+		uplink := d.Uplink
+		var known []string
+		for _, b := range []string{"2.4 GHz", "5 GHz", "6 GHz"} {
+			if bands[b] {
+				known = append(known, strings.TrimSuffix(b, " GHz"))
+			}
+		}
+		if uplink == "WLAN" && len(known) > 0 {
+			uplink = "WLAN " + strings.Join(known, " / ") + " GHz"
+		}
+		nodes[d.ID] = topologyPreviewNode{ID: d.ID, Parent: d.ParentID, Name: nameFor(d), Uplink: uplink}
+	}
+	var rooted []topologyPreviewNode
+	for _, n := range nodes {
+		cur := n
+		for i := 0; i < len(nodes); i++ {
+			if cur.ID == "" {
+				break
+			}
+			if cur.ID == snap.MasterID && cur.Parent == "" {
+				rooted = append(rooted, n)
+				break
+			}
+			cur = nodes[cur.Parent]
+		}
+	}
+	sort.Slice(rooted, func(i, j int) bool { return rooted[i].ID < rooted[j].ID })
+	return rooted
+}
+
 func (s *Server) rememberTopologyPreviewLocked(revision string, snap telemetry.Snapshot) {
 	if snap.Status != "available" || snap.AcquiredAt == nil {
 		return
@@ -84,13 +155,7 @@ func (s *Server) rememberTopologyPreviewLocked(revision string, snap telemetry.S
 		return
 	}
 	v := topologyPreview{Version: 1, Revision: revision, MasterID: snap.MasterID, RunID: snap.RunID, At: *snap.AcquiredAt}
-	for _, d := range snap.Devices {
-		if d.Role != "master" && d.Role != "slave" {
-			continue
-		}
-		if d.ID != snap.MasterID && d.ParentEvidence != "inferred_unique_shortest_path" {
-			return
-		}
+	v.Nodes = topologyPreviewNodes(snap, func(d telemetry.Device) string {
 		name := d.Model
 		if c := s.aliasCache.Devices[d.ID]; s.aliasCache.MasterID == snap.MasterID && s.aliasCache.ProfileRevision == revision && !c.Invalid && c.Name != "" {
 			name = c.Name
@@ -98,9 +163,12 @@ func (s *Server) rememberTopologyPreviewLocked(revision string, snap telemetry.S
 		if name == "" {
 			name = d.Role
 		}
-		v.Nodes = append(v.Nodes, topologyPreviewNode{ID: d.ID, Parent: d.ParentID, Name: name, Uplink: d.Uplink})
+		return name
+	})
+	// Do not replace a usable infrastructure tree with an isolated master.
+	if len(v.Nodes) == 1 && s.topologyPreview != nil && s.topologyPreview.Revision == revision && s.topologyPreview.MasterID == snap.MasterID && len(s.topologyPreview.Nodes) > 1 {
+		return
 	}
-	sort.Slice(v.Nodes, func(i, j int) bool { return v.Nodes[i].ID < v.Nodes[j].ID })
 	if !validTopologyPreview(v) {
 		return
 	}

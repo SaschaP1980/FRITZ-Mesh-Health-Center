@@ -44,11 +44,21 @@ func (s *Server) refreshHealthLocked(pause int, expectedRun string) {
 
 // Mode is current-session only after the matching monitoring cycle has
 // completed. A stopped/restarted app never presents a past report as live.
+func (s *Server) completedHealthIsActive(m monitorStatus, runID string) bool {
+	if !m.Active || runID == "" {
+		return false
+	}
+	if m.Phase == "waiting" && !s.state.Running && runID == m.LastRunID {
+		return true
+	}
+	return (m.Phase == "collecting" || m.Phase == "probing") && runID == m.LastCompletedRunID
+}
+
 func (s *Server) healthViewLocked(now time.Time, monitor monitorStatus, status *history.Status) health.Report {
 	if status != nil && status.State == "validating" {
 		if s.healthReport.Reason == "history_validating" {
 			r := s.healthReport
-			return r.View(now.UTC(), monitor.Active && monitor.Phase == "waiting" && !s.state.Running && r.RunID == monitor.LastRunID)
+			return r.View(now.UTC(), s.completedHealthIsActive(monitor, r.RunID))
 		}
 		return health.Unavailable("history_validating", monitor.IntervalSeconds)
 	}
@@ -59,6 +69,6 @@ func (s *Server) healthViewLocked(now time.Time, monitor monitorStatus, status *
 	if r.SchemaVersion != health.SchemaVersion {
 		return health.Unavailable("no_history_records", monitor.IntervalSeconds)
 	}
-	active := monitor.Active && monitor.Phase == "waiting" && !s.state.Running && r.RunID != "" && r.RunID == monitor.LastRunID
+	active := s.completedHealthIsActive(monitor, r.RunID)
 	return r.View(now.UTC(), active)
 }

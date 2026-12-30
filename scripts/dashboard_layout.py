@@ -206,7 +206,7 @@ async function checkCP11(){
  const q42Collapse=noCollapsedPencil&&separateDisclosure&&!pencil()&&!get('mesh2-overview').hidden&&details().hidden&&metricStates(primary(),'width-left').length===0&&Number(primary().querySelector('.mesh2-edge-label').getAttribute('height'))===compactHeight;
  ui.collector({schema_version:1,master_id:master,run_id:'r3',acquired_at:now,peer_state:'partial',rows:[{...widthLeft,value:'40'}]},{run_kind:'mesh_telemetry',run_id:'r3'});
  const warning=primary().querySelector('.mesh2-hidden-detail-warning'),heading=primary().querySelector('.mesh2-link-heading');
- const q42HiddenWarning=warning?.getAttribute('data-state')==='watch'&&heading?.classList.contains('mesh2-link-heading')&&heading.getBoundingClientRect().right<=warning.getBoundingClientRect().left+.1&&metricStates(primary(),'width-left').length===0;
+ const q42HiddenWarning=warning?.getAttribute('data-state')==='alert'&&heading?.classList.contains('mesh2-link-heading')&&heading.getBoundingClientRect().right<=warning.getBoundingClientRect().left+.1&&metricStates(primary(),'width-left').length===0;
  primary().focus();primary().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  const q42Keyboard=get('mesh2-overview').hidden&&details().textContent.includes('Ist 40 MHz / Soll 80 MHz')&&document.activeElement===details();
  details().querySelector('[data-mesh-focus="back-mesh"]').click();

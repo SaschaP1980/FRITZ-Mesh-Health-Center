@@ -516,3 +516,51 @@ header .nav-tab{display:inline-flex;align-items:center;gap:7px}
 #monitor-statistics-data details{border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:8px}
 #monitor-statistics-data summary{cursor:pointer;font-weight:600;min-height:32px}
 [data-state=none]{--mesh-color:#64748b;--mesh-bg:#eef2f6}
+
+/* FMHC-80 v0.9.15: compact controls and viewport-safe forms. */
+@media(max-width:1000px){
+ header .nav-tab{display:grid;place-items:center;justify-content:center;align-content:center;gap:0;padding:0;box-sizing:border-box}
+ header .nav-tab svg{margin:0;display:block}
+}
+#mesh2-layout,#mesh2-legend-toggle{height:44px}
+.mesh2-compact-tree{gap:7px;padding:8px}
+.mesh2-compact-children{gap:6px}
+.mesh2-compact-card{row-gap:0;padding-block:2px}
+.mesh2-compact-card .mesh2-compact-client-link{min-height:44px;padding-block:0}
+.mesh2-compact-children>.mesh2-compact-branch::before{top:-6px}
+.mesh2-reconnect-target{border:0;padding:0;border-radius:0;min-width:0}
+.mesh2-reconnect-target table{width:100%;table-layout:fixed}
+.mesh2-reconnect-target td,.mesh2-reconnect-target th{white-space:normal;overflow-wrap:anywhere}
+.fmhc-confirm .mesh2-reconnect-head{background:var(--surface);color:var(--text)}
+.fmhc-confirm .mesh2-reconnect-head button{color:var(--muted);background:var(--surface);border-color:var(--line)}
+.fmhc-confirm .mesh2-reconnect-footer button:last-child{background:var(--blue);border-color:var(--blue);color:white}
+.rule-dialog{max-height:calc(100dvh - 24px);max-width:calc(100vw - 24px);box-sizing:border-box}
+.rule-dialog input,.rule-dialog select,.rule-dialog textarea{min-width:0;max-width:100%;box-sizing:border-box;font-size:max(16px,1rem)}
+.rule-dialog fieldset,.rule-dialog .rule-group,.rule-dialog .mesh2-target{min-width:0;max-width:100%;box-sizing:border-box}
+.rule-dialog .rule-footer button{min-height:44px}
+.fmhc-stat-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fmhc-stat-head button{min-width:44px;min-height:44px}
+#monitor-statistics:popover-open{display:flex;flex-direction:column;overflow:hidden}
+#monitor-statistics-data{overflow:auto;min-height:0}
+.fmhc-resource-meter{display:grid;grid-template-columns:1fr auto;gap:4px;margin-block:8px}
+.fmhc-resource-meter progress{grid-column:1/-1;width:100%}
+@media(max-width:600px){
+ #watch-rule-dialog,#manual-rule-dialog{width:calc(100vw - 24px);padding:14px}
+ .rule-dialog .rule-footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rule-dialog .rule-footer [role=status]{grid-column:1/-1;min-width:0}
+ .mesh2-reconnect-footer:has(button:nth-child(3)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mesh2-reconnect-footer:has(button:nth-child(3)) button:last-child{grid-column:1/-1}
+}
+
+.mesh2-preview-horizontal{overflow-x:auto}
+.mesh2-preview-horizontal .mesh2-compact-branch{display:flex;align-items:center;gap:14px}
+.mesh2-preview-horizontal .mesh2-compact-card{min-width:130px;flex-shrink:0;padding:8px;min-height:44px}
+.mesh2-preview-horizontal .mesh2-compact-children{padding-left:12px}
+
+.fmhc-cycle-bar{display:flex;height:10px;overflow:hidden;border-radius:4px;margin-top:8px;gap:0}
+.fmhc-cycle-bar>span{flex-basis:0;background:#245b91}
+.fmhc-cycle-bar>[data-phase="1"]{background:#9daec2}
+.fmhc-cycle-bar>[data-phase="2"]{background:#5982b0}
+.fmhc-cycle-bar>[data-phase="3"]{background:#25877b}
+.fmhc-cycle-bar>[data-phase="4"]{background:#d2a052}
+.fmhc-cycle-bar>[data-phase="5"]{background:#8c99aa}

@@ -43,6 +43,7 @@ type monitorStatus struct {
 	LastCollectorProfile *app.CollectorProfile   `json:"last_collector_profile,omitempty"`
 	CollectorPhases      map[string]phaseSummary `json:"collector_phases,omitempty"`
 	RecentListCoverage   *listCycleCoverage      `json:"recent_list_coverage,omitempty"`
+	SlowestRegularCycle  *monitorCycle           `json:"slowest_regular_cycle,omitempty"`
 	SlowestCycle         *monitorCycle           `json:"slowest_cycle,omitempty"`
 	Resources            *monitorResources       `json:"resources,omitempty"`
 	ServiceCache         bool                    `json:"service_cache"`
@@ -51,6 +52,7 @@ type monitorStatus struct {
 	Cycles               int                     `json:"cycles"`
 	Available            int                     `json:"available"`
 	Unavailable          int                     `json:"unavailable"`
+	LastCompletedRunID   string                  `json:"last_completed_run_id,omitempty"`
 	LastRunID            string                  `json:"last_run_id,omitempty"`
 	LastStartedAt        *time.Time              `json:"last_started_at,omitempty"`
 	LastFinishedAt       *time.Time              `json:"last_finished_at,omitempty"`
@@ -636,6 +638,10 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
 		v.CompletedDurationMS += v.LastDurationMS
 		v.CompletedCycles++
+		v.LastCompletedRunID = ""
+		if stored && available && result.Report.CompletionStatus == "complete" && s.healthReport.RunID == id {
+			v.LastCompletedRunID = id
+		}
 		durationSamples[durationOffset] = v.LastDurationMS
 		profiles[durationOffset] = result.CollectorProfile
 		listSamples[durationOffset] = nil
@@ -660,13 +666,16 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		v.HistoryWaitMS = historyWaitMS
 		v.LastOtherMS = max(0, v.LastDurationMS-v.LastCollectMS-v.LastV1WriteMS-v.LastV2WriteMS-v.LastWatchWriteMS-v.LastHealthMS-historyWaitMS)
 		sample := &monitorCycle{CollectorProfile: result.CollectorProfile, RunID: id, StartedAt: at, DurationMS: v.LastDurationMS, CollectMS: v.LastCollectMS, HistoryMS: v.LastV1WriteMS + v.LastV2WriteMS, WatchMS: v.LastWatchWriteMS, HealthMS: v.LastHealthMS, HistoryWaitMS: historyWaitMS, OtherMS: v.LastOtherMS, Status: v.Reason, ErrorClass: v.LastErrorClass, PeerState: v.PeerReadState}
-		if historyWaitMS > 0 {
+		if v.CompletedCycles == 1 {
 			v.StartupCycle = sample
 		} else {
 			regularSamples[regularOffset] = v.LastDurationMS
 			regularOffset = (regularOffset + 1) % len(regularSamples)
 			regularCount = min(regularCount+1, len(regularSamples))
 			v.RegularDuration = durationSummary(regularSamples[:regularCount], v.LastDurationMS)
+			if v.SlowestRegularCycle == nil || sample.DurationMS > v.SlowestRegularCycle.DurationMS {
+				v.SlowestRegularCycle = sample
+			}
 		}
 		if v.SlowestCycle == nil || v.LastDurationMS > v.SlowestCycle.DurationMS {
 			v.SlowestCycle = sample
