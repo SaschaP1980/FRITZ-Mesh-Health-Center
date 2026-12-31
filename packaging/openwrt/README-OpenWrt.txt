@@ -54,3 +54,21 @@ ROLLBACK:
 PASSWORT:
   Nicht leer, gültiges UTF-8. Bestehende Passwörter bleiben unverändert.
   PBKDF2 20.000 neue, Legacy 600.000 weiterhin lesbar. Keine WAN-Freigabe.
+
+WICHTIG ab v0.9.6 CP1: Die 365-Tage-Rohdatenhaltung verwendet Hardlinks auf
+dem USB-Datenträger und signierte Tagesindizes. Vor Installation Dienst
+stoppen und das gesamte FMHC-Datenverzeichnis offline auf ein separates
+sicheres Medium sichern (inklusive lokaler Identitätsschlüssel, vertraulich).
+Der bisherige --backup-history/--restore-history-Vertrag unterstützt die
+Cold-Struktur noch nicht und bricht ausdrücklich ab. Keine Rückstufung auf
+ein älteres Binary mit neuer Cold-Struktur. Native Abnahme ausstehend.
+
+History V3 ab 0.9.9: ausschließlich vorhandene V2-Rohdaten/Kaltbestand und
+V2-Archiv verwenden. V1-only-Daten werden nicht ausgewertet; alter V1-Bestand
+bleibt auf USB unverändert. Gültige frühere V2-Importe bleiben erhalten.
+Vor Upgrade vollständig offline sichern (Datenverzeichnis, Schlüssel,
+Dienstkonfiguration, Launcher und altes Programm), auf separatem Medium
+verifizieren. Integriertes Cold-/V3-Backup/Restore weiterhin nicht qualifiziert.
+Nach Start FMHC_HISTORY_V3=ready, source=history-v2 legacy_v1=ignored und
+historische Auswertung prüfen. Native Abnahme vor Produktion, kein Downgrade
+in-place ohne qualifizierte Rücksicherung.

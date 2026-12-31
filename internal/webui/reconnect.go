@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
@@ -80,6 +79,7 @@ type reconnectView struct {
 	Stage        string                   `json:"stage,omitempty"`
 	Result       *app.ReconnectResult     `json:"result,omitempty"`
 	Followup     *reconnectReturnEvidence `json:"return_evidence,omitempty"`
+	AuditError   string                   `json:"audit_error,omitempty"`
 	Band         string                   `json:"band_match,omitempty"`
 	AP           string                   `json:"ap_match,omitempty"`
 	At           time.Time                `json:"at,omitempty"`
@@ -138,6 +138,11 @@ func loadReconnect(store *profileStore) (reconnectBook, error) {
 func (s *Server) initReconnectLocked() {
 	b, err := loadReconnect(s.reconnectStore())
 	s.reconnectBook, s.reconnectBlocked = b, err != nil
+	if err != nil {
+		s.reconnectAuditError = "load_or_schema"
+	} else {
+		s.reconnectAuditError = ""
+	}
 }
 
 func (s *Server) saveReconnectLocked(b reconnectBook) bool {
@@ -162,17 +167,40 @@ func (s *Server) saveReconnectLocked(b reconnectBook) bool {
 			}
 		}
 	}
-	store := s.reconnectStore()
-	if err != nil || store == nil || store.writeProtected(raw) != nil {
+	defer clear(raw)
+	fail := func(reason string) bool {
 		s.reconnectBlocked = true
+		s.reconnectAuditError = reason
 		return false
+	}
+	// Never overwrite from an unverified in-memory book after a persistence failure.
+	if s.reconnectBlocked {
+		return false
+	}
+	if err != nil {
+		return fail("encode")
+	}
+	store := s.reconnectStore()
+	if store == nil {
+		return fail("store_unavailable")
+	}
+	if s.preserveEvictedReconnect(b) != nil {
+		return fail("archive")
+	}
+	if store.writeProtected(raw) != nil {
+		return fail("write")
 	}
 	readback, err := loadReconnect(store)
-	if err != nil || !reflect.DeepEqual(b, readback) {
-		s.reconnectBlocked = true
-		return false
+	if err != nil {
+		return fail("readback_or_schema")
+	}
+	verified, err := json.Marshal(readback)
+	defer clear(verified)
+	if err != nil || !bytes.Equal(raw, verified) {
+		return fail("readback_mismatch")
 	}
 	s.reconnectBook = readback
+	s.reconnectAuditError = ""
 	return true
 }
 
@@ -340,7 +368,9 @@ func (s *Server) saveReconnectPreflightLocked(job *reconnectJob) {
 	if len(b.Diagnostics) > 64 {
 		b.Diagnostics = b.Diagnostics[len(b.Diagnostics)-64:]
 	}
-	s.saveReconnectLocked(b)
+	if !s.saveReconnectLocked(b) {
+		v.AuditError = s.reconnectAuditError
+	}
 }
 
 func (s *Server) runReconnect(ctx context.Context, job *reconnectJob) (updatedRevision string) {

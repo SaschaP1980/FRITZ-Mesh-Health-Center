@@ -45,7 +45,7 @@ assert.ok(transport.startsWith('async function request(')&&bootstrap.startsWith(
   return {schema_version:1,records,missing:{[ids[1]]:'record_not_retained',[ids[2]]:'request_deadline',[ids[3]]:'request_deadline'}}
  });
  assert.equal(calls.length,7);
- assert.deepEqual(calls.slice(1,3),[[ids[2]],[ids[3]]]);
+ assert.deepEqual(calls.slice(5,7),[[ids[2]],[ids[3]]]);
  assert.equal(result.records.length,18);
  assert.equal(result.state,'partial');
  assert.equal(result.missing[ids[2]],'request_deadline');

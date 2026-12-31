@@ -3,6 +3,7 @@ package tr064
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // ReconnectTrace is bounded, contains only fixed vocabulary and counts, and
@@ -13,19 +14,22 @@ const ReconnectTraceLimit = 160
 type ReconnectTrace struct {
 	Steps     []ReconnectTraceStep `json:"steps"`
 	Truncated bool                 `json:"truncated"`
+	started   time.Time
 }
 
 type ReconnectTraceStep struct {
-	Scope        string                   `json:"scope"`
-	Step         string                   `json:"step"`
-	Outcome      string                   `json:"outcome"`
-	Reason       string                   `json:"reason,omitempty"`
-	HTTPStatus   int                      `json:"http_status,omitempty"`
-	Rows         *int                     `json:"rows,omitempty"`
-	Counts       *StationMatchCounts      `json:"counts,omitempty"`
-	HostUIDs     *HostUIDCounts           `json:"host_uids,omitempty"`
-	ParentCounts *ParentCorrelationCounts `json:"parent_counts,omitempty"`
-	DHCP         *ReconnectDHCPEvidence   `json:"dhcp_evidence,omitempty"`
+	ElapsedMS      *int64                   `json:"elapsed_ms,omitempty"`
+	HTTPDurationMS *int64                   `json:"http_duration_ms,omitempty"`
+	Scope          string                   `json:"scope"`
+	Step           string                   `json:"step"`
+	Outcome        string                   `json:"outcome"`
+	Reason         string                   `json:"reason,omitempty"`
+	HTTPStatus     int                      `json:"http_status,omitempty"`
+	Rows           *int                     `json:"rows,omitempty"`
+	Counts         *StationMatchCounts      `json:"counts,omitempty"`
+	HostUIDs       *HostUIDCounts           `json:"host_uids,omitempty"`
+	ParentCounts   *ParentCorrelationCounts `json:"parent_counts,omitempty"`
+	DHCP           *ReconnectDHCPEvidence   `json:"dhcp_evidence,omitempty"`
 }
 
 // HostUIDCounts is anonymous classification of valid host references.
@@ -78,6 +82,9 @@ type reconnectTraceContext struct {
 }
 
 func WithReconnectTrace(ctx context.Context, trace *ReconnectTrace, scope string) context.Context {
+	if trace != nil && trace.started.IsZero() {
+		trace.started = time.Now()
+	}
 	return context.WithValue(ctx, reconnectTraceKey{}, reconnectTraceContext{trace: trace, scope: scope})
 }
 
@@ -148,7 +155,8 @@ func traceReconnect(ctx context.Context, step string, err error, status int, row
 		v.trace.Truncated = true
 		return
 	}
-	r := ReconnectTraceStep{Scope: v.scope, Step: step, Outcome: "pass"}
+	elapsed := time.Since(v.trace.started).Milliseconds()
+	r := ReconnectTraceStep{Scope: v.scope, Step: step, Outcome: "pass", ElapsedMS: &elapsed}
 	if err != nil {
 		r.Outcome, r.Reason = "fail", traceReason(err)
 	}
@@ -167,6 +175,21 @@ func traceReconnect(ctx context.Context, step string, err error, status int, row
 		r.Counts = &c
 	}
 	v.trace.Steps = append(v.trace.Steps, r)
+}
+
+// Record the actual elapsed HTTP call, distinct from the cumulative
+// monotonic step offset. Older persisted traces omit both timing fields.
+func traceReconnectHTTP(ctx context.Context, step string, err error, status int, start time.Time) {
+	v, ok := ctx.Value(reconnectTraceKey{}).(reconnectTraceContext)
+	if !ok || v.trace == nil {
+		return
+	}
+	before := len(v.trace.Steps)
+	traceReconnect(ctx, step, err, status, nil, nil)
+	if len(v.trace.Steps) == before+1 {
+		ms := time.Since(start).Milliseconds()
+		v.trace.Steps[before].HTTPDurationMS = &ms
+	}
 }
 
 func traceHostUIDs(ctx context.Context, err error, stats *HostUIDCounts) {

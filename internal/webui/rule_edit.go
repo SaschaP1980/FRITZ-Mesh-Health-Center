@@ -19,6 +19,17 @@ func recentRuleEvidence(at time.Time, budget time.Duration) bool {
 	return !at.IsZero() && age >= 0 && age <= budget
 }
 
+// Passive enrollment is valid for the latest completed session cycle.
+// Manual evidence and reconnect retain their independent strict age limits.
+func (s *Server) passiveEnrollmentFreshLocked(at time.Time) bool {
+	m := s.monitor.status
+	if !m.Active || m.Phase != "waiting" || m.IntervalSeconds < 60 || m.IntervalSeconds > 3600 ||
+		s.networkRunID != m.LastRunID || !managedIDValid(m.LastRunID) {
+		return false
+	}
+	return recentRuleEvidence(at, time.Duration(m.IntervalSeconds+75)*time.Second)
+}
+
 func (s *Server) liveWatchScopeLocked(p managedProfile, id discovery.WatchIdentity) bool {
 	m := s.monitor.status
 	return len(p.Devices) > 0 && p.Revision == m.ProfileRevision && s.watchLatest != nil &&
@@ -31,7 +42,7 @@ func (s *Server) liveWatchScopeLocked(p managedProfile, id discovery.WatchIdenti
 func (s *Server) liveRuleAliasesLocked(revision, master string) (aliasView, bool) {
 	v := s.aliasViewLocked()
 	m, d, o := s.monitor.status, s.dashboard, s.aliasObservation
-	if !m.Active || !managedIDValid(m.LastRunID) || !s.ruleEditBoundaryLocked() || revision != m.ProfileRevision || v.State != "ready" ||
+	if !s.historyReadyLocked() || !m.Active || !managedIDValid(m.LastRunID) || !s.ruleEditBoundaryLocked() || revision != m.ProfileRevision || v.State != "ready" ||
 		d.State != "ready" || d.MasterID != master || d.RunID != d.SnapshotRunID || d.SnapshotRunID != m.LastRunID ||
 		d.AcquiredAt == nil || !recentRuleEvidence(*d.AcquiredAt, time.Duration(m.IntervalSeconds+75)*time.Second) ||
 		o.MasterID != master || o.RunID != d.SnapshotRunID || o.ProfileRevision != revision || v.ProfileRevision != revision {

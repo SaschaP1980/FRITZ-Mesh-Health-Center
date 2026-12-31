@@ -205,8 +205,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 	}
 	for _, n := range root.Nodes {
 		var d meshNode
-		b, err := json.Marshal(n)
-		if err != nil || json.Unmarshal(b, &d) != nil || d.UID == "" {
+		if decodeRawProjection(n, &d) != nil || d.UID == "" {
 			return nil, errors.New("client_node_invalid")
 		}
 		if nodes[d.UID] != nil {
@@ -218,8 +217,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 		}
 		for _, i := range rawList(n["node_interfaces"]) {
 			var v meshInterface
-			b, err := json.Marshal(i)
-			if err != nil || json.Unmarshal(b, &v) != nil {
+			if decodeRawProjection(i, &v) != nil {
 				continue
 			}
 			m := aliasMAC(rawText(i["mac_address"]))
@@ -230,8 +228,7 @@ func parseClients(data, key []byte, mesh Mesh, master string, at time.Time, sele
 			ifaces[k] = append(ifaces[k], clientInterface{node: d.UID, raw: i, info: v, mac: m})
 			for _, obj := range rawList(i["node_links"]) {
 				var l meshLink
-				b, err := json.Marshal(obj)
-				if err != nil || json.Unmarshal(b, &l) != nil || l.UID == "" {
+				if decodeRawProjection(obj, &l) != nil || l.UID == "" {
 					recordRejected(l, "invalid_link_or_missing_uid")
 					continue
 				}

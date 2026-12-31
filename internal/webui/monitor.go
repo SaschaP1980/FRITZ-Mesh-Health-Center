@@ -3,35 +3,87 @@ package webui
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/health"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/report"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
 
 // One session owns the existing global run boundary, including the idle
 // interval. The browser only observes it. Startup creates a fresh session.
 type monitorStatus struct {
-	Active           bool          `json:"active"`
-	SessionID        string        `json:"session_id,omitempty"`
-	ProfileRevision  string        `json:"profile_revision,omitempty"`
-	Phase            string        `json:"phase"`
-	IntervalSeconds  int           `json:"interval_seconds"`
-	ProbeEnabled     bool          `json:"probe_enabled"`
-	PeerReadsEnabled bool          `json:"peer_reads_enabled"`
-	PeerReadsBlocked bool          `json:"peer_reads_blocked"`
-	Cycles           int           `json:"cycles"`
-	Available        int           `json:"available"`
-	Unavailable      int           `json:"unavailable"`
-	LastRunID        string        `json:"last_run_id,omitempty"`
-	LastStartedAt    *time.Time    `json:"last_started_at,omitempty"`
-	LastFinishedAt   *time.Time    `json:"last_finished_at,omitempty"`
-	NextAt           *time.Time    `json:"next_at,omitempty"`
-	LastDurationMS   int64         `json:"last_duration_ms"`
-	Reason           string        `json:"reason,omitempty"`
-	LastErrorClass   string        `json:"last_error_class,omitempty"`
-	LastProbe        *monitorProbe `json:"last_probe,omitempty"`
+	Active               bool                    `json:"active"`
+	SessionID            string                  `json:"session_id,omitempty"`
+	ProfileRevision      string                  `json:"profile_revision,omitempty"`
+	Phase                string                  `json:"phase"`
+	IntervalSeconds      int                     `json:"interval_seconds"`
+	ProbeEnabled         bool                    `json:"probe_enabled"`
+	PeerReadsEnabled     bool                    `json:"peer_reads_enabled"`
+	PeerBlockedStage     string                  `json:"peer_blocked_stage,omitempty"`
+	PeerBlockedDevice    string                  `json:"peer_blocked_device_id,omitempty"`
+	PeerBlockedTarget    int                     `json:"peer_blocked_target_position,omitempty"`
+	PeerBlockedRun       string                  `json:"peer_blocked_run_id,omitempty"`
+	PeerTargetsEligible  int                     `json:"peer_targets_eligible"`
+	PeerTargetsExcluded  int                     `json:"peer_targets_excluded"`
+	PeerReadState        string                  `json:"peer_read_state,omitempty"`
+	PeerQueries          int                     `json:"peer_queries"`
+	PeerOperations       int                     `json:"peer_operations"`
+	PeerBlockedReason    string                  `json:"peer_blocked_reason,omitempty"`
+	PeerEvery            int                     `json:"peer_every"`
+	ParallelLists        bool                    `json:"parallel_lists"`
+	PeerWorkers          int                     `json:"peer_workers"`
+	PeerBudgetSec        int                     `json:"peer_budget_seconds"`
+	PeerMaxOps           int                     `json:"peer_max_ops"`
+	LastPeer             *monitorPeer            `json:"last_peer,omitempty"`
+	BudgetStops          int                     `json:"budget_stops"`
+	LastCollectorProfile *app.CollectorProfile   `json:"last_collector_profile,omitempty"`
+	CollectorPhases      map[string]phaseSummary `json:"collector_phases,omitempty"`
+	RecentListCoverage   *listCycleCoverage      `json:"recent_list_coverage,omitempty"`
+	SlowestRegularCycle  *monitorCycle           `json:"slowest_regular_cycle,omitempty"`
+	SlowestCycle         *monitorCycle           `json:"slowest_cycle,omitempty"`
+	Resources            *monitorResources       `json:"resources,omitempty"`
+	ServiceCache         bool                    `json:"service_cache"`
+	PeerReadsScheduled   bool                    `json:"peer_reads_scheduled"`
+	PeerReadsBlocked     bool                    `json:"peer_reads_blocked"`
+	Cycles               int                     `json:"cycles"`
+	Available            int                     `json:"available"`
+	Unavailable          int                     `json:"unavailable"`
+	LastCompletedRunID   string                  `json:"last_completed_run_id,omitempty"`
+	LastRunID            string                  `json:"last_run_id,omitempty"`
+	LastStartedAt        *time.Time              `json:"last_started_at,omitempty"`
+	LastFinishedAt       *time.Time              `json:"last_finished_at,omitempty"`
+	NextAt               *time.Time              `json:"next_at,omitempty"`
+	LastCollectMS        int64                   `json:"last_collect_ms"`
+	LastV1WriteMS        int64                   `json:"last_v1_write_ms"`
+	LastWatchWriteMS     int64                   `json:"last_watch_write_ms"`
+	LastV2WriteMS        int64                   `json:"last_v2_write_ms"`
+	LastHealthMS         int64                   `json:"last_health_ms"`
+	HistoryWaitMS        int64                   `json:"history_wait_ms"`
+	LastOtherMS          int64                   `json:"last_other_ms"`
+	StartupCycle         *monitorCycle           `json:"startup_cycle,omitempty"`
+	FirstHealthMS        *int64                  `json:"first_health_ms,omitempty"`
+	RegularDuration      *phaseSummary           `json:"regular_duration,omitempty"`
+	FailedWLANProbes     []failedWLANProbe       `json:"failed_wlan_probes,omitempty"`
+	LastDurationMS       int64                   `json:"last_duration_ms"`
+	CompletedDurationMS  int64                   `json:"completed_duration_ms"`
+	MinDurationMS        int64                   `json:"min_duration_ms"`
+	MaxDurationMS        int64                   `json:"max_duration_ms"`
+	CacheHits            int                     `json:"cache_hits"`
+	CacheMisses          int                     `json:"cache_misses"`
+	AuditCycles          int                     `json:"audit_cycles"`
+	CompletedCycles      int                     `json:"completed_cycles"`
+	RecentDurationCount  int                     `json:"recent_duration_count"`
+	RecentP95MS          int64                   `json:"recent_p95_ms"`
+	PrimaryPeakWorkers   int                     `json:"primary_peak_workers"`
+	ListPeakWorkers      int                     `json:"list_peak_workers"`
+	LastBudgetStop       string                  `json:"last_budget_stop,omitempty"`
+	Reason               string                  `json:"reason,omitempty"`
+	LastErrorClass       string                  `json:"last_error_class,omitempty"`
+	LastProbe            *monitorProbe           `json:"last_probe,omitempty"`
 }
 
 type monitorProbe struct {
@@ -49,10 +101,12 @@ type monitorProbe struct {
 }
 
 type monitorSession struct {
-	status monitorStatus
-	cancel context.CancelFunc
-	done   chan struct{}
-	wake   chan struct{}
+	status       monitorStatus
+	blockedAudit *app.PeerReadAudit
+	lastResult   *app.Result
+	cancel       context.CancelFunc
+	done         chan struct{}
+	wake         chan struct{}
 }
 
 type monitorStart struct {
@@ -61,10 +115,16 @@ type monitorStart struct {
 	IntervalSeconds int    `json:"interval_seconds"`
 	Probe           bool   `json:"probe"`
 	PeerReads       bool   `json:"peer_reads"`
+	PeerEvery       int    `json:"peer_every,omitempty"`
+	ParallelLists   bool   `json:"parallel_lists,omitempty"`
+	PeerWorkers     int    `json:"peer_workers,omitempty"`
+	PeerBudgetSec   int    `json:"peer_budget_seconds,omitempty"`
+	PeerMaxOps      int    `json:"peer_max_ops,omitempty"`
+	ServiceCache    bool   `json:"service_cache,omitempty"`
 }
 
 func validMonitorStart(req monitorStart) bool {
-	return req.Confirmed && managedIDValid(req.Revision) && req.IntervalSeconds >= 60 && req.IntervalSeconds <= 3600 && req.IntervalSeconds%60 == 0
+	return validPeerOptions(req.PeerWorkers, req.PeerBudgetSec) && validPeerMaxOps(req.PeerMaxOps) && req.PeerEvery >= 0 && req.PeerEvery <= 60 && req.Confirmed && managedIDValid(req.Revision) && req.IntervalSeconds >= 60 && req.IntervalSeconds <= 3600 && req.IntervalSeconds%60 == 0
 }
 
 func (s *Server) monitorViewLocked() monitorStatus {
@@ -90,23 +150,31 @@ func (s *Server) monitorStopLocked(reason string) {
 }
 
 func (s *Server) historyReadyLocked() bool {
-	return s.history != nil && s.history.Status().State == "ready"
+	if s.history == nil {
+		return false
+	}
+	status, ok := s.history.TryUIStatus()
+	return ok && status.State == "ready"
 }
 
 func (s *Server) historyCollectLocked() bool {
 	if s.history == nil {
 		return false
 	}
-	state := s.history.Status().State
-	return state == "ready" || state == "validating"
+	status, ok := s.history.TryUIStatus()
+	return ok && (status.State == "ready" || status.State == "validating")
 }
 func (s *Server) historyAppendReadyLocked() bool {
-	if s.history == nil || !s.history.Status().AppendReady {
+	if s.history == nil {
 		return false
 	}
-	if s.historyExtended != nil {
-		status := s.historyExtended.Status()
-		if status.State == "validating" && !status.AppendReady {
+	status, ok := s.history.TryUIStatus()
+	if !ok || !status.AppendReady {
+		return false
+	}
+	if s.historyExtended != nil && s.historyExtended != s.history {
+		status, ok := s.historyExtended.TryUIStatus()
+		if !ok || (status.State == "validating" && !status.AppendReady) {
 			return false
 		}
 	}
@@ -127,7 +195,7 @@ func (s *Server) monitorRequest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.monitorViewLocked())
 		return
 	}
-	var req monitorStart
+	req := monitorStart{PeerEvery: 1, ParallelLists: true, ServiceCache: true}
 	if decode(w, r, &req) != nil || !validMonitorStart(req) {
 		http.Error(w, "monitor_invalid", 400)
 		return
@@ -164,7 +232,7 @@ func (s *Server) StartMonitoringOnStartup() {
 		return
 	}
 	pref := s.monitorPreference
-	req := monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: pref.IntervalMinutes * 60, Probe: pref.Probe, PeerReads: pref.PeerReads}
+	req := monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: pref.IntervalMinutes * 60, Probe: pref.Probe, PeerReads: pref.PeerReads, PeerEvery: pref.PeerEvery, ParallelLists: pref.ParallelLists, ServiceCache: pref.ServiceCache, PeerWorkers: pref.PeerWorkers, PeerBudgetSec: pref.PeerBudgetSec, PeerMaxOps: pref.PeerMaxOps}
 	if reason, _ := s.tryStartMonitorLocked(req); reason != "" {
 		block(reason)
 	}
@@ -202,10 +270,13 @@ func (s *Server) tryStartMonitorLocked(req monitorStart) (string, int) {
 // interval is injected only by internal tests; HTTP validates the real limits.
 // Call with the server lock held after all start gates have passed.
 func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.Duration) {
+	req.PeerWorkers, req.PeerBudgetSec = normalizePeerOptions(req.PeerWorkers, req.PeerBudgetSec, req.ParallelLists)
+	req.ParallelLists = req.PeerWorkers > 1
+	req.PeerMaxOps = normalizePeerMaxOps(req.PeerMaxOps)
 	ctx, cancel := context.WithCancel(s.lifecycleContext())
 	done := make(chan struct{})
 	s.monitor = monitorSession{
-		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads},
+		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: req.ParallelLists, ServiceCache: req.ServiceCache, PeerWorkers: req.PeerWorkers, PeerBudgetSec: req.PeerBudgetSec, PeerMaxOps: req.PeerMaxOps},
 		cancel: cancel,
 		done:   done,
 		wake:   make(chan struct{}, 1),
@@ -248,7 +319,18 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		close(done)
 	}()
 	rotation := 0
+	shortenedPreviousPause := false
+	var durationSamples [128]int64
+	var regularSamples [128]int64
+	var regularOffset, regularCount int
+	var profiles [128]*app.CollectorProfile
+	var listSamples [128]*listCycleCoverage
+	durationCount, durationOffset := 0, 0
 	listSchedule := app.NewWLANListSchedule()
+	var serviceCache *app.CollectorServiceCache
+	if req.ServiceCache {
+		serviceCache = app.NewCollectorServiceCache()
+	}
 	for {
 		s.mu.Lock()
 		v := &s.monitor.status
@@ -269,12 +351,27 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		block := func(reason string) {
 			v.Phase, v.Reason, v.NextAt = "blocked", reason, nil
 		}
-		if !s.historyCollectLocked() {
+		if s.history == nil {
 			block("history_unavailable")
 			s.mu.Unlock()
 			return
 		}
-		if !s.historyAppendReadyLocked() {
+		startupStatus, ok := s.history.TryUIStatus()
+		if !ok {
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+			continue
+		}
+		if startupStatus.State != "ready" && startupStatus.State != "validating" {
+			block("history_unavailable")
+			s.mu.Unlock()
+			return
+		}
+		if !s.historyAppendReadyLocked() && !s.history.Unified() {
 			v.Phase, v.Reason, v.NextAt = "starting", "history_validation_capacity", nil
 			s.mu.Unlock()
 			select {
@@ -329,23 +426,28 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		cfg.ClientWatch = s.watchScopeLocked(p)
 		cfg.NetworkClients = true
 		cfg.NetworkClientPlan = s.clientPlanLocked(p)
-		cfg.CollectPeers = req.PeerReads && !v.PeerReadsBlocked
+		cfg.CollectPeers = req.PeerReads && !v.PeerReadsBlocked && v.Cycles%max(1, req.PeerEvery) == 0
+		v.PeerReadsScheduled = cfg.CollectPeers
 		if cfg.CollectPeers {
 			cfg.PeerTargets = collectorProfileTargets(p)
+			v.PeerTargetsEligible = len(cfg.PeerTargets)
+			v.PeerTargetsExcluded = max(0, len(p.Devices)-1-len(cfg.PeerTargets))
 		}
 		before := req.Revision
 		s.attachManagedTrust(&cfg, p, &req.Revision)
+		s.attachMonitorPeerTrust(&cfg, p, &req.Revision, id, done)
 		s.state = state{RunID: id, Running: true, Progress: app.Progress{Total: 1, Phase: "mesh_telemetry"}}
 		s.mu.Unlock()
 
 		// Reuse exactly the M01 collector and M02/M03 write path.
 		runCtx, runCancel := context.WithTimeout(ctx, 35*time.Second)
-		result := s.run(app.WithWLANListSchedule(runCtx, listSchedule), cfg, func(progress app.Progress) {
+		result := s.run(app.WithCollectorOptions(app.WithWLANListSchedule(runCtx, listSchedule), app.CollectorOptions{ParallelLists: req.ParallelLists, PeerWorkers: req.PeerWorkers, PeerBudgetSec: req.PeerBudgetSec, PeerMaxOps: req.PeerMaxOps, Cache: serviceCache, Revision: before}), cfg, func(progress app.Progress) {
 			s.mu.Lock()
 			s.state.Progress = progress
 			s.mu.Unlock()
 		})
 		runCancel()
+		collectMS := time.Since(start).Milliseconds()
 		result.Report.RunID = id
 		if result.Collector != nil {
 			result.Collector.RunID = id
@@ -361,10 +463,80 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
-		if result.Collector != nil && result.Collector.PeerState == "blocked" {
-			v.PeerReadsBlocked = true
+		// When startup retention has no append capacity, publish one passive
+		// live topology and retain exactly this run in RAM until it can be
+		// durably committed. No next collection, probe, rule/action or
+		// persistence is allowed to bypass the existing write gate.
+		preview := false
+		var historyWaitMS int64
+		if s.history.Unified() && !s.historyAppendReadyLocked() {
+			current := telemetry.Normalize(result.Report)
+			if current.Status == "available" {
+				s.dashboard = projectDashboard([]telemetry.Batch{telemetry.Compare(nil, current)}, false, v.IntervalSeconds)
+				s.healthReport = health.Unavailable("history_validating", v.IntervalSeconds)
+				s.healthReport.RunID, s.healthReport.AcquiredAt = id, s.dashboard.AcquiredAt
+				preview = true
+			}
+			waitStart := time.Now()
+			v.Phase, v.Reason = "starting", "history_validation_capacity"
+			for {
+				status, ok := s.history.TryUIStatus()
+				if ctx.Err() != nil || s.stopping || (ok && status.State == "blocked") {
+					if preview {
+						s.dashboard = dashboardUnavailable()
+						s.healthReport = health.Unavailable("history_unavailable", v.IntervalSeconds)
+					}
+					s.state.Running = false
+					if ctx.Err() == nil && !s.stopping {
+						block("history_unavailable")
+					}
+					s.mu.Unlock()
+					return
+				}
+				if ok && status.AppendReady {
+					break
+				}
+				s.mu.Unlock()
+				select {
+				case <-ctx.Done():
+				case <-time.After(250 * time.Millisecond):
+				}
+				s.mu.Lock()
+			}
+			historyWaitMS = time.Since(waitStart).Milliseconds()
+			v.Phase, v.Reason = "collecting", ""
 		}
+		v.LastCollectMS = collectMS
+		v.LastWatchWriteMS, v.LastHealthMS = 0, 0
+		v.PeerQueries, v.PeerOperations = 0, 0
+		v.PeerReadState = "not_observed"
+		if !cfg.CollectPeers {
+			v.PeerReadState = "cadence_skip"
+			if !req.PeerReads {
+				v.PeerReadState = "disabled"
+			}
+			if v.PeerReadsBlocked {
+				v.PeerReadState = "blocked"
+			}
+		} else if result.Collector != nil {
+			v.PeerReadState = result.Collector.PeerState
+			v.PeerQueries, v.PeerOperations = result.Collector.PeerQueries, result.Collector.Operations
+		}
+		if cfg.CollectPeers && !v.PeerReadsBlocked && result.Collector != nil && result.Collector.PeerState == "blocked" {
+			v.PeerReadsBlocked = true
+			v.PeerBlockedReason = "terminal_peer_failure"
+			v.PeerBlockedRun = id
+			if result.PeerServiceAudit != nil && result.PeerServiceAudit.BlockedReason != "" {
+				s.monitor.blockedAudit = result.PeerServiceAudit
+				v.PeerBlockedReason = result.PeerServiceAudit.BlockedReason
+				v.PeerBlockedStage = result.PeerServiceAudit.BlockedStage
+				v.PeerBlockedDevice = result.PeerServiceAudit.BlockedDevice
+				v.PeerBlockedTarget = result.PeerServiceAudit.BlockedTarget
+			}
+		}
+		writeStart := time.Now()
 		s.recordTelemetryDeferredHealth(req.Revision, result.Report)
+		v.LastV1WriteMS = time.Since(writeStart).Milliseconds()
 		v.ProfileRevision = req.Revision
 		if s.lifecycleContext().Err() == nil {
 			s.observeAliasesLocked(req.Revision, result)
@@ -395,11 +567,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 		status := s.history.Status()
 		stored := (status.State == "ready" || status.State == "validating") && (status.LastWrite == "saved" || status.LastWrite == "duplicate")
-		if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+		if stored && !s.history.Unified() && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+			watchStart := time.Now()
 			s.recordWatchHistoryLocked(*v)
+			v.LastWatchWriteMS = time.Since(watchStart).Milliseconds()
 		}
 		// A probe is ancillary evidence, never part of the mesh snapshot.
-		doProbe := stored && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
+		doProbe := (stored || (s.history.Unified() && status.AppendReady)) && available && req.Probe && len(p.Devices) > 1 && ctx.Err() == nil && !s.stopping
 		if doProbe {
 			v.Phase = "probing"
 		}
@@ -412,6 +586,18 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		}
 
 		s.mu.Lock()
+		if s.history.Unified() {
+			writeStart := time.Now()
+			stored = s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+			v.LastV1WriteMS, v.LastV2WriteMS = time.Since(writeStart).Milliseconds(), 0
+			status = s.history.Status()
+			stored = stored && (status.State == "ready" || status.State == "validating")
+			if stored && s.watchLatest != nil && s.lifecycleContext().Err() == nil {
+				watchStart := time.Now()
+				s.recordWatchHistoryLocked(*v)
+				v.LastWatchWriteMS = time.Since(watchStart).Milliseconds()
+			}
+		}
 		s.clearNetworkLocked()
 		if available && ctx.Err() == nil && result.Report.CompletionStatus == "complete" && stored && result.NetworkClients != nil && result.NetworkClients.State == "ready" {
 			p.Revision = req.Revision
@@ -425,16 +611,88 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		p, cfg = managedProfile{}, app.Config{}
 		s.state.Running = false
 		s.state.Result = &result
+		s.monitor.lastResult = &result
 		if probe != nil {
 			v.LastProbe = probe
 		}
-		s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
-		if stored && s.lifecycleContext().Err() == nil {
-			s.refreshHealthLocked(v.IntervalSeconds, id)
+		v2Start := time.Now()
+		if !s.history.Unified() {
+			s.recordExtendedLocked(req.Revision, result, probe, v.SessionID)
+			v.LastV2WriteMS = time.Since(v2Start).Milliseconds()
 		}
+		if stored && s.lifecycleContext().Err() == nil {
+			healthStart := time.Now()
+			s.refreshHealthLocked(v.IntervalSeconds, id)
+			if available && s.state.normalized != nil && result.Report.CompletionStatus == "complete" {
+				s.rememberTopologyPreviewLocked(req.Revision, s.state.normalized.Snapshot)
+			}
+			v.LastHealthMS = time.Since(healthStart).Milliseconds()
+			if v.FirstHealthMS == nil {
+				first := v.LastHealthMS
+				v.FirstHealthMS = &first
+			}
+		}
+		v.Resources = resourceInterval(v.Resources, sampleMonitorResources())
 		end := time.Now()
 		endedAt := end.UTC()
 		v.LastFinishedAt, v.LastDurationMS = &endedAt, end.Sub(start).Milliseconds()
+		v.CompletedDurationMS += v.LastDurationMS
+		v.CompletedCycles++
+		v.LastCompletedRunID = ""
+		if stored && available && result.Report.CompletionStatus == "complete" && s.healthReport.RunID == id {
+			v.LastCompletedRunID = id
+		}
+		durationSamples[durationOffset] = v.LastDurationMS
+		profiles[durationOffset] = result.CollectorProfile
+		listSamples[durationOffset] = nil
+		if a := peerCycleStats(result.PeerServiceAudit); a != nil {
+			listSamples[durationOffset] = a.Lists
+		}
+		durationOffset = (durationOffset + 1) % len(durationSamples)
+		durationCount = min(durationCount+1, len(durationSamples))
+		v.RecentDurationCount = durationCount
+		orderedProfiles := append(append([]*app.CollectorProfile{}, profiles[durationOffset:]...), profiles[:durationOffset]...)
+		v.CollectorPhases = collectorPhaseSummary(orderedProfiles)
+		v.RecentListCoverage = listCoverageSummary(listSamples[:])
+		ordered := append([]int64(nil), durationSamples[:durationCount]...)
+		sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
+		v.RecentP95MS = ordered[(95*durationCount+99)/100-1]
+		if v.CompletedCycles == 1 || v.LastDurationMS < v.MinDurationMS {
+			v.MinDurationMS = v.LastDurationMS
+		}
+		v.MaxDurationMS = max(v.MaxDurationMS, v.LastDurationMS)
+		v.LastCollectorProfile = result.CollectorProfile
+		v.LastPeer = &monitorPeer{RunID: id, State: v.PeerReadState, Audit: peerCycleStats(result.PeerServiceAudit)}
+		v.HistoryWaitMS = historyWaitMS
+		v.LastOtherMS = max(0, v.LastDurationMS-v.LastCollectMS-v.LastV1WriteMS-v.LastV2WriteMS-v.LastWatchWriteMS-v.LastHealthMS-historyWaitMS)
+		sample := &monitorCycle{CollectorProfile: result.CollectorProfile, RunID: id, StartedAt: at, DurationMS: v.LastDurationMS, CollectMS: v.LastCollectMS, HistoryMS: v.LastV1WriteMS + v.LastV2WriteMS, WatchMS: v.LastWatchWriteMS, HealthMS: v.LastHealthMS, HistoryWaitMS: historyWaitMS, OtherMS: v.LastOtherMS, Status: v.Reason, ErrorClass: v.LastErrorClass, PeerState: v.PeerReadState}
+		if v.CompletedCycles == 1 {
+			v.StartupCycle = sample
+		} else {
+			regularSamples[regularOffset] = v.LastDurationMS
+			regularOffset = (regularOffset + 1) % len(regularSamples)
+			regularCount = min(regularCount+1, len(regularSamples))
+			v.RegularDuration = durationSummary(regularSamples[:regularCount], v.LastDurationMS)
+			if v.SlowestRegularCycle == nil || sample.DurationMS > v.SlowestRegularCycle.DurationMS {
+				v.SlowestRegularCycle = sample
+			}
+		}
+		if v.SlowestCycle == nil || v.LastDurationMS > v.SlowestCycle.DurationMS {
+			v.SlowestCycle = sample
+		}
+		v.FailedWLANProbes = appendFailedWLANProbes(v.FailedWLANProbes, id, at, result.PeerServiceAudit)
+
+		if audit := result.PeerServiceAudit; audit != nil {
+			v.AuditCycles++
+			v.CacheHits += audit.ServiceCacheHits
+			v.CacheMisses += audit.ServiceCacheMisses
+			v.PrimaryPeakWorkers = max(v.PrimaryPeakWorkers, audit.PrimaryPeakInFlight)
+			v.ListPeakWorkers = max(v.ListPeakWorkers, audit.ListPeakInFlight)
+			v.LastBudgetStop = audit.BudgetStop
+			if audit.BudgetStop != "none" {
+				v.BudgetStops++
+			}
+		}
 		if !stored {
 			block("history_write_failed")
 			s.mu.Unlock()
@@ -449,11 +707,14 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 			s.mu.Unlock()
 			return
 		}
-		// Start-to-start is interval plus work duration, never a catch-up queue.
-		next := end.Add(interval).UTC()
+		// Keep the normal pause; after a successful but already stale
+		// acquisition allow one earlier refresh, never a catch-up queue.
+		pause := monitorRefreshPause(interval, end, s.healthReport, available, shortenedPreviousPause)
+		shortenedPreviousPause = pause < interval
+		next := end.Add(pause).UTC()
 		v.Phase, v.NextAt = "waiting", &next
 		s.mu.Unlock()
-		timer := time.NewTimer(interval)
+		timer := time.NewTimer(pause)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -463,6 +724,13 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		case <-timer.C:
 		}
 	}
+}
+
+func monitorRefreshPause(interval time.Duration, now time.Time, r health.Report, available, previousShortened bool) time.Duration {
+	if available && !previousShortened && r.AcquiredAt != nil && r.View(now.UTC(), true).Freshness == "stale" {
+		return min(interval, 5*time.Second)
+	}
+	return interval
 }
 
 // Terminal trust/authentication failures require a new explicit operator start.

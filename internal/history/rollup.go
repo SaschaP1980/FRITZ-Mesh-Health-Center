@@ -27,6 +27,8 @@ const (
 	archiveMaxRows   = 8192
 )
 
+var errArchiveChunkLimit = errors.New("history_archive_chunk_limit")
+
 var archiveCommit = regexp.MustCompile("^(unknown|[0-9a-f]{40})$")
 
 type ArchiveStatus struct {
@@ -106,6 +108,10 @@ func (a *rollupStore) block(code string) error {
 
 func openRollup(dir string) *rollupStore { return openRollupContext(context.Background(), dir) }
 func openRollupContext(ctx context.Context, dir string) *rollupStore {
+	return openRollupProgress(ctx, dir, nil)
+}
+
+func openRollupProgress(ctx context.Context, dir string, progress func(int, int)) *rollupStore {
 	a := &rollupStore{dir: dir, state: "blocked", files: map[string]rollupEntry{}, runs: map[string]string{}}
 	if ctx.Err() != nil {
 		a.block("history_startup_cancelled")
@@ -137,6 +143,17 @@ func openRollupContext(ctx context.Context, dir string) *rollupStore {
 		return a
 	}
 	tmp := false
+	var decoder rollupDecoder
+	defer decoder.close()
+	total, done := 0, 0
+	for _, file := range list {
+		if file.Name() != lockName && file.Name() != pending {
+			total++
+		}
+	}
+	if progress != nil {
+		progress(done, total)
+	}
 	for _, file := range list {
 		if ctx.Err() != nil {
 			a.block("history_startup_cancelled")
@@ -160,10 +177,14 @@ func openRollupContext(ctx context.Context, dir string) *rollupStore {
 			a.block("history_archive_corrupt")
 			return a
 		}
-		c, digest, size, err := readRollup(filepath.Join(dir, file.Name()), id)
+		c, digest, size, err := decoder.read(filepath.Join(dir, file.Name()), id)
 		if err != nil || a.index(c, digest, size) != nil {
 			a.block("history_archive_corrupt_or_limit")
 			return a
+		}
+		done++
+		if progress != nil {
+			progress(done, total)
 		}
 	}
 	if ctx.Err() != nil {
@@ -217,6 +238,25 @@ func (a *rollupStore) index(c rollupChunk, digest string, size int64) error {
 // Validate every committed chunk on read, including the semantic bounds.
 // V2 retains the original full record until the exact chunk is read back.
 func readRollup(path, id string) (rollupChunk, string, int64, error) {
+	var d rollupDecoder
+	defer d.close()
+	return d.read(path, id)
+}
+
+type rollupDecoder struct {
+	z   *gzip.Reader
+	raw bytes.Buffer
+}
+
+func (d *rollupDecoder) close() {
+	if d.z != nil {
+		d.z.Close()
+	}
+	d.z = nil
+	d.raw = bytes.Buffer{}
+}
+
+func (d *rollupDecoder) read(path, id string) (rollupChunk, string, int64, error) {
 	var c rollupChunk
 	bad := errors.New("history_archive_corrupt")
 	info, err := os.Lstat(path)
@@ -228,12 +268,18 @@ func readRollup(path, id string) (rollupChunk, string, int64, error) {
 		return c, "", 0, bad
 	}
 	defer f.Close()
-	z, err := gzip.NewReader(io.LimitReader(f, archiveMaxFile+1))
+	source := io.LimitReader(f, archiveMaxFile+1)
+	if d.z == nil {
+		d.z, err = gzip.NewReader(source)
+	} else {
+		err = d.z.Reset(source)
+	}
 	if err != nil {
 		return c, "", 0, bad
 	}
-	defer z.Close()
-	raw, err := io.ReadAll(io.LimitReader(z, archiveMaxRaw+1))
+	d.raw.Reset()
+	_, err = io.Copy(&d.raw, io.LimitReader(d.z, archiveMaxRaw+1))
+	raw := d.raw.Bytes()
 	var env envelope
 	if err != nil || len(raw) > archiveMaxRaw || strictDecode(raw, &env) != nil || hash(env.Payload) != env.SHA256 ||
 		strictDecode(env.Payload, &c) != nil || !validRollup(c, id) {
@@ -328,11 +374,55 @@ func (a *rollupStore) has(id, digest string) (bool, error) {
 		return false, err
 	}
 	for _, r := range c.Runs {
-		if r.ID == id && r.Digest == digest {
+		if r.ID == id {
+			if r.Digest != digest {
+				return false, a.block("history_archive_run_conflict")
+			}
 			return true, nil
 		}
 	}
-	return false, a.block("history_archive_run_conflict")
+	return false, a.block("history_archive_corrupt")
+}
+
+// Group references by immutable chunk; verify each referenced chunk once.
+func (a *rollupStore) verifyOverlaps(ctx context.Context, groups ...[]entry) error {
+	byChunk := map[string]map[string]string{}
+	for _, group := range groups {
+		for _, e := range group {
+			chunk, ok := a.runs[e.id]
+			if !ok {
+				continue
+			}
+			if byChunk[chunk] == nil {
+				byChunk[chunk] = map[string]string{}
+			}
+			byChunk[chunk][e.id] = e.digest
+		}
+	}
+	if len(byChunk) != 0 && a.state != "ready" {
+		return errors.New("history_archive_not_ready")
+	}
+	for chunk, wanted := range byChunk {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		c, err := a.verify(chunk)
+		if err != nil {
+			return err
+		}
+		for _, run := range c.Runs {
+			if digest, ok := wanted[run.ID]; ok {
+				if digest != run.Digest {
+					return a.block("history_archive_run_conflict")
+				}
+				delete(wanted, run.ID)
+			}
+		}
+		if len(wanted) != 0 {
+			return a.block("history_archive_corrupt")
+		}
+	}
+	return nil
 }
 
 func (a *rollupStore) commit(c rollupChunk) error {
@@ -350,7 +440,7 @@ func (a *rollupStore) commit(c rollupChunk) error {
 	digest := hash(raw)
 	env, err := json.Marshal(envelope{Payload: raw, SHA256: digest})
 	if err != nil || len(env) > archiveMaxRaw {
-		return a.block("history_archive_chunk_limit")
+		return errArchiveChunkLimit
 	}
 	var buf bytes.Buffer
 	z := gzip.NewWriter(&buf)
@@ -359,7 +449,7 @@ func (a *rollupStore) commit(c rollupChunk) error {
 		return a.block("history_archive_write")
 	}
 	if err := z.Close(); err != nil || buf.Len() > archiveMaxFile {
-		return a.block("history_archive_chunk_limit")
+		return errArchiveChunkLimit
 	}
 	size := int64(buf.Len())
 	if len(a.files) >= archiveMaxFiles || len(a.runs)+len(c.Runs) > archiveMaxRuns || a.total+size > archiveMaxBytes {
@@ -375,6 +465,12 @@ func (a *rollupStore) commit(c rollupChunk) error {
 	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
 		return a.block("history_archive_destination")
 	}
+	done, err := ReserveFileWrite(dst, size)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() { done(committed) }()
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return a.block("history_archive_write")
@@ -388,7 +484,11 @@ func (a *rollupStore) commit(c rollupChunk) error {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
-	if err != nil || closeErr != nil || os.Rename(tmp, dst) != nil || syncDirectory(a.dir) != nil {
+	if err != nil || closeErr != nil || os.Rename(tmp, dst) != nil {
+		return a.block("history_archive_write")
+	}
+	committed = true
+	if syncDirectory(a.dir) != nil {
 		return a.block("history_archive_write")
 	}
 	got, readDigest, readSize, err := readRollup(dst, id)
@@ -405,6 +505,22 @@ func (s *Store) archiveHour(first entry) error {
 }
 
 func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
+	// Encoded envelope size is independent of the number of rows. A full
+	// same-hour chunk can exceed the serialized limit even when each record
+	// fits. Retry with fewer complete runs; never split a run or erase raw.
+	for n := archiveChunkRuns; n >= 1; n /= 2 {
+		err := s.archiveHourBounded(ctx, first, n)
+		if !errors.Is(err, errArchiveChunkLimit) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return s.archive.block("history_archive_chunk_limit")
+}
+
+func (s *Store) archiveHourBounded(ctx context.Context, first entry, maxRuns int) error {
 	a := s.archive
 	if a == nil || a.state != "ready" {
 		return errors.New("history_archive_not_ready")
@@ -414,7 +530,11 @@ func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
 	}
 	c := rollupChunk{Version: 1, Hour: first.at.Truncate(time.Hour)}
 	last := map[RangeSeries]int{}
-	for _, e := range s.entries {
+	entries := s.entries
+	if first.coldPath != "" {
+		entries = []entry{first}
+	}
+	for _, e := range entries {
 		if ctx.Err() != nil {
 			if len(c.Runs) == 0 {
 				return ctx.Err()
@@ -424,7 +544,7 @@ func (s *Store) archiveHourContext(ctx context.Context, first entry) error {
 		if e.at.Before(c.Hour) {
 			continue
 		}
-		if !e.at.Before(c.Hour.Add(time.Hour)) || len(c.Runs) >= archiveChunkRuns {
+		if !e.at.Before(c.Hour.Add(time.Hour)) || len(c.Runs) >= maxRuns {
 			break
 		}
 		if _, exists := a.runs[e.id]; exists {

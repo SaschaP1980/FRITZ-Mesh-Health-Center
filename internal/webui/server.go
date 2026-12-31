@@ -68,6 +68,9 @@ type Server struct {
 	state              state
 	cancel             context.CancelFunc
 	stopping           bool
+	serviceRestart     bool
+	restartInProgress  bool
+	mutationGate       sync.RWMutex
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
@@ -79,6 +82,7 @@ type Server struct {
 	history                   *history.Store
 	historyExtended           *history.Store
 	historyStartupPhase       string
+	historyPageBusy           bool
 	healthReport              health.Report
 	dashboard                 dashboardView
 	monitor                   monitorSession
@@ -86,6 +90,7 @@ type Server struct {
 	aliasState                string
 	aliasObservation          aliasObservation
 	aliasCache                aliasCache
+	topologyPreview           *topologyPreview
 
 	watchBook               watchBook
 	watchState              string
@@ -102,12 +107,15 @@ type Server struct {
 	watchLatestRunID        string
 	watchHistory            watchHistoryBook
 	watchHistoryState       string
+	watchObservations       watchObservationBook
+	watchObservationState   string
 
 	monitorPreference       monitorPreference
 	monitorStartupAttempted bool
 
 	reconnectBook       reconnectBook
 	reconnectBlocked    bool
+	reconnectAuditError string
 	reconnectPending    *reconnectJob
 	reconnectActive     *reconnectJob
 	reconnectLast       reconnectView
@@ -188,6 +196,7 @@ func (s *Server) SetHistory(store *history.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.history = store
+	s.initTopologyPreviewLocked()
 	s.refreshHealthLocked(0, "")
 	s.initAliasesLocked()
 	s.initManualLocked()
@@ -324,6 +333,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			s.asset(w, "app.js", "text/javascript; charset=utf-8")
 			return
+		case "/history-worker.js":
+			s.asset(w, "history-worker.js", "text/javascript; charset=utf-8")
+			return
 		case "/dashboard2.js":
 			s.asset(w, "dashboard2.js", "text/javascript; charset=utf-8")
 			return
@@ -348,7 +360,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
 			}
-			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs}})
+			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart}})
 			return
 		}
 	}
@@ -359,6 +371,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-FMHC-Token")), []byte(csrf)) != 1 {
 		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
 		return
+	}
+	// Restart excludes all other authenticated API mutations until the
+	// shutdown flag is visible. Shared locks preserve existing concurrency
+	// between normal requests.
+	if r.Method == "POST" {
+		if r.URL.Path == "/api/service/restart" {
+			if !s.mutationGate.TryLock() {
+				http.Error(w, "restart_busy", 409)
+				return
+			}
+			defer s.mutationGate.Unlock()
+		} else {
+			s.mutationGate.RLock()
+			defer s.mutationGate.RUnlock()
+			s.mu.Lock()
+			restarting := s.restartInProgress
+			s.mu.Unlock()
+			if restarting {
+				http.Error(w, "service_stopping", 409)
+				return
+			}
+		}
 	}
 	// During startup allow authenticated reads and shutdown, but never let
 	// state-changing operations race with initialization of protected stores.
@@ -386,6 +420,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.monitorPreferenceRequest(w, r)
 	case "POST /api/monitor/start", "POST /api/monitor/stop":
 		s.monitorRequest(w, r)
+	case "POST /api/history/page":
+		s.historicalPageRequest(w, r)
+	case "POST /api/history/watch":
+		s.historicalWatchRequest(w, r)
+	case "POST /api/history/reconnect":
+		s.historicalReconnectRequest(w, r)
 	case "POST /api/history/range":
 		s.historyRangeRequest(w, r)
 	case "POST /api/history/archive":
@@ -411,7 +451,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/aliases/edit":
 		s.aliasRequest(w, r)
 	case "GET /api/status":
-		s.mu.Lock()
+		if !s.mu.TryLock() {
+			http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+			return
+		}
 		v := s.state
 		if s.lanPort != "" && v.ManagedView != nil {
 			view := s.managedViewForClient(*v.ManagedView)
@@ -420,12 +463,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		monitor := s.monitorViewLocked()
 		v.Monitor = &monitor
 		if s.history != nil {
-			status := s.history.Status()
+			status, ok := s.history.TryUIStatus()
+			if !ok {
+				s.mu.Unlock()
+				http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+				return
+			}
 			v.History = &status
 		}
 		if s.historyExtended != nil {
-			status := s.historyExtended.Status()
-			v.HistoryExtended = &status
+			if s.historyExtended == s.history && v.History != nil {
+				v.HistoryExtended = v.History
+			} else {
+				status, ok := s.historyExtended.TryUIStatus()
+				if !ok {
+					s.mu.Unlock()
+					http.Error(w, "status_temporarily_busy", http.StatusServiceUnavailable)
+					return
+				}
+				v.HistoryExtended = &status
+			}
 		}
 		if s.historyStartupPhase != "" {
 			if v.History == nil {
@@ -537,6 +594,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
+	case "POST /api/service/restart":
+		s.serviceRestartRequest(w, r)
 	case "POST /api/shutdown":
 		s.mu.Lock()
 		s.stopping = true
@@ -760,6 +819,9 @@ func (s *Server) startManagedLocked(cfg app.Config, id, revision string) bool {
 			s.recordTelemetry(revision, r.Report)
 			s.observeAliasesLocked(revision, r)
 			s.recordExtendedLocked(revision, r, nil, "")
+			if s.history != nil && s.history.Unified() && revision != "" {
+				s.refreshHealthLocked(s.monitor.status.IntervalSeconds, id)
+			}
 		}
 		if revision != "" && r.Report.RunKind == "discovery" {
 			s.state.ManagedView, s.state.InventoryUpdate = s.persistObservation(revision, r.Report)

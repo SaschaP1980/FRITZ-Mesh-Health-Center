@@ -24,7 +24,7 @@ func (s *Store) BuildArchive(parent context.Context) (ArchiveBuildResult, error)
 	defer s.mu.Unlock()
 	var out ArchiveBuildResult
 	a := s.archive
-	if s.state != "ready" || a == nil || a.state != "ready" || a.lock == nil {
+	if !s.historicalReadyLocked() || a == nil || a.state != "ready" || a.lock == nil {
 		return out, errors.New("history_archive_not_ready")
 	}
 	start := len(a.runs)

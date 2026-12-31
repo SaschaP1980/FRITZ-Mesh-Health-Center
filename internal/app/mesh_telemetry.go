@@ -32,6 +32,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	out = r
+	profileStarted := time.Now()
+	profile := &CollectorProfile{PhasesMS: make(map[string]int64, 10)}
+	out.CollectorProfile = profile
 	var clientStarted time.Time
 	if collectClients {
 		clientStarted = time.Now()
@@ -44,6 +47,8 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	attempt := model.TargetAttempt{Index: 1, DeviceID: id, IdentityEvidence: "unverified", TR064Status: model.NotTested, ProbeStatus: model.NotTested}
 	inv := LocalInventory{DeviceID: id}
 	defer func() {
+		finalStarted := time.Now()
+		defer func() { profile.record("finalization", finalStarted); profile.finish(profileStarted) }()
 		if ctx.Err() != nil {
 			out.Report.CompletionStatus = "cancelled"
 			if attempt.ErrorClass == "" {
@@ -99,13 +104,16 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		q := capability("Hosts", "X_AVM-DE_GetMeshListPath", field, st, code)
 		d.Capabilities = append(d.Capabilities, q)
 		attempt.ErrorClass = code
+		profile.ErrorClass = code
 	}
 	progress(Progress{0, 1, "mesh_telemetry"})
 	if ctx.Err() != nil {
 		return
 	}
 	out.Report.TargetScope.Attempted = 1
+	phaseStarted := time.Now()
 	c, err := e.connect(ctx, t)
+	profile.record("connect", phaseStarted)
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		attempt.TR064Status = d.Reachability
@@ -122,7 +130,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if ctx.Err() != nil {
 		return
 	}
+	phaseStarted = time.Now()
 	desc, _, err := c.Describe(ctx)
+	profile.record("device_description", phaseStarted)
 	if err != nil {
 		d.Reachability = errorStatus(err)
 		attempt.TR064Status = d.Reachability
@@ -155,7 +165,9 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	if ctx.Err() != nil {
 		return
 	}
+	phaseStarted = time.Now()
 	actions, _, err := c.DescribeService(ctx, service)
+	profile.record("service_description", phaseStarted)
 	if err != nil {
 		fail("service_description", errorStatus(err), errClass(err))
 		return
@@ -190,7 +202,21 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 		return
 	}
 	readStarted := time.Now()
-	raw, err := c.ReadMesh(ctx, service)
+	var raw []byte
+	if timed, ok := c.(interface {
+		ReadMeshTimed(context.Context, tr064.Service, *tr064.MeshReadTiming) ([]byte, error)
+	}); ok {
+		var timing tr064.MeshReadTiming
+		raw, err = timed.ReadMeshTimed(ctx, service, &timing)
+		profile.PhasesMS["mesh_soap"] = timing.SOAP.Milliseconds()
+		if timing.Download != nil {
+			profile.PhasesMS["mesh_download"] = timing.Download.Milliseconds()
+		}
+	} else {
+		raw, err = c.ReadMesh(ctx, service)
+		profile.record("mesh_read", readStarted)
+	}
+	profile.MeshBytes = len(raw)
 	d.AuthPreflight = lastAuthentication(c, err)
 	if err != nil {
 		fail("mesh_topology", errorStatus(err), errClass(err))
@@ -198,11 +224,14 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 	}
 	readFinished := time.Now()
 	acquired := readFinished.UTC()
+	phaseStarted = time.Now()
 	mesh, err := discovery.ParseMesh(raw, e.Key, acquired)
+	profile.record("mesh_parse", phaseStarted)
 	if err != nil {
 		fail("mesh_topology", model.Error, "mesh_schema_invalid")
 		return
 	}
+	phaseStarted = time.Now()
 	master := -1
 	matches := 0
 	for i, member := range mesh.Devices {
@@ -224,6 +253,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			addressMatches++
 		}
 	}
+	profile.record("master_identity_validation", phaseStarted)
 	if matches != 1 || addressMatches != 1 {
 		fail("master_identity", model.Unknown, "identity_conflict")
 		return
@@ -283,6 +313,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			// Dedicated read: do not produce collector/history evidence.
 			return
 		}
+		phaseStarted = time.Now()
 		if networkClients {
 			out.NetworkClients, _ = discovery.ParseClients(raw, e.Key, mesh, d.ID, acquired)
 			if out.NetworkClients != nil {
@@ -296,6 +327,8 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 				out.WatchedClients, _ = discovery.ParseWatchedClients(raw, e.Key, mesh, d.ID, acquired, watch)
 			}
 		}
+		profile.record("network_watch_projection", phaseStarted)
+		phaseStarted = time.Now()
 		extended = discovery.NewExtendedReport()
 		if collectPeers || r.Report.RunKind == "peer_qualification" {
 			extended.EnablePeerAudit()
@@ -304,6 +337,7 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			extended.EnableMLDResearch()
 		}
 		extended.CaptureMesh(raw, mesh, e.Key, inv.Address, d.Model, acquired, acquired.Sub(readStarted))
+		profile.record("capture_mesh", phaseStarted)
 		if r.Report.RunKind == "peer_qualification" {
 			out.PeerQualification = e.qualifyPeerStations(ctx, extended, mesh, c, desc, d.ID, peerTargets, acquired)
 			out.PeerQualification.RunID = out.Report.RunID
@@ -311,9 +345,13 @@ func (e *Engine) runMeshTelemetry(parent context.Context, t Target, r Result, pr
 			return
 		}
 		if collectPeers {
+			phaseStarted = time.Now()
 			peerState, peerOps, peerAudit = e.collectPeerWidths(ctx, extended, mesh, c, desc, d.ID, peerTargets)
+			profile.record("peer_reads", phaseStarted)
 		}
+		phaseStarted = time.Now()
 		extended.Finalize()
+		profile.record("extended_finalize", phaseStarted)
 	}
 	return
 }

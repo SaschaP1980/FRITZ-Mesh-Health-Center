@@ -15,14 +15,14 @@ func (s *Server) SetExtendedHistory(store *history.Store) {
 	s.historyExtended = store
 }
 
-func (s *Server) recordExtendedLocked(revision string, result app.Result, probe *monitorProbe, session string) {
+func (s *Server) recordExtendedLocked(revision string, result app.Result, probe *monitorProbe, session string) bool {
 	if s.historyExtended == nil || s.history == nil || revision == "" || s.state.normalized == nil ||
 		s.state.normalized.Snapshot.RunID != result.Report.RunID {
-		return
+		return false
 	}
 	status := s.history.Status()
-	if (status.State != "ready" && status.State != "validating") || (status.LastWrite != "saved" && status.LastWrite != "duplicate") {
-		return
+	if !s.history.Unified() && ((status.State != "ready" && status.State != "validating") || (status.LastWrite != "saved" && status.LastWrite != "duplicate")) {
+		return false
 	}
 	var p *history.PathObservation
 	if probe != nil && probe.TargetID != "" {
@@ -35,7 +35,7 @@ func (s *Server) recordExtendedLocked(revision string, result app.Result, probe 
 	}
 	// The separate store exposes failures in its own Status, without
 	// suppressing accepted V1 evidence or requesting any additional IO.
-	_ = s.historyExtended.AppendExtended(*s.state.normalized, result.Collector, p)
+	return s.historyExtended.AppendExtended(*s.state.normalized, result.Collector, p) == nil
 }
 
 func (s *Server) historyRangeRequest(w http.ResponseWriter, r *http.Request) {

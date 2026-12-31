@@ -123,3 +123,48 @@ func TestHistoryPolicyAPIStagedAndProtected(t *testing.T) {
 		t.Fatalf("policy stage failed: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestUnifiedMonitorSingleRecordWithProbe(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	h := history.BeginUnifiedContext(ctx, root, false, nil, nil)
+	h.ValidateStartup(ctx)
+	defer h.Close()
+	target := "dev-" + strings.Repeat("f", 24)
+	calls := 0
+	s, p, old := monitorFixture(t, func(_ context.Context, cfg app.Config, _ func(app.Progress)) app.Result {
+		calls++
+		if cfg.LatencyOnly {
+			zero, one := 0.0, 1.0
+			return app.Result{Report: model.Report{RunKind: "latency_test", CompletionStatus: "complete",
+				TargetAttempts: []model.TargetAttempt{{Index: 1, DeviceID: target, IdentityEvidence: "unverified"}},
+				Measurements:   []model.Measurement{{DeviceID: target, Metric: "icmp_rtt", Unit: "ms", Status: model.VerifiedRead, Sent: 10, Received: 10, MeanRTT: &one, LossPercent: &zero}}}}
+		}
+		return syntheticMonitorResult("complete")
+	})
+	s.SetHistory(h)
+	s.SetExtendedHistory(h)
+	s.mu.Lock()
+	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60, Probe: true}, strings.Repeat("a", 32), time.Hour)
+	s.mu.Unlock()
+	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles == 1 && v.Phase == "waiting" })
+	if h.Status().Records != 1 || old.Status().Records != 0 || calls != 2 {
+		t.Fatal("not a single canonical write")
+	}
+	if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+v.SessionID+`"}`).Code != 200 {
+		t.Fatal("stop")
+	}
+	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	raw, err := h.ExportRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out history.Export
+	if err = json.Unmarshal(raw, &out); err != nil || len(out.Records) != 1 {
+		t.Fatal(err)
+	}
+	var r history.Record
+	if err = json.Unmarshal(out.Records[0], &r); err != nil || r.Path == nil || r.Path.TargetID != target {
+		t.Fatal("probe lost", err)
+	}
+}

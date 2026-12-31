@@ -99,6 +99,9 @@ func scanBackup(root string, source bool) (BackupResult, error) {
 		count := 0
 		var total int64
 		for _, file := range list {
+			if file.Name() == coldName && file.IsDir() {
+				return BackupResult{}, backupError("history_backup_cold_tier_requires_offline_volume_backup")
+			}
 			info, err := file.Info()
 			if err != nil || !info.Mode().IsRegular() {
 				return BackupResult{}, backupError("history_backup_invalid_file")
@@ -306,6 +309,11 @@ func BackupHistory(source, dest string) (BackupResult, error) {
 	src, dst, err := backupPaths(source, dest)
 	if err != nil {
 		return BackupResult{}, err
+	}
+	// The old fixed-directory manifest cannot represent retired V1 data
+	// or the unified/cold store. Never report a partial backup as complete.
+	if retired, err := filepath.Glob(filepath.Join(src, "history-v1-retired-*")); err != nil || len(retired) > 0 {
+		return BackupResult{}, backupError("history_backup_unified_unsupported")
 	}
 	for _, name := range backupDirs {
 		dir := filepath.Join(src, name)

@@ -510,6 +510,7 @@ func (s *Server) managedRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "managed_save_failed", 400)
 			return
 		}
+		s.preserveAliasBindingsLocked(p, next)
 		s.state.ManagedView, s.state.InventoryUpdate = nil, ""
 		s.state.Diagnostics = nil
 		writeJSON(w, s.managedViewForClient(next.view()))

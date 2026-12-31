@@ -35,6 +35,18 @@ func TestHealthCacheHistoryAndStatus(t *testing.T) {
 		t.Fatalf("completed cycle not correlated: %+v", v)
 	}
 	monitor.LastRunID = "different"
+	monitor.LastCompletedRunID = r.RunID
+	monitor.Phase = "collecting"
+	s.state.Running = true
+	if v := s.healthViewLocked(at, monitor, &status); v.Mode != "active_session" {
+		t.Fatal("fresh completed report lost during next collection")
+	}
+	if v := s.healthViewLocked(at.Add(time.Hour), monitor, &status); v.State != "stale" {
+		t.Fatal("in-flight collection extended freshness")
+	}
+	monitor.LastCompletedRunID = ""
+	monitor.Phase = "waiting"
+	s.state.Running = false
 	if v := s.healthViewLocked(at, monitor, &status); v.Mode != "historical" {
 		t.Fatal("stale run correlated to active session")
 	}

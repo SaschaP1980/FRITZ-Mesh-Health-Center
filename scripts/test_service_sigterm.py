@@ -23,7 +23,7 @@ def main():
         sock.close()
         (root/"fmhc.ini").write_text(f"[Server]\nLocalhostOnly=true\nPort={port}\n")
         subprocess.run([str(bin),"--data-dir",str(data),"--init-lan","--password","synthetic"],check=True,capture_output=True)
-        for marker in (b"FMHC_STARTUP=history_v1_validation",b"FMHC_STARTUP=ready",b"FMHC_STARTUP=ready"):
+        for marker in (b"FMHC_STARTUP=history_v3_validation",b"FMHC_STARTUP=ready",b"FMHC_STARTUP=ready"):
             proc=subprocess.Popen([str(bin),"--no-browser","--data-dir",str(data)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
             output=b""
             try:

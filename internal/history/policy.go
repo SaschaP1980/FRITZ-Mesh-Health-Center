@@ -65,7 +65,7 @@ func (s *Store) Policy() (PolicyView, error) {
 }
 
 func (s *Store) policyLocked() (PolicyView, error) {
-	if s.schema != ExtendedSchemaVersion || s.state != "ready" || s.lock == nil || s.archive == nil || s.archive.state != "ready" {
+	if s.schema != ExtendedSchemaVersion || !s.historicalReadyLocked() || s.lock == nil || s.archive == nil || s.archive.state != "ready" {
 		return PolicyView{}, errors.New("history_policy_unavailable")
 	}
 	next, revision, err := readPolicyRevision(filepath.Join(filepath.Dir(s.dir), policyName))
@@ -100,6 +100,12 @@ func (s *Store) StagePolicy(revision string, limits Limits) (PolicyView, error) 
 	if err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
 	}
+	done, err := ReserveFileWrite(path, int64(len(raw)))
+	if err != nil {
+		return PolicyView{}, err
+	}
+	committed := false
+	defer func() { done(committed) }()
 	f, err := os.CreateTemp(dir, ".history-policy-")
 	if err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
@@ -128,6 +134,7 @@ func (s *Store) StagePolicy(revision string, limits Limits) (PolicyView, error) 
 	if err := os.Rename(tmp, path); err != nil {
 		return PolicyView{}, errors.New("history_policy_write_failed")
 	}
+	committed = true
 	if err := syncDirectory(dir); err != nil {
 		return PolicyView{}, errors.New("history_policy_commit_uncertain")
 	}

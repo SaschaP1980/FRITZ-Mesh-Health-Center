@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -348,4 +349,31 @@ func TestAliasVerifiedInventoryBinding(t *testing.T) {
 	if len(restarted.aliasCache.Devices) != 0 {
 		t.Fatal("inventory discovery promoted unqualified MAC evidence")
 	}
+}
+
+func TestAliasLiveDuringHistoryValidation(t *testing.T) {
+	h := history.BeginOpenContext(context.Background(), t.TempDir())
+	defer h.Close()
+	s := &Server{}
+	s.SetHistory(h)
+	r := normalizedFixture()
+	r.Devices[0].Model = "FRITZ!Box 5690 Pro"
+	master := r.Devices[0].ID
+	s.recordTelemetryDeferredHealth("rev", r)
+	s.observeAliasesLocked("rev", app.Result{Report: r, Identities: []discovery.DeviceIdentity{{ID: master, Model: r.Devices[0].Model, Name: "Fixture Master", NameSource: "device_name"}}})
+	s.refreshHealthLocked(60, r.RunID)
+	s.aliasState = "ready"
+	v := s.aliasViewLocked()
+	if len(v.Rows) == 0 || v.Rows[0].Name != "Fixture Master" || v.Rows[0].CanEdit {
+		t.Fatalf("live label/edit gate: %+v", v)
+	}
+	s.observeAliasesLocked("rev", app.Result{Report: r, Identities: []discovery.DeviceIdentity{
+		{ID: master, Model: r.Devices[0].Model, Name: "Fixture Master", NameSource: "device_name"},
+		{ID: master, Model: r.Devices[0].Model, Name: "Conflicting Master", NameSource: "device_name"},
+	}})
+	v = s.aliasViewLocked()
+	if len(v.Rows) == 0 || v.Rows[0].Name != "" || v.Rows[0].CanEdit || v.Rows[0].Qualified {
+		t.Fatalf("ambiguous current identity promoted: %+v", v)
+	}
+
 }

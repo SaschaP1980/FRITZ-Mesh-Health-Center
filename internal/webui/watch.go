@@ -67,16 +67,17 @@ type watchView struct {
 }
 
 type watchRow struct {
-	Profile            watchProfile                `json:"profile"`
-	Observation        *discovery.WatchObservation `json:"observation,omitempty"`
-	AcquiredAt         *time.Time                  `json:"acquired_at,omitempty"`
-	RunID              string                      `json:"run_id,omitempty"`
-	BandMatch          string                      `json:"band_match"`
-	APMatch            string                      `json:"ap_match"`
-	Durations          map[string]watchDuration    `json:"durations,omitempty"`
-	Reconnect          reconnectView               `json:"reconnect"`
-	ReconnectDismissed bool                        `json:"reconnect_dismissed,omitempty"`
-	IPv4               string                      `json:"ipv4,omitempty"`
+	Profile              watchProfile                `json:"profile"`
+	Observation          *discovery.WatchObservation `json:"observation,omitempty"`
+	AcquiredAt           *time.Time                  `json:"acquired_at,omitempty"`
+	RunID                string                      `json:"run_id,omitempty"`
+	BandMatch            string                      `json:"band_match"`
+	APMatch              string                      `json:"ap_match"`
+	Durations            map[string]watchDuration    `json:"durations,omitempty"`
+	Reconnect            reconnectView               `json:"reconnect"`
+	ReconnectDismissible bool                        `json:"reconnect_dismissible"`
+	ReconnectDismissed   bool                        `json:"reconnect_dismissed,omitempty"`
+	IPv4                 string                      `json:"ipv4,omitempty"`
 }
 
 func validWatchProfile(p watchProfile) bool {
@@ -290,6 +291,7 @@ func (s *Server) watchViewLocked() watchView {
 				}
 			}
 		}
+		row.ReconnectDismissible = s.reconnectDismissibleLocked(row.Reconnect)
 		row.ReconnectDismissed = s.reconnectDismissedLocked(row.Reconnect)
 		v.Rows = append(v.Rows, row)
 	}
@@ -331,8 +333,12 @@ func (s *Server) watchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := s.watchEnrollment
+	fresh := recentRuleEvidence(e.AcquiredAt, 135*time.Second)
+	if req.NetworkSessionID != "" {
+		fresh = s.passiveEnrollmentFreshLocked(e.AcquiredAt)
+	}
 	enrollmentScope := e.Revision == p.Revision && e.TargetID == p.Devices[0].ID && e.MasterID == req.Identity.MasterID &&
-		recentRuleEvidence(e.AcquiredAt, 135*time.Second) &&
+		fresh &&
 		(!s.monitor.status.Active || e.SessionID == s.monitor.status.SessionID)
 	enrolled := enrollmentScope && e.Names[req.Identity.ClientID] != "" &&
 		(req.EnrollmentAt == nil || e.AcquiredAt.Equal(*req.EnrollmentAt))

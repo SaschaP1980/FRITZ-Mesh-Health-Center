@@ -297,7 +297,7 @@ func (s *Server) networkEnrollmentReasonsLocked(d networkDevice, snap *discovery
 		{e.AcquiredAt.Equal(at), "acquisition_mismatch"},
 		{e.SessionID == s.monitor.status.SessionID, "monitor_session_mismatch"},
 		{e.Names[d.ID] != "", "enrollment_identity_not_qualified"},
-		{recentRuleEvidence(at, 135*time.Second), "snapshot_stale"},
+		{s.passiveEnrollmentFreshLocked(at), "snapshot_stale"},
 	} {
 		if !check.ok {
 			reasons = append(reasons, check.reason)

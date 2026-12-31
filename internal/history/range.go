@@ -82,6 +82,7 @@ type RangeResult struct {
 	Status          Status        `json:"status"`
 	Scanned         int           `json:"scanned"`
 	UnscopedGaps    int           `json:"unscoped_gaps"`
+	LimitReason     string        `json:"limit_reason,omitempty"`
 	Truncated       bool          `json:"truncated"`
 	PointsTruncated bool          `json:"points_truncated"`
 	OldestScanned   *time.Time    `json:"oldest_scanned,omitempty"`
@@ -119,8 +120,7 @@ func rangeWindow(v string) (time.Duration, time.Duration) {
 
 func ValidRangeRequest(q RangeRequest) bool {
 	d, _ := rangeWindow(q.Window)
-	archived := strings.HasPrefix(q.Kind, "archive_")
-	return d != 0 && (archived || d <= 30*24*time.Hour) && slices.Contains([]string{"legacy", "collector", "path"}, strings.TrimPrefix(q.Kind, "archive_")) &&
+	return d != 0 && slices.Contains([]string{"legacy", "collector", "path"}, strings.TrimPrefix(q.Kind, "archive_")) &&
 		(q.SeriesID == "" && q.MasterID == "" || seriesID.MatchString(q.SeriesID) && validDeviceID.MatchString(q.MasterID))
 }
 
@@ -129,7 +129,8 @@ type rangeSample struct {
 	point RangePoint
 }
 
-func rangeSamples(r Record, kind string) []rangeSample {
+func rangeSamples(r Record, kind string) []rangeSample { return rangeSamplesSelected(r, kind, "") }
+func rangeSamplesSelected(r Record, kind, selected string) []rangeSample {
 	s := r.Batch.Snapshot
 	if s.Status != "available" || s.AcquiredAt == nil || !validDeviceID.MatchString(s.MasterID) {
 		return nil
@@ -138,7 +139,7 @@ func rangeSamples(r Record, kind string) []rangeSample {
 	switch kind {
 	case "legacy":
 		for _, g := range s.Series {
-			if !seriesID.MatchString(g.ID) || !legacyMetric(g) {
+			if (selected != "" && g.ID != selected) || !seriesID.MatchString(g.ID) || !legacyMetric(g) {
 				continue
 			}
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: g.ID, Metric: g.Metric, Unit: g.Unit, Scope: g.Scope, ScopeID: g.ScopeID,
@@ -155,6 +156,9 @@ func rangeSamples(r Record, kind string) []rangeSample {
 			return nil
 		}
 		for _, g := range r.Collector.Rows {
+			if selected != "" && g.ID != selected {
+				continue
+			}
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: g.ID, Metric: g.Metric, Unit: g.Unit, Scope: g.Scope, ScopeID: g.ScopeID,
 				From: g.DeviceID, To: g.PeerID, Band: g.Band, Direction: g.Direction, Source: g.Source}
 			p := RangePoint{RunID: s.RunID, At: g.ObservedAt, State: g.State}
@@ -178,6 +182,9 @@ func rangeSamples(r Record, kind string) []rangeSample {
 		}{{"icmp_mean_rtt", "ms", p.MeanRTT}, {"icmp_loss", "percent", p.LossPercent}} {
 			m := RangeSeries{Kind: kind, MasterID: s.MasterID, ID: hash([]byte("central_endpoint_icmp|" + p.TargetID + "|" + g.metric)),
 				Metric: g.metric, Unit: g.unit, Scope: "configured_endpoint", ScopeID: p.TargetID, To: p.TargetID, Source: "central_host_icmp"}
+			if selected != "" && m.ID != selected {
+				continue
+			}
 			point := RangePoint{RunID: s.RunID, At: p.At, State: p.Status}
 			if p.RunStatus == "complete" && p.Status == "verified_read" && p.Errors == 0 {
 				point.Value = g.value
@@ -262,12 +269,18 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if strings.HasPrefix(q.Kind, "archive_") {
+		if s.unified && !s.historicalReadyLocked() {
+			return out, errors.New("history_range_unavailable")
+		}
 		return s.rangeArchive(ctx, out)
 	}
-	if s.state != "ready" || (q.Kind == "legacy") != (s.schema == SchemaVersion) {
+	if !s.historicalReadyLocked() || (!s.unified && (q.Kind == "legacy") != (s.schema == SchemaVersion)) {
 		return out, errors.New("history_range_unavailable")
 	}
 	duration, width := rangeWindow(q.Window)
+	if !s.longRetention && duration > 30*24*time.Hour {
+		return out, errors.New("history_range_unavailable")
+	}
 	out.To = s.now().UTC()
 	out.From = out.To.Add(-duration)
 	out.BucketSeconds, out.Status = int(width.Seconds()), s.statusLocked()
@@ -281,17 +294,28 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 	nextRun, nextPrevious, nextComparison, nextContext := "", "", "", ""
 	var nextAt time.Time
 	nextValid := false
-	for i := len(s.entries) - 1; i >= 0; i-- {
+	var decoder recordDecoder
+	defer decoder.close()
+	it := s.iterator(ctx)
+	it.from, it.to = out.From.Add(-time.Minute), out.To
+	for {
+		e, ok, iterErr := it.next()
 		if ctx.Err() != nil {
 			out.Truncated = true
+			out.LimitReason = "time_budget"
 			break
 		}
-		e := s.entries[i]
+		if iterErr != nil {
+			return RangeResult{}, iterErr
+		}
+		if !ok {
+			break
+		}
 		// Optional observations may be acquired shortly after the master.
 		if e.observed.Before(out.From.Add(-time.Minute)) || e.observed.After(out.To) {
 			continue
 		}
-		r, err := s.verify(e)
+		r, err := s.readVerifiedProjection(e, &decoder)
 		if err != nil {
 			s.state, s.code = "blocked", "history_record_corrupt"
 			return RangeResult{}, errors.New(s.code)
@@ -307,7 +331,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 			out.NewestScanned = &v
 		}
 		snap := r.Batch.Snapshot
-		samples := rangeSamples(r, q.Kind)
+		samples := rangeSamplesSelected(r, q.Kind, q.SeriesID)
 		if q.SeriesID == "" {
 			for _, sample := range samples {
 				if sample.point.At.Before(out.From) || sample.point.At.After(out.To) {
@@ -319,6 +343,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 				}
 				if len(catalog) == rangeCatalogLimit {
 					out.Truncated = true
+					out.LimitReason = "catalog_limit"
 					continue
 				}
 				catalog[key] = sample.meta
@@ -368,6 +393,7 @@ func (s *Store) Range(parent context.Context, q RangeRequest) (RangeResult, erro
 		if b == nil {
 			if len(groups) == rangeGroupLimit {
 				out.Truncated = true
+				out.LimitReason = "group_limit"
 				break
 			}
 			b = &RangeBucket{Start: start, End: start.Add(width), First: point.At, Last: point.At, Segment: segment}

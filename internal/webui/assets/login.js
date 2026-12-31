@@ -19,14 +19,14 @@ document.getElementById('login-form').onsubmit=async event=>{
  pending=true;submit.disabled=true;
  try{
   const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json','X-FMHC-Login':'1'},body:JSON.stringify({password:input.value}),credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store'});
-  input.value='';
   if(response.ok){location.replace('/');return}
+  input.value='';
   if(response.status===401||response.status===429){
    const seconds=Number(response.headers.get('Retry-After'))||1;
    wait(seconds);
    return;
   }
   status.textContent='Anmeldung nicht möglich (HTTP '+response.status+').';
- }catch{status.textContent='Server nicht erreichbar. Erneut versuchen.'}
+ }catch{input.value='';status.textContent='Server nicht erreichbar. Erneut versuchen.'}
  finally{pending=false;if(Date.now()>=deadline)submit.disabled=false}
 };

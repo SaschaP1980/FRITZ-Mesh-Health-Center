@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
@@ -19,6 +18,7 @@ const recentCacheBytes = 2 << 20
 type recentRecord struct {
 	batch       telemetry.Batch
 	bytes       int
+	cacheBytes  int
 	fingerprint [32]byte
 }
 
@@ -27,7 +27,7 @@ type recentRecord struct {
 func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state != "ready" || s.schema != SchemaVersion {
+	if s.state != "ready" || (s.schema != SchemaVersion && !s.unified) {
 		return nil, false, errors.New("history_not_ready")
 	}
 	out := make([]telemetry.Batch, 0, exportLimit)
@@ -36,12 +36,19 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 	buffer := make([]byte, maxCompressed+1)
 	var decoder recordDecoder
 	defer decoder.close()
-	for i := len(s.entries) - 1; i >= 0 && len(out) < exportLimit; i-- {
+	it := s.iterator(ctx)
+	for len(out) < exportLimit {
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()
 		}
-		e := s.entries[i]
-		data, err := readCompressed(filepath.Join(s.dir, e.id+suffix), buffer)
+		e, ok, err := it.next()
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			break
+		}
+		data, err := readCompressed(s.entryPath(e), buffer)
 		if err != nil || int64(len(data)) != e.size {
 			s.state, s.code = "blocked", "history_record_corrupt"
 			s.recent = nil
@@ -55,8 +62,9 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 		}
 		r, ok := s.recent[e.id]
 		if !ok || r.fingerprint != fp {
-			rec, digest, err := decoder.decode(data, e.id, s.schema)
-			if err != nil || digest != e.digest || !rec.StoredAt.Equal(e.at) {
+			qualified := e.compressed != ([32]byte{})
+			rec, digest, err := decoder.decodeWithDigest(data, e.id, s.schema, !qualified)
+			if err != nil || (!qualified && e.digest != "" && digest != e.digest) || !rec.StoredAt.Equal(e.at) || (e.coldPath != "" && !observedAt(rec).Equal(e.observed)) {
 				s.state, s.code = "blocked", "history_record_corrupt"
 				s.recent = nil
 				return nil, false, errors.New(s.code)
@@ -65,21 +73,25 @@ func (s *Store) RecentBatchesContext(ctx context.Context) ([]telemetry.Batch, bo
 			if err != nil {
 				return nil, false, errors.New("history_export_failed")
 			}
-			r = recentRecord{batch: rec.Batch, bytes: len(raw), fingerprint: fp}
+			batchRaw, err := json.Marshal(rec.Batch)
+			if err != nil {
+				return nil, false, errors.New("history_export_failed")
+			}
+			r = recentRecord{batch: rec.Batch, bytes: len(raw), cacheBytes: len(batchRaw), fingerprint: fp}
 		}
 		if used+r.bytes+1 > exportBytes {
 			break
 		}
 		used += r.bytes + 1
 		out = append(out, r.batch)
-		if retained+r.bytes <= recentCacheBytes {
+		if retained+r.cacheBytes <= recentCacheBytes {
 			next[e.id] = r
-			retained += r.bytes
+			retained += r.cacheBytes
 		}
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
 	s.recent = next
-	return out, len(out) < len(s.entries), nil
+	return out, len(out) < s.statusLocked().Records, nil
 }

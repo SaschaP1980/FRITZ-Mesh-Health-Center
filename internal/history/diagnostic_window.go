@@ -36,11 +36,24 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 	}
 	s.mu.Lock()
 	selected := map[string]entry{}
-	ready := s.state == "ready"
+	ready := s.historicalReadyLocked()
 	if ready {
 		for _, e := range s.entries {
 			if wanted[e.id] {
 				selected[e.id] = e
+			}
+		}
+		if s.cold != nil {
+			for id := range wanted {
+				if _, exists := selected[id]; exists {
+					continue
+				}
+				e, found, err := s.cold.lookup(id)
+				if err != nil {
+					out.Missing[id] = "cold_index_unavailable"
+				} else if found {
+					selected[id] = e
+				}
 			}
 		}
 	}
@@ -59,11 +72,13 @@ func (s *Store) DiagnosticWindow(ctx context.Context, ids []string) (DiagnosticW
 		}
 		e, ok := selected[id]
 		if !ok {
-			out.Missing[id] = "record_not_retained"
+			if out.Missing[id] == "" {
+				out.Missing[id] = "record_not_retained"
+			}
 			continue
 		}
 		started := time.Now()
-		r, err := s.verifyWithDecoder(e, &decoder)
+		r, err := s.readVerifiedProjection(e, &decoder)
 		out.VerifyMS += time.Since(started).Milliseconds()
 		if ctx.Err() != nil {
 			out.Missing[id] = diagnosticCancellation(ctx)

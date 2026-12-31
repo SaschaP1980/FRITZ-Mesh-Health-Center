@@ -1,3 +1,154 @@
+## v0.9.17 CP1 – FMHC-80 final 0.9.x patch candidate
+
+- Fix Soll editor visual viewport positioning and lock background scrolling; preserve draft/save and native zoom behavior.
+- Mesh overall outlined status badge, compact heading, continuous 2px topology border and grouped status details.
+- Full-width startup preview, compact directional technical matrix, integrated connection group headings.
+- Separate historical status, RSSI range/AP distribution and reconnect audit presentations; explicit selected versus observed time bounds, no interpolation or new reads.
+- Readable regular/all-cycle duration grids, with startup clearly separated.
+- Native OpenWrt/iPhone qualification and #80 integration gates remain pending. No new history storage, peer defaults or network operations.
+
+## v0.9.16 CP1 – FMHC-80
+
+- Mesh overall status based on existing individual link and monitored-client assessments; thin frame and on-demand details, no subtree propagation.
+- Split network inventory into independently collapsible observed/not-established connection groups. Unknown or historical evidence does not establish a current connection.
+- Move expert data, history, latest links, Soll observations and run status to diagnostics; retain existing actions and data.
+- More compact mobile connection checks, viewport-bounded Soll editors, compact topology spacing and reorganized monitoring statistics.
+- Preserve stored Soll targets when a manufacturer link ID changes; surface unresolved previous identifiers rather than silently applying a rule to an unproven interface. Automatic reassignment remains pending identity evidence.
+- No new polling, persistence, history migration or peer-budget defaults. Native acceptance, performance comparisons and independent recovery qualification remain open.
+
+## v0.9.15 CP1 – FMHC-80
+
+- Freshness: retain the last qualified completed acquisition during subsequent collection, bounded by the existing freshness gate.
+- Live infrastructure Soll/Ist reevaluation after saving; explicit requirement mismatch is red, independent of health.
+- Mobile dialog sizing/focus, centered navigation, compact spacing, Testlauf and confirmation palette.
+- Separate startup from slowest regular cycle, label resource bars and add statistics close control.
+- Fetch the protected, presentation-only startup topology before a first run ID exists; retain rooted observed infrastructure subset and qualified band labels.
+- Native OpenWrt acceptance remains pending.
+
+## 0.9.13 CP1 – OpenWrt patch candidate (FMHC-80)
+
+## v0.9.14 CP1 – FMHC-80
+
+- Mesh-Sollvergleich: gerichtete qualifizierte Sollwerte; nicht gesetzte Vorgaben und Gegenrichtung nicht im Nenner; Health weiterhin unabhängig.
+- Kompakte Statussymbole, dezenter Stift, seitlicher Klappbereich, Legenden-Popover, Navigation mit Symbolen, responsive Soll/Ist-Tabellen.
+- FMHC-Bestätigungen für Abmeldung und Neustart; Reconnect-Dialog mit Soll/Ist, ausdrücklicher Risikoannahme und konservativer weiterer Bestätigung bei unbekannter Nutzung.
+- Geschützter, begrenzter Infrastruktur-Snapshot für Startup, nur bei Strukturänderung; keine Live-/Safety-Evidenz.
+- Getrennte Historienwartezeit und reguläre Dauerstatistik, erster Health-Durchlauf, restliche Zykluszeit, begrenztes WLAN-Fehlerfenster und Parsing-Restbudget; keine zusätzlichen Polls.
+- Native Abnahme, genaue Performance-/History-Optimierung und isolierte Recovery-Tests noch offen.
+
+- Collector phase wall-time and bounded recent statistics; list admission/coverage diagnostics, configurable peer-operation limit (32–96, step 8; default 48, query limit 16, worker/budget defaults unchanged). New protected preferences V3 falls back to V2/V1; history validation accepts up to 96 operations. Rollback to older executables may reject cycles above 48; keep pre-upgrade backup and qualify before raising the limit.
+- Reworked bounded WLAN-list scheduling: individual read and parse deadline, continuous admission, central reservations, terminal cancellation and join; no primary/list overlap.
+- Reduce raw-object JSON re-encoding on canonical compact fields; legacy fallback for unusual keys/content. No raw-data migration or source promotion.
+- Reconnect protected write/readback compares serialized content; errors remain fail-closed and startup reloads the persistent audit. Positive diagnostic presentation, no invented band/AP transition.
+- Publish monitoring state before dashboard synchronization; preserve prior view on transient transport errors. Gear icon, compact inline uplinks, responsive AP detail, existing Soll editors and combined view/zoom controls.
+- Guarded OpenWrt service restart requests use the existing graceful shutdown and procd respawn; authenticated confirmation, critical-operation exclusion, bounded browser reconnection. Native procd lifecycle, resource qualification, and full UI acceptance remain open.
+
+## 0.9.12 CP1 – OpenWrt monitoring and compact UI (FMHC-80, native acceptance pending)
+
+- Configurable peer workers (1–5) and extra budget (8–15 s), default 2/8, bounded distinct-device primary pool; existing operation/query/parent deadline, trust and join gates retained. Saved preferences use a protected V2 sidecar with legacy fallback; rollback uses the unchanged V1 settings.
+- Last completed peer sample reports actual logical operations, success/failure/abort/unknown counts, effective budget, duration and worker peaks. Bounded session statistics add slowest-cycle context, budget-stop count, Linux process CPU/RSS and system CPU/RAM samples. First CPU interval and absent OS sources remain unavailable.
+- Compact nested topology with horizontal branches, simple link summaries and established infrastructure icons; compact navigation/action icons, accessible labels, legend toggle and no ineffective compact zoom. Validation success auto-dismisses after 12 s; matching transient status error clears on recovery.
+- Reuse bounded buffers for verified history reads and archive startup reads; original verification and record schema remain unchanged. Separate ZIP creation and download-start timing in the UI (not disk-write completion). Actual performance gain requires native measurement.
+- Deferred by owner: Health reference continuity. Native comparative qualification, archive/diagnostic speed target, full historical coverage/range export, backup/restore and other individual #80 acceptance gates remain open.
+
+## 0.9.11 CP1 – OpenWrt follow-up (FMHC-80, native acceptance pending)
+
+- Password-manager form semantics; persisted peer cache, parallelism and cadence defaults (cache/parallel enabled, cadence 1). Existing peer opt-in and ICMP settings unchanged.
+- Auto-fit and compact topology, directional width evidence in link details, history launch tiles and contextual timeline; no extra queries.
+- Monitoring statistics, explicitly labelled retained report during collection, and a single shortened pause after a successful stale acquisition; original freshness and reconnect safeguards remain unchanged.
+- Pending: native acceptance, precise session performance/resource evidence, full history/backup/restore qualification and remaining FMHC-80 gates.
+
+## 0.9.10 CP1 – History UX and OpenWrt performance (FMHC-80, native acceptance pending)
+
+- Separate on-demand history dialogs for deviations, connection quality and reconnect audit, with local scroll, explicit range/load, cancellation, focus return and no persistent acknowledged result card. German sample-based summaries exclude boundary-spanning periods from exact counts; the raw export keeps them. Reconnect audit rows expose the retained result, completion timestamp and acknowledgement; filter uses the operation start timestamp, including the exact boundary.
+- During V3 startup with no append capacity, retain a single acquired result in RAM while validation continues; display passive topology only, explicitly pending persistence, no additional buffered cycles/active actions. Durable append and health/safety gates remain mandatory. Archive progress counts verified files; grouped startup overlap checks avoid redundant reads of the same archive chunk.
+- Diagnostic export verifies exact immutable fingerprints and validates record payloads, avoids redundant digest re-encoding, defers retries until after first-pass requests, increases bounded request budgets and reports visible progress/timing. Health window cache weight reflects the retained batch rather than the discarded extended data; exact compressed fingerprints still checked.
+- Open: measured V2→V3 native restart/health/export performance, full 20/20 diagnostic completeness, peer defaults and coverage, interval semantics, native reconnect timing/root causes, built-in V3 backup/restore and other FMHC-80 acceptance gates. No legacy V1 modification, no changed recovery policy.
+
+## 0.9.9 CP1 – History V3 / V2-only (FMHC-80, native acceptance pending)
+
+- Owner decision: V2 is the sole canonical history for V3. Previous V1-to-V2 import, comparison and retirement are removed from the runtime. V1-only records are deliberately not included in historical results. Existing V1 files and retired directories are left untouched; valid records already imported into V2 stay in V2.
+- Existing V2 hot/cold data, rollup format, startup cache, retention and storage budget remain unchanged. No conversion/rewrite to activate V3; after canonical validation, historical reads are no longer gated on V1. Actual V2 integrity failures and archive duplicates/conflicts retain their existing checks. The budget still accounts for inactive data on disk.
+- Status and logs expose `canonical_source=history-v2` / `legacy_v1_policy=ignored` (log: `source=history-v2 legacy_v1=ignored`); obsolete V1 migration state and progress removed. Historical API aliases remain available.
+- Regression: conflicting/corrupt V1, V2-only hot/cold, archive duplicate/conflict, restart, export and canonical corruption. Native startup duration and historical availability still require verification; full V3 backup/restore and other open FMHC-80 scope remain outstanding.
+
+## 0.9.8 CP1 – OpenWrt stabilization (FMHC-80, native acceptance pending)
+
+- History V3: verified archive digest disagreements are distinguished from corrupt archives; import continues for other provably independent records, with source retained and unresolved overlaps explicitly counted. Historical queries remain gated until all conflicts are resolved. No unverified data is overwritten or reconstructed.
+- Startup: separate raw/rollup/finalization/migration progress and elapsed times, nonblocking status during history finalization, explicit temporary busy response. No integrity gates removed.
+- Reconnect: monotonic per-step and HTTP timing plus preflight, dispatch and observation timing. Existing 60-second observation and peer optimization defaults retained until native qualification.
+- Standalone Windows deployment helper in scripts/Install-FMHC.ps1: metadata-first ZIP selection, verified payload, offline full data/key/service/release archive with local SHA-256 verification before upgrade; no automatic destructive rollback. PowerShell/native execution and restored-image qualification pending.
+- End-device observations: opportunistic bounded cleanup of verified segments entirely older than 365 days; mixed-age, corrupt and inactive scopes remain untouched. No complete retention sweep yet.
+- Open: genuine archive overlap resolution, complete built-in V3 backup/restore, native performance and retention qualification. This checkpoint is not a production release.
+
+## 0.9.7 – History V3 (FMHC-80)
+
+- One canonical V2-compatible record per new monitoring run (batch, optional collector and optional ICMP path); topology, live health and history use the same physical store and startup validation.
+- Non-destructive V1 import checks Run-ID and canonical batch, including cold partitions; copies unmatched records with original times, retains conflicts and the original source. On complete import the source is atomically retired, not deleted. Explicit historical reads remain unavailable if migration is incomplete; live collection continues if the canonical store is healthy.
+- Existing V2 envelope, rollup digests and 365-day USB retention contract unchanged. Protected watch/reconnect journals remain separate. Existing offline backup command is not qualified for cold/unified storage; whole-data-directory offline backup and native acceptance are required before production deployment.
+
+# v0.9.5 CP1 – FMHC-80 Historien- und Peer-Korrekturen (Teilcheckpoint)
+
+## v0.9.6 – Storage-Checkpoint 1 (FMHC-80)
+
+- OpenWrt: V1/V2 behalten verifizierte Rohdateien nach Erreichen der bisherigen Hot-Grenzen byteidentisch in UTC-Tagespartitionen auf demselben USB-Dateisystem (Hardlinks erforderlich). Der bisherige RAM-Index bleibt begrenzt; der kalte Index nutzt authentifizierte Dateinamen, pro Tag geladene Metadaten und Run-ID-Verweise. Unterbrochene Auslagerung wird idempotent abgeglichen.
+- Explizite historische Seiten, Bereichsabfragen, Diagnose und jüngste Exporte lesen beide Tiers; 365-Tage-Auswahl, weiterhin begrenzte Abfragebudgets und ehrliche Abdeckung. Alte Daten werden nicht rekonstruiert.
+- Gemeinsames 32-GiB-Budget für verwaltete Rohdaten, Archiv-, Cache- und geschützte lokale Dateischreibvorgänge; 10 % verfügbarer USB-Speicher verbleiben. Initiale begrenzte Metadateninventur; konservative logische Dateigrößenrechnung.
+- Cold-Retention arbeitet in kleinen Batches; V2-Rohdaten erst nach verifizierter Archivierung entfernen. Archivfehler werden separat gemeldet; bei Kapazitätsgrenze keine jüngeren Daten löschen.
+- Verdrängte Reconnect-Einträge vor Hot-Book-Commit geschützt und readback-geprüft archivieren; historischer Abruf bis 365 Tage ohne Geräteaktion.
+- Einschränkungen: Legacy-Backup/Restore unterstützt die neue Cold-Struktur noch nicht, blockiert statt unvollständig zu sichern. Vor nativer Installation vollständige Offline-Sicherung des USB-Datenverzeichnisses auf separatem Medium erforderlich, einschließlich lokal geschützter Identitätsschlüssel; kein Downgrade auf ältere Binaries mit aktiver neuer Cold-Struktur. Skalierungs-/Datenträger-/Backup-/Rollback-Abnahme auf OpenWrt ausstehend; keine Freigabe zur Produktion.
+
+
+- V2-Stundenarchiv: bei Überschreiten des serialisierten Chunk-Limits kleinere Gruppen vollständiger Läufe versuchen, statt das Archiv sofort zu blockieren; Rohdatenintegritäts- und Readback-Gates bleiben erhalten. Einzelne nicht archivierbare Läufe bleiben fail-closed.
+- Endgerätehistorie: ältere Beobachtungsperioden vor Verdrängung in identitätsgebundene, geschützte und content-adressierte Blöcke schreiben und zurücklesen; begrenzter expliziter Abruf mit Deduplikation, 365-Tage-Auswahl und transparenter Teilabdeckung. Bestehende Daten nicht rekonstruieren. Keine vollständige Retention-/Backup-/Rollback-Qualifikation.
+- Automatische Peer-Pinvorbereitung nur bei explizit automatischer Richtlinie, bestehendem Pin, eindeutigem frischem Mesh-Bezug, fester privater IPv4, Lifecycle-/Revisionsbindung und gemeinsamem Collectorbudget; manuelle/unklare Ziele bleiben unverändert gesperrt. Keine Reconnect-Freigabe.
+- Diagnose: letzter blockierender Peer-Audit, verwalteter Trust-View als Fallback, einzelne Monitoring-Phasenzeiten; Historien-JSON mit Build-Version und Source-Commit. OpenWrt-Rohdateien und neue Beobachtungssegmente prüfen die 10%-Dateisystemreserve vor Schreiben.
+- **Noch offen:** vollständige 365-Tage-Speicherarchitektur für V1/V2 und Reconnect einschließlich gemeinsamem 32-GiB-Budget, altersbasierter Segmentbereinigung, Wiederanlauf-/Rollback- und nativer Ressourcenqualifikation. Bestehende V1/V2-Retentionlimits unverändert. Kein vollständiger Patch-Abschluss oder Installationsfreigabe.
+
+# v0.9.4 – FMHC-80 Historienexporte und Endgeräte-UX
+
+- Historien-JSONs und Reconnect-Diagnoseexport mit lesbaren lokalen Geräte-/AP-Namen, stabilen Referenz-IDs, Modell soweit verfügbar, Namensherkunft und eindeutigen Dateinamen. Aktuelle Namensauflösung, keine Rekonstruktion historischer Namen oder Geräteabfragen. Nicht auflösbare Identitäten explizit unbekannt.
+- Historische Reconnect-Karte bei nachgewiesenem Verlust/Rückkehr und ausschließlich unvollständiger Einstellungsprüfung dauerhaft quittierbar, nur bei qualifiziertem erhaltenem Audit. Ursprüngliches uncertain-Ergebnis, Prüfspur, Export und Sicherheitshinweis unter Historie erhalten. Keine Änderung an Audit-, Ausführungs-, Identitäts- oder Sicherheitsgates. Konkrete Warnungen bleiben sichtbar.
+- Einheitliche kompakte Endgeräte-Kopfzeile mit IP, Sollstatus, rechtsbündigen gleich großen Aktionen und stabiler Reihenfolge. Fokus/Tooltips/Editoren erhalten; redundante Status-/unbekannte Werte kompakter, unbekanntes Band deutsch. Historien-Stichprobenbeschriftung präzisiert.
+- Keine Änderung an Historienvalidierungsvertrag, Messungen, Retention oder Speicherformat. #81 Zeitreihen/Charts bleibt separat; native Abnahme, Gesamt-Scope und Merge offen.
+
+# v0.9.3 – FMHC-80 Endgerätehistorie / Reconnect-Zeitraum
+
+- Unabhängige geschützte Endgerätebeobachtungen werden auch bei qualifizierten, dauerhaft gespeicherten Monitoringzyklen während der V1-Startvalidierung erfasst; Abweichungsdauer- und Reconnect-Sicherheitsgates bleiben unverändert. Teilweise verfügbare Historienquellen werden getrennt angezeigt.
+- Reconnect-Audit mit explizitem Zeitbereich, identitätsgebundenem Filter, tatsächlichem Umfang des gespeicherten Audit-Bestands und AP/Band vorher/nachher. Kein neuer Geräteaufruf. Leeres Ergebnis ist kein Beweis für ausgebliebene Aktionen.
+- Historische Ansicht und JSON zeigen tatsächliche Beobachtungsgrenzen, Abweichungsstichproben aus dem beobachteten Ist-Verlauf, getrennte Legacy-Abweichungsperioden und unbekannte Zeiträume; kein Doppeltzählen über Quellen.
+- V1/V2 enthalten keine Endgeräteverbindungen; fehlende historische Stichproben/Aktionen können nicht rekonstruiert werden. Bestehende geschützte 256-Perioden-/96-KiB-Grenzen und 30-Tage-Retention unverändert. Vollständige historische Abdeckung/Skalierung bleibt #66 offen. Kein neuer Validierungsvertrag/Cache-Invalidierung. Native Abnahme offen.
+
+# v0.9.2 – FMHC-80 Historiencache-Regression
+
+- V1/V2: stabile explizite Validierungsvertragsrevision statt Produktversion/Commit; exakt qualifizierte Altmanifest-Revisionen von 0.8.2, 0.8.3, 0.9.0 CP1/CP2 und 0.9.1 akzeptiert und bei erfolgreicher Validierung atomar als aktueller Vertrag gespeichert. Keine allgemeine Versionsfreigabe.
+- HMAC, vollständiger SHA-256 der komprimierten Datei, Schema-/Payloadprüfung für neue Datensätze, bestehende Retention und Schreibgrenzen unverändert. Unbekannte Vertragsrevisionen oder ungültige Manifeste erzwingen Vollprüfung; manipulierte Rohdateien bleiben blockiert.
+- Separater Cache-Ladegrund bleibt auch nach dem Speichern sichtbar (Diagnose und Startup-Log). Upgrade-, Fremdvertrags- und Manipulationsregression für beide Schemata. Bei künftig geänderten Validierungs-/Trust-Regeln Vertragsrevision erhöhen und Altfreigaben erneut qualifizieren.
+- Native Abnahme offen; kein Main-Merge/Release.
+
+# v0.9.1 – FMHC-80 CP2.1 / CP3 (Patch-Testkandidat)
+
+- Optionale primäre Peer-Abfragen und Listenphase mit bis zu zwei unterschiedlichen Geräte-Workern. DNS/mehrdeutige Ziele sequenziell, Trust-Vorbereitung serialisiert; gemeinsame 8 s, 48 Ops, 16 Queries und fünf Listen unverändert.
+- Geschützte kompakte Endgeräte-Beobachtungsperioden (AP, Band, online/offline/unbekannt, damalige Sollvorgaben/-revision, belegte AP-Signalextrema) in separatem rückwärtskompatiblem Sidecar; keine neue Geräteabfrage, keine Rekonstruktion fehlender Altdaten. Begrenzt auf 256 Zustandsperioden/96 KiB/30 Tage, tatsächlich vorhandene Abdeckung kann geringer sein.
+- Explizite Infrastruktur-Topologie- und Messreihenabfragen aus V1/V2, selektive Messwertprojektion, Browser-Auswertung und JSON-Export geladenen Bereichs. Kein automatischer Abruf. Historische Sollabweichungen und Reconnect-Verlauf getrennt innerhalb einer einklappbaren Historie nach technischen Details; beobachtete AP-Signale sind keine Live-Kandidatenmatrix.
+- Anzeigeplatzhalter beim erstmaligen Aufbau, Erhalt bereits qualifizierter Namensbindungen bei gleichbleibenden Zielidentitäten und Konfigurationseinstellungen; Reconnect-Dismissal verwendet serverseitige Freigabe und unterdrückt keine ungeklärten Sicherheitswarnungen.
+- Native OpenWrt-Abnahme, reale V2-Performance, vollständige historische Infrastruktur-Sollrevisionen/Exporte und Live-AP-Kandidatenqualifikation bleiben offen. Kein Release oder Main-Merge.
+
+# v0.9.0 CP2 – FMHC-80 (nicht-historischer Scope)
+
+- Ein gemeinsamer sequenzieller/optionaler Zwei-Worker-WLAN-Listen-Scheduler mit zentraler Reservierung, Join, Terminal-Cancellation und getrennten Zeit-/Operations-/Fehlerdiagnosen. Primärphase und 8-s-/48-Op-/16-Query-/5-Listen-Grenzen unverändert.
+- Servicebeschreibungs-Cache mit isolierten Kopien, Alter/Miss-Diagnose und Terminal-Invalidierung; frische GetInfo-/Messwerte. Peer-Kadenz und Optionen gelten nur für die explizite Monitoring-Sitzung, alte Defaults und geschützte Settings unverändert.
+- Peer-Sperre mit erstem Fehler, Auslösestufe, soweit bekannt pseudonymisiertem Gerätebezug und Run-ID über Folgezyklen nachvollziehbar. Kein automatischer Retry oder Aufheben der Sperre.
+- Passive Aufnahme über den 300-s-Zyklus regressionsgeprüft; Reconnect unverändert. #76 Live-Aliase während Validierung und konservativer Fallback bleiben bestehen.
+- #77D Quellenanalyse: nur beobachtete Assoziation belegbar, keine qualifizierte aktuelle AP-Kandidatenmatrix. Historische Vergleiche und alle weiteren Historienfunktionen CP3; keine neuen Geräteabfragen. Native OpenWrt-A/B-Nachweise weiterhin offen.
+
+# v0.9.0 CP1 – FMHC-80 (Entwicklungsstand)
+- Passive Aufnahme über aktuelle Monitoringpause; Reconnect-Grenzen unverändert.
+- Live-Infrastruktur-Aliase während Historienvalidierung, ohne Editfreigabe.
+- Opt-in WLAN-Listenparallelisierung (2 Geräte), Servicebeschreibungscache und Peer-Kadenz pro Sitzung; Standard unverändert.
+- Explizite paginierte historische Rohmesswerte, Browser-Worker-Statistik und JSON-Export; begrenzte Watch-Abweichungen und Reconnect-Audit lesend.
+- Native Performance-/Funktionsabnahme, vollständige historische AP-/Band-/Soll-Evidenz, AP-Kandidaten-Research und weitere Qualifizierung aus #80 offen.
+
 # Changelog
 
 ## 0.8.3 – FMHC-74 CP1

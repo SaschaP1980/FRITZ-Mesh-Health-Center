@@ -17,12 +17,20 @@ function setUIFeedback(id,message,kind='persistent'){
 }
 let token='',running=false,stopped=false,lastRun='',polling=false,busy=false;
 let lastKind='',historyReady=false,historyCollectReady=false;
+let historyLong=false,history2Long=false;
 let history2Ready=false,history2ArchiveReady=false,history2Pending=false,history2Catalog=[],history2Result=null;
 let history2Policy=null;
 let monitorState=null,monitorPending=false,mapAcquiredAt=null;
 // The binary/session is the only version authority. Unknown builds do not
 // get a fabricated version; development builds are explicitly marked.
 let adminChanging=false;
+function fmhcConfirm(title,message,notice,action,warning=false){
+ return new Promise(resolve=>{
+  const dialog=node('dialog',undefined,'mesh2-reconnect-modal fmhc-confirm'),head=node('div',undefined,'mesh2-reconnect-head'),heading=node('h3',title),x=node('button','×','secondary'),body=node('div',undefined,'mesh2-reconnect-body'),footer=node('div',undefined,'mesh2-reconnect-footer'),cancel=node('button','Abbrechen','secondary'),ok=node('button',action);
+  heading.id='fmhc-confirm-title';dialog.setAttribute('aria-labelledby',heading.id);x.setAttribute('aria-label','Schließen');head.append(heading,x);body.append(node('p',message));if(notice)body.append(node('p',notice,warning?'mesh2-reconnect-warning':'mesh2-note'));footer.append(cancel,ok);dialog.append(head,body,footer);document.body.append(dialog);
+  const finish=value=>{dialog.close();dialog.remove();resolve(value)};x.onclick=cancel.onclick=()=>finish(false);ok.onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false)};dialog.showModal();cancel.focus();
+ });
+}
 function renderAdminPassword(mode){
  const panel=$('admin-security'),feedback=$('admin-password-status'),submit=$('admin-password-save');
  if(!panel||!feedback||!submit)return;
@@ -35,7 +43,7 @@ function renderAdminPassword(mode){
   toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
  }
  $('admin-password-relogin').onclick=()=>location.replace('/');
- $('auth-logout').onclick=async()=>{try{await request('/api/logout','POST');location.replace('/')}catch(e){feedback.textContent=e.message}};
+ $('auth-logout').onclick=async()=>{const b=$('auth-logout');if(b.disabled)return;b.disabled=true;if(!await fmhcConfirm('Abmelden?','Möchtest du dich vom FRITZ!Mesh Health Center abmelden?','Das Monitoring läuft im Hintergrund weiter.','Abmelden')){b.disabled=false;return}try{await request('/api/logout','POST');location.replace('/')}catch(e){b.disabled=false;feedback.textContent=e.message}};
  $('security-export').onclick=async()=>{
   try{const response=await request('/api/export/security'),blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='fmhc-api-security.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){feedback.textContent=e.message}
  };
@@ -60,6 +68,30 @@ function renderServerMode(mode){
  if(!mode||!panel||!status||!url||!copy||!feedback)return;
  panel.hidden=false;
  renderAdminPassword(mode);
+ const restart=$('service-restart'),restartStatus=$('service-restart-status'),restartControls=$('service-restart-controls');
+ if(restart&&restartStatus&&restartControls){
+  restartControls.hidden=mode.service_restart!==true;
+  restart.onclick=async()=>{
+   if(restart.disabled)return;restart.disabled=true;
+   if(!await fmhcConfirm('FMHC-Dienst neu starten?','Möchtest du den FMHC-Dienst neu starten?','Monitoring wird unterbrochen. Nach dem Neustart ist eine erneute Anmeldung erforderlich. Anschließend wird die Historie vollständig validiert.','Neu starten',true)){restart.disabled=false;return}
+   try{
+    const v=await(await request('/api/service/restart','POST',{confirmed:true})).json();
+    if(v.restart_requested!==true)throw Error('Keine eindeutige Anforderung.');
+    stopped=true;restartStatus.textContent='Neustart angefordert. Warte auf den Webserver …';
+    // No repeat restart requests. Wait for old process to disappear, then
+    // test reachability with bounded backoff and return to normal login.
+    let unavailable=false;
+    for(let i=0;i<30;i++){
+     await new Promise(resolve=>setTimeout(resolve,Math.min(10000,1500+i*500)));
+     try{
+      const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3500)});
+      if(response.status===401||response.status===403||unavailable&&response.ok){location.replace('/');return}
+     }catch{unavailable=true}
+    }
+    restartStatus.textContent='Wiederverbindung nicht bestätigt. Bitte Serverstatus prüfen und Seite neu laden.';
+   }catch(e){restart.disabled=false;restartStatus.textContent='Neustart nicht bestätigt. Kritische Arbeit oder ein Monitoringabruf läuft möglicherweise noch. '+e.message}
+  };
+ }
  status.textContent=(mode.localhost_only?'Nur lokal · HTTP':'LAN · HTTP · Administratorpasswort')+' · '+mode.bind+(mode.localhost_only?'':' · Firewall manuell, nicht geprüft');
  const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
  for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
@@ -101,6 +133,7 @@ function updateMapTiming(now=Date.now()){
   const phase=monitorState.phase,at=Date.parse(monitorState.next_at||'');
   if(['reconnect_queued','reconnecting'].includes(phase))next='Pausiert';
   else if(phase==='stopping')next='—';
+  else if(monitorState.reason==='history_validation_capacity')next='Warte auf Historienvalidierung …';
   else if(['starting','collecting','probing'].includes(phase))next='Läuft …';
   else if(phase==='waiting'&&Number.isFinite(at)){
    next=at>now?'in '+mapTimeSpan(Math.ceil((at-now)/1000)):'Fällig';
@@ -127,21 +160,66 @@ function monitorToggle(){
  const label=monitorPending?(active?'Monitoring stoppt …':'Monitoring startet …'):ending?'Monitoring stoppt …':active?'Monitoring stoppen':'Monitoring starten';
  $('monitor-action-label').textContent=label;
  $('monitor-action-icon').setAttribute('d',active?'M6 6h12v12H6z':'M8 5l12 7-12 7z');
- action.setAttribute('aria-label',label);
+ action.setAttribute('aria-label',label);action.title=label;
  updateMapTiming();
- $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;
+ $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).disabled=!canStart;
  $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
 }
 function renderMonitor(m){
  monitorState=m||null;
  const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',reconnect_queued:'Reconnect angefordert',reconnecting:'Manueller Reconnect – Monitoring pausiert',stopping:'Stop angefordert',blocked:'Angehalten'};
- const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Speicherfreigabe während Historienprüfung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
+ const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Historienvalidierung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
  const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
  $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
  $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
+ const stats=$('monitor-statistics-data');if(stats){
+  const seconds=n=>Number.isFinite(n)?(n/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' s':'Nicht verfügbar',mib=n=>Number.isFinite(n)?(n/1024).toLocaleString('de-DE',{maximumFractionDigits:1})+' MiB':'Nicht verfügbar',percent=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'Nicht verfügbar';
+  const cycles=m?.completed_cycles||0,peer=m?.last_peer,a=peer?.audit,r=m?.resources,slow=m?.slowest_regular_cycle,regular=m?.regular_duration;
+  const signature=JSON.stringify(m);if(stats.fmhcSignature!==signature){stats.fmhcSignature=signature;const oldScroll=stats.scrollTop;const focusedSection=document.activeElement?.closest?.('summary')?.parentElement?.dataset?.section;const opened=new Set([...stats.querySelectorAll('details[open]')].map(e=>e.dataset.section));stats.replaceChildren();
+  if(!cycles){stats.append(node('p','Noch keine abgeschlossenen Zyklen.'));}else{
+   const grid=node('div',undefined,'fmhc-stat-grid');
+   for(const [label,value,extra] of [['Verfügbarkeit',m.available+'/'+cycles,m.unavailable+' Datenlücken'],['Letzter Zyklus',seconds(m.last_duration_ms),'Ø regulär '+seconds(regular?.mean_ms)],['WLAN-Listen',a?.lists?a.lists.completed+'/'+a.lists.eligible:'—','Letzter Zyklus'],['Budgetabbrüche',m.budget_stops+'/'+m.audit_cycles,'Peer-Zyklen']]){const k=node('div');k.append(node('small',label),node('strong',value),node('small',extra));grid.append(k)}stats.append(grid);
+   const fields=(root,rows)=>{for(const [k,v] of rows){const row=node('div',undefined,'fmhc-stat-row');row.append(node('span',k),node('strong',v??'Nicht verfügbar'));root.append(row)}};
+
+   const ratio=(n,d)=>Number.isFinite(n)&&Number.isFinite(d)&&d>0?100*n/d:null;
+   const meter=(root,label,value,display=percent(value))=>{const row=node('div',undefined,'fmhc-resource-meter');row.append(node('span',label),node('strong',display));if(Number.isFinite(value)&&value>=0){const bar=node('progress');bar.max=100;bar.value=Math.min(100,value);bar.setAttribute('aria-label',label);row.append(bar)}root.append(row)};
+   const ramRatio=ratio(r?.system_mem_available_kib,r?.system_mem_total_kib),cacheRatio=ratio(m.cache_hits,m.cache_hits+m.cache_misses);
+   meter(stats,'System-CPU',r?.system_cpu_percent);
+   meter(stats,'RAM verfügbar',ramRatio,mib(r?.system_mem_available_kib)+(ramRatio==null?'':' · '+percent(ramRatio)));
+   meter(stats,'Cache-Trefferquote',cacheRatio);
+   const section=(id,title,rows=[])=>{const d=node('details');d.dataset.section=id;d.open=opened.has(id);const summary=node('summary',title);d.append(summary);fields(d,rows);stats.append(d);return d};
+   const peerSection=section('peer','Peer-Abfragen und Budget · '+(a?a.succeeded+'/'+a.started+' · '+seconds(a.elapsed_ms):'—'));
+   fields(peerSection,[['Operationen erfolgreich / gestartet',a?a.succeeded+'/'+a.started:'—'],['Budgetstatus',m.last_budget_stop==='none'?'Kein Budgetabbruch':m.last_budget_stop]]);
+   meter(peerSection,'Operationslimit (gestartet)',ratio(a?.started,a?.operation_limit),a?a.started+' / '+a.operation_limit:'Nicht verfügbar');
+   meter(peerSection,'Zeitbudget (effektiv)',ratio(a?.elapsed_ms,a?.effective_budget_ms),seconds(a?.elapsed_ms)+' / '+seconds(a?.effective_budget_ms));
+   fields(peerSection,[['Konfiguriertes Zeitbudget',seconds(a?.configured_budget_ms)],['Rechnerischer Abstand zum Limit',a?Math.max(0,a.operation_limit-a.started)+' Ops · '+seconds(Math.max(0,a.effective_budget_ms-a.elapsed_ms)):'—'],['Hinweis','Keine garantierte weitere Abfragemöglichkeit'],['Fehler / abgebrochen / unklar',a?a.failed+' / '+a.aborted+' / '+a.unknown:'—'],['Cache Treffer / Nichttreffer',m.cache_hits+' / '+m.cache_misses],...Object.entries(a?.lists?.not_completed_by_reason||{})]);
+   const workers=node('table',undefined,'fmhc-worker-table'),head=node('tr');for(const v of ['Worker','Zuletzt','Sitzungsspitze'])head.append(node('th',v));workers.append(head);for(const [k,last,peak] of [['Primär',a?.primary_peak,m.primary_peak_workers],['WLAN-Listen',a?.list_peak,m.list_peak_workers]]){const row=node('tr');for(const v of [k,last,peak])row.append(node('td',v??'—'));workers.append(row)}peerSection.append(workers);
+   const labels={capture_mesh:'Mesh-Datenerfassung',device_description:'Gerätebeschreibung',extended_finalize:'Erweiterte Datenaufbereitung',finalization:'Abschlussverarbeitung',master_identity_validation:'Mesh-Master-Identitätsprüfung',mesh_download:'Mesh-Datenabruf',mesh_soap:'Mesh-SOAP-Abfrage',network_watch_projection:'Endgeräte-Datenaufbereitung',peer_reads:'Peer-Abfragen',service_description:'Dienstbeschreibung',connect:'Verbindungsaufbau',description:'Gerätebeschreibung',mesh_parse:'Mesh-Verarbeitung',identity:'Identität',network:'Netzwerkgeräte',peer:'Peer-Abfragen',other:'Übrige Zeit'};
+   const profile=m.last_collector_profile,phases=Object.entries(profile?.phases_ms||{}).map(([k,v])=>[labels[k]||k,v]);if(Number.isFinite(profile?.other_ms)&&profile.other_ms>=0)phases.push(['Sonstige Dauer',profile.other_ms]);
+   const collector=section('collector','Erfassungsphasen · '+seconds(profile?.total_ms)),maxPhase=Math.max(0,...phases.map(([,v])=>Number.isFinite(v)?v:0));
+   for(const [k,v] of phases)meter(collector,k,ratio(v,maxPhase),seconds(v));if(phases.length)collector.append(node('small','Balken relativ zur längsten Einzelphase.'));
+   const resources=section('resources','Ressourcenverbrauch · RSS '+mib(r?.process_rss_kib));
+   const cpuTime=v=>Number.isFinite(v)?Math.floor(v/60000)+' Min. '+Math.floor(v/1000)%60+' Sek.':'Nicht verfügbar';
+   fields(resources,[['CPU Prozess je logischer CPU',percent(r?.process_cpu_percent)],['Kumulierte Prozess-CPU-Zeit',cpuTime(r?.process_cpu_time_ms)],['System-RAM gesamt',mib(r?.system_mem_total_kib)]]);
+   meter(resources,'RSS aktuell',ratio(r?.process_rss_kib,r?.system_mem_total_kib),mib(r?.process_rss_kib));meter(resources,'RSS Spitze',ratio(r?.process_peak_rss_kib,r?.system_mem_total_kib),mib(r?.process_peak_rss_kib));
+   const cycleTime=c=>c?new Date(c.started_at).toLocaleString('de-DE',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'}):'—';
+   const cycle=(id,title,c,first)=>{const d=section(id,title+' · '+seconds(c?.duration_ms),[['Zeitpunkt',cycleTime(c)],['Gesamt',seconds(c?.duration_ms)]]);if(!c)return;
+    const values=[['Erfassung (Collector)',c.collect_ms],['Historienwartezeit',c.history_wait_ms],['Historie',c.history_ms],['Endgeräteüberwachung',c.watch_ms],['Health-Auswertung',c.health_ms],['Rest',c.other_ms]];
+    const valid=Number.isFinite(c.duration_ms)&&c.duration_ms>0&&values.every(([,v])=>Number.isFinite(v)&&v>=0)&&values.reduce((n,[,v])=>n+v,0)===c.duration_ms;
+    if(valid){const bar=node('div',undefined,'fmhc-cycle-bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',values.map(([k,v])=>k+' '+seconds(v)).join(', '));values.forEach(([k,v],i)=>{if(!v)return;const segment=node('span');segment.setAttribute('data-phase',String(i));segment.style.flexGrow=String(v);segment.title=k+' '+seconds(v);bar.append(segment)});d.append(bar)}
+    values.forEach(([k,v],i)=>{const row=node('div',undefined,'fmhc-stat-row'),name=node('span'),dot=node('i',undefined,'fmhc-phase-dot');dot.setAttribute('data-phase',String(i));name.append(dot,node('span',k));row.append(name,node('strong',seconds(v)+(valid?' · '+percent(ratio(v,c.duration_ms)):'')));d.append(row);if(i===4&&first!=null){const sub=node('div',undefined,'fmhc-stat-row fmhc-stat-sub');sub.append(node('span','Erster Health-Durchlauf (Teilmenge)'),node('strong',seconds(first)));d.append(sub)}})
+   };
+   cycle('startup','Startzyklus',m.startup_cycle,m.first_health_ms);cycle('slow','Langsamster regulärer Zyklus',slow);
+   const durationGrid=(root,values,note)=>{const grid=node('div',undefined,'fmhc-duration-grid');['Durchschnitt','Minimum','Maximum','P95'].forEach((label,i)=>{const item=node('div');item.append(node('small',label),node('strong',seconds(values[i])));grid.append(item)});root.append(grid,node('small',note+' · P95: 95 % der berücksichtigten Laufzeiten liegen höchstens bei diesem Wert (begrenztes jüngstes Fenster).'))};
+   durationGrid(section('regular','Reguläre Zyklen · '+(regular?.count??'—')),[regular?.mean_ms,regular?.min_ms,regular?.max_ms,regular?.p95_ms],'Ohne Startzyklus');
+   durationGrid(section('all','Alle Zyklen · '+cycles),[Number.isFinite(m.completed_duration_ms)?m.completed_duration_ms/cycles:null,m.min_duration_ms,m.max_duration_ms,m.recent_p95_ms],'Inklusive Startzyklus');
+
+  }
+  if(Number.isFinite(oldScroll))stats.scrollTop=oldScroll;if(focusedSection)[...stats.querySelectorAll('details')].find(e=>e.dataset.section===focusedSection)?.querySelector('summary')?.focus({preventScroll:true});
+ }}
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
- $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen nach Authentifizierungs-/Vertrauensfehler für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.':m?.peer_reads_enabled?'Zusätzliche Peer-Breitenabfragen aktiviert (begrenztes Budget).':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
+ $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+[m.peer_blocked_stage,m.peer_blocked_reason,m.peer_blocked_device_id].filter(Boolean).join(' · ')+')':''):m?.peer_reads_enabled?'Peer-Abfragen: alle '+(m.peer_every||1)+' Zyklen · '+(m.peer_read_state==='cadence_skip'?'Kadenzpause':(m.peer_read_state||'noch kein Ergebnis'))+' · '+(m.peer_queries||0)+' Peer-Queries / '+(m.peer_operations||0)+' Operationen.':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
  monitorToggle();
 }
 let credentialProvider=null;
@@ -457,17 +535,17 @@ function render(result,targetDiagnostics=[]){
 function validRunID(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)}
 function hideReport(){$('results').classList.add('hidden');$('exports').classList.add('hidden')}
 let hiddenValidation='';
-async function diagnosticChunks(ids,read){
+async function diagnosticChunks(ids,read,progress=()=>{}){
  const out={schema_version:1,state:'ready',requested_run_ids:ids,records:[],missing:{},limited:false,chunks:[]};
  const records=new Map(),start=performance.now(),enc=new TextEncoder();
- let bytes=16384;
+ let bytes=16384;const retryIDs=[];
  async function chunk(group,retry){
-  const left=45000-(performance.now()-start);
+  const left=75000-(performance.now()-start);
   if(left<=0||bytes>=8388608){
    for(const id of group)out.missing[id]=left<=0?'export_deadline':'export_byte_limit';
    out.limited=true;return
   }
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(7000,left));
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(11000,left));
   const began=performance.now();
   let result,reason='history_read_unavailable';
   try{result=await read(group,controller.signal)}
@@ -486,24 +564,27 @@ async function diagnosticChunks(ids,read){
    const why=out.missing[id]==='export_byte_limit'?'export_byte_limit':result?.missing?.[id]||(ok?'record_missing_in_response':reason);
    out.missing[id]=why;
    if(why==='export_byte_limit')out.limited=true;
-   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))await chunk([id],true)
+   if(!retry&&['request_deadline','history_read_unavailable','record_missing_in_response'].includes(why))retryIDs.push(id)
   }
+  progress(records.size,ids.length);
  }
  if(ids.length>40)throw Error('Zu viele Historienläufe');
  for(let i=0;i<ids.length;i+=4)await chunk(ids.slice(i,i+4),false);
+ for(const id of retryIDs)if(!records.has(id))await chunk([id],true);
  out.records=ids.filter(id=>records.has(id)).map(id=>records.get(id));
  if(out.records.length!==ids.length)out.state='partial';
  return out
 }
 function renderDashboardHistoryProgress(v1,v2){
  const el=$('mesh2-history-validation');if(!el)return;
- const stores=[v1,v2],failed=stores.find(h=>h?.state==='blocked');
+ const stores=v1?.engine_version===3?[v1]:[v1,v2];
+ const failed=stores.find(h=>h?.state==='blocked');
  const complete=stores.every(h=>h?.state==='ready'&&h.startup_id);
  const id=stores.map(h=>h?.startup_id).join('/'),key='fmhc.validation.dismissed';
  try{hiddenValidation=localStorage.getItem(key)||hiddenValidation}catch{}
  el.hidden=!failed&&(complete?hiddenValidation===id:!stores.some(h=>h?.state==='validating'));
  if(el.hidden)return;
- const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms]));
+ const signature=JSON.stringify(stores.map(h=>[h?.startup_id,h?.state,h?.error,h?.startup_total,h?.startup_validated,h?.startup_duration_ms,h?.startup_phase,h?.startup_archive_total,h?.startup_archive_validated,h?.startup_archive_ms]));
  if(el.validationSignature===signature)return;
  el.validationSignature=signature;
  el.replaceChildren();
@@ -516,33 +597,38 @@ function renderDashboardHistoryProgress(v1,v2){
   const close=node('button','×');close.type='button';close.setAttribute('aria-label','Validierungsmeldung ausblenden');
   close.onclick=()=>{hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}};
   el.append(node('strong','✓ Historienvalidierung erfolgreich abgeschlossen'),node('span',done+' Datensätze geprüft · '+duration(sum('startup_duration_ms'))),close);
+  setTimeout(()=>{if(el.validationSignature===signature&&!el.hidden){hiddenValidation=id;el.hidden=true;try{localStorage.setItem(key,id)}catch{}}},12000);
   return
  }
  const known=total>0&&stores.every(h=>Number.isSafeInteger(h?.startup_total)&&h.startup_total>=0);
- const title=node('strong','Historienvalidierung läuft'+(known?' · '+Math.min(99,Math.floor(done*100/total))+' %':''));
+ const phases={cold_index:'Kaltbestand wird geprüft',archive_validation:'Langzeitarchiv wird validiert',finalizing:'Validierung wird abgeschlossen'};
+ const phase=stores.find(h=>h?.state==='validating'&&phases[h.startup_phase])?.startup_phase;
+ const archiveTotal=sum('startup_archive_total'),archiveDone=sum('startup_archive_validated'),archiveMS=sum('startup_archive_ms');
+ const archiveKnown=phase==='archive_validation'&&archiveTotal>0;
+ const title=node('strong',phase?phases[phase]+(archiveKnown?' · '+Math.floor(100*archiveDone/archiveTotal)+' %':''):'Historienvalidierung läuft'+(known?' · '+Math.min(100,Math.floor(done*100/total))+' %':''));
  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
  for(const [k,v] of Object.entries({width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','aria-hidden':true}))icon.setAttribute(k,v);
  const path=document.createElementNS(icon.namespaceURI,'path');
  path.setAttribute('d','M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0');icon.append(path);title.append(icon);
- const bar=node('progress');bar.max=100;if(known)bar.value=Math.min(99,100*done/total);
+ const bar=node('progress');bar.max=100;if(known&&!phase)bar.value=Math.min(100,100*done/total);else if(archiveKnown)bar.value=100*archiveDone/archiveTotal;
  bar.setAttribute('aria-label','Historienvalidierung');
- let eta='Restdauer wird ermittelt …';
+ let eta=phase?'Dauer dieser Phase ist noch nicht bekannt':'Restdauer wird ermittelt …';
  // A waiting phase has no measured rate. Do not extrapolate V1 costs to V2.
  const remaining=stores.filter(h=>h?.state==='validating'&&h.startup_total>0);
- if(known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
+ if(!phase&&known&&remaining.length&&remaining.every(h=>h.startup_validated>=5&&h.startup_duration_ms>=1000&&h.startup_total>h.startup_validated)){
   const ms=remaining.reduce((t,h)=>t+(h.startup_total-h.startup_validated)*h.startup_duration_ms/h.startup_validated,0);
   eta='Restdauer ca. '+duration(Math.ceil(ms/1000)*1000)
  }
- el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
+ if(archiveKnown){if(archiveDone>=3&&archiveMS>=1000&&archiveDone<archiveTotal)eta='Restdauer ca. '+duration(Math.ceil((archiveTotal-archiveDone)*archiveMS/archiveDone/1000)*1000);el.append(title,bar,node('span',archiveDone+' / '+archiveTotal+' Archivdateien geprüft · '+eta))}else el.append(title,bar,node('span',done+(known?' / '+total:'')+' Datensätze geprüft · '+eta))
 }
 function renderHistory(h){
- historyReady=h?.state==='ready';historyCollectReady=historyReady||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
- if(h?.state==='validating'){$('history-status').textContent='Historie V1 wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Speicherfreigabe');$('history-range').textContent='';return}
+ historyLong=!!h?.hot_limits;historyReady=h?.state==='ready';historyCollectReady=h?.state==='ready'||(h?.state==='validating'&&typeof h.append_ready==='boolean'&&!h.error);
+ if(h?.state==='validating'){$('history-status').textContent='Historie wird im Hintergrund validiert … '+(h.startup_validated||0)+' / '+(h.startup_total||0)+' · '+(h.append_ready?'Neue Messungen möglich':'Warte auf Historienvalidierung');$('history-range').textContent='';return}
  if(!h){$('history-status').textContent='Lokale Historie nicht verfügbar.';$('history-range').textContent='';return}
  const states={saved:'Letzter Lauf gespeichert.',duplicate:'Lauf bereits gespeichert.',not_saved:'Letzter Lauf nicht gespeichert.',committed_with_error:'Lauf geschrieben, Speicherprüfung oder Bereinigung fehlgeschlagen.'};
  const errors={history_locked_or_unavailable:'Historie ist gesperrt oder nicht zugänglich (gegebenenfalls läuft eine zweite Instanz).',history_record_corrupt:'Beschädigte Historie erkannt. Keine vorhandenen Datensätze überschrieben.',history_schema_unsupported:'Nicht unterstützte Historienversion. Keine vorhandenen Datensätze überschrieben.',history_write_failed:'Lokaler Schreibvorgang fehlgeschlagen.',history_retention_failed:'Aufbewahrungsgrenze konnte nicht durchgesetzt werden.'};
  $('history-status').textContent=(historyReady?'Speicher bereit':'Speicher blockiert oder nicht verfügbar')+' · '+h.records+' Datensätze · '+(h.bytes/1048576).toFixed(2)+' MiB'+(h.last_write?' · '+(states[h.last_write]||h.last_write):'')+(h.error?' · '+(errors[h.error]||'Speicherfehler: '+h.error):'');
- $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process:'Noch keine gespeicherten Läufe.';
+ $('history-range').textContent=h.oldest_stored_at&&h.newest_stored_at?'Gespeichert: '+new Date(h.oldest_stored_at).toLocaleString('de-DE')+' – '+new Date(h.newest_stored_at).toLocaleString('de-DE')+' · Entfernt seit Start: '+h.pruned_this_process+(h.hot_limits?' · 365 Tage Rohdaten · '+(h.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(h.cold_retention_error?' · Aufbewahrung: '+h.cold_retention_error:''):''):'Noch keine gespeicherten Läufe.';
 }
 
 let lastDashboardValidation=false;
@@ -655,9 +741,15 @@ const dashboard2=createDashboard2({
   const a=p.master_id&&p.master_id===aliasData?.master_id?aliasData.rows?.find(x=>x.id===d.id&&x.model===d.model&&x.name&&!x.conflict):null;
   return a?a.name:(d.model&&d.model!=='unknown'?d.model:'Mesh-Gerät')+' · '+dashShort(d.id)
  },metricName:dashMetric,valueText:dashValue,unitText:dashUnit,dateText:dashDate,reasonText:dashReason,linkContext:dashLinkContext,table:dashTable,
+ historyAlias:(master,id,model)=>{
+  if(aliasData?.state!=='ready'||aliasData.master_id!==master)return null;
+  const rows=(aliasData.rows||[]).filter(a=>a.id===id&&a.qualified===true&&!a.conflict&&(!model||a.model===model));
+  return rows.length===1?{name:rows[0].name,model:rows[0].model}:null;
+ },
  canRange:canReadHistoryRange,readRange:requestHistoryRange,
+ readHistorical:(kind,q,signal)=>request('/api/history/'+kind,'POST',q,'',signal).then(r=>r.json()),
  readDiagnostics:async()=>await(await request('/api/export/diagnostics')).json(),
- readDiagnosticHistory:ids=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json()),
+ readDiagnosticHistory:(ids,progress)=>diagnosticChunks(ids,async(run_ids,signal)=>await(await request('/api/export/diagnostic-history','POST',{run_ids},'',signal)).json(),progress),
  diagnosticClientEvidence:()=>clientSnapshot?{schema_version:clientSnapshot.schema_version,state:clientSnapshot.state,master_id:clientSnapshot.master_id,acquired_at:clientSnapshot.acquired_at,profile_revision:clientRevision,ap_names:clientSnapshot.ap_names||{},watch_aps:clientSnapshot.watch_aps||{},rows:clientSnapshot.rows.map(r=>({id:r.id,name:r.name||null,ap_id:r.ap_id||null,ap_model:r.ap_model||null,interface_id:r.interface_id||null,association_id:r.association_id||null,link_id:r.link_id||null,state:r.state,medium:r.medium,band:r.band,readiness:r.readiness||null,query_ready:r.query_ready===true,watch_eligible:r.watch_eligible===true,test_ready:r.test_ready===true,fields:(r.fields||[]).map(f=>({field:f.field,value:f.value,unit:f.unit,direction:f.direction,state:f.state,source:f.source,limit:f.limit,acquired_at:f.acquired_at})),association_checks:(r.association_checks||[]).map(c=>({check:c.check,state:c.state,reason:c.reason}))})),selected:clientSelectionProjection(clientSelected(),clientSnapshot.master_id),selected_state:clientSnapshot.selected_state,binding_state:clientSnapshot.binding_state,operations:clientSnapshot.operations,read_steps:clientSnapshot.read_steps,client_timing:clientSnapshot.client_timing}:null,
  diagnosticRuleState:()=>({rule_ui_locked:ruleUILocked(),watch_locked:watchLocked(),watch_dialog_open:!!watchDialogMode,profile_revision:meshViewSafeRevision(),manual_pending:manualPending}),
  requestReconnect:async q=>{const v=await(await request('/api/clients/reconnect','POST',q)).json();if(v.accepted!==true)throw Error('Reconnect nicht bestätigt');return v},
@@ -801,9 +893,9 @@ function renderDashboardHistory(p){
  events.replaceChildren(node('p',rows.length?'Beobachtungen im begrenzten Historienfenster, kein Offline- oder Ursachennachweis.':'Keine Ereignisse oder Datenlücken in diesem Fenster beobachtet.','muted'));
  if(rows.length)events.append(dashTable(['Zeit (UTC)','Ereignis','Evidenz / Grund','Run-ID'],rows))
 }
-let displayedCycle=null;
+let displayedCycle=null,startupPreviewKey='',startupPreview=null;
 function clearDashboard(){
- displayedCycle=null;dashboardData=null;$('mesh2-refresh-status').textContent='';renderDashboardTopology(null,null);renderDashboardHistory(null);
+ displayedCycle=null;dashboardData=null;startupPreviewKey='';startupPreview=null;$('mesh2-refresh-status').textContent='';renderDashboardTopology(null,null);renderDashboardHistory(null);
 }
 // Keep only a proven same-session completed observation, within the server's
 // original freshness budget. This is display continuity, never fresh telemetry.
@@ -851,7 +943,21 @@ async function syncDashboard(h,at,s=null){
   else renderDashboardTopology(p,health);
   renderDashboardHistory(p);
  };
- if(!h||h.schema_version!==1||!validRunID(h.run_id)){publish(null,null);return true}
+ if(!h||h.schema_version!==1||!validRunID(h.run_id)){
+  // The protected preview has its own lifecycle, independent of the first history run ID.
+  if(m?.active&&m.session_id&&m.profile_revision&&['starting','collecting','probing','waiting'].includes(m.phase)&&!m.last_finished_at){
+   const key=m.session_id+'|'+m.profile_revision;
+   if(startupPreviewKey!==key){
+    try{
+     const v=await(await request('/api/dashboard')).json();if(pending())return false;
+     startupPreview=v?.schema_version===1&&v.topology_preview?.profile_revision===m.profile_revision?{schema_version:1,state:'unavailable',topology_preview:v.topology_preview}:null;
+     startupPreviewKey=key;
+    }catch(e){if(pending())return false;if(e.httpStatus===401||e.httpStatus===403)throw e;}
+   }
+   publish(startupPreview,null);return true;
+  }
+  startupPreviewKey='';startupPreview=null;publish(null,null);return true;
+ }
  let next=dashboardData;
  if(next?.run_id!==h.run_id||lastDashboardValidation!==(h.reason==='history_validating')){
   $('mesh2-refresh-status').textContent='Neue Dashboard-Daten werden geladen …';
@@ -859,7 +965,7 @@ async function syncDashboard(h,at,s=null){
    const p=await(await request('/api/dashboard')).json();
    if(pending())return false;
    next=p.schema_version===1&&p.state==='ready'&&p.run_id===h.run_id?p:null;
-  }catch{if(pending())return false;next=null}
+  }catch(e){if(pending())return false;if(e.httpStatus===401||e.httpStatus===403)throw e;$('mesh2-refresh-status').textContent='Dashboard-Abruf fehlgeschlagen – letzter Stand möglicherweise veraltet.';return false}
  }
  lastDashboardValidation=h.reason==='history_validating';
  publish(next,next?h:null);
@@ -1042,9 +1148,9 @@ const watchCandidateKey=r=>JSON.stringify([clientRevision,clientSnapshot?.master
 // The editor owns a stable identity; a regular inventory refresh is not a new selection.
 function currentNetworkWatch(){
  const d=networkWatchDraft,n=networkWatchLatest,m=monitorState;
- if(!d||!d.session||!m?.active||m.session_id!==d.session||meshViewSafeRevision()!==d.revision||n?.state!=='ready'||n.master_id!==d.master||n.profile_revision!==d.revision||n.run_id!==m.last_run_id)return null;
+ if(!d||!d.session||!m?.active||m.phase!=='waiting'||m.session_id!==d.session||meshViewSafeRevision()!==d.revision||n?.state!=='ready'||n.master_id!==d.master||n.profile_revision!==d.revision||n.run_id!==m.last_run_id)return null;
  const age=Date.now()-Date.parse(n.acquired_at),rows=(n.rows||[]).filter(x=>x.id===d.id);
- return Number.isFinite(age)&&age>=0&&age<=135000&&rows.length===1&&rows[0].can_enroll===true&&rows[0].links?.length===1&&rows[0].links[0].watch_eligible===true?n:null
+ return Number.isFinite(age)&&age>=0&&age<=(m.interval_seconds+75)*1000&&rows.length===1&&rows[0].can_enroll===true&&rows[0].links?.length===1&&rows[0].links[0].watch_eligible===true?n:null
 }
 function watchCandidateRow(){
  if(watchDialogMode&&networkWatchDraft)return networkWatchDraft.row;
@@ -1101,8 +1207,8 @@ function openWatchEditor(p,dialog=false){
   $('watch-rule-host').append($('watch-profile-editor'));
   $('watch-rule-footer').append($('watch-save'));
   $('watch-reset-draft').hidden=true;
-  watchToggle();$('watch-rule-dialog').showModal();
-  $('watch-purpose').focus?.();
+  watchToggle();fmhcOpenRuleDialog($('watch-rule-dialog'));
+  $('watch-rule-x').focus?.({preventScroll:true});
  }else{watchToggle();$('watch-selection-status').scrollIntoView({block:'start'})}
 }
 function closeWatchEditor(){
@@ -1110,7 +1216,7 @@ function closeWatchEditor(){
  if(watchDialogMode){
   watchDialogMode=false;$('watch-profile-anchor').append($('watch-profile-editor'));
   $('watch-profile-actions').append($('watch-save'));$('watch-reset-draft').hidden=false;
-  if($('watch-rule-dialog').open)$('watch-rule-dialog').close();
+  if($('watch-rule-dialog').open)$('watch-rule-dialog').close();$('watch-rule-dialog').fmhcRelease?.();
   if(watchReturnFocus?.isConnected)watchReturnFocus.focus?.({preventScroll:true});else if(!dashboard2.focusControl(watchReturnFocus?.getAttribute?.('data-mesh-focus')))$('watch-add').focus?.({preventScroll:true});watchReturnFocus=null;
  }
  networkWatchDraft=null;watchNewChoice=null;watchSavedChoice=null;resetWatchDraft();watchToggle()
@@ -1460,9 +1566,11 @@ $('ad01-export').onclick=()=>{
  a.href=url;a.download='fmhc-ad01-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 
+let statusPollError='';
 async function poll(){if(adminChanging||stopped||polling||startPending||monitorPending||aliasPending||manualPending||clientPending||watchPending||monitorPreferencesPending||!token)return;polling=true;const at=epoch;
  try{
   const s=await(await request('/api/status')).json();
+  if(statusPollError){if($('error').textContent===statusPollError)err('');if($('managed-message')?.textContent===statusPollError)setUIFeedback('managed-message','')}statusPollError='';
   if(stopped||startPending||monitorPending||at!==epoch)return;
   const id=validRunID(s.run_id)?s.run_id:'';
   if(expectedRun&&id!==expectedRun){
@@ -1471,10 +1579,11 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
   }
   // Keep the last coherent context until the new projection is published.
   currentRun=id;networkWatchLatest=s.network_devices||null;renderAliases(s.aliases);renderHistory(s.history);renderHistory2Storage(s.history_extended);renderDashboardHistoryProgress(s.history,s.history_extended);renderMonitor(s.monitor);renderMonitorPreferences(s.monitor_preferences);toggle(s.running);
+  $('mesh2-monitor-state').textContent=s.monitor?s.monitor.active?'Monitoring aktiv':'Monitoring inaktiv':'Monitoringstatus unbekannt';
   const published=await syncDashboard(s.health,at,s);if(stopped||at!==epoch||startPending||monitorPending)return;
   if(published)renderHealth(s.health,dashboardData);
   const p=s.progress||{};$('counter').textContent=(p.completed||0)+' / '+(p.total||0);$('progress').max=Math.max(1,p.total||0);$('progress').value=p.completed||0;
-  $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=p.phase||'Noch kein Lauf gestartet.';
+  $('status').textContent=s.running?(p.phase==='mesh_telemetry'?'Mesh-Telemetrie läuft':p.phase==='latency_test'?'Latenzmessung läuft':p.phase==='throughput_test'?'Durchsatzmessung läuft':p.phase==='authentication_test'?'Authentifizierungstest läuft':'Lesender Test läuft'):s.result?'Lauf beendet':'Bereit';$('phase').textContent=({mesh_telemetry:'Mesh-Telemetrie',latency_test:'Latenzmessung',throughput_test:'Durchsatzmessung',authentication_test:'Authentifizierung',discovery:'Discovery',complete:'Abgeschlossen',cancelled:'Abgebrochen'})[p.phase]||(p.phase?'Status: '+p.phase:'Noch kein Lauf gestartet.');
   if(!s.running&&id&&s.result?.report?.run_id===id){
    render(s.result,s.target_diagnostics||[]);renderCollector(s.result.collector,s.result.report,false);
    if(activeRow&&expectedRun===id){activeRow.setRunFeedback('Lauf beendet ('+s.result.report.completion_status+') · '+id+' · '+ (s.result.report.throughput?.outcome||(s.result.report.run_kind==='mesh_telemetry'?'Mesh-Snapshot · '+(s.result.report.target_scope?.mesh_members||0)+' Mitglieder · '+(s.result.report.target_attempts?.[0]?.error_class||'Master-Snapshot'):s.result.report.run_kind==='latency_test'?'ICMP · '+(s.result.report.measurements?.[0]?.received??0)+' Antworten':(s.result.report.target_attempts?.[0]?.error_class?(diagnosticText[s.result.report.target_attempts[0].error_class]||s.result.report.target_attempts[0].error_class):authText(s.result.report.devices?.[0]?.auth_preflight)))));activeRow=null}
@@ -1482,8 +1591,8 @@ async function poll(){if(adminChanging||stopped||polling||startPending||monitorP
    if(s.monitor?.active&&s.monitor.profile_revision&&typeof managedActive==='function'&&managedActive()&&meshView.revision!==s.monitor.profile_revision){await meshLoad();if(stopped||at!==epoch)return;}
   }else{hideReport();renderCollector(null,null,false)}
   toggle(s.running);
-  dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
- }catch(e){if(!stopped&&at===epoch&&!startPending){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running);err('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.');if(typeof meshMsg==='function')meshMsg('Lokaler Server nicht erreichbar oder Sitzung abgelaufen.')}}finally{polling=false}
+  if(published)dashboard2.setContext({build:dashboardBuild,monitor:s.monitor,history:s.history,history_extended:s.history_extended,network:s.network_devices});
+ }catch(e){if(!stopped&&at===epoch&&!startPending){if(e.httpStatus===401||e.httpStatus===403){networkWatchLatest=null;hideReport();currentRun='';historyReady=false;historyCollectReady=false;dashboard2.setContext(null);dashboard2.setTargets(null,null);renderHistory2Storage(null);renderCollector(null,null);renderAliases(null);renderMonitor(null);renderMonitorPreferences(null);renderWatch(null);renderHealth(null);clearDashboard();toggle(running)}statusPollError=e.httpStatus===503?'Server beschäftigt – Statusabruf wird wiederholt.':e.httpStatus===401?'Sitzung abgelaufen oder ungültig – bitte erneut anmelden.':'Statusabruf fehlgeschlagen – letzter angezeigter Stand möglicherweise veraltet.';err(statusPollError);if(typeof meshMsg==='function')meshMsg(statusPollError)}}finally{polling=false}
 }
 async function download(path,name,body){
  const id=lastRun,at=epoch;
@@ -1557,6 +1666,7 @@ function renderMonitorPreferences(v){
  if(v?.state==='ready'&&v.revision!==old?.revision){
   $('monitor-interval').value=String(v.interval_minutes);
   $('monitor-probe').checked=v.probe===true;$('monitor-peer-reads').checked=v.peer_reads===true;
+  $('monitor-peer-every').value=String(v.peer_every||1);$('monitor-peer-workers').value=String(v.peer_workers||(v.parallel_lists===false?1:2));$('monitor-peer-budget').value=String(v.peer_budget_seconds||8);$('monitor-peer-ops').value=String(v.peer_max_ops||48);$('monitor-peer-cache').checked=v.service_cache!==false;
  }
  $('monitor-preferences-status').textContent=v?.state==='ready'?'Lokale Monitoring-Einstellungen geladen. Änderungen ausdrücklich speichern.':v?.state==='blocked'?'Gespeicherte Einstellungen nicht lesbar; kein automatischer Ersatz.':'Geschützter Einstellungsspeicher nicht verfügbar.';
  monitorToggle();
@@ -1565,9 +1675,11 @@ $('monitor-preferences-save').onclick=async()=>{
  if($('monitor-preferences-save').disabled)return;
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-preferences-status').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
+ const every=Number($('monitor-peer-every').value);if(!Number.isInteger(every)||every<1||every>60){$('monitor-preferences-status').textContent='Peer-Kadenz: 1 bis 60 ganze Zyklen wählen.';return}
+ const workers=Number($('monitor-peer-workers').value),budget=Number($('monitor-peer-budget').value);if(!Number.isInteger(workers)||workers<1||workers>5||!Number.isInteger(budget)||budget<8||budget>15){$('monitor-preferences-status').textContent='Peer-Worker: 1–5, Budget: 8–15 ganze Sekunden.';return}
  const at=++epoch;monitorPreferencesPending=true;setBusy(true);
  try{
-  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked})).json();
+  const v=await(await request('/api/monitor/preferences','POST',{confirmed:true,revision:monitorPreferences.revision,interval_minutes:minutes,probe:$('monitor-probe').checked,peer_reads:$('monitor-peer-reads').checked,peer_every:every,parallel_lists:workers>1,peer_workers:workers,peer_budget_seconds:budget,peer_max_ops:Number($('monitor-peer-ops').value)||48,service_cache:$('monitor-peer-cache').checked})).json();
   if(at!==epoch||stopped)return;
   renderMonitorPreferences(v);$('monitor-preferences-status').textContent='Geschützt gespeichert. Gilt beim nächsten bestätigten Start.';
  }catch(e){if(at===epoch&&!stopped)$('monitor-preferences-status').textContent='Speicherung nicht bestätigt: '+e.message}
@@ -1579,8 +1691,10 @@ async function startMonitoring(){
  const minutes=Number($('monitor-interval').value);
  if(!Number.isInteger(minutes)||minutes<1||minutes>60){$('monitor-feedback').textContent='Bitte 1 bis 60 ganze Minuten wählen.';return}
  const probe=$('monitor-probe').checked,peerReads=$('monitor-peer-reads').checked===true;
+ const every=Number($('monitor-peer-every').value);if(!Number.isInteger(every)||every<1||every>60){$('monitor-feedback').textContent='Peer-Kadenz: 1 bis 60 ganze Zyklen wählen.';return}
+ const workers=Number($('monitor-peer-workers').value),budget=Number($('monitor-peer-budget').value);if(!Number.isInteger(workers)||workers<1||workers>5||!Number.isInteger(budget)||budget<8||budget>15){$('monitor-feedback').textContent='Peer-Worker: 1–5, Budget: 8–15 ganze Sekunden.';return}
  const at=++epoch;monitorPending=true;toggle(running);$('monitor-feedback').textContent='';
- try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
+ try{const m=await(await request('/api/monitor/start','POST',{confirmed:true,revision:meshView.revision,interval_seconds:minutes*60,probe,peer_reads:peerReads,peer_every:every,parallel_lists:workers>1,peer_workers:workers,peer_budget_seconds:budget,peer_max_ops:Number($('monitor-peer-ops').value)||48,service_cache:$('monitor-peer-cache').checked})).json();if(at!==epoch||stopped)return;if(!m.active||!validRunID(m.session_id))throw Error('Keine eindeutige Startbestätigung.');expectedRun='';activeRow=null;renderMonitor(m);$('monitor-feedback').textContent=''}
  catch(e){if(at===epoch&&!stopped)$('monitor-feedback').textContent='Start nicht bestätigt: '+e.message}
  finally{if(at===epoch){monitorPending=false;toggle(running)}}
  if(!stopped&&at===epoch)await poll();
@@ -1602,13 +1716,13 @@ $('history-export').onclick=async()=>{
 function history2Kind(){return $('history2-kind').value||'legacy'}
 function history2Window(){return $('history2-window').value||'30m'}
 function history2Toggle(locked=running||busy||startPending||monitorPending||stopped||!token||monitorActive()){
- const archived=history2Kind().startsWith('archive_');
+ const archived=history2Kind().startsWith('archive_');const long=history2Kind()==='legacy'?historyLong:history2Long;
  const available=archived?history2ArchiveReady:history2Kind()==='legacy'?historyReady:history2Ready;
  $('history2-lock').hidden=!monitorActive();
  const busyRange=locked||history2Pending;
  $('history2-kind').disabled=busyRange;$('history2-window').disabled=busyRange;
  $('history2-archive-build').disabled=busyRange||!history2Ready||!history2ArchiveReady;
- for(const o of $('history2-window').querySelectorAll('option'))o.disabled=!archived&&['90d','180d','365d'].includes(o.value);
+ for(const o of $('history2-window').querySelectorAll('option'))o.disabled=!archived&&!long&&['90d','180d','365d'].includes(o.value);
  $('history2-catalog').disabled=busyRange||!available;
  $('history2-series').disabled=busyRange||!available||!history2Catalog.length;
  $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
@@ -1618,11 +1732,11 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes','history2-policy-save'])$(id).disabled=policyLocked||!history2Policy;
 }
 function renderHistory2Storage(v){
- history2Ready=v?.state==='ready';history2ArchiveReady=v?.archive?.state==='ready';
+ history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready';history2ArchiveReady=history2Ready&&v?.archive?.state==='ready';
  const a=v?.archive;
  $('history2-archive-status').textContent=a?'Langzeitarchiv: '+a.state+' · '+a.files+(a.max_files?'/'+a.max_files:'')+' Abschnitte · '+a.runs+(a.max_runs?'/'+a.max_runs:'')+' verdichtete Läufe · '+(a.bytes/1048576).toFixed(2)+(a.max_bytes?'/'+(a.max_bytes/1048576).toFixed(0):'')+' MiB'+(a.error?' · '+a.error:''):'Langzeitarchiv nicht verfügbar.';
  if(a&&(a.error==='history_archive_limit'||a.max_files&&a.files>=a.max_files||a.max_runs&&a.runs>=a.max_runs||a.max_bytes&&a.bytes>=a.max_bytes))$('history2-archive-status').textContent+=' · Archivgrenze erreicht: keine automatische Archivlöschung. Betroffene Rohdaten werden nicht ohne Archivnachweis entfernt.';
- $('history2-storage').textContent=v?'V2: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'V2-Speicher nicht verfügbar. Bisherige Historie bleibt getrennt.';
+ $('history2-storage').textContent=v?'Historie: '+(v.state==='validating'?'Validierung '+(v.startup_validated||0)+' / '+(v.startup_total||0):v.state)+' · '+v.records+' gespeicherte Läufe · '+(v.bytes/1048576).toFixed(2)+' MiB · '+v.pruned_this_process+' entfernt'+(v.hot_limits?' · 365 Tage Rohdaten · '+(v.cold_records||0)+' ausgelagert · 32 GiB gemeinsames Speicherbudget'+(v.cold_retention_error?' · Aufbewahrung: '+v.cold_retention_error:''):v.limits?' · Grenzen: '+v.limits.days+' Tage / '+v.limits.records+' Läufe / '+(v.limits.bytes/1048576).toFixed(2)+' MiB':'')+(v.last_write?' · letzter Schreibstatus: '+v.last_write:'')+(v.error?' · '+v.error:''):'Historienspeicher nicht verfügbar.';
 }
 function history2Key(m){return m.master_id+'|'+m.id}
 function history2Label(m){
@@ -1632,7 +1746,7 @@ function history2Label(m){
  return scope+' · '+metric+' · '+m.unit+(m.band?' · '+m.band:'')+(m.direction?' · '+m.direction:'')+' · Master '+dashShort(m.master_id)
 }
 function history2Reset(){
- if(!history2Kind().startsWith('archive_')&&['90d','180d','365d'].includes(history2Window()))$('history2-window').value='30d';
+ if(!history2Kind().startsWith('archive_')&&!(history2Kind()==='legacy'?historyLong:history2Long)&&['90d','180d','365d'].includes(history2Window()))$('history2-window').value='30d';
  history2Catalog=[];history2Result=null;$('history2-series').replaceChildren();$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();
  $('history2-status').textContent='Messreihen für den gewählten Zeitraum laden.';history2Toggle()
 }
@@ -1679,7 +1793,7 @@ async function history2Load(selected){
  finally{history2Toggle()}
 }
 $('history2-archive-build').onclick=async()=>{
- if($('history2-archive-build').disabled||!confirm('Vorhandene V2-Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;
+ if($('history2-archive-build').disabled||!confirm('Vorhandene Rohdaten lokal verdichten? Keine Rohdaten werden gelöscht. Die Arbeit ist pro Aufruf begrenzt.'))return;
  history2Pending=true;setBusy(true);$('history2-archive-feedback').textContent='Archiv wird ergänzt …';
  try{const v=await(await request('/api/history/archive','POST',{confirmed:true})).json();$('history2-archive-feedback').textContent=v.added_runs+' Läufe verdichtet · '+v.remaining_raw_runs+' noch nicht archiviert'+(v.limited?' · Erneut aufrufen für weitere Daten.':' · Fertig.');history2Reset()}
  catch(e){$('history2-archive-feedback').textContent='Archivierung nicht vollständig: '+e.message}
@@ -1697,7 +1811,7 @@ async function history2PolicyAction(save){
  if(save){
   const limits={days:Number($('history2-policy-days').value),records:Number($('history2-policy-records').value),bytes:Number($('history2-policy-bytes').value)};
   if(!Object.values(limits).every(Number.isSafeInteger)||limits.days<1||limits.days>30||limits.records<1||limits.records>10000||limits.bytes<262144||limits.bytes>134217728){$('history2-policy-status').textContent='Ungültige Aufbewahrungsgrenzen. Bitte korrigieren.';return}
-  if(!confirm('Diese V2-Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
+  if(!confirm('Diese Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
   body={confirmed:true,revision:history2Policy.revision,limits};
  }
  history2Pending=true;setBusy(true);const at=epoch;
@@ -1717,4 +1831,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);if(typeof initManaged==='function')await initManaged();await poll();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);await poll();if(typeof initManaged==='function')await initManaged();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();

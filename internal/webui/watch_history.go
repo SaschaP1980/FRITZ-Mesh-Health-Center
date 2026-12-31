@@ -231,6 +231,7 @@ func loadWatchHistory(store *profileStore) (watchHistoryBook, error) {
 }
 
 func (s *Server) initWatchHistoryLocked() {
+	s.initWatchObservationsLocked()
 	s.watchHistoryState, s.watchHistory = "unavailable", watchHistoryBook{}
 	if s.watchHistoryStore() == nil || !s.historyReadyLocked() || s.watchState != "ready" {
 		return
@@ -279,6 +280,7 @@ func (s *Server) commitWatchHistoryLocked(b watchHistoryBook) {
 // fabricate an observation at dispatch or infer return from a reservation.
 // Call under the server lock after audit readback, before dispatch is allowed.
 func (s *Server) interruptWatchHistoryLocked(identity discovery.WatchIdentity, target string) {
+	s.interruptWatchObservationsLocked(identity, target)
 	if s.watchHistoryState != "ready" {
 		return
 	}
@@ -305,11 +307,18 @@ func (s *Server) interruptWatchHistoryLocked(identity discovery.WatchIdentity, t
 // Failed cycles create a discontinuity through the server-owned cycle number.
 // No extra reads; an independent storage failure never stops infrastructure monitoring.
 func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
-	if s.watchHistoryState != "ready" || s.watchState != "ready" || s.watchLatest == nil || !s.historyReadyLocked() {
+	if s.watchState != "ready" || s.watchLatest == nil || !s.historyCollectLocked() {
 		return
 	}
 	at := s.watchLatest.AcquiredAt
 	if at.IsZero() || at.After(time.Now()) {
+		return
+	}
+	rows := s.watchViewLocked().Rows
+	// Capture independent policy-bound observations even if the duration
+	// engine is not ready. Caller has already verified the durable cycle.
+	s.recordWatchObservationsLocked(v, at, rows)
+	if s.watchHistoryState != "ready" || !s.historyReadyLocked() {
 		return
 	}
 	b := s.watchHistory
@@ -317,7 +326,7 @@ func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
 	b.Closed = append([]watchHistoryClosed(nil), b.Closed...)
 	b.retain(s.watchBook.Entries, s.watchBook.Revision, at)
 	count := 0
-	for _, row := range s.watchViewLocked().Rows {
+	for _, row := range rows {
 		if row.Observation == nil || row.RunID != v.LastRunID || row.AcquiredAt == nil || !row.AcquiredAt.Equal(at) {
 			continue
 		}
@@ -334,6 +343,15 @@ func (s *Server) recordWatchHistoryLocked(v monitorStatus) {
 }
 
 func (s *Server) pruneWatchHistoryLocked() {
+	if s.watchObservationState == "ready" {
+		b := s.watchObservations
+		b.Rows = append([]watchObservationPeriod{}, b.Rows...)
+		before := len(b.Rows)
+		b.retain(s.watchBook.Entries, time.Now().UTC())
+		if len(b.Rows) != before {
+			s.saveWatchObservationsLocked(b)
+		}
+	}
 	if s.watchHistoryState != "ready" {
 		return
 	}

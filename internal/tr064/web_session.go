@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // WebSession is a separate HTTPS session on the Web API of an already
@@ -210,7 +211,8 @@ func (s *WebSession) Close(ctx context.Context) error {
 
 func (s *WebSession) request(ctx context.Context, action string, form url.Values) (data []byte, failure error) {
 	status := 0
-	defer func() { traceReconnect(ctx, "http_"+action, failure, status, nil, nil) }()
+	started := time.Now()
+	defer func() { traceReconnectHTTP(ctx, "http_"+action, failure, status, started) }()
 	if s == nil || s.client == nil || ctx.Err() != nil {
 		return nil, ErrTarget
 	}

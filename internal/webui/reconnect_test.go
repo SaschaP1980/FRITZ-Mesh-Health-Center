@@ -9,6 +9,7 @@ import (
 
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/app"
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/discovery"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/tr064"
 )
 
 func TestReconnectGateAndUncertainAudit(t *testing.T) {
@@ -193,5 +194,26 @@ func TestReconnectReadOnlyNeverReserves(t *testing.T) {
 	s.initReconnectLocked()
 	if len(s.reconnectBook.Entries) != 0 || len(s.reconnectBook.Diagnostics) != 1 || s.reconnectBook.Diagnostics[0].State != "diagnostic_ready" || s.reconnectAuditReasonLocked(time.Now().UTC(), job.Profile.WatchIdentity) != "" {
 		t.Fatal("diagnosis changed dispatch audit or was not persisted")
+	}
+}
+
+func TestReconnectAuditTraceRoundTrip(t *testing.T) {
+	s, p, _ := monitorFixture(t, func(_ context.Context, _ app.Config, _ func(app.Progress)) app.Result {
+		return syntheticMonitorResult("complete")
+	})
+	trace := &tr064.ReconnectTrace{Steps: []tr064.ReconnectTraceStep{}}
+	ctx := tr064.WithReconnectTrace(context.Background(), trace, "master")
+	tr064.TraceReconnectCheck(ctx, "selection", true)
+	entry := reconnectEntry{ID: strings.Repeat("a", 32), Target: p.Devices[0].ID, At: time.Now().UTC(), State: "diagnostic_ready",
+		Identity: discovery.WatchIdentity{MasterID: "dev-1123456789abcdef01234567", ClientID: "dev-0123456789abcdef01234567"},
+		Result:   app.ReconnectResult{State: "reconnect_diagnostic_ready", DiagnoseOnly: true, Trace: trace}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.saveReconnectLocked(reconnectBook{Version: 1, Entries: []reconnectEntry{}, Diagnostics: []reconnectEntry{entry}}) {
+		t.Fatalf("trace persistence failed: %s", s.reconnectAuditError)
+	}
+	s.initReconnectLocked()
+	if s.reconnectBlocked || len(s.reconnectBook.Diagnostics) != 1 || s.reconnectBook.Diagnostics[0].Result.Trace == nil {
+		t.Fatal("restart lost audit trace")
 	}
 }

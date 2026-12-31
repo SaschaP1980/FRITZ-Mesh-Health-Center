@@ -44,6 +44,16 @@ const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new 
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
+ check(fmhcOverallState(['ok','alert','unknown'],true)==='alert','Overall red outranks unknown');
+ check(fmhcOverallState(['ok','watch','unknown'],true)==='watch','Overall warning outranks unknown');
+ check(fmhcOverallState(['ok','unknown'],true)==='unknown','Overall incomplete');
+ check(fmhcOverallState(['none'],true)==='none','Overall no rules');
+ check(fmhcOverallState(['ok','none'],true)==='ok','Overall qualified');
+ check(fmhcOverallState(['alert'],false)==='historical','Overall never upgrades historical');
+ check(fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},true),'Observed client link');
+ check(!fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},false),'Historical link not current');
+ check(!fmhcNetworkConnection({links:[{state:'unknown',medium:'WLAN',ap_id:'a'}]},true),'Unknown not connected');
+ check(!fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a'},{state:'observed',medium:'WLAN',ap_id:'b'}]},true),'Ambiguous not connected');
  renderBuildVersion('0.2.0');check($('build-version').textContent==='v0.2.0'&&!$('build-version').hidden,'FMHC-44 version from supplied build');
  renderBuildVersion('12.3.4');check($('build-version').textContent==='v12.3.4','FMHC-44 not hardcoded');
  renderBuildVersion('dev');check($('build-version').textContent==='dev'&&!$('build-version').hidden,'FMHC-44 dev distinct');
@@ -157,6 +167,7 @@ check(!$('history2-catalog').disabled&&!$('history2-archive-build').disabled,'ar
 history2Render({schema_version:1,request:{kind:'archive_collector',window:'90d',master_id:h2meta.master_id,series_id:h2meta.id},selected:h2meta,archived:true,archive_chunks:1,boundary_skipped:1,scanned:2,unscoped_gaps:0,bucket_seconds:3600,buckets:[{segment:1,valid:2,missing:0,categories:{'80':1,'20':1}}],points:[]});
 check($('history2-status').textContent.includes('Keine Exaktwerte/Mediane')&&$('history2-status').textContent.includes('Randabschnitte ausgelassen: 1'),'archive limitations visible');
 $('history2-kind').value='legacy';history2Reset();check($('history2-window').value==='30d','long window reset on raw source');
+historyLong=true;$('history2-window').value='365d';history2Reset();check($('history2-window').value==='365d','OpenWrt long raw window preserved');historyLong=false;
 history2Toggle();
 check(!$('history2-policy-load').disabled&&$('history2-policy-save').disabled,'policy requires explicit load');
 history2PolicyRender({active:{days:30,records:10000,bytes:134217728},next:{days:7,records:5000,bytes:67108864},revision:'a'.repeat(64),restart_required:true});
@@ -182,8 +193,10 @@ const cp72Settings=html.slice(html.indexOf('id="managed-settings"'),html.indexOf
 for(const id of ['client-telemetry-panel','watch-rows','managed-refresh','managed-discover','managed-extended','managed-setup'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Mgmt.includes('id="'+id+'"'),id+' belongs to Mesh Management');
 for(const id of ['monitor-interval','monitor-probe','monitor-peer-reads','history2-policy-save'])assert.ok(!cp72Dash.includes('id="'+id+'"')&&cp72Settings.includes('id="'+id+'"'),id+' belongs to Settings');
 assert.ok(cp72Dash.indexOf('id="mesh2-detail"')<cp72Dash.indexOf('id="mesh2-overview"'));
-assert.match(cp72Dash,/<details id="mesh2-links-extra">/);
-assert.match(cp72Dash,/<details id="mesh2-issues-extra">/);
+assert.doesNotMatch(cp72Dash,/<details id="mesh2-links-extra">/);
+assert.match(html,/<section id="diagnostic-mesh"[^>]*>[^]*<details id="mesh2-links-extra">/);
+assert.doesNotMatch(cp72Dash,/<details id="mesh2-issues-extra">/);
+assert.match(html,/<details id="mesh2-issues-extra">/);
 const allIDs=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(allIDs).size,allIDs.length,'CP7.2 no duplicated controls');
 assert.match(html, /id="client-refresh"[^>]*disabled/);
 assert.match(html, /id="client-read"[^>]*disabled/);
@@ -421,7 +434,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   // CP3 stable network enrollment across completed cycles and real scope conflicts.
   const cp3Row={...freshRows[0],watch_eligible:true},cp3Session='cp3-session',cp3Run='cp3-run';
   const cp3Inventory={state:'ready',master_id:cp53Master,profile_revision:cp53Rev,run_id:cp3Run,acquired_at:new Date().toISOString(),watch_aps:{[cp53AP]:'Fixture AP'},rows:[{id:cp3Row.id,can_enroll:true,links:[cp3Row]}]};
-  monitorState={active:true,phase:'waiting',session_id:cp3Session,last_run_id:cp3Run};
+  monitorState={active:true,phase:'waiting',session_id:cp3Session,last_run_id:cp3Run,interval_seconds:300};
   clientRender({...cp53Snapshot,acquired_at:cp3Inventory.acquired_at,rows:[cp3Row],watch_aps:cp3Inventory.watch_aps},cp53Rev);
   $('client-select').value='0';clientDetail();
   networkWatchLatest=cp3Inventory;networkWatchDraft={session:cp3Session,revision:cp53Rev,master:cp53Master,id:cp3Row.id,row:cp3Row};
@@ -506,6 +519,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   hv.children[2].onclick();renderDashboardHistoryProgress(firstStore,secondStore);check(hv.hidden,'dismiss success');
   renderDashboardHistoryProgress(firstStore,{...secondStore,startup_id:'next'});check(!hv.hidden,'new validation');
   renderDashboardHistoryProgress(firstStore,{state:'blocked'});check(!hv.hidden&&hv.children.length===1,'failure remains visible');
+  const canonical={...history,startup_id:'v3-only',engine_version:3,canonical_source:'history-v2',legacy_v1_policy:'ignored',startup_total:3,startup_validated:3,startup_duration_ms:1000};
+  renderDashboardHistoryProgress(canonical,canonical);check(!hv.hidden&&hv.children[1].textContent.includes('3 Datensätze')&&!hv.children[1].textContent.includes('6 Datensätze'),'single V2-only validation');
+  fetch=async()=>reply({running:false,run_id:'',history:canonical,history_extended:canonical});
+  await poll();check(!$('history-export').disabled&&$('history-status').textContent.includes('Speicher bereit'),'V2-only export after validation');
   fetch=async()=>reply({running:false,run_id:'',history:{...history,state:'blocked',error:'history_record_corrupt',last_write:'not_saved'}});
   await poll();check($('history-export').disabled&&$('history-status').textContent.includes('nicht gespeichert'),'blocked history visible');
   const stoppedMonitor={active:false,phase:'stopped',cycles:0,available:0,unavailable:0,interval_seconds:0};
@@ -527,7 +544,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('monitor-interval').value='7';renderMonitorPreferences({state:'ready',revision:'prefs-a',interval_minutes:5,probe:true,peer_reads:true});
   check($('monitor-interval').value==='7','CP7.2 polling must not overwrite unsaved monitoring draft');
   renderMonitorPreferences({state:'ready',revision:'prefs-b',interval_minutes:1,probe:false,peer_reads:false});
-  $('monitor-interval').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
+  $('monitor-interval').value='1';$('monitor-peer-every').value='1';let routineModals=0;confirm=()=>{routineModals++;return false};await $('monitor-action').onclick();check(routineModals===0,'UX-01 direct monitoring click without modal');
   check(monitorPosts===1&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='stop'&&$('managed-telemetry').disabled&&$('start').disabled&&!$('history-export').disabled,'waiting session locks manual runs, permits history export and stop');
   await $('monitor-action').onclick();
   check(monitorPosts===2&&!$('monitor-action').disabled&&$('monitor-action')['data-action']==='start'&&!$('managed-telemetry').disabled,'stop releases controls');
@@ -632,31 +649,37 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   renderDashboardTopology(manualFixture,activeHealth);
   dashboard2.setTargets({state:'ready',revision:'fixture',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
-  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='watch'&&graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-health-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
-  check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','D01: manual shortfall and missing coverage remain visible');
+  check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-state']==='alert'&&graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['data-health-state']==='unknown','D01: rate shortfall with unknown activity is not a health warning');
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='alert'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','D01: manual shortfall and missing coverage remain visible');
+  check($('mesh2-overview')['data-overall']==='alert','FMHC80 Overall mirrors required infra violation');
   const q42Metrics=()=> $('mesh2-graph').querySelectorAll('text').filter(n=>n['data-metric']);
   const q42Forward=q42Metrics().find(n=>n['data-metric']==='rate-forward');
   const q42Reverse=q42Metrics().find(n=>n['data-metric']==='rate-reverse');
-  check(q42Forward?.['data-state']==='watch'&&!q42Reverse,'FMHC-42 CP8 only forward direction in map; reverse retained in detail evidence');
+  check(q42Forward?.['data-state']==='alert'&&!q42Reverse,'FMHC-42 CP8 only forward direction in map; reverse retained in detail evidence');
   check($('mesh2-summary').children.length===0,'FMHC-42 CP8 no statistics tiles in map header');
   check(graph.querySelectorAll('g').find(n=>n.class==='mesh2-pair')['aria-expanded']==='false'&&!q42Metrics().some(n=>String(n['data-metric']).startsWith('width-')),'FMHC-42 compact standard hides peer-width details until explicit click');
   check(graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceA)['data-health-state']==='unknown','master not downgraded by idle-candidate PHY alone');
   dashboard2.setContext({build:{version:'0.1.0',source_commit:'a'.repeat(40)},monitor:{active:true,phase:'waiting',token:'PRIVATE_TOKEN',profile_revision:'PRIVATE_REVISION'},history:{records:4,endpoint:'https://192.168.10.2'}});
+  dashboard2.setTargets({state:'ready',revision:'changed',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,effective_after:'2099-01-01T00:00:00Z'}]},identity);
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='alert','fresh retained evidence immediately compared with new target revision');
   const evidence=dashboard2.evidence(),serialized=JSON.stringify(evidence);
   check(evidence.coverage.private_names==='omitted'&&!serialized.includes('PRIVATE_')&&!serialized.includes('192.168.10.2'),'export excludes aliases, tokens and endpoints');
   dashboard2.setTargets({state:'ready',revision:'fixture2',entries:[{master_id:deviceA,link_id:linkID,band:'2.4 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:40}]},identity);
   check(dashboard2.evidence().link_evaluations[0].state==='unknown','different band must not reuse target');
+  dashboard2.setTargets({state:'ready',revision:'old-link',entries:[{master_id:deviceA,link_id:'dev-'+'f'.repeat(24),band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400}]},identity);
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='unknown'&&adText($('mesh2-overall-content')).includes('frühere Link-ID'),'FMHC80 orphaned target is not silently reapplied or treated as no Soll');
+
   const reverse={...manualFixture.series[0],id:'reverse',from_device_id:deviceB,to_device_id:deviceA};
   const greenFixture={...manualFixture,series:[...manualFixture.series,reverse],frames:manualFixture.frames.map(f=>({...f,values:{...f.values,[seriesID]:500000,reverse:450000}}))};
   renderDashboardTopology(greenFixture,activeHealth);
   dashboard2.setTargets({state:'ready',revision:'fixture3',entries:[{master_id:deviceA,link_id:linkID,band:'5 GHz',peers:[deviceA,deviceB],min_rate_mbps:400,peer_width_mhz:80}]},identity);
   const peer={id:'width',metric:'peer_channel_width',scope:'peer',scope_id:linkID,device_id:deviceA,peer_id:deviceB,band:'5 GHz',direction:'query_side',unit:'MHz',source:'tr064/GetSpecificAssociatedDeviceInfo',state:'verified_read',value:'80',observed_at:greenFixture.acquired_at};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer]},{run_kind:'mesh_telemetry',run_id:dashID});
-  check(dashboard2.evidence().link_evaluations[0].observation_state==='unknown'&&dashboard2.evidence().link_evaluations[0].data_coverage==='partial','UX-14 omitted query side cannot produce green');
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='ok'&&dashboard2.evidence().link_evaluations[0].data_coverage==='complete','Mesh direction: omitted reverse query side does not block green');
   const peerReverse={...peer,id:'width2',device_id:deviceB,peer_id:deviceA};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID});
   $('mesh2-graph').querySelectorAll('g').find(n=>n.class==='mesh2-pair').onclick();
-  check(adText($('mesh2-detail')).includes('3 von 4 Anforderungen erfüllt'),'UX-14 exact configured coverage');
+  check(adText($('mesh2-detail')).includes('2 von 2 Anforderungen erfüllt'),'UX-14 exact configured coverage');
   check($('mesh2-detail').querySelectorAll('span,small').some(n=>String(n.title).includes('Peer-MAC-Adresse nicht eindeutig')),'UX-13 specific missing evidence tooltip');
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[peer,{...peerReverse,state:'not_tested',value:undefined,reason:'peer_mac_ambiguous'}]},{run_kind:'mesh_telemetry',run_id:dashID},{width2:'remote_mld_alias_candidate',width:'no_verified_eligible_service_match'});
   check(adText($('mesh2-detail')).includes('virtueller MLD-Schnittstelle'),'DATA-01 MLD candidate diagnosis without granting a read');
@@ -668,10 +691,10 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check($('mesh2-caption').textContent===''&&adText($('mesh2-link-list')).includes('kein Paketpfadnachweis')&&adText($('mesh2-link-list')).includes('Health nicht qualifiziert')&&adText($('mesh2-link-list')).includes('Abgeschlossener Monitoringzyklus'),'CP16 routine caption removed; diagnostic context retained in disclosure');
 
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'partial',rows:[peer,{...peer,id:'width2',device_id:deviceB,peer_id:deviceA,value:'40'}]},{run_kind:'mesh_telemetry',run_id:dashID});
-  check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='unknown','conflicting peer widths do not create false observations');
+  check(dashboard2.evidence().link_evaluations[0].state==='unknown'&&dashboard2.evidence().link_evaluations[0].observation_state==='ok','opposite peer width does not override qualified Mesh reference');
   const widthMismatch={...peer,value:'40'};
   dashboard2.collector({schema_version:1,master_id:deviceA,run_id:dashID,acquired_at:greenFixture.acquired_at,peer_state:'complete',rows:[widthMismatch]},{run_kind:'mesh_telemetry',run_id:dashID});
-  check(dashboard2.evidence().link_evaluations[0].observation_state==='watch'&&dashboard2.evidence().link_evaluations[0].state==='unknown','verified width deviation is an observation, not a qualified health verdict');
+  check(dashboard2.evidence().link_evaluations[0].observation_state==='alert'&&dashboard2.evidence().link_evaluations[0].state==='unknown','verified width deviation is an observation, not a qualified health verdict');
   check(adText($('mesh2-detail')).includes('Ist 40 MHz / Soll 80 MHz'),'UX-12 concrete width deviation visible in band graphic');
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='band|'+linkID).onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
@@ -754,6 +777,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
    dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[{...probeQ6,q6:bad}]});
    check(dashboard2.evidence().peer_service_audit===null,'DATA07 Q6 invalid timing or unsupported qualification rejected');
   }
+  const extendedBudget={...q5,configured_budget_ms:12000,effective_budget_ms:12000,operations_started:5,operations_succeeded:5,operations_failed:0,operations_aborted:0,operations_unknown:0,wlan_list_probes:[{...probeQ6,q6:{...timingQ6,remaining_budget_ms:9000}}]};
+  dashboard2.collector(listCollector,ar,null,extendedBudget);
+  check(dashboard2.evidence().peer_service_audit?.configured_budget_ms===12000,'v0.9.12 configured audit budget accepted');
+  dashboard2.collector(listCollector,ar,null,{...extendedBudget,operations_succeeded:6});
+  check(dashboard2.evidence().peer_service_audit===null,'v0.9.12 inconsistent operation counters rejected');
   const skippedQ6={...probeQ6,state:'skipped_after_deadline',operations:0,row_count:0,sides:[],q6:{mesh_hop_count:1,wlan_hop_count:1,probe_budget_ms:700,remaining_budget_ms:200,total_elapsed_ms:0,parse_elapsed_ms:-1,timeout_stage:'none',qualification:[]}};
   dashboard2.collector(listCollector,ar,null,{...q5,wlan_list_probes:[skippedQ6]});
   check(dashboard2.evidence().peer_service_audit?.wlan_list_probes?.[0].state==='skipped_after_deadline','DATA07 Q6 optional timeout skip distinct from primary');
@@ -848,12 +876,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!rcButton().disabled,'FMHC21 qualified reconnect button enabled');
   rcButton().onclick();
   const rcDialog=()=>document.body.querySelectorAll('dialog').find(n=>n.className==='mesh2-reconnect-modal');
-  const rcSubmit=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Reconnect auslösen');
-  const rcRisk=()=>rcDialog().querySelectorAll('input')[0];
-  check(rcDialog()&&rcSubmit().disabled,'CP3 integrated modal requires acknowledgement');
-  const rcDiagnose=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Diagnose (nur lesen)');
+  const rcSubmit=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Risiko akzeptieren & Reconnect');
+  check(rcDialog()&&!rcSubmit().disabled&&rcDialog().querySelectorAll('input').length===0,'Explicit action replaces checkbox');
+  const rcDiagnose=()=>rcDialog().querySelectorAll('button').find(n=>n.textContent==='Testlauf');
   check(rcDiagnose()&&!rcDiagnose().disabled,'CP6 read-only diagnosis without risk acceptance');
-  rcRisk().checked=true;rcRisk().onchange();check(!rcSubmit().disabled,'CP3 explicit risk acknowledgement');
+  rcSubmit().onclick();check(rcDialog().querySelectorAll('button').some(n=>n.textContent==='Risiko akzeptieren und trennen'),'Second explicit confirmation for uncertain usage');
   dashboard2.setWatch(wv([{...wr(ci,a,z,'old'),reconnect:{allowed:true}}]));
   check(rcSubmit().disabled&&rcDiagnose().disabled,'CP3/6 open modal rejects stale selection');
   rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
@@ -952,7 +979,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!cp10Toggle()&&!cp10Body()&&adText($('mesh2-detail')).includes('kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 historical uncertain remains visible but does not block a fresh operation');
   cp10Set({...uncertain,stage:'reserved',result:null,allowed:false,reason:'cooldown',can_diagnose:true});
   check(!cp10Toggle()&&adText($('mesh2-detail')).includes('Kein automatischer Wiederholungsversuch')&&!rcButton().disabled,'CP5 reserved warning visible, diagnostic dialog accessible during cooldown');
-  rcButton().onclick();rcRisk().checked=true;rcRisk().onchange();
+  rcButton().onclick();
   check(rcSubmit().disabled&&!rcDiagnose().disabled,'CP5 cooldown allows only read-only diagnosis even with risk acknowledgement');
   rcDialog().querySelectorAll('button').find(n=>n.textContent==='Abbrechen').onclick();
   cp10Set({...recentActive,operation_id:'f'.repeat(32)});
@@ -1052,7 +1079,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(wlanDiagnostic?.can_enroll===true&&wlanDiagnostic.reconnect_button_enabled===true&&lanDiagnostic?.can_enroll===false&&lanDiagnostic.reconnect_button_enabled===false&&lanDiagnostic.server_reason==='wlan_required'&&lanDiagnostic.observed_ipv4[0]==='192.168.178.42'&&lanDiagnostic.enrollment_reasons[0]==='enrollment_identity_not_qualified','FMHC-70 export matches original names and action state');
 
   check(adText(inventory).includes('192.168.178.42 (nur beobachtet)'),'FMHC-70 unqualified observed address displayed');
-  check(inventory.querySelectorAll('button').every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
+  check(inventory.querySelectorAll('button').filter(b=>b['data-network-focus']?.startsWith('group-')!==true).every(b=>b['aria-label']&&b.textContent===''&&b.querySelectorAll('svg').length===1),'CP3 inventory actions are named icon-only controls');
   check(inventory.querySelectorAll('span').some(el=>el['aria-label']==='Nur aktuell beobachtete WLAN-Endgeräte.'),'FMHC-46 disabled reason accessible on wrapper');
   $('mesh2-network-search').value='Fixture LAN';$('mesh2-network-search').oninput();
   check(inventory.querySelectorAll('button').filter(b=>b['aria-label']==='Reconnect').length===1,'FMHC-46 search retains matching device');
@@ -1068,7 +1095,11 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(!retainDashboardDuringCycle({...inflight,history:{state:'blocked'}}),'UX-10 history failure clears continuity');
   displayedCycle.maxAge=1;check(!retainDashboardDuringCycle(inflight),'UX-10 freshness budget expiry');displayedCycle.maxAge=135;
   await syncDashboard(null,epoch,{...inflight,monitor:{...inflight.monitor,session_id:'other'}});
-  check($('mesh2-graph').children.length===0,'UX-10 session change never retains stale live graph');
+  check($('mesh2-graph').children.every(n=>n.className==='mesh2-topology-placeholder'),'UX-10 session change never retains stale live graph');
+  let previewGets=0;fetch=async(path)=>{check(path==='/api/dashboard','startup preview read-only endpoint');previewGets++;return reply({schema_version:1,state:'unavailable',topology_preview:{profile_revision:'preview-revision',master_id:deviceA,nodes:[{id:deviceA,name:'Fixture preview master'},{id:deviceB,parent_id:deviceA,name:'Fixture AP',uplink:'WLAN 5 GHz'}]}})};
+  const previewStatus={monitor:{active:true,phase:'collecting',session_id:'preview-session',profile_revision:'preview-revision'},history:{state:'validating'}};
+  await syncDashboard(null,epoch,previewStatus);await syncDashboard(null,epoch,previewStatus);
+  check(previewGets===1&&adText($('mesh2-graph')).includes('Fixture preview master')&&adText($('mesh2-graph')).includes('WLAN 5 GHz'),'startup preview precedes first run and is cached');
   await syncDashboard(null,epoch);check($('dashboard-series').disabled&&$('dashboard-chart').children.length===0&&$('dashboard-topology').children.length===0,'no stale projection after missing status');
  })()`,context);
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
