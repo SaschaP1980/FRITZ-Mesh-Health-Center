@@ -1,0 +1,26 @@
+{
+  "version": "0.10.1",
+  "checkpoint": 1,
+  "source_commit": "8002af47c1f18470e7942de4ca6d095e955d7749",
+  "ci_run_id": 52923713569,
+  "ci_run_number": 477,
+  "ci_status": "success (3/3)",
+  "native_acceptance": "pending",
+  "status": "development candidate; remaining scope qualification in #99; not official release",
+  "products": [
+    {
+      "target": "openwrt-mips-softfloat",
+      "size": 4258585,
+      "sha256": "52a5145ed3cd8060921705eb4c4ce3de66c63c03e5b6ece69059ea9ed0f3fcfd",
+      "artifact_id": 18312533979,
+      "file": "fritz-mesh-health-center-v0.10.1-openwrt-mips-softfloat.zip"
+    },
+    {
+      "target": "windows-x64",
+      "size": 4622913,
+      "sha256": "1afd0a649fb67010d50eabba39813efaa9516c7df4ddaa549d75cc415f0c9105",
+      "artifact_id": 18313500583,
+      "file": "fritz-mesh-health-center-v0.10.1-windows-x64.zip"
+    }
+  ]
+}
