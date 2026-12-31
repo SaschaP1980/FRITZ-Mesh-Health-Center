@@ -49,4 +49,4 @@ Fehler nach Publikation klassifizieren (Produkt, Pipeline, externe Infrastruktur
 
 ## Dauerhaftes Versionsarchiv (Owner-Auftrag 31.12.2026)
 
-Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/CP<Checkpoint>/` im Repository ablegen. Keine Überschreibung, keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
+Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/` im Repository ablegen. Neue Builds grundsätzlich mit neuer Patch-Version; bei gleicher Version Artefakte, Prüfsummen und Manifest gemeinsam ersetzen, Checkpoint nur im Manifest. Andere Versionsordner unverändert lassen. Keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
