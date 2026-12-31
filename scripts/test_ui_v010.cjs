@@ -67,3 +67,9 @@ assert.ok(js.includes("'RSSI Min / Max','Signalqualität','Messungen','Anteil'")
 assert.match(css,/\.fmhc-stat-resources\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 assert.ok(!app.includes("meter(meters,'Cache-Trefferquote'"));
 console.log('FMHC-99 v0.10.4 signal and monitoring contracts PASS');
+
+assert.ok(html.includes('id="update-progress" hidden')&&html.includes('id="update-progress-text" role="status"'));
+assert.match(app,/request\('\/api\/update\/progress','GET'/);
+assert.match(app,/p\.bytes<=p\.total/);
+assert.match(app,/pending=false;clearTimeout\(timer\);progress.hidden=true/);
+console.log('FMHC-100 bounded verification progress UI contracts PASS');

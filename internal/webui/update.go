@@ -9,6 +9,29 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/update"
 )
 
+// Update progress is transient verification status, not an installation journal.
+type updateProgress struct {
+	Phase string `json:"phase"`
+	Bytes int64  `json:"bytes"`
+	Total int64  `json:"total"`
+}
+
+func (s *Server) setUpdateProgress(p updateProgress) {
+	s.updateProgressMu.Lock()
+	s.updateProgress = p
+	s.updateProgressMu.Unlock()
+}
+
+func (s *Server) updateProgressRequest(w http.ResponseWriter) {
+	s.updateProgressMu.Lock()
+	p := s.updateProgress
+	s.updateProgressMu.Unlock()
+	if p.Phase == "" {
+		p.Phase = "idle"
+	}
+	writeJSON(w, p)
+}
+
 func (s *Server) updateSupported() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "mips" && s.serviceRestart && s.auth != nil
 }
@@ -93,6 +116,13 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update_deadline_unavailable", 409)
 		return
 	}
+	s.setUpdateProgress(updateProgress{Phase: "checking"})
+	complete := false
+	defer func() {
+		if !complete {
+			s.setUpdateProgress(updateProgress{Phase: "failed"})
+		}
+	}()
 	m, err := update.CheckBranch(r.Context(), s.buildVersion, req.Branch, time.Now().UTC())
 	if err != nil {
 		http.Error(w, err.Error(), 409)
@@ -110,7 +140,9 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	if err = update.DownloadAndInspect(r.Context(), f, m, time.Now().UTC()); err != nil {
+	if err = update.DownloadAndInspectProgress(r.Context(), f, m, time.Now().UTC(), func(phase string, bytes, total int64) {
+		s.setUpdateProgress(updateProgress{Phase: phase, Bytes: bytes, Total: total})
+	}); err != nil {
 		http.Error(w, err.Error(), 409)
 		return
 	}
@@ -118,5 +150,7 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update_storage_unavailable", 409)
 		return
 	}
+	complete = true
+	s.setUpdateProgress(updateProgress{Phase: "verified", Bytes: m.Size, Total: m.Size})
 	writeJSON(w, map[string]any{"state": "package_verified", "version": m.Version, "checkpoint": m.Checkpoint, "archive_commit": m.ArchiveCommit, "size": m.Size, "install_available": false})
 }

@@ -38,7 +38,16 @@ func TestDownloadPackageTransport(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.code, Body: io.NopCloser(bytes.NewBufferString(tc.response)), Header: make(http.Header), ContentLength: -1}, nil
 			})}
-			err = downloadPackage(context.Background(), client, file, m)
+			var reported []int64
+			err = downloadPackageProgress(context.Background(), client, file, m, func(n int64) {
+				if n < 0 || n > m.Size || len(reported) > 0 && n < reported[len(reported)-1] {
+					t.Fatalf("invalid reported byte count: %d", n)
+				}
+				reported = append(reported, n)
+			})
+			if tc.ok && (len(reported) == 0 || reported[len(reported)-1] != m.Size) {
+				t.Fatal("successful transfer must report exact final byte count")
+			}
 			if (err == nil) != tc.ok {
 				t.Fatalf("download: %v", err)
 			}

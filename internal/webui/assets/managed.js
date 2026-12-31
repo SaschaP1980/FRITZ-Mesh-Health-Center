@@ -33,7 +33,9 @@ function meshRunTargetLabels(run,diagnostics){
 }
 function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoint:d.endpoint,fingerprint:d.fingerprint,mode:d.mode,trust:false}))}
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
-let settingsCategory='general',settingsDraftChecks=[];
+let settingsCategory='general',settingsDraftChecks=[],settingsRenderRevision=null,settingsApplyGates=()=>{},settingsRefreshPresentation=()=>{},settingsLocked=true;
+function settingsPairValid(user,pass){const size=v=>new TextEncoder().encode(v).length;return !!user&&!!pass&&size(user)<=128&&size(pass)<=256&&!/[\r\n\x00]/.test(user)}
+function settingsResetEditors(){for(const id of ['managed-credential-editor','managed-measurement-editor','managed-trust-editor','managed-trust-history','managed-local-editor'])$(id).replaceChildren();settingsDraftChecks=[];settingsRenderRevision=null;settingsApplyGates=()=>{};settingsRefreshPresentation=()=>{}}
 function settingsCanLeave(){
  const dirty=(typeof monitorPreferencesDirty==='function'&&monitorPreferencesDirty())||(typeof history2PolicyDirty==='function'&&history2PolicyDirty())||settingsDraftChecks.some(check=>check())||['current','new','repeat'].some(id=>$('admin-password-'+id).value);
  return !dirty||confirm('Es gibt ungespeicherte Einstellungen. Navigation fortsetzen?');
@@ -55,10 +57,12 @@ function meshNav(tab){
  document.body.classList.toggle('show-diagnostics',tab==='diagnostics');
 }
 function managedToggle(locked){
+ settingsLocked=locked;
  for(const id of ['managed-cards','managed-device-editor','managed-credential-editor','managed-measurement-editor','managed-trust-editor','managed-local-editor','managed-setup','managed-cert-result']){
   for(const n of $(id).querySelectorAll('button,input,select'))n.disabled=locked;
  }
  for(const id of ['managed-add','managed-certs','managed-discover','managed-telemetry','managed-extended','managed-peer-qualification'])$(id).disabled=locked||!managedActive();
+ settingsApplyGates();
  $('managed-refresh').disabled=locked;
  $('managed-cancel').disabled=$('cancel').disabled;
  $('managed-exit').disabled=stopped;
@@ -95,7 +99,9 @@ async function meshEnable(mode,endpoint=''){
 function meshRender(){
  const ready=managedActive(),setup=$('managed-setup'),cards=$('managed-cards');
  setup.replaceChildren();cards.replaceChildren();
- $('managed-device-editor').replaceChildren();$('managed-credential-editor').replaceChildren();$('managed-measurement-editor').replaceChildren();$('managed-trust-editor').replaceChildren();$('managed-trust-history').replaceChildren();$('managed-local-editor').replaceChildren();settingsDraftChecks=[];$('managed-cert-result').replaceChildren();
+ $('managed-device-editor').replaceChildren();$('managed-cert-result').replaceChildren();
+ const sameSettings=ready&&settingsRenderRevision===meshView.revision;
+ if(!sameSettings){const lost=settingsDraftChecks.some(check=>check());settingsResetEditors();if(lost&&ready)meshMsg('Profil wurde geändert. Prüfe die Einstellungen erneut; nicht gespeicherte Entwürfe der vorherigen Revision wurden verworfen.')}
  if(!ready){
   if(meshView.state==='legacy'){
    setup.append(node('p',meshView.legacy_count+' Geräte in einer vorhandenen geschützten Einrichtung gefunden. Keine erneute Discovery oder Eingabe gespeicherter Zugangsdaten erforderlich.','muted'),meshButton('Vorhandene Einrichtung übernehmen',()=>meshEnable('legacy'),false));
@@ -118,7 +124,7 @@ function meshRender(){
   card.append(actions,feedback);cards.append(card);
   meshRenderDevice(d,i)
  }
- meshRenderSettings();
+ if(!sameSettings){meshRenderSettings();settingsRenderRevision=meshView.revision}else settingsRefreshPresentation();
  if(meshResult)managedCandidateRender(meshCandidates,meshCandidateScope);
  toggle(running)
 }
@@ -171,8 +177,9 @@ function meshRenderSettings(){
  const eye=meshButton('',()=>{const show=password.input.type==='password';password.input.type=show?'text':'password';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen');eye.replaceChildren(credentialEye(show))});
  eye.setAttribute('aria-label','Passwort anzeigen');eye.setAttribute('aria-pressed','false');eye.append(credentialEye(false));
  const passwordRow=node('div',undefined,'password-row');passwordRow.append(password.input,eye);password.l.append(passwordRow);
- el.append(node('h3','Standard-Zugangsdaten'),node('p',meshView.common_configured?'Kennwort ist geschützt hinterlegt. Nur zur Änderung neu eingeben.':'Noch kein Standard-Zugang hinterlegt.','muted'),username.l,password.l,meshButton('Standard-Zugang speichern',async()=>{
-  if(meshBusy()||!username.input.value||!password.input.value){meshMsg('Benutzername und neues Kennwort vollständig eingeben.');return}
+ const heading=node('h3','Standard-Zugangsdaten');
+ el.append(heading,node('p',meshView.common_configured?'Kennwort ist geschützt hinterlegt. Nur zur Änderung neu eingeben.':'Noch kein Standard-Zugang hinterlegt.','muted'),username.l,password.l,meshButton('Standard-Zugang speichern',async()=>{
+  if(meshBusy()||!settingsPairValid(username.input.value,password.input.value)){meshMsg('Benutzername und neues Kennwort vollständig eingeben.');return}
   const req=meshEditBody();req.common={username:username.input.value,password:password.input.value};
   if(!meshView.common_configured&&confirm('Standard-Zugang auch allen derzeit nicht zugeordneten HTTPS-Geräten zuweisen?'))for(const e of req.devices)if(e.mode==='none'&&isHTTPS(e.endpoint))e.mode='shared';
   if(await meshSave(req))password.input.value=''
@@ -182,7 +189,7 @@ function meshRenderSettings(){
   const edits=meshEdits();for(const e of edits)if(e.mode==='none'&&isHTTPS(e.endpoint))e.mode='shared';
   await meshSave(meshEditBody(edits))
  }),meshButton('Standard-Zugang entfernen',async()=>{
-  if(meshBusy()||!confirm('Gemeinsamen Zugang aus der geschützten Einrichtung entfernen? Individuelle Zugangsdaten bleiben erhalten.'))return;
+  if(meshBusy()||!meshView.common_configured||!confirm('Gemeinsamen Zugang aus der geschützten Einrichtung entfernen? Individuelle Zugangsdaten bleiben erhalten.'))return;
   const req=meshEditBody();req.common={username:'',password:''};await meshSave(req)
  }));
  const host=meshSelect('Messstandort',[['','Unbekannt'],...meshView.devices.map((d,i)=>[d.id,meshLabel(d,i)])],meshView.source_id||'');
@@ -190,10 +197,27 @@ function meshRenderSettings(){
  const probe=node('input');probe.type='checkbox';probe.checked=meshView.probe;const l=node('label',undefined,'check');l.append(probe,node('span','Begrenzte ICMP-Messungen bei Discovery'));
  const policy=meshSelect('Zertifikatsvertrauen',[['manual','Manuelle unabhängige Bestätigung (Standard)'],['automatic','Automatische Annahme neuer und geänderter Zertifikate']],meshView.trust_policy||'manual');
  $('managed-trust-editor').append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint fmhc-trust-warning'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
- renderTrustHistory(meshView.trust_events||[]);
+ const refreshTrust=renderTrustHistory(meshView.trust_events||[]);
  settingsDraftChecks=[()=>!!password.input.value||username.input.value!==(meshView.common_username||''),()=>host.input.value!==(meshView.source_id||'')||medium.input.value!==(meshView.medium||'unknown')||probe.checked!==meshView.probe,()=>policy.input.value!==(meshView.trust_policy||'manual')];
 
- $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false));$('managed-local-editor').append(node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
+ $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{if(meshBusy()||!measurementValid()||!settingsDraftChecks[1]())return;const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false));$('managed-local-editor').append(node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
+ const credentialButtons=el.querySelectorAll('button'),credentialSave=[...credentialButtons].find(b=>b.textContent==='Standard-Zugang speichern'),assign=[...credentialButtons].find(b=>b.textContent==='Standard-Zugang allen HTTPS-Geräten ohne Zugang zuordnen'),remove=[...credentialButtons].find(b=>b.textContent==='Standard-Zugang entfernen');
+ const measurementSave=$('managed-measurement-editor').querySelectorAll('button')[0],trustSave=$('managed-trust-editor').querySelectorAll('button')[0];
+ const measurementValid=()=>['unknown','LAN','WLAN'].includes(medium.input.value)&&(!host.input.value||meshView.devices.some(d=>d.id===host.input.value));
+ const credentialFeedback=node('p','', 'managed-note'),measurementFeedback=node('p','','managed-note'),trustFeedback=node('p','','managed-note');el.append(credentialFeedback);$('managed-measurement-editor').append(measurementFeedback);$('managed-trust-editor').append(trustFeedback);
+ const setGate=(b,allowed,status,dirty)=>{b.disabled=settingsLocked||!allowed;b.title=settingsLocked?'Monitoring zuerst stoppen oder laufende Aktion abwarten':!allowed?(dirty?'Ungültige Eingaben':'Keine Änderungen'):'';status.textContent=settingsLocked?'Änderung derzeit gesperrt.':dirty?(allowed?'Ungespeicherte Änderung.':'Eingaben prüfen.'):'Keine Änderungen.'};
+ settingsApplyGates=()=>{
+  const valid=settingsPairValid(username.input.value,password.input.value),changed=settingsDraftChecks[0]();
+  setGate(credentialSave,changed&&valid,credentialFeedback,changed);
+  const assignable=meshView.common_configured&&meshView.devices.some(d=>d.mode==='none'&&isHTTPS(d.endpoint));assign.disabled=settingsLocked||!assignable;assign.title=settingsLocked?'Änderung derzeit gesperrt':!assignable?'Keine zuordenbaren HTTPS-Geräte oder kein Standard-Zugang':'';
+  remove.disabled=settingsLocked||!meshView.common_configured;remove.title=remove.disabled?'Kein Standard-Zugang verfügbar oder Änderung gesperrt':'';
+  setGate(measurementSave,settingsDraftChecks[1]()&&measurementValid(),measurementFeedback,settingsDraftChecks[1]());
+  setGate(trustSave,settingsDraftChecks[2]()&&['manual','automatic'].includes(policy.input.value),trustFeedback,settingsDraftChecks[2]());
+ };
+ username.input.oninput=password.input.oninput=host.input.onchange=medium.input.onchange=probe.onchange=policy.input.onchange=settingsApplyGates;
+ settingsRefreshPresentation=()=>{for(const option of host.input.children){const d=meshView.devices.find(d=>d.id===option.value);if(d)option.textContent=meshLabel(d,meshView.devices.indexOf(d))}refreshTrust(meshView.trust_events||[]);settingsApplyGates()};
+ settingsApplyGates();
+
 }
 function renderTrustHistory(events){
  const root=$('managed-trust-history'),details=node('details'),head=node('summary','Vertrauenshistorie'),body=node('div',undefined,'body');details.append(head,body);root.append(details);
@@ -206,6 +230,7 @@ function renderTrustHistory(events){
   if(!selected.length)list.append(node('p','Keine passenden Ereignisse.','muted'));more.hidden=selected.length<=limit
  }
  device.input.onchange=date.input.onchange=()=>{limit=30;draw()};draw();
+ let key=JSON.stringify([events,meshView.devices.map(meshLabel)]);return next=>{const nextKey=JSON.stringify([next,meshView.devices.map(meshLabel)]);if(nextKey===key)return;key=nextKey;events=next;for(const option of device.input.children){const d=meshView.devices.find(d=>d.id===option.value);if(d)option.textContent=meshLabel(d,meshView.devices.indexOf(d))}draw()};
 }
 async function meshForget(){
  if(meshBusy()||!managedActive()||!confirm('V2-Einrichtung einschließlich gespeicherter Kennwörter und Pins lokal entfernen? Ein früheres V1-Profil bleibt unverändert. FRITZ!-Geräte werden nicht verändert.'))return;

@@ -40,7 +40,7 @@ class Element {
 const elements=new Map();
 const doc={body:new Element('body'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element(id.startsWith('vantage-')?'select':'div'));return elements.get(id)}};
 const testTimeouts=new Map();let testTimeoutID=0;
-const context=vm.createContext({document:doc,URL,confirm:()=>true,fetch:()=>new Promise(()=>{}),console,testTimeouts,setTimeout(fn,delay){const id=++testTimeoutID;testTimeouts.set(id,{fn,delay});return id},clearTimeout(id){testTimeouts.delete(id)},setInterval(){}});
+const context=vm.createContext({document:doc,URL,TextEncoder,confirm:()=>true,fetch:()=>new Promise(()=>{}),console,testTimeouts,setTimeout(fn,delay){const id=++testTimeoutID;testTimeouts.set(id,{fn,delay});return id},clearTimeout(id){testTimeouts.delete(id)},setInterval(){}});
 vm.runInContext(source+`
 token='test-token';toggle(false);
 const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -588,6 +588,22 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   setUIFeedback(msg42,'Überwachung deaktiviert.','success');
   const fresh42=feedbackTimers.get(msg42),timer42=testTimeouts.get(fresh42);testTimeouts.delete(fresh42);timer42.fn();
   check($('watch-dashboard-feedback').textContent===''&&!feedbackTimers.has(msg42),'CP14 success expires without stale timer');
+  // #96: controls remain mounted over same-revision redraw; save gates follow validity and lock.
+  const credentialInputs=$('managed-credential-editor').querySelectorAll('input'),credentialButtons=$('managed-credential-editor').querySelectorAll('button'),credentialSave=credentialButtons.find(b=>b.textContent==='Standard-Zugang speichern');
+  const measurement=$('managed-measurement-editor'),measurementSave=measurement.querySelectorAll('button').find(b=>b.textContent==='Messkonfiguration übernehmen'),trust=$('managed-trust-editor'),trustSave=trust.querySelectorAll('button').find(b=>b.textContent==='Vertrauenspolitik speichern');
+  check(credentialSave.disabled&&measurementSave.disabled&&trustSave.disabled,'#96 clean settings cannot be saved');
+  credentialInputs[0].value='synthetic-user';credentialInputs[1].value='synthetic-password';credentialInputs[1].oninput();
+  check(!credentialSave.disabled,'#96 changed valid credential pair');
+  meshRender();check($('managed-credential-editor').querySelectorAll('input')[1]===credentialInputs[1]&&credentialInputs[1].value==='synthetic-password','#96 same-revision redraw retains draft');
+  credentialInputs[0].value='x'.repeat(129);credentialInputs[0].oninput();check(credentialSave.disabled,'#96 credential byte boundary');
+  credentialInputs[0].value='synthetic-user';credentialInputs[1].value='';credentialInputs[1].oninput();check(credentialSave.disabled,'#96 incomplete pair blocked');
+  credentialInputs[0].value=meshView.common_username||'';credentialInputs[0].oninput();
+  const mediumSetting=measurement.querySelectorAll('select')[1];mediumSetting.value=mediumSetting.value==='LAN'?'WLAN':'LAN';mediumSetting.onchange();check(!measurementSave.disabled,'#96 changed measurement configuration');
+  managedToggle(true);check(measurementSave.disabled&&credentialSave.disabled&&trustSave.disabled,'#96 locks dominate all save gates');
+  managedToggle(false);check(!measurementSave.disabled&&credentialSave.disabled,'#96 unlock retains dirty semantics');
+  mediumSetting.value=meshView.medium||'unknown';mediumSetting.onchange();
+  const trustPolicy=trust.querySelectorAll('select')[0];trustPolicy.value=trustPolicy.value==='automatic'?'manual':'automatic';trustPolicy.onchange();check(!trustSave.disabled,'#96 changed trust policy');
+  trustPolicy.value=meshView.trust_policy||'manual';trustPolicy.onchange();check(trustSave.disabled,'#96 reverting trust disables save');
   meshMsg('Lokale Einrichtung wird geladen …');meshRender();check($('managed-message').textContent==='','CP14 no routine ready banner');
   meshMsg('Geschützte Einrichtung nicht verfügbar.');meshRender();check($('managed-message').textContent==='Geschützte Einrichtung nicht verfügbar.','CP14 routine render preserves warning');meshMsg('');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};

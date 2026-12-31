@@ -102,10 +102,17 @@ function renderServerMode(mode){
    if(!await fmhcConfirm('Updatepaket prüfen?','Das signierte Paket wird auf dem USB-Datenträger heruntergeladen und vollständig geprüft.','Monitoring muss gestoppt sein. Keine Installation oder Änderung der Anwendung.','Paket prüfen'))return;
    if(candidate!==selected||verify.disabled)return;
    verify.disabled=updateCheck.disabled=channel.disabled=branch.disabled=true;
-   const status=$('update-status');status.textContent='Paket herunterladen und verifizieren …';
+   const status=$('update-status'),progress=$('update-progress'),progressText=$('update-progress-text');status.textContent='Paket herunterladen und verifizieren …';
+   progress.hidden=false;progress.removeAttribute('value');progressText.textContent='Signierten Katalog erneut prüfen …';let pending=true,timer;
+   const refreshProgress=async()=>{if(!pending)return;try{const p=await(await request('/api/update/progress','GET',undefined,'',AbortSignal.timeout(2500))).json();if(!pending)return;
+    if(p.phase==='checking'){progress.removeAttribute('value');progressText.textContent='Signierten Katalog erneut prüfen …'}
+    else if(p.phase==='downloading'&&Number.isSafeInteger(p.bytes)&&Number.isSafeInteger(p.total)&&p.total>0&&p.bytes>=0&&p.bytes<=p.total){progress.max=p.total;progress.value=p.bytes;progressText.textContent=(p.bytes/1048576).toFixed(2)+' / '+(p.total/1048576).toFixed(2)+' MiB heruntergeladen'}
+    else if(p.phase==='verifying'){progress.removeAttribute('value');progressText.textContent='Paketinhalt und Build-Identität werden geprüft …'}
+   }catch{}finally{if(pending)timer=setTimeout(refreshProgress,1000)}};
+   timer=setTimeout(refreshProgress,250);
    try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();status.textContent=v.state==='package_verified'?'Paket vollständig geprüft. Prüfdaten wurden entfernt; Installation noch nicht freigegeben.':'Paketprüfung nicht bestätigt.'}
    catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message}
-   finally{verify.disabled=!candidate;updateCheck.disabled=channel.disabled=branch.disabled=false}
+   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate;updateCheck.disabled=channel.disabled=branch.disabled=false}
   };
  }
 

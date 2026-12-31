@@ -982,3 +982,6 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 .mesh2-compact-branch>.mesh2-compact-card>.mesh2-compact-client-link{grid-column:1/3;grid-row:2;min-height:34px;width:100%}
 @media(max-width:800px){.fmhc-stat-resources,.fmhc-stat-pair{grid-template-columns:1fr}.fmhc-detail-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.fmhc-phase-meter{grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}.fmhc-phase-meter progress{grid-column:1/-1;grid-row:2}.fmhc-phase-meter strong{grid-column:2;grid-row:1}}
+
+#update-progress{width:100%;height:12px;accent-color:var(--primary,#1675c1)}
+#update-progress[hidden],#update-progress-text:empty{display:none!important}

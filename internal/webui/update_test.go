@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"runtime"
 	"strings"
 	"testing"
@@ -35,5 +36,24 @@ func TestUpdateHTTPBoundary(t *testing.T) {
 	}
 	if w := authRequest(s, "POST", "/api/update/verify", `{"confirmed":true,"sha256":"fake","archive_commit":"fake"}`, c, token); w.Code != 409 {
 		t.Fatalf("unguarded storage %d", w.Code)
+	}
+}
+
+func TestUpdateProgressAuthenticated(t *testing.T) {
+	s, _ := authFixture(t)
+	defer s.Stop()
+	c, token := loginFixture(t, s, samplePassword)
+	const path = "/api/update/progress"
+	if w := authRequest(s, "GET", path, "", nil, ""); w.Code != 401 {
+		t.Fatalf("anonymous progress: %d", w.Code)
+	}
+	if w := authRequest(s, "GET", path, "", c, "bad-token"); w.Code != 403 {
+		t.Fatalf("CSRF progress: %d", w.Code)
+	}
+	s.setUpdateProgress(updateProgress{Phase: "downloading", Bytes: 5, Total: 9})
+	w := authRequest(s, "GET", path, "", c, token)
+	var got updateProgress
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Phase != "downloading" || got.Bytes != 5 || got.Total != 9 {
+		t.Fatalf("progress response: %d %s", w.Code, w.Body.String())
 	}
 }

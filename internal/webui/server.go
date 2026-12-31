@@ -72,6 +72,8 @@ type Server struct {
 	restartInProgress  bool
 	mutationGate       sync.RWMutex
 	updateCheckMu      sync.Mutex
+	updateProgressMu   sync.Mutex
+	updateProgress     updateProgress
 	updateStorage      *ServiceData
 	done               chan struct{}
 	profile            *profileStore
@@ -602,6 +604,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"cancel_requested": true})
 	case "GET /api/update/check", "POST /api/update/check":
 		s.updateCheckRequest(w, r)
+	case "GET /api/update/progress":
+		s.updateProgressRequest(w)
 	case "POST /api/update/verify":
 		s.updateVerifyRequest(w, r)
 	case "POST /api/service/restart":
