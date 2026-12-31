@@ -1,0 +1,39 @@
+package webui
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestUpdateHTTPBoundary(t *testing.T) {
+	s, _ := authFixture(t)
+	defer s.Stop()
+	c, token := loginFixture(t, s, samplePassword)
+	for _, path := range []string{"/api/update/check", "/api/update/verify"} {
+		body := `{"branch":"work/FMHC-99"}`
+		if w := authRequest(s, "POST", path, body, nil, ""); w.Code != 401 {
+			t.Fatalf("anonymous %s: %d", path, w.Code)
+		}
+		if w := authRequest(s, "POST", path, body, c, "bad-token"); w.Code != 403 {
+			t.Fatalf("CSRF %s: %d", path, w.Code)
+		}
+	}
+	if w := authRequest(s, "GET", "/api/update/check?branch=work%2FFMHC-99", "", c, token); w.Code != 403 {
+		t.Fatalf("query accepted: %d", w.Code)
+	}
+	if runtime.GOARCH != "mips" {
+		if w := authRequest(s, "POST", "/api/update/check", `{"branch":"work/FMHC-99"}`, c, token); w.Code != 409 || !strings.Contains(w.Body.String(), "update_unsupported_platform") {
+			t.Fatalf("branch POST not routed: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := authRequest(s, "POST", "/api/update/verify", `{"confirmed":false}`, c, token); w.Code != 400 {
+		t.Fatalf("unconfirmed %d", w.Code)
+	}
+	if w := authRequest(s, "POST", "/api/update/verify", `{"confirmed":true,"branch":"work/FMHC-99","sha256":"fake","archive_commit":"fake","url":"https://example.test"}`, c, token); w.Code != 400 {
+		t.Fatalf("arbitrary URL %d", w.Code)
+	}
+	if w := authRequest(s, "POST", "/api/update/verify", `{"confirmed":true,"sha256":"fake","archive_commit":"fake"}`, c, token); w.Code != 409 {
+		t.Fatalf("unguarded storage %d", w.Code)
+	}
+}

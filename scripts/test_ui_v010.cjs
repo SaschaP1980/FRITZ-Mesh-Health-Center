@@ -26,7 +26,26 @@ assert.ok(app.includes('bytes:storageMiB*1048576'),'convert exact MiB into bytes
 assert.ok(html.includes('class="fmhc-filter-overlay"'),'non-reflowing filter overlay');
 console.log('FMHC-99 v0.10.1 UI regression contracts PASS');
 assert.ok(html.includes('id="update-channel"')&&html.includes('id="update-branch"'),'explicit branch selection');
-assert.ok(app.includes('encodeURIComponent(selected)'),'branch query encoded');
+assert.ok(app.includes("request('/api/update/check','POST',{branch:selected})"),'branch sent in authenticated JSON, not forbidden query');
 assert.ok(html.includes('id="update-install" type="button" disabled'),'installation remains gated');
 assert.match(css,/#update-branch-field\[hidden\]\{display:none!important\}/);
 console.log('FMHC-100 branch update UI contracts PASS');
+// v0.10.2: executable model contracts plus source wiring assertions.
+const model=vm.runInNewContext(js.slice(js.indexOf('function fmhcHistoryShare'),js.indexOf('function historyIcon'))+';({fmhcHistoryShare,fmhcRSSIAxis})');
+assert.equal(model.fmhcHistoryShare(1,1020),100/1020);
+assert.equal(model.fmhcHistoryShare(0,0),0);
+assert.equal(model.fmhcHistoryShare(1020,1020),100);
+assert.equal(model.fmhcHistoryShare(2,1),100);
+assert.deepEqual(Array.from(model.fmhcRSSIAxis([-72,-40])),[-100,-90,-80,-70,-60,-50,-40,-30]);
+assert.deepEqual(Array.from(model.fmhcRSSIAxis([-103,-27])),[-110,-100,-90,-80,-70,-60,-50,-40,-30,-20]);
+assert.match(js,/chart\.append\(distribution,ranges\)/);
+assert.match(js,/section\.append\(method\);root\.append\(section\)/);
+assert.match(js,/historyIcon\('download'\)/);
+assert.match(js,/historyIcon\(icon\)/);
+assert.match(js,/fmhcHistoryShare\(n,total\)/);
+assert.match(css,/--analysis-gap:16px/);
+assert.match(css,/--analysis-gap:12px/);
+assert.match(managed,/history2PolicyDirty\(\)/);
+assert.match(app,/history2-policy-save'\)\.disabled=policyLocked\|\|!history2PolicyDirty\(\)/);
+assert.match(app,/request\('\/api\/update\/check','POST',\{branch:selected\}\)/);
+console.log('FMHC-99 v0.10.2 regression contracts PASS');

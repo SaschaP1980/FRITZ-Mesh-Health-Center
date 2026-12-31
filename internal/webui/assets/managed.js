@@ -35,7 +35,7 @@ function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoi
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
 let settingsCategory='general',settingsDraftChecks=[];
 function settingsCanLeave(){
- const dirty=(typeof monitorPreferencesDirty==='function'&&monitorPreferencesDirty())||settingsDraftChecks.some(check=>check())||['current','new','repeat'].some(id=>$('admin-password-'+id).value);
+ const dirty=(typeof monitorPreferencesDirty==='function'&&monitorPreferencesDirty())||(typeof history2PolicyDirty==='function'&&history2PolicyDirty())||settingsDraftChecks.some(check=>check())||['current','new','repeat'].some(id=>$('admin-password-'+id).value);
  return !dirty||confirm('Es gibt ungespeicherte Einstellungen. Navigation fortsetzen?');
 }
 function settingsCategorySelect(key){
@@ -164,8 +164,13 @@ async function meshSetTrust(policy){
  setBusy(true);
  try{const v=await(await request('/api/managed/trust-policy','POST',{confirmed:true,revision:meshView.revision,policy,risk_acknowledged:automatic})).json();if(v.state!=='ready'||v.trust_policy!==policy)throw Error('Keine eindeutige Speicherbestätigung');meshView=v;meshDiagnostics.clear();meshRender();meshMsg('Vertrauenspolitik lokal gespeichert. Keine Geräteabfrage gestartet.','success')}catch(ex){meshMsg('Vertrauenspolitik nicht gespeichert: '+ex.message)}finally{setBusy(false)}
 }
+function credentialEye(show){const n=dashSVG('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});n.append(dashSVG('path',{d:show?'M3 3l18 18 M10 10a3 3 0 0 0 4 4 M7 7C4 9 2 12 2 12s4 7 10 7c2 0 4-1 5-2 M11 5h1c6 0 10 7 10 7s-1 2-3 4':'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'}));return n}
+function credentialTrustIcon(ok){const n=dashSVG('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor','stroke-width':1.8,'aria-hidden':'true'});n.append(dashSVG('path',{d:ok?'M4 12l5 5L20 6':'M12 3 2 21h20L12 3z M12 9v5 M12 17h.01'}));return n}
 function meshRenderSettings(){
  const username=meshField('Standard-Benutzername',meshView.common_username||''),password=meshField('Neues Standard-Kennwort','','password'),el=$('managed-credential-editor');
+ const eye=meshButton('',()=>{const show=password.input.type==='password';password.input.type=show?'text':'password';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen');eye.replaceChildren(credentialEye(show))});
+ eye.setAttribute('aria-label','Passwort anzeigen');eye.setAttribute('aria-pressed','false');eye.append(credentialEye(false));
+ const passwordRow=node('div',undefined,'password-row');passwordRow.append(password.input,eye);password.l.append(passwordRow);
  el.append(node('h3','Standard-Zugangsdaten'),node('p',meshView.common_configured?'Kennwort ist geschützt hinterlegt. Nur zur Änderung neu eingeben.':'Noch kein Standard-Zugang hinterlegt.','muted'),username.l,password.l,meshButton('Standard-Zugang speichern',async()=>{
   if(meshBusy()||!username.input.value||!password.input.value){meshMsg('Benutzername und neues Kennwort vollständig eingeben.');return}
   const req=meshEditBody();req.common={username:username.input.value,password:password.input.value};
@@ -184,7 +189,7 @@ function meshRenderSettings(){
  const medium=meshSelect('Anbindung',[['unknown','Unbekannt'],['LAN','LAN-Kabel'],['WLAN','WLAN']],meshView.medium||'unknown');
  const probe=node('input');probe.type='checkbox';probe.checked=meshView.probe;const l=node('label',undefined,'check');l.append(probe,node('span','Begrenzte ICMP-Messungen bei Discovery'));
  const policy=meshSelect('Zertifikatsvertrauen',[['manual','Manuelle unabhängige Bestätigung (Standard)'],['automatic','Automatische Annahme neuer und geänderter Zertifikate']],meshView.trust_policy||'manual');
- $('managed-trust-editor').append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
+ $('managed-trust-editor').append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint fmhc-trust-warning'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
  renderTrustHistory(meshView.trust_events||[]);
  settingsDraftChecks=[()=>!!password.input.value||username.input.value!==(meshView.common_username||''),()=>host.input.value!==(meshView.source_id||'')||medium.input.value!==(meshView.medium||'unknown')||probe.checked!==meshView.probe,()=>policy.input.value!==(meshView.trust_policy||'manual')];
 
@@ -197,7 +202,7 @@ function renderTrustHistory(events){
  body.append(device.l,date.l,list,more);let limit=30;
  const names={policy_automatic:'Automatik aktiviert',policy_manual:'Manuell aktiviert',manual_confirmed:'Unabhängig bestätigt',automatic_accepted:'Automatisch angenommen',automatic_changed:'Automatisch geändert',manual_required:'Erneute Bestätigung erforderlich'};
  function draw(){list.replaceChildren();let lastDay='';const selected=events.slice().reverse().filter(e=>(!device.input.value||device.input.value===e.device_id)&&(!date.input.value||new Date(e.at).toLocaleDateString('sv-SE')===date.input.value));
-  for(const e of selected.slice(0,limit)){const t=new Date(e.at),day=t.toLocaleDateString('de-DE'),d=meshView.devices.find(x=>x.id===e.device_id);if(day!==lastDay){list.append(node('h4',day));lastDay=day}const row=node('div',undefined,'fmhc-trust-event');row.append(node('small',t.toLocaleTimeString('de-DE')),node('strong',d?meshLabel(d,meshView.devices.indexOf(d)):e.device_id?'Historisches Gerät':'Vertrauenspolitik'),node('span',names[e.action]||e.action));list.append(row)}
+  for(const e of selected.slice(0,limit)){const t=new Date(e.at),day=t.toLocaleDateString('de-DE'),d=meshView.devices.find(x=>x.id===e.device_id);if(day!==lastDay){list.append(node('h4',day));lastDay=day}const row=node('div',undefined,'fmhc-trust-event');row.setAttribute('data-trust-state',e.action==='manual_confirmed'?'confirmed':['automatic_accepted','automatic_changed','manual_required'].includes(e.action)?'warning':'neutral');const event=node('span');event.append(credentialTrustIcon(e.action==='manual_confirmed'),node('span',names[e.action]||e.action));row.append(node('small',t.toLocaleTimeString('de-DE')),node('strong',d?meshLabel(d,meshView.devices.indexOf(d)):e.device_id?'Historisches Gerät':'Vertrauenspolitik'),event);list.append(row)}
   if(!selected.length)list.append(node('p','Keine passenden Ereignisse.','muted'));more.hidden=selected.length<=limit
  }
  device.input.onchange=date.input.onchange=()=>{limit=30;draw()};draw();

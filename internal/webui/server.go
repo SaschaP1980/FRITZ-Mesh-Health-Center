@@ -72,6 +72,7 @@ type Server struct {
 	restartInProgress  bool
 	mutationGate       sync.RWMutex
 	updateCheckMu      sync.Mutex
+	updateStorage      *ServiceData
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
@@ -381,7 +382,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// shutdown flag is visible. Shared locks preserve existing concurrency
 	// between normal requests.
 	if r.Method == "POST" {
-		if r.URL.Path == "/api/service/restart" {
+		if r.URL.Path == "/api/service/restart" || r.URL.Path == "/api/update/verify" {
 			if !s.mutationGate.TryLock() {
 				http.Error(w, "restart_busy", 409)
 				return
@@ -599,8 +600,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
-	case "GET /api/update/check":
+	case "GET /api/update/check", "POST /api/update/check":
 		s.updateCheckRequest(w, r)
+	case "POST /api/update/verify":
+		s.updateVerifyRequest(w, r)
 	case "POST /api/service/restart":
 		s.serviceRestartRequest(w, r)
 	case "POST /api/shutdown":

@@ -49,7 +49,7 @@ Fehler nach Publikation klassifizieren (Produkt, Pipeline, externe Infrastruktur
 
 ## Dauerhaftes Versionsarchiv (Owner-Auftrag 31.12.2026)
 
-Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/` im Repository ablegen. Neue Builds grundsätzlich mit neuer Patch-Version; bei gleicher Version Artefakte, Prüfsummen und Manifest gemeinsam ersetzen, Checkpoint nur im Manifest. Andere Versionsordner unverändert lassen. Keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
+Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/` im Repository ablegen. Jeder neue Produktbuild erhält eine neue Patch-Version; bereits archivierte Versionsordner werden nicht überschrieben. Checkpoints bleiben interne Arbeitskennungen. Andere Versionsordner unverändert lassen. Keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
 
 
 ## FMHC-100 A – signierte Updatekataloge (v0.10.1 CP2)
@@ -92,3 +92,15 @@ Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-
   integrieren. Erst danach Secret einrichten und echte Signierung testen.
   Die CI-Definition eines signierbaren Kandidaten muss der dann geltenden
   Main-Version entsprechen; ältere Kandidaten gegebenenfalls neu bauen.
+
+### v0.10.2 – vollständige Paketprüfung vor Installation
+Explizite authentifizierte POST-Prüfung der gewählten Branch-Identität; keine Query-Parameter.
+Nach bestätigter Auswahl werden Katalog und Ed25519-Signatur erneut verifiziert,
+Archiv-SHA und Paketdigest müssen unverändert sein. Nur bei gestopptem Monitoring,
+ohne konkurrierenden kritischen Vorgang, auf dem bereits geprüften externen
+USB-Dateisystem: privater, sofort unlinkter Dateideskriptor mit 16 MiB Reserve
+für bestehende Arbeit, maximal 32 MiB Transport, kein RAM-/Flash-Fallback.
+ZIP-Dateisatz und Build-Identität werden vollständig überprüft. Kein Extrahieren,
+kein Start des Kandidaten, keine dauerhafte Bereitstellung. Keine Installation,
+keine Behauptung qualifizierter Recovery. HTTP-Abbruch beendet die Übertragung;
+die Datei ist bei Deskriptor-Schließung entfernt. Native Prüfung ausstehend.

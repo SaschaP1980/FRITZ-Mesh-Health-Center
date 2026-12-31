@@ -18,6 +18,14 @@ func InspectPackage(path string, m Manifest) (map[string]string, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return InspectPackageFile(f, m)
+}
+
+// InspectPackageFile verifies an already opened descriptor; no path reopen.
+func InspectPackageFile(f *os.File, m Manifest) (map[string]string, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || st.Size() != m.Size || st.Size() > maxPackage {
 		return nil, errors.New("update_package_size_invalid")

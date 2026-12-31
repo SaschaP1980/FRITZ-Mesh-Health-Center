@@ -140,3 +140,33 @@ func (g *ServiceData) Check() error {
 	}
 	return nil
 }
+
+// OpenUpdateScratch creates a private, immediately unlinked file on the
+// pinned USB data directory, never in RAM or on the fallback flash path.
+// Keep 16 MiB free for existing operations; this is verification only,
+// not an installation or rollback capacity declaration.
+func (g *ServiceData) OpenUpdateScratch(size int64) (*os.File, error) {
+	if size < 1 || size > 32<<20 {
+		return nil, errors.New("update_package_size_invalid")
+	}
+	if err := g.Check(); err != nil {
+		return nil, err
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Fstatfs(int(g.file.Fd()), &fs); err != nil || fs.Bsize <= 0 || uint64(fs.Bavail) < (uint64(size)+(16<<20)+uint64(fs.Bsize)-1)/uint64(fs.Bsize) {
+		return nil, errors.New("update_storage_insufficient")
+	}
+	f, err := os.CreateTemp(g.Path(), ".update-check-*")
+	if err != nil {
+		return nil, errors.New("update_storage_unavailable")
+	}
+	if err = os.Remove(f.Name()); err != nil {
+		f.Close()
+		return nil, errors.New("update_storage_cleanup_failed")
+	}
+	if err = g.Check(); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}

@@ -1,3 +1,9 @@
+## v0.10.2 – Entwicklungskandidat (2026-12-31)
+
+- FMHC-94: AP-Beobachtungen vor RSSI, proportionaler AP-Anteil einschließlich unbekannt, 10-dBm-Skala, getrennte Vergleichskarte, gemeinsame Abstände und Historienaktions-/Kennzahlenicons. Datenbasis am Ende; Kriterienfarbe nach bestehender Einstufung.
+- FMHC-96: Aufbewahrung nur bei gültiger tatsächlicher Änderung speichern, Navigation bei Entwurf warnen, Standard-Kennwort-Sichtbarkeit und Trust-Ereignisstatus.
+- FMHC-100 A: Branch-Prüfung per authentifizierter POST-Anfrage; bestätigte Prüfung des vollständigen signierten Pakets auf dem verifizierten USB-Datenträger, ohne Extraktion oder Installation. Unabhängiger Installer, Rollback, reale Signierung und native Abnahme bleiben offen.
+
 ## v0.10.1 CP2 – Entwicklungskandidat (2026-12-31)
 
 - FMHC-100 A: bereitgestellten Ed25519-Prüfschlüssel eingebettet; stabiler Kanal

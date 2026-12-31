@@ -247,6 +247,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	if guard != nil && os.Getppid() == 1 {
 		if comm, err := os.ReadFile("/proc/1/comm"); err == nil && string(comm) == "procd\n" {
 			ui.EnableServiceRestart()
+			ui.EnableUpdateVerification(guard)
 		}
 	}
 	if protector != nil {

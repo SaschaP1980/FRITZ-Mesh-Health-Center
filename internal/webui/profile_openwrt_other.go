@@ -30,3 +30,6 @@ func (*ServiceData) Protector() (CredentialProtector, error) {
 func (*ServiceData) OpenReleaseConfig(string) (*os.File, error) {
 	return nil, errors.New("openwrt_service_linux_only")
 }
+func (*ServiceData) OpenUpdateScratch(int64) (*os.File, error) {
+	return nil, errors.New("openwrt_service_linux_only")
+}

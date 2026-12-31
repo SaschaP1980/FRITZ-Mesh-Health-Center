@@ -172,7 +172,10 @@ history2Toggle();
 check(!$('history2-policy-load').disabled&&$('history2-policy-save').disabled,'policy requires explicit load');
 history2PolicyRender({active:{days:30,records:10000,bytes:134217728},next:{days:7,records:5000,bytes:67108864},revision:'a'.repeat(64),restart_required:true});
 history2Toggle();
-check(!$('history2-policy-save').disabled&&$('history2-policy-days').value==='7'&&$('history2-policy-status').textContent.includes('Neustart erforderlich'),'active and staged policy distinguished');
+check($('history2-policy-save').disabled&&$('history2-policy-days').value==='7'&&$('history2-policy-status').textContent.includes('Neustart erforderlich'),'active and staged policy distinguished');
+$('history2-policy-bytes').value='65';history2Toggle();check(!$('history2-policy-save').disabled&&history2PolicyDirty(),'valid changed retention enabled');
+$('history2-policy-bytes').value='65.5';history2Toggle();check($('history2-policy-save').disabled,'fractional MiB blocked');
+$('history2-policy-bytes').value='64';history2Toggle();check($('history2-policy-save').disabled&&!history2PolicyDirty(),'reverted retention disabled');
 history2Toggle(true);
 check($('history2-policy-save').disabled&&$('history2-policy-load').disabled,'policy locked when busy');
 history2Policy=null;history2Toggle();
@@ -636,7 +639,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check($('mesh2-detail').querySelectorAll('button').some(n=>n['data-mesh-focus']==='group|link_rate'),'link-specific metric group');
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='group|link_rate').onclick();
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
-  check($('mesh2-detail').querySelectorAll('svg').length===1,'metric drilldown contains actual recent values');
+  check($('mesh2-detail').querySelectorAll('svg').filter(n=>n.class==='mesh2-chart').length===1,'metric drilldown contains actual recent values');
   graph.querySelectorAll('g').find(n=>n['data-mesh-focus']==='device|'+deviceB).onclick();
   check($('mesh2-detail').querySelectorAll('svg').some(n=>n['data-scope']===deviceB)&&$('mesh2-detail').querySelectorAll('details').every(n=>!n.open),'CP4 device view horizontal with folded evidence');
   linkButton.onclick();
@@ -701,7 +704,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   $('mesh2-detail').querySelectorAll('button').find(n=>n['data-mesh-focus']==='metric|legacy|'+seriesID).onclick();
   renderDashboardTopology(graphFixture,{...activeHealth,mode:'historical',freshness:'stale'});
   graph=$('mesh2-graph').querySelectorAll('svg')[0];
-  check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').length===1,'historical colours neutral; selection preserved');
+  check(graph.querySelectorAll('g').every(n=>n['data-state']==='unknown')&&$('mesh2-detail').querySelectorAll('svg').filter(n=>n.class==='mesh2-chart').length===1,'historical colours neutral; selection preserved');
   check($('mesh2-caption').textContent.includes('Historische Topologie')&&$('mesh2-caption').textContent.includes('kein Live-Status'),'CP16 historical status remains visible');
 
   // D02/D03: dynamic cascades, stable alias order, unique bands, no ambiguous sums.
