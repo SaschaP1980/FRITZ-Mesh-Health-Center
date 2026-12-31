@@ -10,6 +10,7 @@ param(
     [string]$Branch,
     [string]$Version,
     [switch]$LocalOnly,
+    [switch]$SkipBackup,
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -290,6 +291,9 @@ mkdir "$m/$r"
     $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
     $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
     Remote $verify
+    if ($SkipBackup) {
+        Note 'WARNING: BACKUP_SKIPPED by explicit -SkipBackup; no new recovery archive will be created.'
+    } else {
     # Offline backup uses a unique uncompressed archive on USB: less CPU on
     # OpenWrt and no binary transfer through the PowerShell text pipeline.
     $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
@@ -301,6 +305,7 @@ mkdir "$m/$r"
     $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
 [ "$(uci get fmhc.main.release)" = "$o" ]
 sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
+echo 'FMHC_BACKUP_PHASE stopping service'
 /etc/init.d/fmhc stop
 n=0
 while pidof fmhc >/dev/null; do
@@ -310,25 +315,35 @@ sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
 umask 077
 [ ! -e "$b" ] && [ ! -L "$b" ]
 [ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
+echo 'FMHC_BACKUP_PHASE estimating size and checking free space'
 need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
 free="$(df -k "$m" | awk 'END{print $4}')"
 [ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
+echo "FMHC_BACKUP_PHASE creating archive (estimated ${need} KiB)"
 tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
+echo 'FMHC_BACKUP_PHASE computing SHA256'
 sha256sum "$b"
 '@
-    $result=@(Remote $backupScript)
+    $backupTimer=[Diagnostics.Stopwatch]::StartNew()
+    $result=@(Remote $backupScript | ForEach-Object {
+        if ($_ -match '^FMHC_BACKUP_PHASE ') { Note $_ } else { $_ }
+    })
+    Note "Remote backup completed in $([math]::Round($backupTimer.Elapsed.TotalSeconds,1)) seconds."
     $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
     if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
     $remoteHash=($hashLine[0] -split '\s+')[0]
     Note 'Downloading and verifying offline backup. FMHC remains stopped.'
+    $downloadTimer=[Diagnostics.Stopwatch]::StartNew()
     & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
     if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
+    Note "Backup transfer and SHA256 verification completed in $([math]::Round($downloadTimer.Elapsed.TotalSeconds,1)) seconds."
+    Note "Checking TAR archive locally on Windows."
     & tar.exe -tf "$localBackup.partial" > $null
     if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
     Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
     Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
     Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
+    }
     # Do not delete the USB backup or perform an automatic data rollback.
     $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
 [ "$(uci get fmhc.main.release)" = "$o" ]
