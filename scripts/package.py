@@ -115,7 +115,7 @@ def main():
         with zipfile.ZipFile(io.BytesIO(source)) as z:
             assert z.testzip() is None
             assert {"go.mod", "LICENSE", "THIRD-PARTY-NOTICES.txt", "scripts/go_notices.py"} <= set(z.namelist())
-        build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head}"]
+        build_flags = ["-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -buildid= -X main.version={version} -X main.commit={head} -X main.checkpoint={checkpoint}"]
         metadata = {"version": version, "checkpoint": int(checkpoint), "source_commit": head, "toolchain": GO, "goos": goos, "goarch": goarch, "cgo_enabled": False, "build_flags": build_flags, "goexperiment": "", "third_party_notices": notice_hashes, "usage_policy": "rights_reserved"}
         metadata.update({k.lower(): v for k, v in arch_env.items()})
         builds = []

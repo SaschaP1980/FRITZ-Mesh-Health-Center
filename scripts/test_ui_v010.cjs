@@ -25,3 +25,8 @@ assert.ok(!html.includes('<details><summary>Grenzen des Speicherindex / der Rohd
 assert.ok(app.includes('bytes:storageMiB*1048576'),'convert exact MiB into bytes');
 assert.ok(html.includes('class="fmhc-filter-overlay"'),'non-reflowing filter overlay');
 console.log('FMHC-99 v0.10.1 UI regression contracts PASS');
+assert.ok(html.includes('id="update-channel"')&&html.includes('id="update-branch"'),'explicit branch selection');
+assert.ok(app.includes('encodeURIComponent(selected)'),'branch query encoded');
+assert.ok(html.includes('id="update-install" type="button" disabled'),'installation remains gated');
+assert.match(css,/#update-branch-field\[hidden\]\{display:none!important\}/);
+console.log('FMHC-100 branch update UI contracts PASS');

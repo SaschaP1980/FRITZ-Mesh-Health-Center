@@ -1,1 +1,1 @@
-# Not provisioned; updater must fail closed until the owner public key is committed.
+Y90jbOargoON/4NaP4gULYQldOv+ZV1TsLmuW2m4/38=

@@ -2,8 +2,7 @@ name: FMHC CI
 on:
   push:
     branches:
-      - 'work/**'
-      - main
+      - '**'
   pull_request:
 permissions:
   contents: read

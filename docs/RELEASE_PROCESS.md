@@ -50,3 +50,45 @@ Fehler nach Publikation klassifizieren (Produkt, Pipeline, externe Infrastruktur
 ## Dauerhaftes Versionsarchiv (Owner-Auftrag 31.12.2026)
 
 Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/` im Repository ablegen. Neue Builds grundsätzlich mit neuer Patch-Version; bei gleicher Version Artefakte, Prüfsummen und Manifest gemeinsam ersetzen, Checkpoint nur im Manifest. Andere Versionsordner unverändert lassen. Keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
+
+
+## FMHC-100 A – signierte Updatekataloge (v0.10.1 CP2)
+
+- GitHub CI baut alle Branches. Branch-Builds bleiben Entwicklungskandidaten;
+  die Auswahl erfolgt explizit in Einstellungen → System → Software-Updates.
+- Die öffentliche Ed25519-Prüfidentität ist im Programm eingebettet. Der
+  private Seed gehört ausschließlich in das geschützte Environment
+  `fmhc-signing` als Secret `FMHC_UPDATE_SIGNING_SEED`; niemals in Git, Chat oder Logs.
+- Signierung ausschließlich aus dem überprüften Workflow auf `main` mit
+  expliziter Freigabe durch den Eigentümer. Der Eingabeparameter `branch`
+  darf auch jeden zulässigen Entwicklungsbranch bezeichnen. Die ZIP-Datei
+  und Metadaten werden aus dem exakten Archiv-Commit als Daten geladen;
+  kein Branch-Checkout und keine Ausführung von Kandidatencode.
+- Der Archiv-Commit muss der aktuelle Head des ausgewählten Branches sein.
+  Er muss den ausgewiesenen Source-Commit enthalten. CI-Definition muss
+  bytegleich mit der vertrauenswürdigen Main-Definition sein; Run, Branch,
+  Commit, drei Jobs, Artefakt-ID, Digest und ZIP-Bytes müssen übereinstimmen.
+  Das Originalartefakt muss noch verfügbar sein (14 Tage CI-Aufbewahrung).
+- Stable/main verlangt dokumentierte native Abnahme und explizite Bestätigung.
+  Entwicklungsbranches dürfen technisch qualifizierte, nativ noch nicht
+  abgenommene Kandidaten liefern, aber nur nach ausdrücklicher Freigabe.
+- Das signierte Workflow-Artefakt enthält `openwrt.json`, `openwrt.json.sig`
+  und `catalog-path.txt`. Beide signierten Dateien müssen gemeinsam über
+  einen kontrollierten Commit/PR unter dem angegebenen Pfad in main
+  veröffentlicht werden. Stable: `versions/update-channel/openwrt.json`;
+  Entwicklung: `versions/update-channel/development/<SHA256 des exakten
+  UTF-8-Branchnamens>/openwrt.json`. Das jeweilige Paket wird ausschließlich
+  über seinen vollständigen Archiv-Commit unter `versions/vX.Y.Z/` bezogen.
+  Kataloge sind 30 Tage gültig. Eine Branch-Löschung erfordert vorherige
+  Entscheidung zur Kataloggültigkeit und Paketverfügbarkeit.
+- Keine automatische Veröffentlichung, keine Installation, kein Rollback in
+  CP2; die unabhängige Wiederherstellbarkeit (#64) und native Tests sind
+  weiterhin verbindliche Gates. Gleiche Version mit höherem Checkpoint ist
+  prüfbar, geringere Version/Checkpoint oder abweichender Commit bei gleicher
+  Kennung nicht. Bei unbekanntem installiertem Checkpoint wird ein
+  gleichversioniges Update gesperrt.
+- Bootstrap: zuerst CP2 ohne Signierung über den regulären Work-Branch/CI
+  qualifizieren und nativ abnehmen; dann den Signierworkflow per PR in main
+  integrieren. Erst danach Secret einrichten und echte Signierung testen.
+  Die CI-Definition eines signierbaren Kandidaten muss der dann geltenden
+  Main-Version entsprechen; ältere Kandidaten gegebenenfalls neu bauen.

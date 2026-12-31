@@ -122,10 +122,11 @@ type Server struct {
 	reconnectLast       reconnectView
 	reconnectDismissals reconnectDismissalBook
 
-	manualBook   manualBook
-	manualState  string
-	buildVersion string
-	buildCommit  string
+	manualBook      manualBook
+	manualState     string
+	buildVersion    string
+	buildCommit     string
+	buildCheckpoint string
 }
 
 // newServer allocates shared engine state. Production uses NewAuthenticated.
@@ -224,6 +225,9 @@ func (s *Server) FinishHistoryStartup() {
 func (s *Server) SetBuildIdentity(version, commit string) {
 	s.buildVersion, s.buildCommit = version, commit
 }
+
+// SetBuildCheckpoint is called before the server starts serving.
+func (s *Server) SetBuildCheckpoint(checkpoint string) { s.buildCheckpoint = checkpoint }
 
 // A browser may serialize the origin as null under a privacy policy.
 // Only allow that on POSTs with a non-safelisted header (and no CORS
@@ -361,7 +365,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
 			}
-			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart, "update_supported": s.updateSupported()}})
+			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "build_checkpoint": s.buildCheckpoint, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart, "update_supported": s.updateSupported()}})
 			return
 		}
 	}

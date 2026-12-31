@@ -1,3 +1,15 @@
+## v0.10.1 CP2 – Entwicklungskandidat (2026-12-31)
+
+- FMHC-100 A: bereitgestellten Ed25519-Prüfschlüssel eingebettet; stabiler Kanal
+  und explizit gewählter Entwicklungsbranch mit signierter Branch-Bindung.
+- Updateprüfung zeigt Checkpoints und sperrt Downgrades sowie widersprüchliche
+  Builds mit gleicher Versions-/Checkpoint-Kennung.
+- Geschützter Main-Signierworkflow prüft Branch-, Commit-, CI- und
+  Originalartefakt-Identität vor der Signierung; private Schlüssel werden
+  ausschließlich im geschützten Environment verwendet.
+- CI für alle Branches. Veröffentlichung der signierten Metadaten separat
+  nach Freigabe. Installation, Rollback und native Abnahme weiterhin offen.
+
 ## v0.10.1 CP1 – development checkpoint (2026-12-31)
 
 - FMHC-94: wider monitoring statistics, independent donut layout, RSSI reference

@@ -72,23 +72,29 @@ function renderServerMode(mode){
  const updatePanel=$('software-update'),updateCheck=$('update-check');
  if(updatePanel&&updateCheck){
   updatePanel.hidden=mode.update_supported!==true;
-  $('update-installed').textContent=dashboardBuild?.version||'—';
+  $('update-installed').textContent=(dashboardBuild?.version||'—')+(Number(dashboardBuild?.checkpoint)>0?' CP'+dashboardBuild.checkpoint:'');
   $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
+  const channel=$('update-channel'),branch=$('update-branch');
+  const resetUpdate=()=>{ $('update-branch-field').hidden=channel.value!=='development'; $('update-available').textContent='Noch nicht geprüft'; $('update-size').textContent=''; $('update-notes').hidden=true; $('update-status').textContent='Quelle noch nicht geprüft.'; $('update-last-check').textContent='Letzte Prüfung: —'; };
+  channel.onchange=resetUpdate;branch.oninput=resetUpdate;
   updateCheck.onclick=async()=>{
-   if(updateCheck.disabled)return;updateCheck.disabled=true;
+   if(updateCheck.disabled)return;
+   const selected=channel.value==='development'?branch.value.trim():'';
+   if(channel.value==='development'&&!selected){$('update-status').textContent='Bitte einen Branchnamen eingeben.';return;}
+   updateCheck.disabled=channel.disabled=branch.disabled=true;
    const status=$('update-status');status.textContent='Signierten Updatekatalog prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
    try{
-    const v=await(await request('/api/update/check')).json();
+    const v=await(await request('/api/update/check'+(selected?'?branch='+encodeURIComponent(selected):''))).json();
     $('update-last-check').textContent='Letzte Prüfung: '+new Date(v.checked_at).toLocaleString('de-DE');
     if(v.state==='unavailable'){
      status.textContent=v.reason==='update_trust_anchor_missing'?'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.':'Updateprüfung nicht möglich: '+v.reason;
     }else{
-     $('update-available').textContent=v.version;
+     $('update-available').textContent=v.version+' CP'+v.checkpoint;
      $('update-size').textContent=Number.isFinite(v.size)?(v.size/1048576).toFixed(2)+' MiB':'';
      $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
      status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Installation noch nicht freigegeben.';
     }
-   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=false}
+   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=channel.disabled=branch.disabled=false}
   };
  }
 
@@ -1877,4 +1883,4 @@ $('history2-export').onclick=()=>{
 $('markdown').onclick=()=>download('/api/export/markdown','fmhc-report.md');
 $('raw').onclick=()=>{if(confirm('Dieser lokale Export kann private IP- und MAC-Adressen enthalten. Nicht weitergeben oder hochladen. Fortfahren?'))download('/api/export/local','fmhc-local-private.json',{confirmed:true})};
 addTarget('https://fritz.box:49443',true);
-(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);await poll();if(typeof initManaged==='function')await initManaged();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();
+(async()=>{try{const session=await(await request('/api/session')).json();token=session.token;dashboardBuild={version:session.build_version,checkpoint:session.build_checkpoint,source_commit:session.source_commit};renderBuildVersion(session.build_version);renderServerMode(session.server_mode);renderCredentialProvider(session.credential_provider);toggle(false);await poll();if(typeof initManaged==='function')await initManaged();setInterval(poll,700);setInterval(()=>{if(!stopped)updateMapTiming()},1000)}catch(e){const message='Sitzung konnte nicht initialisiert werden. '+e.message;err(message);if(typeof meshMsg==='function')meshMsg(message);else setUIFeedback('managed-message',message)}})();

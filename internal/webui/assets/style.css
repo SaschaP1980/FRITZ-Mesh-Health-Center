@@ -881,3 +881,5 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 @media(max-width:380px){.mesh2-history-overview{grid-template-columns:1fr;justify-items:center;text-align:center}}
 
 .fmhc-overall-matrix{grid-column:1;width:100%;table-layout:fixed;font-size:12px;border-collapse:collapse}.fmhc-overall-matrix th,.fmhc-overall-matrix td{padding:5px;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+
+#update-branch-field[hidden]{display:none!important}

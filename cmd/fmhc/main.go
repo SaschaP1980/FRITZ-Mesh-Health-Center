@@ -22,6 +22,7 @@ import (
 
 var version = "dev"
 var commit = "unknown"
+var checkpoint = "0"
 
 func main() {
 	versionFlag := flag.Bool("version", false, "Print version and source commit")
@@ -242,6 +243,7 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 	}
 	ui.SetLifecycle(ctx)
 	ui.SetBuildIdentity(version, commit)
+	ui.SetBuildCheckpoint(checkpoint)
 	if guard != nil && os.Getppid() == 1 {
 		if comm, err := os.ReadFile("/proc/1/comm"); err == nil && string(comm) == "procd\n" {
 			ui.EnableServiceRestart()

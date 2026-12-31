@@ -2,42 +2,59 @@ name: FMHC signed update catalog
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Native-qualified archived version (without v)'
+      branch:
+        description: 'Exact archive branch (main = stable; others = development)'
         required: true
+        default: main
+      version:
+        description: 'Archived version (without v)'
+        required: true
+      archive_commit:
+        description: 'Exact full archive commit SHA on the selected branch'
+        required: true
+      publish_approved:
+        description: 'Explicit approval to prepare signed metadata'
+        required: true
+        type: boolean
       native_accepted:
-        description: 'Explicit native acceptance and publication approval'
+        description: 'Native acceptance (mandatory for stable/main)'
         required: true
         type: boolean
 permissions:
   contents: read
+  actions: read
 jobs:
   sign:
-    if: github.ref == 'refs/heads/main' && inputs.native_accepted
+    if: github.ref == 'refs/heads/main' && inputs.publish_approved
     runs-on: ubuntu-latest
-    environment: fmhc-update-signing
+    environment: fmhc-signing
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Prepare exact archived manifest
+      - name: Verify original CI and exact archive (no candidate code execution)
         env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.branch }}
           VERSION: ${{ inputs.version }}
-          ARCHIVE_COMMIT: ${{ github.sha }}
-        run: |
-          python3 scripts/prepare_update_manifest.py "$VERSION" "$ARCHIVE_COMMIT" "$RUNNER_TEMP/unsigned.json"
+          ARCHIVE_COMMIT: ${{ inputs.archive_commit }}
+          NATIVE_ACCEPTED: ${{ inputs.native_accepted }}
+        run: python3 scripts/prepare_update_manifest.py "$BRANCH" "$VERSION" "$ARCHIVE_COMMIT" "$NATIVE_ACCEPTED" "$RUNNER_TEMP"
+      - name: Compile trusted signer without signing secret
+        run: go build -trimpath -o "$RUNNER_TEMP/fmhc-update-sign" ./cmd/fmhc-update-sign
       - name: Sign on the protected publishing runner
         env:
           FMHC_UPDATE_SIGNING_SEED: ${{ secrets.FMHC_UPDATE_SIGNING_SEED }}
-          VERSION: ${{ inputs.version }}
         run: |
-          go run ./cmd/fmhc-update-sign -manifest "$RUNNER_TEMP/unsigned.json" -package "versions/v$VERSION/fritz-mesh-health-center-v$VERSION-openwrt-mips-softfloat.zip" -out "$RUNNER_TEMP/signed"
+          "$RUNNER_TEMP/fmhc-update-sign" -manifest "$RUNNER_TEMP/unsigned.json" -package "$RUNNER_TEMP/package.zip" -out "$RUNNER_TEMP/signed"
+          cp "$RUNNER_TEMP/catalog-path.txt" "$RUNNER_TEMP/signed/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: fmhc-signed-catalog-${{ inputs.version }}
+          name: fmhc-signed-catalog-${{ github.run_id }}
           path: ${{ runner.temp }}/signed
           if-no-files-found: error
