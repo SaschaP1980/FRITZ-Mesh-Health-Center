@@ -150,3 +150,32 @@ func TestColdExpiredRecordAndBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestColdSummaryMatchesValidatedSortedDay(t *testing.T) {
+	dir := t.TempDir()
+	now := testTime
+	s := coldFixtureStore(t, dir, &now, SchemaVersion)
+	defer s.Close()
+	for i := 1; i <= 12; i++ {
+		now = testTime.Add(time.Duration(i) * time.Minute)
+		add(t, s, fixture(i))
+	}
+	for _, day := range s.cold.days {
+		rows, err := s.cold.loadDay(context.Background(), day.name)
+		if err != nil || len(rows) == 0 {
+			t.Fatal(err)
+		}
+		got, err := s.cold.summarizeDay(context.Background(), day.name)
+		if err != nil || got != day {
+			t.Fatalf("summary mismatch: %+v / %+v: %v", got, day, err)
+		}
+		if got.oldest != rows[0].at || got.newest != rows[len(rows)-1].at {
+			t.Fatal("summary time bounds differ from sorted read")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := s.cold.summarizeDay(ctx, day.name); err == nil {
+			t.Fatal("cancelled scan succeeded")
+		}
+	}
+}

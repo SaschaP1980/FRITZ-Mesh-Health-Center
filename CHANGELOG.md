@@ -1,3 +1,10 @@
+## v0.10.3 – Entwicklungskandidat, Teilstand (2026-12-31)
+
+- #94: Overall-Bewertung von unbekannten Einzelkomponenten getrennt; kritische und Warnzustände behalten Vorrang; fehlende aktuelle Infrastruktur-Evidenz verhindert Grün. Bewertungsabdeckung separat.
+- #94: direkte Aufnahmeaktion statt synthetischem Entfernen-Profil in der lokalen Topologie; redundanter Stift entfernt, gemeinsame Aktionsspalte begonnen, AP-Aliasauflösung und RSSI-Qualitätsskala gemeinsam genutzt; Statistik-Icons und neutrale Erfolgsdarstellung.
+- #60: Cold-History-Index aggregiert validierte Tagesmetadaten ohne Sortierung/Materialisierung der Eintragsliste; unveränderte Authentifizierung, Duplikat- und Integritätsprüfung. Native Messung und qualifizierter Vorher-/Nachher-Vergleich offen.
+- **Nicht vollständiger Scope:** #94/#96 Rest-Audit, native UI-/Performance-Qualifikation und #100/#64 transaktionale Installation, Helper, Rollback und reale Signierung offen. Installation bleibt gesperrt. Kein Release, keine Änderung an main oder Gerät.
+
 ## v0.10.2 – Entwicklungskandidat (2026-12-31)
 
 - FMHC-94: AP-Beobachtungen vor RSSI, proportionaler AP-Anteil einschließlich unbekannt, 10-dBm-Skala, getrennte Vergleichskarte, gemeinsame Abstände und Historienaktions-/Kennzahlenicons. Datenbasis am Ende; Kriterienfarbe nach bestehender Einstufung.

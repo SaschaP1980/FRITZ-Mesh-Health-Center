@@ -918,3 +918,37 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 #managed-local-editor{border-color:#e4b7b7}
 #managed-local-editor button{color:var(--error);border-color:#e4b7b7}
 @media(max-width:600px){#managed-credential-editor .password-row{width:100%}.mesh2-rssi-axis{gap:1px;flex-wrap:wrap}}
+
+/* Shared overlay-free tile actions and historical signal scale. */
+.mesh2-tile-actions{display:flex;flex-direction:column;align-self:stretch;flex:none;width:44px;border-left:1px solid color-mix(in srgb,var(--mesh-color,#9aadc1) 45%,transparent);margin-left:auto}
+.mesh2-tile-actions .mesh2-pencil,.mesh2-tile-actions .mesh2-network-icon-button{display:grid;place-items:center;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:0;background:transparent;color:var(--mesh-color,var(--muted))}
+.mesh2-tile-actions .mesh2-network-action-tip{display:block}
+.mesh2-tile-actions button:hover,.mesh2-tile-actions button:focus-visible{background:#526b8510}
+.mesh2-tile-actions button[aria-label="Aus Monitoring entfernen"]:hover{color:var(--error)}
+.fmhc-rssi-extrema{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fmhc-rssi-extrema>div{display:grid;gap:4px;padding:8px;background:#f2f6fa;border-radius:8px;overflow-wrap:anywhere}
+.fmhc-rssi-zones{display:flex;font-size:10px;overflow-wrap:anywhere}
+.fmhc-rssi-zones span{min-width:0;padding:2px;text-align:center}
+.mesh2-rssi-track>i{position:absolute;height:100%;opacity:.25}
+.fmhc-rssi-zones [data-level="4"],.mesh2-rssi-track [data-level="4"]{background:#16803d35}
+.fmhc-rssi-zones [data-level="3"],.mesh2-rssi-track [data-level="3"]{background:#65a30d35}
+.fmhc-rssi-zones [data-level="2"],.mesh2-rssi-track [data-level="2"]{background:#d99a2235}
+.fmhc-rssi-zones [data-level="1"],.mesh2-rssi-track [data-level="1"]{background:#dc454535}
+.mesh2-rssi-track>i{opacity:1}
+#monitor-info,.fmhc-stat-head button{display:inline-grid;place-items:center}
+.fmhc-stat-details>details{grid-column:1/-1}
+.fmhc-resource-meter progress{appearance:none;border:0;border-radius:5px;background:#dce5ef;overflow:hidden}
+.fmhc-resource-meter progress::-webkit-progress-bar{background:#dce5ef;border-radius:5px}
+.fmhc-resource-meter progress::-webkit-progress-value{background:var(--blue);border-radius:5px}
+.fmhc-resource-meter progress::-moz-progress-bar{background:var(--blue);border-radius:5px}
+@media(max-width:600px){.fmhc-rssi-extrema{grid-template-columns:1fr}}
+.mesh2-map-action-bg,.mesh2-map-action[data-action=disclosure] .mesh2-map-action-bg{fill:transparent;stroke:none}
+.mesh2-map-action:hover .mesh2-map-action-bg,.mesh2-map-action:focus-visible .mesh2-map-action-bg,.mesh2-map-action[data-action=disclosure]:hover .mesh2-map-action-bg{fill:#526b8510;stroke:none}
+.mesh2-map-action:focus-visible .mesh2-map-action-bg{stroke:var(--blue)}
+.mesh2-map-action-icon,.mesh2-svg[data-layout=horizontal] .mesh2-map-chevron{stroke:var(--mesh-color,#475569);stroke-width:1.7}
+.mesh2-map-action-divider{fill:none;stroke:var(--mesh-color,#9aadc1);stroke-width:1;opacity:.5;pointer-events:none}
+.mesh2-tile-actions .mesh2-compact-toggle{position:static;width:44px;min-width:44px;min-height:44px;border:0;background:transparent;color:var(--mesh-color,var(--muted))}
+.fmhc-stat-icon-label{display:flex;align-items:center;gap:8px;min-width:0}
+.fmhc-stat-icon-label svg{flex:none;color:var(--blue)}
+.mesh2-reconnect-result[data-outcome=ok]{background:var(--surface);border-color:var(--line)}
+.mesh2-reconnect-result[data-outcome=ok]>strong{color:#16803d}

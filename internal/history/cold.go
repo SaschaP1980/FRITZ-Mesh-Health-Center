@@ -86,26 +86,38 @@ func (c *coldStore) parse(day string, f os.DirEntry) (entry, error) {
 	copy(e.compressed[:], fp)
 	return e, nil
 }
-func (c *coldStore) loadDay(ctx context.Context, day string) ([]entry, error) {
+// scanDay shares the authenticated filename, duplicate and cancellation
+// checks between sorted reads and the startup-only aggregate index.
+func (c *coldStore) scanDay(ctx context.Context, day string, prepare func(int), visit func(entry)) error {
 	if !backupDirectory(filepath.Join(c.dir, day)) {
-		return nil, errCold
+		return errCold
 	}
 	list, err := backupList(filepath.Join(c.dir, day), coldMaxDayRecords)
 	if err != nil {
-		return nil, errCold
+		return errCold
 	}
-	out := make([]entry, 0, len(list))
-	seen := map[string]bool{}
+	if prepare != nil {
+		prepare(len(list))
+	}
+	seen := make(map[string]bool, len(list))
 	for _, f := range list {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 		e, err := c.parse(day, f)
 		if err != nil || seen[e.id] {
-			return nil, errCold
+			return errCold
 		}
 		seen[e.id] = true
-		out = append(out, e)
+		visit(e)
+	}
+	return nil
+}
+
+func (c *coldStore) loadDay(ctx context.Context, day string) ([]entry, error) {
+	var out []entry
+	if err := c.scanDay(ctx, day, func(n int) { out = make([]entry, 0, n) }, func(e entry) { out = append(out, e) }); err != nil {
+		return nil, err
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].at.Equal(out[j].at) {
@@ -115,6 +127,28 @@ func (c *coldStore) loadDay(ctx context.Context, day string) ([]entry, error) {
 	})
 	return out, nil
 }
+
+func (c *coldStore) summarizeDay(ctx context.Context, day string) (coldDay, error) {
+	d := coldDay{name: day}
+	err := c.scanDay(ctx, day, nil, func(e entry) {
+		d.count++
+		d.bytes += e.size
+		if d.oldest.IsZero() || e.at.Before(d.oldest) {
+			d.oldest = e.at
+		}
+		if d.newest.IsZero() || e.at.After(d.newest) {
+			d.newest = e.at
+		}
+		if d.minObserved.IsZero() || e.observed.Before(d.minObserved) {
+			d.minObserved = e.observed
+		}
+		if e.observed.After(d.maxObserved) {
+			d.maxObserved = e.observed
+		}
+	})
+	return d, err
+}
+
 func (c *coldStore) refresh(ctx context.Context) error {
 	list, err := backupList(c.dir, coldMaxDays+1)
 	if err != nil {
@@ -133,22 +167,12 @@ func (c *coldStore) refresh(ctx context.Context) error {
 		if _, err := time.Parse(coldDayFormat, f.Name()); err != nil || !f.IsDir() {
 			return errCold
 		}
-		rows, err := c.loadDay(ctx, f.Name())
+		d, err := c.summarizeDay(ctx, f.Name())
 		if err != nil {
 			return err
 		}
-		if len(rows) == 0 {
+		if d.count == 0 {
 			continue
-		}
-		d := coldDay{name: f.Name(), count: len(rows), oldest: rows[0].at, newest: rows[len(rows)-1].at}
-		for _, e := range rows {
-			d.bytes += e.size
-			if d.minObserved.IsZero() || e.observed.Before(d.minObserved) {
-				d.minObserved = e.observed
-			}
-			if e.observed.After(d.maxObserved) {
-				d.maxObserved = e.observed
-			}
 		}
 		c.days = append(c.days, d)
 		c.count += d.count
