@@ -86,6 +86,7 @@ func (c *coldStore) parse(day string, f os.DirEntry) (entry, error) {
 	copy(e.compressed[:], fp)
 	return e, nil
 }
+
 // scanDay shares the authenticated filename, duplicate and cancellation
 // checks between sorted reads and the startup-only aggregate index.
 func (c *coldStore) scanDay(ctx context.Context, day string, prepare func(int), visit func(entry)) error {
