@@ -1,0 +1,35 @@
+name: FMHC Deployment Check
+on:
+  push:
+    branches: ['work/**', main]
+    paths:
+      - 'tools/deployment/**'
+      - '.github/workflows/deployment-check.yml'
+  pull_request:
+    paths:
+      - 'tools/deployment/**'
+      - '.github/workflows/deployment-check.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 resolver and archive validation
+        shell: powershell
+        run: .\tools\deployment\Test-Install-FMHC.ps1
+      - name: Live GitHub validation without device access
+        if: github.event_name == 'push'
+        shell: powershell
+        env:
+          FMHC_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if (Get-ChildItem versions -Recurse -Filter BUILD-MANIFEST.json -File) {
+            .\tools\deployment\Test-Install-FMHC.ps1 -Live
+          } else {
+            Write-Host 'No archived manifest on this ref; live validation skipped.'
+          }

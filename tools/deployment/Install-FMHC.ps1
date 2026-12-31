@@ -3,7 +3,7 @@
 param(
     [string]$Base = 'C:\FMHC-Deployment',
     [string]$Target = $env:FMHC_TARGET,
-    [string]$Key = (Join-Path $env:USERPROFILE '.ssh\fmhc_deployment'),
+    [string]$Key = "$env:USERPROFILE\.ssh\fmhc_deployment",
     [string]$Mount = '/mnt/meshmonitor',
     [string]$Uuid = $env:FMHC_UUID,
     [string]$Package,
@@ -13,6 +13,9 @@ param(
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'
+if (($Package -or $LocalOnly) -and ($Branch -or $Version)) { throw 'Branch/Version apply only to GitHub discovery' }
+if ($Package -and $LocalOnly) { throw 'Use Package or LocalOnly, not both' }
+if ($PSVersionTable.PSVersion.Major -lt 6) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 }
 $sshOptions = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3')
 $packages = Join-Path $base 'Paket'
 $logs = Join-Path $base 'Logs'
@@ -121,1046 +124,107 @@ function ValidatePackage($p,[string]$dest) {
     $p | Add-Member -NotePropertyName Hash -NotePropertyValue (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     Note "Package validated: $($p.Version) CP$($p.CP), $($p.Commit), $($seen.Count) checksums, SHA256 $($p.Hash)"
 }
-
-function Get-GitHubPackage {
-    $api='https://api.github.com/repos/SaschaP1980/FRITZ-Mesh-Health-Center'
-    $raw='https://raw.githubusercontent.com/SaschaP1980/FRITZ-Mesh-Health-Center'
-    $headers=@{'User-Agent'='FMHC-Updater';Accept='application/vnd.github+json'}
-    if ($env:FMHC_GITHUB_TOKEN) { $headers.Authorization='Bearer '+$env:FMHC_GITHUB_TOKEN }
+# GitHub discovery is read-only. Pin every branch to its commit before reading
+# its archive; never execute a script from the discovered branch.
+function GitHubJson([string]$path) {
+    $headers = @{ Accept='application/vnd.github+json'; 'User-Agent'='FMHC-Deployment'; 'X-GitHub-Api-Version'='2022-11-28' }
+    if ($env:FMHC_GITHUB_TOKEN) { $headers.Authorization = 'Bearer '+$env:FMHC_GITHUB_TOKEN }
+    $result=Invoke-RestMethod -Uri ('https://api.github.com/repos/SaschaP1980/FRITZ-Mesh-Health-Center'+$path) -Headers $headers -TimeoutSec 30 -ErrorAction Stop
+    $result
+}
+function GitHubTree([string]$sha) {
+    if ($sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid Git tree SHA' }
+    $tree = GitHubJson "/git/trees/$sha"
+    if ($tree.truncated -ne $false -or $null -eq $tree.tree) { throw 'Incomplete Git tree' }
+    $tree.tree
+}
+function GitHubText([string]$sha) {
+    if ($sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid Git blob SHA' }
+    $blob = GitHubJson "/git/blobs/$sha"
+    if ($blob.encoding -ne 'base64' -or $blob.size -gt 65536 -or $blob.sha -ne $sha) { throw 'Invalid archive metadata blob' }
+    [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($blob.content))
+}
+function GitHubDownload([string]$head,[string]$path,[string]$destination) {
+    if ($head -notmatch '^[a-f0-9]{40}$' -or $path -notmatch '^versions/v\d+\.\d+\.\d+/fritz-mesh-health-center-v\d+\.\d+\.\d+-openwrt-mips-softfloat\.zip$') { throw 'Invalid download path' }
+    # The repository is public; do not forward API credentials to raw hosts.
+    $url = 'https://raw.githubusercontent.com/SaschaP1980/FRITZ-Mesh-Health-Center/'+$head+'/'+$path
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $destination -TimeoutSec 180 -ErrorAction Stop
+}
+function Get-GitHubCandidates([string]$branchFilter,[string]$versionFilter) {
+    if ($versionFilter -and $versionFilter -notmatch '^\d+\.\d+\.\d+$') { throw 'Specify Version as X.Y.Z' }
     $branches=@()
-    for ($page=1;$page -le 100;$page++) {
-        $batch=@(Invoke-RestMethod -Uri "$api/branches?per_page=100&page=$page" -Headers $headers -TimeoutSec 30)
-        $branches+= $batch
+    for ($page=1; ; $page++) {
+        $batch=@(GitHubJson "/branches?per_page=100&page=$page")
+        $branches += $batch
         if ($batch.Count -lt 100) { break }
-        if ($page -eq 100) { throw 'Branch enumeration limit reached' }
+        if ($page -ge 100) { throw 'Branch listing incomplete' }
     }
-    if ($Branch) { $branches=@($branches | Where-Object {$_.name -ceq $Branch}) }
-    if (!$branches.Count) { throw 'No matching branches' }
-    $found=@()
+    if ($branchFilter) { $branches=@($branches | Where-Object { $_.name -ceq $branchFilter }) }
+    if (!$branches.Count) { throw 'No matching GitHub branches' }
+    $candidates=@()
     foreach ($b in $branches) {
-        $sha=$b.commit.sha
-        if ($sha -notmatch '^[a-f0-9]{40}(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    if (!$Package -and !$LocalOnly) { $Package=Get-GitHubPackage }
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
+        $head=[string]$b.commit.sha
+        if ($head -notmatch '^[a-f0-9]{40}$') { throw 'Invalid branch commit' }
+        $commit=GitHubJson "/git/commits/$head"
+        if ($commit.sha -ne $head) { throw 'Branch commit mismatch' }
+        $root=@(GitHubTree $commit.tree.sha | Where-Object { $_.path -ceq 'versions' -and $_.type -eq 'tree' })
+        if (!$root.Count) { continue }
+        $dirs=@(GitHubTree $root[0].sha | Where-Object { $_.type -eq 'tree' -and $_.path -cmatch '^v\d+\.\d+\.\d+$' })
+        foreach ($d in $dirs) {
+            $v=$d.path.Substring(1)
+            if ($versionFilter -and $v -cne $versionFilter) { continue }
+            $entries=@(GitHubTree $d.sha)
+            $mf=@($entries | Where-Object { $_.path -ceq 'BUILD-MANIFEST.json' -and $_.type -eq 'blob' })
+            if ($mf.Count -ne 1) { throw "Missing build manifest: $($b.name)/$($d.path)" }
+            $m=GitHubText $mf[0].sha | ConvertFrom-Json
+            if ($m.version -cne $v -or [string]$m.checkpoint -notmatch '^\d+$' -or $m.source_commit -notmatch '^[a-f0-9]{40}$' -or [string]$m.ci_run_id -notmatch '^[1-9]\d*$' -or [string]$m.ci_run_number -notmatch '^[1-9]\d*$') { throw "Invalid build manifest: $($b.name)/$v" }
+            if ($m.ci_status -cne 'success (3/3)') { Note "Not CI-qualified: $($b.name)/$v"; continue }
+            $products=@($m.products | Where-Object { $_.target -ceq 'openwrt-mips-softfloat' })
+            if (!$products.Count) { continue }
+            $file="fritz-mesh-health-center-v$v-openwrt-mips-softfloat.zip"
+            if ($products.Count -ne 1 -or $products[0].file -cne $file -or $products[0].sha256 -notmatch '^[a-fA-F0-9]{64}$' -or [string]$products[0].size -notmatch '^[1-9]\d*$' -or [long]$products[0].size -gt 67108864) { throw "Invalid OpenWrt product: $($b.name)/$v" }
+            $zip=@($entries | Where-Object { $_.path -ceq $file -and $_.type -eq 'blob' -and $_.mode -eq '100644' })
+            $sums=@($entries | Where-Object { $_.path -ceq 'SHA256SUMS.txt' -and $_.type -eq 'blob' })
+            if ($zip.Count -ne 1 -or $zip[0].size -ne $products[0].size -or $sums.Count -ne 1) { throw "Incomplete archive: $($b.name)/$v" }
+            $pattern='^([a-fA-F0-9]{64})\s+\*?'+[regex]::Escape($file)+'$'
+            $lines=@((GitHubText $sums[0].sha) -split '\r?\n' | Where-Object { $_ -match $pattern })
+            if ($lines.Count -ne 1 -or ($lines[0] -split '\s+')[0] -ne $products[0].sha256) { throw "Archive checksum mismatch: $($b.name)/$v" }
+            $candidates += [pscustomobject]@{Version=[version]$v; CP=[int]$m.checkpoint; Commit=[string]$m.source_commit; Run=[long]$m.ci_run_id; RunNumber=[long]$m.ci_run_number; Native=[string]$m.native_acceptance; Branch=[string]$b.name; Head=$head; File=$file; Path="versions/$($d.path)/$file"; Hash=[string]$products[0].sha256; Size=[long]$products[0].size}
         }
     }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
+    $candidates
 }
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() }) { throw 'Invalid branch commit' }
-        $tree=Invoke-RestMethod -Uri "$api/git/trees/$sha" -Headers $headers -TimeoutSec 30
-        if ($tree.truncated) { throw 'Incomplete tree' }
-        $v=@($tree.tree | Where-Object {$_.path -ceq 'versions' -and $_.type -eq 'tree'})
-        if (!$v.Count) { continue }
-        $vt=Invoke-RestMethod -Uri "$api/git/trees/$($v[0].sha)?recursive=1" -Headers $headers -TimeoutSec 30
-        if ($vt.truncated) { throw 'Incomplete versions tree' }
-        foreach ($entry in $vt.tree) {
-            if ($entry.path -notmatch '^v(\d+\.\d+\.\d+)/BUILD-MANIFEST\.json(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
-    }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
+function Select-GitHubCandidate($candidates) {
+    $sorted=@($candidates | Sort-Object Version,CP -Descending)
+    if (!$sorted.Count) { throw 'No CI-qualified OpenWrt package in GitHub versions archive' }
+    $best=$sorted[0]
+    $ties=@($sorted | Where-Object { $_.Version -eq $best.Version -and $_.CP -eq $best.CP })
+    if (@($ties | ForEach-Object { $_.Commit+':'+$_.Hash.ToLowerInvariant()+':'+$_.Size } | Sort-Object -Unique).Count -ne 1) { throw 'Conflicting newest GitHub builds; specify -Branch explicitly' }
+    # Deterministic preference: main for identical packages, otherwise branch name.
+    $best=@($ties | Sort-Object @{Expression={if ($_.Branch -ceq 'main') { 0 } else { 1 }}},Branch)[0]
+    $best
 }
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() }) { continue }
-            $ver=[version]$Matches[1]
-            if ($Version -and $ver -ne [version]$Version) { continue }
-            $m=Invoke-RestMethod -Uri "$raw/$sha/versions/$($entry.path)" -TimeoutSec 30
-            if ($m.version -ne $ver.ToString() -or [string]$m.checkpoint -notmatch '^\d+(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
+function Confirm-GitHubCI($c) {
+    $run=GitHubJson "/actions/runs/$($c.Run)"
+    if ($run.id -ne $c.Run -or $run.run_number -ne $c.RunNumber -or $run.head_sha -ne $c.Commit -or $run.path -cne '.github/workflows/ci.yml' -or $run.status -ne 'completed' -or $run.conclusion -ne 'success') { throw 'GitHub CI proof invalid' }
+    $j=GitHubJson "/actions/runs/$($c.Run)/jobs?per_page=100"
+    $jobs=@($j.jobs)
+    if ($j.total_count -ne $jobs.Count -or $jobs.Count -ne 3) { throw 'GitHub CI job count invalid' }
+    foreach ($name in @('test','package (openwrt-mips-softfloat)','package (windows-x64)')) {
+        $match=@($jobs | Where-Object { $_.name -ceq $name -and $_.status -eq 'completed' -and $_.conclusion -eq 'success' })
+        if ($match.Count -ne 1) { throw "Required CI job not successful: $name" }
     }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
 }
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() } -or $m.source_commit -notmatch '^[a-f0-9]{40}(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
-    }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
-}
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() } -or [string]$m.ci_run_id -notmatch '^\d+(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
-    }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
-}
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() }) { throw 'Invalid build manifest' }
-            if ($m.ci_status -notmatch '^success(?: \(3/3\))?(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
-    }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
-}
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() }) { continue }
-            $p=@($m.products | Where-Object {$_.target -eq 'openwrt-mips-softfloat'})
-            if ($p.Count -ne 1) { throw 'Missing or ambiguous OpenWrt product' }
-            $name="fritz-mesh-health-center-v$ver-openwrt-mips-softfloat.zip"
-            if ($p[0].file -cne $name -or $p[0].sha256 -notmatch '^[a-fA-F0-9]{64}(0); if (!$locked) { throw 'Deployment already running' }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Add-Type -AssemblyName System.IO.Compression
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
-    $candidates=@();$rejected=@()
-    foreach ($zip in $files) {
-        try {$candidates+=@(InspectPackage $zip.FullName)}
-        catch {
-            $version=$null
-            if ($zip.Name -match '(?i)v(\d+\.\d+\.\d+)') { $version=[version]$Matches[1] }
-            $rejected+=@([pscustomobject]@{Name=$zip.Name;Version=$version;Reason=$_.Exception.Message})
-        }
-    }
-    if (!$candidates.Count) { throw ('No valid OpenWrt package metadata: '+($rejected|ConvertTo-Json -Compress)) }
-    $sorted=@($candidates|Sort-Object Version,CP -Descending);$p=$sorted[0]
-    foreach ($bad in $rejected) {
-        if ($Package -or $null -eq $bad.Version -or $bad.Version -ge $p.Version) { throw "Cannot safely select newest package: $($bad.Name): $($bad.Reason)" }
-        Note "Ignoring older invalid package: $($bad.Name): $($bad.Reason)"
-    }
-    $ties=@($sorted|Where-Object {$_.Version -eq $p.Version -and $_.CP -eq $p.CP})
-    $i=0
-    foreach($candidate in $ties) {
-        $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
-    }
-    if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
-    Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
-    if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
-    if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
-    Get-Command ssh.exe,scp.exe,tar.exe -ErrorAction Stop | Out-Null
-    if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'FMHC SSH private key missing' }
-    $release='fmhc-'+$p.Version+'-CP'+$p.CP+'-'+$p.Commit.Substring(0,12)
-    # Read-only target inspection. Never accept unknown active version.
-    $probe=Remote 'set -eu; uci get fmhc.main.mount; uci get fmhc.main.uuid; uci get fmhc.main.release; uname -m'
-    if ($probe.Count -ne 4 -or $probe[0] -ne $mount -or $probe[1] -ne $uuid) { throw 'Unexpected target configuration' }
-    $old=$probe[2]; if ($old -notmatch '^fmhc-(\d+\.\d+\.\d+)(?:-CP(\d+))?(?:-[a-f0-9]{12})?$') { throw 'Unknown active release naming; cannot establish upgrade order' }
-    $ov=[version]$Matches[1]; $oc=0; if ($Matches[2]) { $oc=[int]$Matches[2] }
-    if ($old -eq $release) { Note 'Identical release already configured; no changes'; return }
-    if ($p.Version -lt $ov -or ($p.Version -eq $ov -and $p.CP -le $oc)) { throw 'Downgrade or ambiguous same-version upgrade refused' }
-    $archMap=@{mips='mips';mipsel='mipsle';mips64='mips64';mips64el='mips64le';aarch64='arm64';x86_64='amd64';armv7l='arm'}
-    if (!$archMap.ContainsKey($probe[3]) -or $archMap[$probe[3]] -ne $p.Arch) { throw 'Target architecture not verified' }
-    Note "Current release: $old; new release: $release"
-    Note 'Automatic upgrade selected; existing package and target checks remain mandatory.'
-    $pre="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-[ ! -e "$m/$r" ] && [ ! -L "$m/$r" ]
-mkdir "$m/$r"
-'@
-    Remote $pre
-    $files=@('fmhc','fmhc.init','fmhc-service','install-service.sh','BUILD-INFO.json')
-    $paths=@($files | ForEach-Object { Join-Path $p.Dir $_ })
-    & scp.exe -O @sshOptions @paths "${target}:$mount/$release/"
-    if ($LASTEXITCODE -ne 0) { throw 'Transfer failed; old service unchanged' }
-    $checks=@($files | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p.Dir $_)).Hash.ToLowerInvariant()+'  '+$_ }) -join "`n"
-    $verify="set -eu`ncd '$mount/$release'`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`nchmod 700 fmhc`ncp '$mount/$old/fmhc.ini' fmhc.ini`nsh ./fmhc-service '$mount' '$uuid' '$release' --check"
-    Remote $verify
-    # Offline backup uses a unique uncompressed archive on USB: less CPU on
-    # OpenWrt and no binary transfer through the PowerShell text pipeline.
-    $backupName='fmhc-pre-'+$p.Version+'-'+[guid]::NewGuid().ToString('N')+'.tar'
-    $remoteBackup="$mount/$backupName"
-    $localBackup=Join-Path $backups $backupName
-    $wasRunning=@(Remote 'if pidof fmhc >/dev/null; then echo running; else echo stopped; fi')[0] -eq 'running'
-    $stoppedForBackup=$true
-    Note 'Stopping FMHC for complete offline backup (data, keys, service and active release).'
-    $backupScript="set -eu`nm='$mount'`nu='$uuid'`no='$old'`nb='$remoteBackup'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-umask 077
-[ ! -e "$b" ] && [ ! -L "$b" ]
-[ -d /etc/fmhc ] && [ -f /etc/config/fmhc ]
-need="$(du -sk "$m/fmhc-data" "$m/$o" /etc/fmhc | awk '{n+=$1} END{print n}')"
-free="$(df -k "$m" | awk 'END{print $4}')"
-[ "$free" -gt "$((need + need / 5 + 10240))" ] || { echo "Insufficient USB space for offline backup" >&2; exit 1; }
-tar -cf "$b" -C / "${m#/}/fmhc-data" "${m#/}/$o" etc/fmhc etc/config/fmhc etc/init.d/fmhc usr/libexec/fmhc-service
-tar -tf "$b" >/dev/null
-sha256sum "$b"
-'@
-    $result=@(Remote $backupScript)
-    $hashLine=@($result | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+' })
-    if ($hashLine.Count -ne 1) { throw 'Backup checksum missing or ambiguous' }
-    $remoteHash=($hashLine[0] -split '\s+')[0]
-    Note 'Downloading and verifying offline backup. FMHC remains stopped.'
-    & scp.exe -O @sshOptions "${target}:$remoteBackup" "$localBackup.partial"
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath "$localBackup.partial" -Algorithm SHA256).Hash -ne $remoteHash) { throw 'Backup download failed or SHA256 mismatch' }
-    & tar.exe -tf "$localBackup.partial" > $null
-    if ($LASTEXITCODE -ne 0) { throw 'Local backup archive invalid' }
-    Move-Item -LiteralPath "$localBackup.partial" -Destination $localBackup
-    Set-Content -LiteralPath "$localBackup.sha256" -Encoding ASCII -Value "$remoteHash  $backupName"
-    Note "VERIFIED OFFLINE BACKUP: $localBackup (SHA256 $remoteHash). Protect it: contains keys."
-    # Do not delete the USB backup or perform an automatic data rollback.
-    $script="set -eu`nm='$mount'`nu='$uuid'`nr='$release'`no='$old'`n" + @'
-[ "$(uci get fmhc.main.release)" = "$o" ]
-sh /usr/libexec/fmhc-service "$m" "$u" "$o" --check
-cd "$m/$r"
-'@ + "`ncat <<'FMHC_HASHES' | sha256sum -c -`n$checks`nFMHC_HASHES`n" + @'
-chmod 700 fmhc
-cp "$m/$o/fmhc.ini" fmhc.ini
-sh ./fmhc-service "$m" "$u" "$r" --check
-/etc/init.d/fmhc stop
-n=0
-while pidof fmhc >/dev/null; do
-  n=$((n+1)); [ "$n" -lt 40 ] || exit 1; sleep 1
-done
-/etc/init.d/fmhc disable
-sh ./install-service.sh "$m" "$u" --upgrade
-/etc/init.d/fmhc enable
-/etc/init.d/fmhc start
-[ "$(uci get fmhc.main.release)" = "$r" ]
-/etc/init.d/fmhc enabled
-n=0
-while :; do
-  for p in $(pidof fmhc || true); do
-    if [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ]; then
-      sleep 5
-      [ "$(readlink /proc/$p/exe)" = "$m/$r/fmhc" ] && /etc/init.d/fmhc status && exit 0
-    fi
-  done
-  n=$((n+1)); [ "$n" -lt 60 ] || exit 1; sleep 2
-done
-'@
-    Note 'Starting service upgrade. On failure inspect target; no automatic data rollback.'
-    $startedUpgrade=$true
-    Remote $script
-    Note 'SERVICE_PROCESS_VERIFIED; autostart and executable path checked. WebUI/history/monitoring readiness NOT verified. Native acceptance required.'
-} catch {
-    Note ('FAILED: '+$_.Exception.Message)
-    if ($stoppedForBackup -and !$startedUpgrade -and $wasRunning) {
-        try {
-            Remote ('set -eu; [ "$(uci get fmhc.main.release)" = "'+$old+'" ]; /etc/init.d/fmhc start')
-            Note 'Old service start requested after pre-upgrade failure; verify status.'
-        } catch { Note 'Could not restart old service; inspect target manually.' }
-    }
-    throw
-}
-finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }; if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() } -or $p[0].size -le 0 -or $p[0].size -gt 536870912) { throw 'Invalid product metadata' }
-            $found+= [pscustomobject]@{Version=$ver;CP=[int]$m.checkpoint;Commit=$m.source_commit;Run=$m.ci_run_id;Hash=$p[0].sha256;Size=$p[0].size;Name=$name;Ref=$sha;Branch=$b.name}
-        }
-    }
-    if (!$found.Count) { throw 'No qualified GitHub package found' }
-    $best=@($found | Sort-Object Version,CP -Descending)[0]
-    $ties=@($found | Where-Object {$_.Version -eq $best.Version -and $_.CP -eq $best.CP})
-    if (@($ties | ForEach-Object {$_.Commit+':'+$_.Hash+':'+$_.Run} | Sort-Object -Unique).Count -ne 1) { throw 'Conflicting GitHub builds; select a branch explicitly' }
-    $run=Invoke-RestMethod -Uri "$api/actions/runs/$($best.Run)" -Headers $headers -TimeoutSec 30
-    if ($run.status -ne 'completed' -or $run.conclusion -ne 'success' -or $run.head_sha -ne $best.Commit) { throw 'CI provenance not verified' }
-    $dest=Join-Path $work $best.Name
-    Note "Downloading $($best.Version) CP$($best.CP) from $($best.Branch) at $($best.Ref)"
-    Invoke-WebRequest -UseBasicParsing -Uri "$raw/$($best.Ref)/versions/v$($best.Version)/$($best.Name)" -OutFile $dest -TimeoutSec 180
-    if ((Get-Item -LiteralPath $dest).Length -ne $best.Size -or (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $best.Hash) { throw 'GitHub archive integrity mismatch' }
-    $meta=InspectPackage $dest
-    if ($meta.Version -ne $best.Version -or $meta.CP -ne $best.CP -or $meta.Commit -ne $best.Commit) { throw 'Package provenance mismatch' }
-    return $dest
+function Get-GitHubPackage {
+    $c=Select-GitHubCandidate @(Get-GitHubCandidates $Branch $Version)
+    Confirm-GitHubCI $c
+    Note "GitHub selected: $($c.Version) CP$($c.CP) from $($c.Branch), CI #$($c.RunNumber) PASS; native acceptance: $($c.Native)"
+    $download=Join-Path $work $c.File
+    GitHubDownload $c.Head $c.Path $download
+    if ((Get-Item -LiteralPath $download).Length -ne $c.Size -or (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $c.Hash) { throw 'Downloaded GitHub ZIP size or SHA256 mismatch' }
+    $p=InspectPackage $download
+    if ($p.Inner -or $p.Version -ne $c.Version -or $p.CP -ne $c.CP -or $p.Commit -ne $c.Commit) { throw 'Downloaded build metadata differs from GitHub manifest' }
+    $p
 }
 
 try {
@@ -1168,6 +232,10 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Add-Type -AssemblyName System.IO.Compression
     New-Item -ItemType Directory -Path $work | Out-Null
+    if (!$Package -and !$LocalOnly) {
+        $p=Get-GitHubPackage
+        ValidatePackage $p (Join-Path $work 'selected-github')
+    } else {
     $files=if($Package){@(Get-Item -LiteralPath $Package)}else{@(Get-ChildItem -LiteralPath $packages -Filter '*.zip' -File | Where-Object { $_.Name -notmatch 'windows-x64' })}
     $candidates=@();$rejected=@()
     foreach ($zip in $files) {
@@ -1190,6 +258,7 @@ try {
         $i++; ValidatePackage $candidate (Join-Path $work "selected-$i")
     }
     if (@($ties|ForEach-Object {$_.Commit+':'+$_.Hash}|Sort-Object -Unique).Count -ne 1) { throw 'Ambiguous newest build; select a specific package' }
+    }
     Note "Selected $($p.Version) CP$($p.CP), $($p.Commit), $($p.Origin)"
     if ($ValidateOnly) { Note 'VALIDATION_ONLY_PASS; no SSH or device changes'; return }
     if ($target -notmatch '^root@[A-Za-z0-9.-]+$' -or $mount -notmatch '^/mnt/[A-Za-z0-9_-]+$' -or $uuid -notmatch '^[a-fA-F0-9-]{36}$') { throw 'Specify Target, Mount and expected UUID explicitly' }
