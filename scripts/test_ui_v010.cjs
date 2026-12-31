@@ -49,3 +49,21 @@ assert.match(managed,/history2PolicyDirty\(\)/);
 assert.match(app,/history2-policy-save'\)\.disabled=policyLocked\|\|!history2PolicyDirty\(\)/);
 assert.match(app,/request\('\/api\/update\/check','POST',\{branch:selected\}\)/);
 console.log('FMHC-99 v0.10.2 regression contracts PASS');
+// v0.10.4: signal axis direction and geometric circle fit, not digit-count sizing.
+const signal=vm.runInNewContext(js.slice(js.indexOf('const fmhcSignalLevels='),js.indexOf('function fmhcSignalField'))+';({fmhcSignalZones,fmhcSignalRange})');
+assert.deepEqual(Array.from(signal.fmhcSignalZones(-100,-30),x=>x.name),['Schwach','Mittel','Gut','Ausgezeichnet']);
+assert.deepEqual(Array.from(signal.fmhcSignalZones(-100,-30),x=>x.lo),[-100,-75,-67,-55]);
+assert.equal(signal.fmhcSignalRange(-75,-55),'Mittel–Ausgezeichnet');
+assert.equal(signal.fmhcSignalRange(null,-55),'—');
+const fit=vm.runInNewContext(js.slice(js.indexOf('function fmhcDonutFontSize'),js.indexOf('function fmhcFitDonut'))+';fmhcDonutFontSize');
+for(const number of ['978','1.398','12.450','123.456.789']){
+ const measure=size=>({width:number.length*size*.61,height:size*1.1});
+ const size=fit(69.44,4,30,measure),box=measure(size);
+ assert.ok(Math.hypot(box.width,box.height)<=69.44-8);
+ assert.ok(size===30||Math.hypot(measure(size+1).width,measure(size+1).height)>69.44-8);
+}
+assert.ok(!js.includes("element('small','Beobachtungen')"));
+assert.ok(js.includes("'RSSI Min / Max','Signalqualität','Messungen','Anteil'"));
+assert.match(css,/\.fmhc-stat-resources\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.ok(!app.includes("meter(meters,'Cache-Trefferquote'"));
+console.log('FMHC-99 v0.10.4 signal and monitoring contracts PASS');

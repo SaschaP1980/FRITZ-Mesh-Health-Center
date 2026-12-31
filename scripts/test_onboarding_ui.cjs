@@ -55,7 +55,7 @@ const check=(condition,message)=>{if(!condition)throw Error(message)};
  check(fmhcOverallState(['alert'],false)==='historical','Overall never upgrades historical');
  check([-55,-56,-67,-68,-75,-76].map(x=>fmhcSignalLevel(x).name).join('|')==='Ausgezeichnet|Gut|Gut|Mittel|Mittel|Schwach','Historical and live RSSI exact thresholds');
  check(fmhcSignalRange(-72,-60)==='Mittel–Gut'&&fmhcSignalRange(-48,-41)==='Ausgezeichnet'&&fmhcSignalRange(null,-41)==='—','RSSI range labels never invent evidence');
- check(fmhcSignalZones(-100,-30).map(z=>[z.lo,z.hi].join(':')).join('|')==='-55:-30|-67:-55|-75:-67|-100:-75','RSSI zones use exact common axis');
+ check(fmhcSignalZones(-100,-30).map(z=>[z.lo,z.hi].join(':')).join('|')==='-100:-75|-75:-67|-67:-55|-55:-30','RSSI zones use exact common axis');
  check(fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},true),'Observed client link');
  check(!fmhcNetworkConnection({links:[{state:'observed',medium:'WLAN',ap_id:'a',band:'5 GHz'}]},false),'Historical link not current');
  check(!fmhcNetworkConnection({links:[{state:'unknown',medium:'WLAN',ap_id:'a'}]},true),'Unknown not connected');

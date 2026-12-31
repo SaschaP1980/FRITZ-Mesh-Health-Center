@@ -1,3 +1,9 @@
+## v0.10.4 – Entwicklungscheckpoint (2026-12-31)
+
+- #94/#99: RSSI-Zonen in Achsenrichtung, eigene Signalqualitäts-Spalte mit konservativem Symbol, zentrierter AP-Donut mit geometrischer Textanpassung, Status-Kriterien und Verlauf in separaten Karten, kompakte Aktionsspalte und Monitoring-Statistik mit gruppierten Kennzahlen, Budget- und Ressourcenbalken sowie Phasenvergleich.
+- #60: Startup-Finalisierungszeit getrennt von Archivvalidierung messen; keine Integritätsprüfung entfernt. Weitere Performanceoptimierung und native Vergleichsmessung offen.
+- **Noch kein vollständiger Scope:** vollständiger #94/#96 Soll/Ist-Audit und UI-Abnahme, #100/#64 unabhängiger Installationshelper, transaktionaler Slotwechsel/Recovery/Readiness und native Voraussetzungen offen. Installation bleibt gesperrt. Kein Release oder signierter Katalog.
+
 ## v0.10.3 – Entwicklungskandidat, Teilstand (2026-12-31)
 
 - #94: Overall-Bewertung von unbekannten Einzelkomponenten getrennt; kritische und Warnzustände behalten Vorrang; fehlende aktuelle Infrastruktur-Evidenz verhindert Grün. Bewertungsabdeckung separat.

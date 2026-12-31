@@ -952,3 +952,33 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 .fmhc-stat-icon-label svg{flex:none;color:var(--blue)}
 .mesh2-reconnect-result[data-outcome=ok]{background:var(--surface);border-color:var(--line)}
 .mesh2-reconnect-result[data-outcome=ok]>strong{color:#16803d}
+
+/* v0.10.4 responsive analysis and compact tile correction. */
+.fmhc-ap-donut strong{transform:none;line-height:1;white-space:nowrap;justify-self:center;align-self:center;max-width:none}
+.fmhc-rssi-zones span{box-sizing:border-box;flex-shrink:0}
+.mesh2-history-counts>div,.fmhc-stat-grid>div,.fmhc-duration-grid>div{padding:var(--analysis-card-padding);gap:6px}
+.mesh2-history-counts svg{width:24px;height:24px}
+.mesh2-history-counts strong,.fmhc-stat-grid strong,.fmhc-duration-grid strong{font-size:clamp(16px,2vw,24px);font-variant-numeric:tabular-nums}
+.mesh2-history-section>.fmhc-analysis-card{margin-block:var(--analysis-gap)}
+#monitor-statistics .fmhc-stat-head>strong{font-size:20px}
+.fmhc-stat-resources{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--analysis-gap)}
+#monitor-statistics-data details{padding:var(--analysis-card-padding)}
+#monitor-statistics-data summary,.mesh2-history-method>summary,.mesh2-history-event>summary{display:flex;align-items:center;gap:8px;list-style:none;min-height:44px;cursor:pointer}
+#monitor-statistics-data summary::-webkit-details-marker,.mesh2-history-method>summary::-webkit-details-marker,.mesh2-history-event>summary::-webkit-details-marker{display:none}
+#monitor-statistics-data summary::after,.mesh2-history-method>summary::after,.mesh2-history-event>summary::after{content:'';flex:none;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);margin-left:auto;position:static}
+#monitor-statistics-data details[open]>summary::after,.mesh2-history-method[open]>summary::after,.mesh2-history-event[open]>summary::after{transform:rotate(135deg)}
+#monitor-statistics-data details:not([open]){padding-block:0}
+.fmhc-detail-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fmhc-stat-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--analysis-gap)}
+.fmhc-phase-meter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(65px,auto);align-items:center;gap:12px;padding:4px 0}
+.fmhc-phase-meter progress{width:100%;height:8px;accent-color:var(--blue)}
+.fmhc-phase-meter strong{text-align:right;font-variant-numeric:tabular-nums}
+.fmhc-stat-method{grid-column:1/-1}
+.fmhc-stat-comparison{align-items:stretch}
+.mesh2-compact-branch>.mesh2-compact-card{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto auto;align-items:center;padding:0 0 0 6px}
+.mesh2-compact-branch>.mesh2-compact-card>.mesh2-compact-name{grid-column:1;grid-row:1;min-width:0}
+.mesh2-compact-branch>.mesh2-compact-card>.mesh2-tag{grid-column:2;grid-row:1}
+.mesh2-compact-branch>.mesh2-compact-card>.mesh2-tile-actions{grid-column:3;grid-row:1/3;align-self:stretch;justify-content:center;margin:0}
+.mesh2-compact-branch>.mesh2-compact-card>.mesh2-compact-client-link{grid-column:1/3;grid-row:2;min-height:34px;width:100%}
+@media(max-width:800px){.fmhc-stat-resources,.fmhc-stat-pair{grid-template-columns:1fr}.fmhc-detail-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.fmhc-phase-meter{grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}.fmhc-phase-meter progress{grid-column:1/-1;grid-row:2}.fmhc-phase-meter strong{grid-column:2;grid-row:1}}

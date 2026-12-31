@@ -451,6 +451,30 @@ try{
                 output=subprocess.check_output([chrome,"--headless","--no-sandbox","--disable-gpu","--no-first-run","--user-data-dir="+d+"/profile","--window-size="+str(width)+","+str(height),"--dump-dom",html.as_uri()],stderr=subprocess.DEVNULL,timeout=30,text=True)
                 self.assertIn('data-rule-viewport="true,true,true,true,true"',output)
 
+    def test_v0104_analysis_geometry(self):
+        chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)
+        self.assertIsNotNone(chrome, "Chrome/Chromium required")
+        css = (ASSETS / "style.css").read_text(encoding="utf-8")
+        js = (ASSETS / "dashboard2.js").read_text(encoding="utf-8")
+        helpers = js[js.index("function fmhcDonutFontSize"):js.index("function fmhcSignalField")]
+        fixture = r"""
+const card=document.querySelector('.mesh2-compact-card'),actions=card.querySelector('.mesh2-tile-actions'),edge=card.querySelector('.mesh2-compact-client-link');
+const a=actions.getBoundingClientRect(),e=edge.getBoundingClientRect(),c=card.getBoundingClientRect();
+const geometry=a.bottom>=e.bottom-.5&&e.right<=a.left+.5&&c.height<=100;
+const values=['978','1.398','12.450','123.456.789'];
+for(const value of values){const donut=document.createElement('div'),label=document.createElement('strong');donut.className='fmhc-ap-donut';label.textContent=value;donut.append(label);document.body.append(donut);
+ const size=fmhcDonutFontSize(donut.getBoundingClientRect().width*.56,4,30,n=>{label.style.fontSize=n+'px';const r=label.getBoundingClientRect();return {width:r.width,height:r.height}});label.style.fontSize=size+'px';}
+const fit=[...document.querySelectorAll('.fmhc-ap-donut')].every(d=>{const r=d.getBoundingClientRect(),l=d.querySelector('strong').getBoundingClientRect();return Math.hypot(l.width,l.height)<=r.width*.56-8+.25&&Math.abs((l.left+l.right-r.left-r.right)/2)<1&&Math.abs((l.top+l.bottom-r.top-r.bottom)/2)<1});
+document.body.setAttribute('data-analysis-geometry',[geometry,fit].join(','));
+"""
+        markup = '<div class="mesh2-compact-branch" style="width:260px"><div class="mesh2-compact-card"><button class="mesh2-compact-name">Example</button><span class="mesh2-tag">✓</span><div class="mesh2-tile-actions"><button class="mesh2-pencil">A</button><button class="mesh2-compact-toggle">B</button></div><button class="mesh2-compact-client-link">5 GHz <strong>→ 1000</strong></button></div></div>'
+        with tempfile.TemporaryDirectory() as d:
+            html = pathlib.Path(d) / "analysis.html"
+            html.write_text('<meta charset="utf-8"><style>'+css+'</style><body>'+markup+'<script>'+helpers+fixture+'</script></body>',encoding="utf-8")
+            for width in (1120,420):
+                output = subprocess.check_output([chrome,"--headless","--no-sandbox","--disable-gpu","--no-first-run","--user-data-dir="+d+"/profile","--window-size="+str(width)+",720","--dump-dom",html.as_uri()],stderr=subprocess.DEVNULL,timeout=30,text=True)
+                self.assertIn('data-analysis-geometry="true,true"',output)
+
     def test_header_build_version(self):
         import re
         chrome = next((p for n in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(n))), None)

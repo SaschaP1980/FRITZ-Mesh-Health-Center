@@ -46,11 +46,30 @@ function fmhcSignalLevel(v){
  return fmhcSignalLevels.find(l=>v>=l.min)
 }
 function fmhcSignalRange(min,max){const a=fmhcSignalLevel(min),b=fmhcSignalLevel(max);return !a||!b||min>max?'—':a===b?a.name:a.name+'–'+b.name}
-function fmhcSignalZones(lo,hi){return fmhcSignalLevels.map((l,i)=>({name:l.name,bars:l.bars,lo:Math.max(lo,l.min),hi:Math.min(hi,i===0?0:fmhcSignalLevels[i-1].min)})).filter(z=>z.hi>z.lo)}
+function fmhcSignalZones(lo,hi){return fmhcSignalLevels.map((l,i)=>({name:l.name,bars:l.bars,lo:Math.max(lo,l.min),hi:Math.min(hi,i===0?0:fmhcSignalLevels[i-1].min)})).filter(z=>z.hi>z.lo).reverse()}
+// Largest integer font size whose measured rectangle fits the inscribed circle.
+function fmhcDonutFontSize(diameter,margin,maxSize,measure){
+ const available=Math.max(0,diameter-2*margin);
+ let lo=1,hi=maxSize,best=0;
+ while(lo<=hi){const mid=Math.floor((lo+hi)/2),box=measure(mid);
+  if(Math.hypot(box.width,box.height)<=available){best=mid;lo=mid+1}else hi=mid-1}
+ return best;
+}
+function fmhcFitDonut(donut,label){
+ if(typeof ResizeObserver==='undefined'||typeof label.getBoundingClientRect!=='function')return;
+ const fit=()=>{if(!donut.isConnected){observer.disconnect();return}
+  const box=donut.getBoundingClientRect();if(!box.width||!box.height)return;
+  // CSS hole inset is 22% on each side.
+  const size=fmhcDonutFontSize(Math.min(box.width,box.height)*.56,4,30,n=>{
+   label.style.fontSize=n+'px';const r=label.getBoundingClientRect();return {width:r.width,height:r.height};
+  });label.style.fontSize=Math.max(1,size)+'px';
+ };
+ const observer=new ResizeObserver(fit);observer.observe(donut);
+}
 function fmhcSignalField(f){
  return f&&['tx_rcpi','rx_rcpi'].includes(f.field)&&f.unit==='dBm'&&['reported','verified_read'].includes(f.state)&&f.source==='mesh_json'&&typeof f.value==='string'&&/^-?\d+(?:\.\d+)?$/.test(f.value)?Number(f.value):null;
 }
-function fmhcSignal(v){
+function fmhcSignal(v,rangeHint=''){
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
  const level=fmhcSignalLevel(v),root=el('span',undefined,'fmhc-signal'),button=el('button',undefined,'fmhc-signal-button'),tip=el('span',undefined,'fmhc-signal-tooltip');
  function bars(l){const n=el('span',undefined,'fmhc-signal-bars');n.setAttribute('aria-hidden','true');for(let i=0;i<4;i++){const b=el('i');b.setAttribute('data-filled',String(!!l&&i<l.bars));if(l&&i<l.bars)b.setAttribute('data-level',String(l.bars));n.append(b)}return n}
@@ -58,6 +77,7 @@ function fmhcSignal(v){
  button.append(bars(level));tip.setAttribute('role','tooltip');
  tip.append(el('strong',level?'Empfangssignal: '+v+' dBm · '+level.name:'Empfangssignal: nicht bewertbar'));
  for(const l of fmhcSignalLevels){const row=el('span',undefined,'fmhc-signal-row'),text=el('span',undefined,'fmhc-signal-text');row.setAttribute('data-current',String(l===level));text.append(el('strong',l.name),el('small',l.description));row.append(bars(l),text,el('small',l.range));tip.append(row)}
+ if(rangeHint)tip.append(el('small',rangeHint,'fmhc-signal-note'));
  tip.append(el('small','Richtwerte, keine Health-Bewertung.','fmhc-signal-note'));
  let pinned=false;
  function set(open){
@@ -1256,16 +1276,16 @@ function createDashboard2(ui){
       for(const [id,a] of values){const row=element('div',undefined,'mesh2-rssi-range'),track=element('div',undefined,'mesh2-rssi-track'),bar=element('span');bar.style.left=100*(a.min-lo)/span+'%';bar.style.width=100*(a.max-a.min)/span+'%';bar.style.minWidth='3px';bar.style.background=apColor(id);for(const z of zones){const zone=element('i');zone.setAttribute('data-level',String(z.bars));zone.style.left=100*(z.lo-lo)/span+'%';zone.style.width=100*(z.hi-z.lo)/span+'%';track.append(zone)}track.append(bar);row.append(element('strong',dname(id)),element('small',fmt(a.min)+' bis '+fmt(a.max)+' dBm · '+fmhcSignalRange(a.min,a.max)+' · '+fmt(a.n)+' Messungen'),track);ranges.append(row)}
       const axis=element('div',undefined,'mesh2-rssi-axis');for(const tick of ticks)axis.append(element('span',fmt(tick)));ranges.append(axis,element('small','dBm · schwächer → stärker · gemeinsame Skala, kein zeitlicher Verlauf'));
      }else ranges.append(element('p','Keine belegten RSSI-Messwerte.','mesh2-note'));
-     const known=[...apCounts.values()].reduce((a,b)=>a+b,0);const donut=element('div',undefined,'fmhc-ap-donut');if(total){let a=0;const segments=[...apCounts,['',Math.max(0,total-known)]].filter(([,n])=>n).map(([id,n],i)=>{const start=a;a+=100*n/total;return apColor(id)+' '+start+'% '+a+'%'});donut.style.background='conic-gradient('+segments.join(',')+')';donut.append(element('strong',fmt(total)),element('small','Beobachtungen'));distribution.append(donut)}for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const row=element('div',undefined,'mesh2-ap-share'),bar=element('div',undefined,'fmhc-share-track'),fill=element('span');fill.style.width=fmhcHistoryShare(n,total)+'%';fill.style.background=apColor(id);bar.append(fill);bar.setAttribute('role','meter');bar.setAttribute('aria-label',id?dname(id):'AP unbekannt');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(total));bar.setAttribute('aria-valuenow',String(n));row.append(element('strong',id?dname(id):'AP unbekannt'),element('span',fmt(n)+' / '+fmt(total)+' · '+fmt(Math.round(n/total*1000)/10)+' %'),bar);distribution.append(row)}
+     const known=[...apCounts.values()].reduce((a,b)=>a+b,0);const donut=element('div',undefined,'fmhc-ap-donut');if(total){let a=0;const segments=[...apCounts,['',Math.max(0,total-known)]].filter(([,n])=>n).map(([id,n],i)=>{const start=a;a+=100*n/total;return apColor(id)+' '+start+'% '+a+'%'});donut.style.background='conic-gradient('+segments.join(',')+')';const count=element('strong',fmt(total));donut.append(count);distribution.append(donut);fmhcFitDonut(donut,count)}for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const row=element('div',undefined,'mesh2-ap-share'),bar=element('div',undefined,'fmhc-share-track'),fill=element('span');fill.style.width=fmhcHistoryShare(n,total)+'%';fill.style.background=apColor(id);bar.append(fill);bar.setAttribute('role','meter');bar.setAttribute('aria-label',id?dname(id):'AP unbekannt');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(total));bar.setAttribute('aria-valuenow',String(n));row.append(element('strong',id?dname(id):'AP unbekannt'),element('span',fmt(n)+' / '+fmt(total)+' · '+fmt(Math.round(n/total*1000)/10)+' %'),bar);distribution.append(row)}
      if(!total)distribution.append(element('p','Keine zuordenbaren Stichproben.','mesh2-note'));distribution.append(element('small','Stichprobenanteile, keine zeitgewichtete Verteilung.'));chart.append(distribution,ranges);section.append(chart);
-     if(total){const compare=element('table',undefined,'mesh2-ap-table'),header=element('tr');for(const h of ['Access Point','RSSI Min / Max','Messungen','Anteil'])header.append(element('th',h));compare.append(header);
-      for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const a=aps.get(id),row=element('tr'),name=element('td',id?dname(id):'AP unbekannt');name.style.borderLeft='4px solid '+apColor(id);row.append(name,element('td',a?fmt(a.min)+' / '+fmt(a.max)+' dBm · '+fmhcSignalRange(a.min,a.max):'—'),element('td',a?fmt(a.n):'—'),element('td',fmt(n)+' · '+fmt(Math.round(n/total*1000)/10)+' %'));compare.append(row)}const card=element('section',undefined,'fmhc-analysis-card');card.append(element('h4','Access-Point-Vergleich'),compare);section.append(card)}
+     if(total){const compare=element('table',undefined,'mesh2-ap-table'),header=element('tr');for(const h of ['Access Point','RSSI Min / Max','Signalqualität','Messungen','Anteil'])header.append(element('th',h));compare.append(header);
+      for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const a=aps.get(id),row=element('tr'),name=element('td',id?dname(id):'AP unbekannt');name.style.borderLeft='4px solid '+apColor(id);const quality=element('td',a?fmhcSignalRange(a.min,a.max):'—');if(a&&fmhcSignalLevel(a.min)&&fmhcSignalLevel(a.max)&&a.min<=a.max)quality.append(fmhcSignal(a.min,'Das Symbol zeigt die schwächste gemessene Qualität der Spannweite.'));row.append(name,element('td',a?fmt(a.min)+' / '+fmt(a.max)+' dBm':'—'),quality,element('td',a?fmt(a.n):'—'),element('td',fmt(n)+' · '+fmt(Math.round(n/total*1000)/10)+' %'));compare.append(row)}const card=element('section',undefined,'fmhc-analysis-card');card.append(element('h4','Access-Point-Vergleich'),compare);section.append(card)}
      if(inside.length!==observations.length)section.append(element('p','Randperioden ausgeschlossen: '+(observations.length-inside.length),'mesh2-note'));section.append(method);root.append(section);return;
     }
     const rate=rated?Math.round(counts.match/rated*1000)/10:null;
     const ring=element('div',undefined,'mesh2-history-ring');ring.style.setProperty('--pct',(rate??0)+'%');const required=inside.filter(r=>[r.band_match,r.ap_match].includes('requirement_deviation')).reduce((n,r)=>n+r.samples,0);ring.style.setProperty('--prefEnd',(rated?100*(rated-required)/rated:0)+'%');ring.setAttribute('data-empty',String(!rated));ring.append(element('strong',rate==null?'—':rate.toLocaleString('de-DE')+' %'),element('small','Im Soll'));
     const overview=element('div',undefined,'mesh2-history-overview'),copy=element('div');copy.append(element('strong',!rated?'Keine bewertbaren Messungen':counts.deviation?counts.deviation+' abweichende Messungen':'Keine Sollabweichungen festgestellt'),element('p',counts.match.toLocaleString('de-DE')+' von '+rated.toLocaleString('de-DE')+' bewertbaren Messungen im Soll'),element('small',total.toLocaleString('de-DE')+' Stichproben'));overview.append(ring,copy);section.append(overview);const connectivity=element('div',undefined,'mesh2-history-counts');for(const [label,n,icon] of [['Online',counts.online,'online'],['Offline',counts.offline,'offline'],['Unbekannt',counts.unknown,'unknown']]){const item=element('div');item.append(historyIcon(icon),element('small',label),element('strong',n.toLocaleString('de-DE')));connectivity.append(item)}section.append(connectivity);
-    if(counts.deviation){section.append(element('h4','Abweichungen nach Kriterium'));for(const [key,name] of [['band_match','Frequenzband'],['ap_match','Access-Point-Zuordnung']]){const n=inside.filter(r=>isDeviation(r[key])).reduce((sum,r)=>sum+r.samples,0);if(!n)continue;const required=inside.filter(r=>r[key]==='requirement_deviation').reduce((sum,r)=>sum+r.samples,0),row=element('div',undefined,'fmhc-criterion'),bar=element('div',undefined,'fmhc-share-track'),req=element('span'),pref=element('span');req.style.width=fmhcHistoryShare(required,rated)+'%';req.style.background='var(--error)';pref.style.width=fmhcHistoryShare(n-required,rated)+'%';pref.style.background='var(--warn)';bar.append(req,pref);row.append(element('strong',name),element('small',(rated?(100*n/rated).toLocaleString('de-DE',{maximumFractionDigits:1}):'—')+' %'),bar,element('p',n.toLocaleString('de-DE')+' von '+rated.toLocaleString('de-DE')+' bewertbaren Messungen außerhalb der '+(key==='ap_match'?'AP-Vorgabe':'Bandvorgabe')+'.'));section.append(row)}section.append(element('small','Kriterien können sich überschneiden; Gesamtzahl ohne Doppelzählung.'))}
+    if(counts.deviation){const criteria=element('section',undefined,'fmhc-analysis-card');criteria.append(element('h4','Abweichungen nach Kriterium'));for(const [key,name] of [['band_match','Frequenzband'],['ap_match','Access-Point-Zuordnung']]){const n=inside.filter(r=>isDeviation(r[key])).reduce((sum,r)=>sum+r.samples,0);if(!n)continue;const required=inside.filter(r=>r[key]==='requirement_deviation').reduce((sum,r)=>sum+r.samples,0),row=element('div',undefined,'fmhc-criterion'),bar=element('div',undefined,'fmhc-share-track'),req=element('span'),pref=element('span');req.style.width=fmhcHistoryShare(required,rated)+'%';req.style.background='var(--error)';pref.style.width=fmhcHistoryShare(n-required,rated)+'%';pref.style.background='var(--warn)';bar.append(req,pref);row.append(element('strong',name),element('small',(rated?(100*n/rated).toLocaleString('de-DE',{maximumFractionDigits:1}):'—')+' %'),bar,element('p',n.toLocaleString('de-DE')+' von '+rated.toLocaleString('de-DE')+' bewertbaren Messungen außerhalb der '+(key==='ap_match'?'AP-Vorgabe':'Bandvorgabe')+'.'));criteria.append(row)}criteria.append(element('small','Kriterien können sich überschneiden; Gesamtzahl ohne Doppelzählung.'));section.append(criteria)}
     section.append(element('p','Stichproben, keine zeitgewichtete Verfügbarkeit. Messlücken bleiben unbekannt.','mesh2-note'));
     if(inside.length!==observations.length)section.append(element('p',(observations.length-inside.length)+((observations.length-inside.length)===1?' Randperiode nicht exakt zuordenbar':' Randperioden nicht exakt zuordenbar')+'; nicht in der Zusammenfassung enthalten. Vollständige Daten im JSON.','mesh2-note'));
     const periods=inside.slice().sort((a,b)=>Date.parse(a.first)-Date.parse(b.first)),groups=[];
@@ -1289,7 +1309,7 @@ function createDashboard2(ui){
     let cursor=from;
     for(const g of groups)for(const r of g.rows){const a=Date.parse(r.first),b=Date.parse(r.last);if(a>cursor)segment(cursor,a,'gap',null);segment(a,b,state(r),g);cursor=Math.max(cursor,b)}
     if(cursor<to)segment(cursor,to,'gap',null);
-    const axis=element('div',undefined,'mesh2-history-axis');for(const t of [from,from+duration/2,to])axis.append(element('span',new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));section.append(element('h4','Verbindungsverlauf'),bar,axis,legend);
+    const axis=element('div',undefined,'mesh2-history-axis');for(const t of [from,from+duration/2,to])axis.append(element('span',new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));const timeline=element('section',undefined,'fmhc-analysis-card');timeline.append(element('h4','Verbindungsverlauf'),bar,axis,legend);section.append(timeline);
    }else if(kind==='reconnect'){
     const evidence=v.evidence||{};
     section.append(element('p',v.rows.length+' gespeicherte Vorgänge im gewählten Zeitraum. Filter bezieht sich auf den Beginn des Vorgangs: '+dateText(v.from)+' bis '+dateText(v.to)+'.','mesh2-note'));
@@ -1303,7 +1323,7 @@ function createDashboard2(ui){
      const result=r.detail,details=element('details',undefined,'mesh2-history-event'),day=new Date(r.at).toLocaleDateString('de-DE');
      if(day!==lastDay){section.append(element('h4',day,'mesh2-history-day'));lastDay=day}
      const state=r.state==='diagnostic_ready'?'Diagnose erfolgreich':r.verified?'Erfolgreich verifiziert':r.state==='uncertain'?'Nicht vollständig verifiziert':reconnectStages[r.state]||'Nicht bestätigt';
-     const summary=element('summary');summary.append(element('span',new Date(r.at).toLocaleTimeString('de-DE')),element('strong',state),element('small',r.dismissed?'Quittiert':'Nicht quittiert'));details.append(summary);
+     const summary=element('summary');summary.append(historyIcon(r.state==='diagnostic_ready'||result?.diagnose_only?'clipboard':'refresh'),element('strong',state),element('span',new Date(r.at).toLocaleTimeString('de-DE')),element('small',r.dismissed?'Quittiert':'Nicht quittiert'));details.append(summary);
      const body=element('div',undefined,'body');
      if(r.completed_at)body.append(element('p','Abgeschlossen: '+dateText(r.completed_at),'mesh2-note'));
      if(result&&client)body.append(reconnectResultCard(client,result));else body.append(element('p','Weitere gespeicherte Details nicht verfügbar.','mesh2-note'));

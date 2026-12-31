@@ -406,7 +406,6 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 		fail(err.Error())
 		return
 	}
-	finalStart := time.Now()
 	cached = nil
 	decoder.close()
 	buffer = nil
@@ -425,6 +424,7 @@ func (s *Store) ValidateStartup(ctx context.Context) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	finalStart := time.Now()
 	s.startupPhase = "finalizing"
 	view := s.statusLocked()
 	view.AppendReady = false
