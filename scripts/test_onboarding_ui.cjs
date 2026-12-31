@@ -939,6 +939,9 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(adText($('mesh2-detail')).includes('neue Bestätigung erforderlich')&&adText($('mesh2-detail')).includes('HTTPS-Fingerprint wurde')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung')&&dashboard2.evidence().client_overlay.rows[0].reconnect.result.state==='reconnect_trust_refreshed','FMHC-44 pin rotation is not dispatch, explicit fresh confirmation');
   const diagnostic={...failure,diagnose_only:true,stage:'diagnostic_ready',result:{state:'reconnect_diagnostic_ready',diagnose_only:true,attempted:false,preflight_trace:{steps:[{scope:'master',step:'host_correlation',outcome:'pass',rows:1,host_uids:{total:2,active:1,inactive:1,unknown:0,active_present:true,private:'never-export'},private:'never-export'},{scope:'master',step:'PRIVATE_STEP',outcome:'fail',reason:'PRIVATE_REASON'}],truncated:false}}};
   dashboard2.setWatch(wv([{...wr(ci,a,z),reconnect:diagnostic}]));
+  const disclosures=$('mesh2-detail').querySelectorAll('details').filter(n=>n.className==='fmhc-history-disclosure');
+  check(disclosures.length===2&&disclosures.every(n=>n.children.length===2&&n.children[0].tagName==='summary'),'shared reconnect disclosures retain one summary and body');
+  check(adText($('mesh2-detail')).includes('Keine Ausführungsreservierung.'),'read-only diagnosis evidence explicitly separated');
   const trace=dashboard2.evidence().client_overlay.rows[0].reconnect.result.preflight_trace;
   check(trace.steps.length===1&&trace.truncated===true&&!JSON.stringify(trace).includes('PRIVATE')&&!JSON.stringify(trace).includes('never-export')&&adText($('mesh2-detail')).includes('Keine WLAN-Trennung'),'CP6 safe trace and read-only result');
   check(trace.steps[0].host_uids.total===2&&trace.steps[0].host_uids.active_present===true&&!Object.hasOwn(trace.steps[0].host_uids,'private')&&adText($('mesh2-detail')).includes('WLAN-UIDs: 2 gesamt'),'CP7 anonymous host UID counts visible and exported');
@@ -990,7 +993,7 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   check(finalTimer,'CP10 deadline timer retained');testTimeouts.delete(finalTimer[0]);finalTimer[1].fn();
   check(cp10Body().hidden===true&&cp10Toggle()['aria-expanded']==='false'&&cp10Toggle()['aria-label']==='Details anzeigen'&&cp10Evidence()===beforeCollapse&&rcButton().disabled,'CP10 auto collapse preserves evidence and disabled safety control');
   cp10Toggle().onclick();
-  check(cp10Body().hidden===false&&cp10Toggle()['aria-expanded']==='true'&&$('mesh2-detail').querySelectorAll('button').some(n=>n.textContent==='Reconnect-Diagnose exportieren'),'CP10 historical details and export reopen');
+  check(cp10Body().hidden===false&&cp10Toggle()['aria-expanded']==='true'&&$('mesh2-detail').querySelectorAll('button').some(n=>adText(n).includes('Reconnect-Diagnose exportieren')),'CP10 historical details and export reopen');
   clock+=120000;cp10Set({...success,reason:'cooldown'});
   check(cp10Body().hidden===false,'CP10 manually reopened result remains open after polling');
   cp10Toggle().onclick();check(cp10Body().hidden===true,'CP10 manual collapse');

@@ -64,6 +64,9 @@ function renderAdminPassword(mode){
   }
  };
 }
+function settingsFacts(root,rows){
+ root.replaceChildren();for(const [label,value] of rows){const item=node('div',undefined,'fmhc-settings-metric');item.append(node('small',label),node('strong',value==null?'—':String(value)));root.append(item)}
+}
 function renderServerMode(mode){
  const panel=document.getElementById('server-settings'),status=document.getElementById('server-mode'),url=document.getElementById('server-url'),copy=document.getElementById('server-url-copy'),feedback=document.getElementById('server-copy-status');
  if(!mode||!panel||!status||!url||!copy||!feedback)return;
@@ -140,7 +143,7 @@ function renderServerMode(mode){
    }catch(e){restart.disabled=false;restartStatus.textContent='Neustart nicht bestätigt. Kritische Arbeit oder ein Monitoringabruf läuft möglicherweise noch. '+e.message}
   };
  }
- status.textContent=(mode.localhost_only?'Nur lokal · HTTP':'LAN · HTTP · Administratorpasswort')+' · '+mode.bind+(mode.localhost_only?'':' · Firewall manuell, nicht geprüft');
+ settingsFacts(status,[['Netzwerkzugriff',mode.localhost_only===true?'Nur lokal':mode.localhost_only===false?'LAN':'—'],['Protokoll',mode.https===true?'HTTPS':mode.https===false?'HTTP':'—'],['Authentifizierung',mode.localhost_only===false?'Administratorpasswort':mode.localhost_only===true?'Lokaler Zugriff':'—'],['Serverbindung',mode.bind],['Firewall',mode.firewall==='not_needed'?'Nicht erforderlich':mode.firewall==='manual_not_verified'?'Manuell · nicht geprüft':'Nicht bestätigt']]);
  const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
  for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
  copy.onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('copy');await navigator.clipboard.writeText(url.value);feedback.textContent='Adresse kopiert.'}catch(e){feedback.textContent=url.value}};
@@ -226,8 +229,9 @@ function renderMonitor(m){
  const phase={stopped:'Gestoppt',starting:'Startet',collecting:'Mesh Master wird abgefragt',probing:'Ergänzende ICMP-Prüfung',waiting:'Wartet auf nächsten Zyklus',reconnect_queued:'Reconnect angefordert',reconnecting:'Manueller Reconnect – Monitoring pausiert',stopping:'Stop angefordert',blocked:'Angehalten'};
  const reasons={monitor_preferences_unavailable:'Autostart: Monitoring-Einstellungen nicht verfügbar',managed_stale:'Autostart: Mesh-Einrichtung fehlt oder ist nicht lesbar',monitor_master_invalid:'Autostart: Master-Konfiguration ungültig',monitor_probe_no_target:'Autostart: Kein Ziel für ergänzende ICMP-Prüfung',monitor_history_unavailable:'Autostart: Historie nicht verfügbar',stop_requested:'Vom Benutzer gestoppt',shutdown:'Anwendung wird beendet',history_unavailable:'Historie nicht verfügbar',history_validation_capacity:'Warte auf Historienvalidierung',history_write_failed:'Speichern fehlgeschlagen – Monitoring angehalten',configuration_changed:'Einrichtung geändert oder nicht lesbar – Monitoring angehalten',master_invalid:'Master-Konfiguration ungültig',master_access_blocked:'Master-Zugriff blockiert – Einrichtung prüfen, dann erneut ausdrücklich starten',run_id_unavailable:'Lauf-ID nicht verfügbar',snapshot_unavailable:'Kein vollständiger Mesh-Snapshot'};
  const fmt=t=>t?new Date(t).toLocaleString('de-DE'):'–';
- $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+' · '+m.cycles+' Zyklen · '+m.available+' verfügbar · '+m.unavailable+' Datenlücken'+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
- $('monitor-times').textContent=m&&m.session_id?'Intervall: '+(m.interval_seconds/60)+' Min. · Letzter Start: '+fmt(m.last_started_at)+' · Letztes Ende: '+fmt(m.last_finished_at)+' · Nächster Abruf: '+fmt(m.next_at)+(m.last_finished_at?' · Dauer: '+(m.last_duration_ms/1000).toFixed(2)+' s':''):'';
+ $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
+ settingsFacts($('monitor-diagnosis-kpis'),[['Zyklen',m?.cycles],['Verfügbar',m?.available],['Datenlücken',m?.unavailable]]);
+ settingsFacts($('monitor-times'),m&&m.session_id?[['Intervall',(m.interval_seconds/60)+' Min.'],['Letzter Start',fmt(m.last_started_at)],['Letztes Ende',fmt(m.last_finished_at)],['Nächster Abruf',fmt(m.next_at)],['Dauer',m.last_finished_at?(m.last_duration_ms/1000).toFixed(2)+' s':'—']]:[]);
  const stats=$('monitor-statistics-data');if(stats){
   const seconds=n=>Number.isFinite(n)?(n/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' s':'Nicht verfügbar',mib=n=>Number.isFinite(n)?(n/1024).toLocaleString('de-DE',{maximumFractionDigits:1})+' MiB':'Nicht verfügbar',percent=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'Nicht verfügbar';
   const cycles=m?.completed_cycles||0,peer=m?.last_peer,a=peer?.audit,r=m?.resources,slow=m?.slowest_regular_cycle,regular=m?.regular_duration;

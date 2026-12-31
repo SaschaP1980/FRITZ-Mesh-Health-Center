@@ -263,11 +263,15 @@ func (d *rollupDecoder) read(path, id string) (rollupChunk, string, int64, error
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > archiveMaxFile {
 		return c, "", 0, bad
 	}
-	f, err := os.Open(path)
+	f, err := openRecordFile(path)
 	if err != nil {
 		return c, "", 0, bad
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != info.Size() {
+		return c, "", 0, bad
+	}
 	source := io.LimitReader(f, archiveMaxFile+1)
 	if d.z == nil {
 		d.z, err = gzip.NewReader(source)
@@ -296,7 +300,7 @@ func validRollup(c rollupChunk, id string) bool {
 	ids := map[string]bool{}
 	gaps := 0
 	for _, r := range c.Runs {
-		if !validRunID.MatchString(r.ID) || !seriesID.MatchString(r.Digest) || r.At.IsZero() || ids[r.ID] {
+		if !validLowerHex(r.ID, 32) || !validLowerHex(r.Digest, 64) || r.At.IsZero() || ids[r.ID] {
 			return false
 		}
 		ids[r.ID] = true
@@ -308,7 +312,7 @@ func validRollup(c rollupChunk, id string) bool {
 		return false
 	}
 	for _, row := range c.Rows {
-		if !validRollupSeries(row.Series) || !seriesID.MatchString(row.Context) || !archiveCommit.MatchString(row.SourceCommit) || !ids[row.FirstRun] || !ids[row.LastRun] ||
+		if !validRollupSeries(row.Series) || !validLowerHex(row.Context, 64) || !validRollupCommit(row.SourceCommit) || !ids[row.FirstRun] || !ids[row.LastRun] ||
 			row.First.IsZero() || row.Last.Before(row.First) || !row.First.Truncate(time.Hour).Equal(row.Last.Truncate(time.Hour)) ||
 			row.Valid < 0 || row.Missing < 0 || row.Valid+row.Missing < 1 || row.Valid+row.Missing > len(c.Runs) ||
 			row.Valid > 0 && row.Missing > 0 {

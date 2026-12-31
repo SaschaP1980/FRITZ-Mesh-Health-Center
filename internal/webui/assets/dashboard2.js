@@ -1003,12 +1003,12 @@ function createDashboard2(ui){
   facts(box,[['Vorher · '+dateText(f.before_at),detail(f.before)],['Folgeabruf · '+(f.after_at?dateText(f.after_at):'—'),detail(f.after)]]);
   return box
  }
- function reconnectResultCard(e,v,withExport=true){
+ function reconnectResultCard(e,v,withExport=true,showStart=true){
   const box=element('div',undefined,'mesh2-reconnect-result'),r=v.result,terminal=reconnectTerminal(v.stage)&&!v.active;
   const actionOK=reconnectActionOK(r),rejected=r?.dispatch_state==='rejected';
   box.setAttribute('data-outcome',actionOK||v.stage==='verified'||v.stage==='diagnostic_ready'?'ok':terminal&&(rejected||!r?.attempted)?'error':'pending');
   box.append(element('strong',actionOK?'Reconnect erfolgreich – Wiederverbindung nachgewiesen':rejected?'Reconnect abgelehnt':terminal&&r?.attempted?'Reconnect ausgelöst – Wirkung noch nicht nachgewiesen':reconnectStages[v.stage]||'Reconnect in Bearbeitung'));
-  if(v.at)box.append(element('p',dateText(v.at),'mesh2-note'));
+  if(v.at&&showStart)box.append(element('p',dateText(v.at),'mesh2-note'));
   if(v.active){
    box.append(element('p',v.diagnose_only?'Lesende Diagnose – keine WLAN-Trennung. Reguläre Erfassung vorübergehend pausiert.':'Reguläre Erfassung vorübergehend pausiert.','mesh2-note'));
    const route=v.before_ap&&v.before_ap===e.profile.master_id?['queued','preflight','master_preflight','dispatch_preflight','observing_return','verifying_result']:['queued','preflight','master_preflight','ap_preflight','dispatch_preflight','observing_return','verifying_result'];
@@ -1017,32 +1017,39 @@ function createDashboard2(ui){
    for(const [j,key] of route.entries()){const n=element('li',reconnectStages[key]||key);n.setAttribute('data-step',i===j?'active':i>j?'passed':'waiting');steps.append(n)}
    box.append(steps);
   }
-  if(v.before_band||r?.after_band)box.append(element('p','Frequenzband: '+(v.before_band||'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_band||'Unbekannt'))));
-  if(v.before_ap||r?.after_ap)box.append(element('p','Access Point: '+(v.before_ap?dname(v.before_ap):'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_ap?dname(r.after_ap):'Unbekannt')),'mesh2-note'));
+  const connection=[];
+  if(v.before_band||r?.after_band)connection.push(['Frequenzband',(v.before_band||'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_band||'Unbekannt'))]);
+  if(v.before_ap||r?.after_ap)connection.push(['Access Point',(v.before_ap?dname(v.before_ap):'Unbekannt')+(v.diagnose_only?'':' → '+(r?.after_ap?dname(r.after_ap):'Unbekannt'))]);
+  if(connection.length)facts(box,connection);
   if(r){
    if(v.audit_error)box.append(element('p','Speicherung des Prüfergebnisses nicht bestätigt. Reconnect bleibt gesperrt.','mesh2-note'));
-   if(v.stage==='diagnostic_ready')box.append(element('p','Alle bis zum Trennversuch erforderlichen Geräteprüfungen bestanden. Keine Ausführungsreservierung und keine WLAN-Trennung. Bei einem späteren Reconnect werden alle Prüfungen erneut durchgeführt.'));
+   const diagnosed=v.stage==='diagnostic_ready'&&r.diagnose_only===true&&r.state==='reconnect_diagnostic_ready'&&r.attempted===false;
+   if(diagnosed){
+    const evidence=element('div',undefined,'fmhc-diagnosis-evidence');evidence.setAttribute('data-reconnect-diagnosis-evidence','true');
+    for(const text of ['Alle bis zum Trennversuch erforderlichen Geräteprüfungen bestanden.','Keine Ausführungsreservierung.','Keine WLAN-Trennung.']){const line=element('p');line.append(historyIcon('online'),element('span',text));evidence.append(line)}
+    evidence.append(element('p','Bei einem späteren Reconnect werden alle Prüfungen erneut durchgeführt.','mesh2-note'));box.append(evidence);
+   }
    else if(v.stage!=='verified'&&!actionOK&&!r.attempted)box.append(element('p',reconnectErrors[r.state]||'Vorprüfung oder Wirkung nicht bestätigt.'));
-   box.append(element('p',r.attempted?'Trennversuch ausgelöst · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt'):v.stage==='preflight_blocked'||v.stage==='cancelled'||v.stage==='diagnostic_ready'?'Keine WLAN-Trennung ausgelöst.':'Ausführung nicht sicher bestätigt.'));
+   if(!diagnosed)box.append(element('p',r.attempted?'Trennversuch ausgelöst · Verlust: '+(r.loss?'beobachtet':'nicht belegt')+' · Rückkehr: '+(r.return?'beobachtet':'nicht belegt'):v.stage==='preflight_blocked'||v.stage==='cancelled'||v.stage==='diagnostic_ready'?'Keine WLAN-Trennung ausgelöst.':'Ausführung nicht sicher bestätigt.'));
    if(r.attempted)box.append(element('p','Einstellungen: '+(r.settings_unchanged?'stichprobenartig unverändert':r.settings_state==='changed'?'Änderung beobachtet':'nicht bestätigt'),'mesh2-note'));
    if(r.attempted&&!e.network)box.append(element('p','Band-Soll: '+(v.band_match==='match'?'erfüllt':v.band_match==='requirement_deviation'||v.band_match==='preference_deviation'?'abweichend':v.band_match==='not_configured'?'keine Vorgabe':'nicht belegt')+' · AP-Soll: '+(v.ap_match==='match'?'erfüllt':v.ap_match==='requirement_deviation'||v.ap_match==='preference_deviation'?'abweichend':v.ap_match==='not_configured'?'keine Vorgabe':'nicht belegt'),'mesh2-note'));
    if(v.stage==='uncertain')box.append(element('p',actionOK?'Wiederverbindung bestätigt. Historischer Sicherheitsnachweis noch unvollständig.':'Wirkung nicht vollständig nachgewiesen. Sicherheitsprotokoll prüfen; kein automatischer Wiederholungsversuch.'));
    if(r.return_source==='monitoring')box.append(element('p','Rückkehr im nachfolgenden Monitoring bestätigt.','mesh2-note'));
    if(r.attempted&&r.other_missing)box.append(element('p','Sicherheitshinweis: Andere Station zeitweise nicht beobachtet.','mesh2-note'));
    else if(v.stage==='preflight_blocked'&&r.state!=='reconnect_trust_refreshed')box.append(element('p',r.state?.startsWith('tls_')?'Zertifikatsvertrauen im Mesh Management prüfen.':'Diagnose exportieren und Ursache vor erneutem Versuch klären.','mesh2-note'));
-   const detail=element('details'),body=element('div',undefined,'body');detail.append(element('summary',(v.stage==='verified'||r.attempted)?'Technische Ausführungsdetails':v.stage==='diagnostic_ready'?'Technische Diagnosedetails':'Technische Fehlerdetails'));
-   facts(body,[[v.stage==='verified'||v.stage==='diagnostic_ready'||r.attempted?'Ergebniscode':'Fehlercode',r.state||'—'],['Letzte Prüfstufe',v.last_check||'—'],['Abfrageseite',r.diagnostic_scope||'—'],['Quelle',r.station_diagnostic?.source||'—'],['Prüfung',r.station_diagnostic?.check||'—'],['Erwartet',r.station_diagnostic?.expected||'—'],['Gemeldet',r.station_diagnostic?.actual||'—'],['HTTP-Status',r.http_status||'—'],['Dispatch',r.dispatch_state||'—'],['Rückkehrquelle',r.return_source||'—'],['Mesh-Nachprüfung',r.mesh_postflight||'—'],['Mesh-Beobachtung',r.mesh_observed_at?dateText(r.mesh_observed_at):'—'],['Master-Einstellungen',r.master_settings_state||'—'],['Quell-AP-Einstellungen',r.source_settings_state||'—']]);const counts=stationCounts(r.station_diagnostic?.counts);if(counts)facts(body,[['Passende Stationseinträge',counts.matching],['Aktiv',counts.active],['Inaktiv',counts.inactive],['Anderer Status',counts.other_state],['Lokal',counts.local],['Remote',counts.remote],['Unklare Zuordnung',counts.unknown_scope],['Nicht qualifiziert',counts.unqualified]].map(([k,v])=>[k,String(v)]));detail.append(body);box.append(detail);
+   const {detail,body}=historyDisclosure((v.stage==='verified'||r.attempted)?'Technische Ausführungsdetails':v.stage==='diagnostic_ready'?'Technische Diagnosedetails':'Technische Fehlerdetails','clipboard');
+   facts(body,[[v.stage==='verified'||v.stage==='diagnostic_ready'||r.attempted?'Ergebniscode':'Fehlercode',r.state||'—'],['Letzte Prüfstufe',v.last_check||'—'],['Abfrageseite',r.diagnostic_scope||'—'],['Quelle',r.station_diagnostic?.source||'—'],['Prüfung',r.station_diagnostic?.check||'—'],['Erwartet',r.station_diagnostic?.expected||'—'],['Gemeldet',r.station_diagnostic?.actual||'—'],['HTTP-Status',r.http_status||'—'],['Dispatch',r.dispatch_state||'—'],['Rückkehrquelle',r.return_source||'—'],['Mesh-Nachprüfung',r.mesh_postflight||'—'],['Mesh-Beobachtung',r.mesh_observed_at?dateText(r.mesh_observed_at):'—'],['Master-Einstellungen',r.master_settings_state||'—'],['Quell-AP-Einstellungen',r.source_settings_state||'—']]);const counts=stationCounts(r.station_diagnostic?.counts);if(counts)facts(body,[['Passende Stationseinträge',counts.matching],['Aktiv',counts.active],['Inaktiv',counts.inactive],['Anderer Status',counts.other_state],['Lokal',counts.local],['Remote',counts.remote],['Unklare Zuordnung',counts.unknown_scope],['Nicht qualifiziert',counts.unqualified]].map(([k,v])=>[k,String(v)]));box.append(detail);
    const trace=preflightTrace(r.preflight_trace);
    if(trace?.steps.length){
-    const tr=element('details'),tb=element('div',undefined,'body');tr.append(element('summary','Vollständige Prüfspur ('+trace.steps.length+' Schritte)'));
+    const {detail:tr,body:tb}=historyDisclosure('Vollständige Prüfspur ('+trace.steps.length+' Schritte)','history');
     const rows=trace.steps.map(q=>[q.scope,q.step,q.outcome==='pass'?'OK':'Fehler',[q.reason,q.elapsed_ms!==null?'+'+q.elapsed_ms+' ms':null,q.http_duration_ms!==null?'HTTP-Dauer '+q.http_duration_ms+' ms':null,q.http_status?'HTTP '+q.http_status:null,q.rows!==null?q.rows+' Einträge':null,q.counts?q.counts.active+' aktiv / '+q.counts.inactive+' inaktiv / '+q.counts.unqualified+' nicht qualifiziert':null,q.host_uids?'WLAN-UIDs: '+q.host_uids.total+' gesamt / '+q.host_uids.active+' aktiv / '+q.host_uids.inactive+' inaktiv / '+q.host_uids.unknown+' unbekannt':null,q.parent_counts?parentCountsText(q.parent_counts):null,q.dhcp_evidence?Object.entries(q.dhcp_evidence).map(([k,v])=>k+': '+v).join(' / '):null].filter(Boolean).join(' · ')||'—']);
     tb.append(table(['Abfrageseite','Prüfschritt','Ergebnis','Details'],rows));
     if(trace.truncated)tb.append(element('p','Prüfspur begrenzt; weitere Schritte nicht enthalten.','mesh2-note'));
-    tr.append(tb);box.append(tr);
+    box.append(tr);
    }
   }else if(v.stage==='reserved'||v.stage==='uncertain')box.append(element('p','Wirkung nicht bestätigt. Kein automatischer Wiederholungsversuch.'));
   if(e.network){const follow=reconnectFollowupCard(e,v);if(follow)box.append(follow)}
-  if(withExport&&reconnectProjection(v)&&terminal){const b=element('button','Reconnect-Diagnose exportieren','secondary');b.type='button';b.onclick=()=>exportReconnect(e,v);box.append(b)}
+  if(withExport&&reconnectProjection(v)&&terminal){const b=element('button',undefined,'secondary fmhc-reconnect-export');b.type='button';b.append(historyIcon('download'),element('span','Reconnect-Diagnose exportieren'));b.onclick=()=>exportReconnect(e,v);box.append(b)}
   return box;
  }
  function closeReconnectModal(){
@@ -1233,6 +1240,9 @@ function createDashboard2(ui){
   const paths={clock:'M12 6v6l4 2 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',chart:'M3 3v18h18 M7 14l4-4 4 4 5-7',download:'M12 3v12m-5-5 5 5 5-5 M4 17v4h16v-4',history:'M3 12a9 9 0 1 0 3-7 M3 3v6h6 M12 7v5l3 2',clipboard:'M9 5H5v16h14V5h-4 M9 3h6v4H9z m-1 11 3 3 5-6',refresh:'M20 7v5h-5 M4 17v-5h5 M4 12a8 8 0 0 1 14-5l2 5 M20 12a8 8 0 0 1-14 5l-2-5',online:'M5 12l4 4L19 6',offline:'M6 6l12 12M18 6 6 18',unknown:'M9 9a3 3 0 1 1 4 3l-1 2 M12 18h.01'};
   const n=svg('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});n.append(svg('path',{d:paths[kind]}));return n
  }
+ function historyDisclosure(label,icon){
+  const detail=element('details',undefined,'fmhc-history-disclosure'),summary=element('summary'),body=element('div',undefined,'body');summary.append(historyIcon(icon),element('span',label));detail.append(summary,body);return {detail,body};
+ }
  function historyControls(root,kind,scope,title,client=null){
   // Separate client actions (watch history/reconnect) share a single selection
   // cache only when explicitly selected. No automatic request.
@@ -1293,19 +1303,25 @@ function createDashboard2(ui){
     for(const r of periods){let g=groups[groups.length-1];if(!g||g.key!==key(r)){g={key:key(r),rows:[],samples:0};groups.push(g)}g.rows.push(r);g.samples+=r.samples}
     const from=Date.parse(v.from),to=Date.parse(v.to),duration=to-from,bar=element('div',undefined,'mesh2-history-timeline'),legend=element('div',undefined,'mesh2-history-legend');for(const [key,name] of [['ok','Im Soll'],['watch','Sollabweichung'],['alert','Anforderungsabweichung'],['unknown','Unbekannt'],['gap','Keine Messdaten']]){const e=element('span',name);e.dataset.state=key;legend.append(e)}
     const state=r=>[r.band_match,r.ap_match].includes('requirement_deviation')?'alert':[r.band_match,r.ap_match].includes('preference_deviation')?'watch':r.connectivity==='unknown'||[r.band_match,r.ap_match].includes('unknown')?'unknown':r.connectivity==='online'&&[r.band_match,r.ap_match].includes('match')?'ok':'unknown';
-    const detail=element('dialog',undefined,'mesh2-history-modal mesh2-period-modal');detail.onclose=()=>detail.remove();detail.oncancel=()=>detail.remove();
-    function show(g,range){
+    const detail=element('dialog',undefined,'mesh2-history-modal mesh2-period-modal');let opener=null;const returnToTimeline=()=>{detail.remove();opener?.focus?.()};detail.onclose=returnToTimeline;detail.oncancel=returnToTimeline;
+    function show(g,range,source){
+     opener=source;
      for(const segment of bar.querySelectorAll('[data-group]'))segment.setAttribute('aria-pressed',String(!!g&&segment.getAttribute('data-group')===String(groups.indexOf(g))));
-     detail.replaceChildren();const head=element('div',undefined,'mesh2-reconnect-head'),close=button('Schließen',()=>{detail.close?.();detail.remove()},'period-close');head.append(element('h3',g?'Verbindungsdetails':'Keine Messdaten'),close);detail.append(head);
+     detail.replaceChildren();const head=element('div',undefined,'mesh2-reconnect-head'),close=button('Zurück',()=>{detail.close?.();returnToTimeline()},'period-close');head.append(element('h3',g?'Verbindungsdetails':'Keine Messdaten'),close);detail.append(head);
      const body=element('div',undefined,'mesh2-history-body');
      if(!g){body.append(element('p',dateText(range[0])+' – '+dateText(range[1])+': Keine belegte Beobachtung.'))}
-     else{const r=g.rows[0],last=g.rows[g.rows.length-1];body.append(element('p',status(r.connectivity)+' · '+label(r.band_match)+' / '+label(r.ap_match)),element('p',dateText(r.first)+' – '+dateText(last.last)),element('p',(r.ap_id?dname(r.ap_id):'AP unbekannt')+' · '+(r.band||'Band unbekannt')+' · '+g.samples+' Messungen · '+g.rows.length+' technische Perioden'),element('p','Soll: '+(arr(r.expected_bands).join(' / ')||'—')+' · '+(r.expected_ap?dname(r.expected_ap):'—')));
-      const signal=g.rows.filter(x=>x.signal_samples>0);if(signal.length)body.append(element('p','RX-Signal: '+Math.min(...signal.map(x=>x.signal_min))+' bis '+Math.max(...signal.map(x=>x.signal_max))+' dBm'));
+     else{const r=g.rows[0],last=g.rows[g.rows.length-1];
+      body.append(element('p',dateText(r.first)+' – '+dateText(last.last)));
+      const signal=g.rows.filter(x=>x.signal_samples>0&&fmhcSignalLevel(x.signal_min)&&fmhcSignalLevel(x.signal_max)&&x.signal_min<=x.signal_max);
+      const ticks=signal.length?fmhcRSSIAxis(signal.flatMap(x=>[x.signal_min,x.signal_max])):[],lo=ticks[0],hi=ticks.at(-1),span=hi-lo;
+      const kpis=element('div',undefined,'fmhc-detail-kpis');for(const [k,v] of [['Messungen',g.samples],['Technische Perioden',g.rows.length],['RX-Spannweite',signal.length?Math.min(...signal.map(x=>x.signal_min))+' bis '+Math.max(...signal.map(x=>x.signal_max))+' dBm':'—']]){const kpi=element('div',undefined,'mesh2-fact');kpi.append(element('small',k),element('strong',String(v)));kpis.append(kpi)}body.append(kpis);
+      facts(body,[['Verbindung',status(r.connectivity)],['AP Ist',r.ap_id?dname(r.ap_id):'Unbekannt'],['AP Soll',r.expected_ap?dname(r.expected_ap):'—'],['AP Bewertung',label(r.ap_match)],['Band Ist',r.band||'Unbekannt'],['Band Soll',arr(r.expected_bands).join(' / ')||'—'],['Band Bewertung',label(r.band_match)]]);
       if(g.rows.length>1)body.append(element('p','Mehrere technische Perioden; mögliche Messunterbrechungen bleiben getrennt.','mesh2-note'));
-      for(const row of g.rows){const d=element('article',undefined,'fmhc-period-card');d.append(element('strong',dateText(row.first)+' – '+dateText(row.last)),element('span',row.samples+(row.samples===1?' Messung':' Messungen')+(row.signal_samples?' · '+row.signal_min+' … '+row.signal_max+' dBm':'')));const tech=element('details');tech.append(element('summary','Technische Daten'),element('p','Sollrevision '+(row.scope?.revision||'unbekannt')));d.append(tech);body.append(d)}
+      const technical=historyDisclosure('Technische Perioden ('+g.rows.length+')','clipboard');
+      for(const row of g.rows){const d=element('article',undefined,'fmhc-period-card');d.append(element('strong',dateText(row.first)+' – '+dateText(row.last)),element('span',row.samples+(row.samples===1?' Messung':' Messungen')));if(signal.includes(row)){const min=row.signal_min,max=row.signal_max,track=element('div',undefined,'mesh2-rssi-track fmhc-period-track'),fill=element('span');fill.style.left=100*(min-lo)/span+'%';fill.style.width=100*(max-min)/span+'%';fill.style.minWidth='3px';fill.style.background='#4582ba';track.setAttribute('aria-label',min+' bis '+max+' dBm');track.append(fill);d.append(element('small',min+' … '+max+' dBm'),track);const axis=element('div',undefined,'mesh2-rssi-axis');for(const tick of ticks)axis.append(element('span',String(tick)));d.append(axis)}else d.append(element('small','Keine belegten RSSI-Messwerte.'));d.append(element('p','Sollrevision '+(row.scope?.revision||'unbekannt'),'mesh2-note'));technical.body.append(d)}body.append(technical.detail);
      }detail.append(body);section.append(detail);if(typeof detail.showModal==='function')detail.showModal();else detail.open=true;close.focus?.();
     }
-    function segment(a,b,kind,g){if(!(duration>0)||b<a)return;const n=button('',()=>show(g,[new Date(a).toISOString(),new Date(b).toISOString()]),'timeline-'+a+'-'+kind);n.className='mesh2-timeline-segment';n.style.left=(100*(a-from)/duration)+'%';n.style.width=(100*(b-a)/duration)+'%';if(a===b)n.classList.add('mesh2-timeline-point');n.setAttribute('data-state',kind);if(g)n.setAttribute('data-group',String(groups.indexOf(g)));n.setAttribute('aria-label',(g?g.samples+' Messungen · '+kind:'Keine Messdaten')+' · '+dateText(new Date(a).toISOString()));bar.append(n)}
+    function segment(a,b,kind,g){if(!(duration>0)||b<a)return;const n=button('',()=>show(g,[new Date(a).toISOString(),new Date(b).toISOString()],n),'timeline-'+a+'-'+kind);n.className='mesh2-timeline-segment';n.style.left=(100*(a-from)/duration)+'%';n.style.width=(100*(b-a)/duration)+'%';if(a===b)n.classList.add('mesh2-timeline-point');n.setAttribute('data-state',kind);if(g)n.setAttribute('data-group',String(groups.indexOf(g)));n.setAttribute('aria-label',(g?g.samples+' Messungen · '+kind:'Keine Messdaten')+' · '+dateText(new Date(a).toISOString()));bar.append(n)}
     let cursor=from;
     for(const g of groups)for(const r of g.rows){const a=Date.parse(r.first),b=Date.parse(r.last);if(a>cursor)segment(cursor,a,'gap',null);segment(a,b,state(r),g);cursor=Math.max(cursor,b)}
     if(cursor<to)segment(cursor,to,'gap',null);
@@ -1326,7 +1342,7 @@ function createDashboard2(ui){
      const summary=element('summary');summary.append(historyIcon(r.state==='diagnostic_ready'||result?.diagnose_only?'clipboard':'refresh'),element('strong',state),element('span',new Date(r.at).toLocaleTimeString('de-DE')),element('small',r.dismissed?'Quittiert':'Nicht quittiert'));details.append(summary);
      const body=element('div',undefined,'body');
      if(r.completed_at)body.append(element('p','Abgeschlossen: '+dateText(r.completed_at),'mesh2-note'));
-     if(result&&client)body.append(reconnectResultCard(client,result));else body.append(element('p','Weitere gespeicherte Details nicht verfügbar.','mesh2-note'));
+     if(result&&client)body.append(reconnectResultCard(client,result,true,!result.at||Date.parse(result.at)!==Date.parse(r.at)));else body.append(element('p','Weitere gespeicherte Details nicht verfügbar.','mesh2-note'));
      details.append(body);section.append(details);
     }
    }else if(v.scope.kind==='topology'){

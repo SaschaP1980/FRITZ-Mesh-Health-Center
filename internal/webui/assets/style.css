@@ -985,3 +985,23 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 
 #update-progress{width:100%;height:12px;accent-color:var(--primary,#1675c1)}
 #update-progress[hidden],#update-progress-text:empty{display:none!important}
+
+/* Shared historical detail disclosure, evidence and settings presentation. */
+.fmhc-history-disclosure>summary{display:flex;align-items:center;gap:8px;list-style:none;min-height:44px;cursor:pointer;padding:8px}
+.fmhc-history-disclosure>summary::-webkit-details-marker{display:none}
+.fmhc-history-disclosure>summary::after{content:'';flex:none;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);margin-left:auto}
+.fmhc-history-disclosure[open]>summary::after{transform:rotate(135deg)}
+.fmhc-history-disclosure>summary svg,.fmhc-diagnosis-evidence svg,.fmhc-period-signal svg,.fmhc-reconnect-export svg{flex:none}
+.fmhc-diagnosis-evidence{display:grid;gap:8px}.fmhc-diagnosis-evidence>p:not(.mesh2-note),.fmhc-period-signal,.fmhc-reconnect-export{display:flex;align-items:center;gap:8px}
+.fmhc-diagnosis-evidence>p:not(.mesh2-note) svg{color:#16803d}
+.mesh2-reconnect-result .fmhc-reconnect-export{justify-self:end}
+.fmhc-settings-fact{padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow-wrap:anywhere}
+.mesh2-period-modal .fmhc-detail-kpis{display:grid;gap:8px}
+.mesh2-period-modal .fmhc-period-track{margin:4px 0}
+.mesh2-period-modal .fmhc-period-track>span{transform:translateX(-1px)}
+
+.fmhc-settings-fact{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:8px 0}
+.fmhc-settings-fact:empty{display:none}
+.fmhc-settings-metric{display:grid;gap:4px;min-width:0}
+.fmhc-settings-metric small{color:var(--muted)}
+.fmhc-settings-metric strong{overflow-wrap:anywhere}

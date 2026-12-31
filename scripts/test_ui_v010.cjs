@@ -73,3 +73,11 @@ assert.match(app,/request\('\/api\/update\/progress','GET'/);
 assert.match(app,/p\.bytes<=p\.total/);
 assert.match(app,/pending=false;clearTimeout\(timer\);progress.hidden=true/);
 console.log('FMHC-100 bounded verification progress UI contracts PASS');
+// Final historical detail contracts: local icons and explicit diagnosis semantics.
+assert.match(js,/function historyDisclosure\(label,icon\)/);
+assert.match(js,/historyDisclosure\('Vollständige Prüfspur/);
+assert.match(js,/data-reconnect-diagnosis-evidence/);
+assert.match(js,/historyDisclosure\('Technische Perioden/);
+assert.match(js,/historyIcon\('download'\),element\('span','Reconnect-Diagnose exportieren'\)/);
+assert.match(html,/id="server-mode" class="fmhc-settings-fact"/);
+console.log('FMHC-94/96 detail and settings contracts PASS');

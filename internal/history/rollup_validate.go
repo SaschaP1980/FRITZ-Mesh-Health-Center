@@ -6,10 +6,33 @@ import (
 	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/telemetry"
 )
 
+// Exact anchored ASCII hexadecimal validation avoids regex-machine work
+// in the archive's per-row hot path. The old regex contracts are unchanged.
+func validLowerHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func validRollupDeviceID(s string) bool {
+	return strings.HasPrefix(s, "dev-") && validLowerHex(s[4:], 24)
+}
+
+func validRollupCommit(s string) bool {
+	return s == "unknown" || validLowerHex(s, 40)
+}
+
 func validRollupSeries(m RangeSeries) bool {
-	if !validDeviceID.MatchString(m.MasterID) || !seriesID.MatchString(m.ID) ||
-		(!validDeviceID.MatchString(m.ScopeID) && !seriesID.MatchString(m.ScopeID)) ||
-		(m.From != "" && !validDeviceID.MatchString(m.From)) || (m.To != "" && !validDeviceID.MatchString(m.To)) {
+	if !validRollupDeviceID(m.MasterID) || !validLowerHex(m.ID, 64) ||
+		(!validRollupDeviceID(m.ScopeID) && !validLowerHex(m.ScopeID, 64)) ||
+		(m.From != "" && !validRollupDeviceID(m.From)) || (m.To != "" && !validRollupDeviceID(m.To)) {
 		return false
 	}
 	switch m.Kind {
@@ -18,7 +41,7 @@ func validRollupSeries(m RangeSeries) bool {
 			legacyMetric(telemetry.Series{Metric: m.Metric, Unit: m.Unit, Scope: m.Scope, ScopeID: m.ScopeID,
 				FromDeviceID: m.From, ToDeviceID: m.To})
 	case "path":
-		return m.Source == "central_host_icmp" && m.Scope == "configured_endpoint" && validDeviceID.MatchString(m.ScopeID) &&
+		return m.Source == "central_host_icmp" && m.Scope == "configured_endpoint" && validRollupDeviceID(m.ScopeID) &&
 			m.To == m.ScopeID && m.From == "" && m.Band == "" && m.Direction == "" &&
 			(m.Metric == "icmp_mean_rtt" && m.Unit == "ms" || m.Metric == "icmp_loss" && m.Unit == "percent")
 	case "collector":
