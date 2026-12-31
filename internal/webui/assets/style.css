@@ -732,3 +732,96 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .mesh2-timeline-segment{min-width:0}
 .mesh2-timeline-point{min-width:2px;z-index:1;transform:translateX(-1px)}
 .mesh2-timeline-point:focus-visible{z-index:2}
+
+/* FMHC-99: shared, responsive controls and read-only presentation. */
+.fmhc-segments{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.fmhc-segments button{display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:0;padding:8px;color:var(--muted)}
+.fmhc-segments button+button{border-left:1px solid var(--line)}
+.fmhc-segments button[aria-pressed=true],.fmhc-settings-nav button[aria-pressed=true]{background:#e8f0fc;color:var(--blue)}
+.fmhc-segments svg{width:20px;height:20px}
+.mesh2-map-meta .mesh2-overview-tools{flex-wrap:nowrap;gap:6px}
+.mesh2-map-heading .mesh2-heading-status{flex:0 1 auto;gap:4px;margin-right:auto}
+#mesh2-overall-trigger{flex:0 0 34px;min-width:34px}
+#mesh2-overall{position:fixed;inset:0;margin:auto;max-width:calc(100vw - 24px);width:min(720px,calc(100vw - 24px));height:max-content;max-height:calc(100dvh - 24px);position-anchor:auto;position-area:none;overflow:hidden}
+#mesh2-overall:popover-open{display:flex;flex-direction:column;overscroll-behavior:contain}
+#mesh2-overall .fmhc-stat-head{flex:0 0 auto;min-width:0}
+#mesh2-overall-content{flex:0 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.mesh2-overall-counts{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.mesh2-overall-row{display:flex;flex-direction:column;text-align:center;justify-content:center;min-width:0;gap:4px;color:var(--mesh-color,var(--text));background:var(--mesh-bg,#f2f6fa);padding:10px 5px}
+.mesh2-overall-row strong{font-size:23px;line-height:1.2}
+.mesh2-overall-row small{font-size:12px;line-height:1.3;overflow-wrap:normal;hyphens:auto}
+.fmhc-status-circle{display:grid;place-items:center;border:1.5px solid currentColor;width:23px;height:23px;border-radius:50%;font-weight:700}
+.mesh2-overall-device{grid-template-columns:1fr;gap:3px}
+.mesh2-overall-device span{grid-column:1;background:#f4f6fa;padding:5px 8px;border-radius:5px}
+.fmhc-preview-svg{width:100%;height:auto;max-height:none;min-width:0}
+.fmhc-preview-edge{fill:none;stroke:#8795a7;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mesh2-history-modal{height:auto;max-height:calc(100dvh - 24px)}
+.mesh2-history-body{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.mesh2-history-ring{width:126px;height:126px;flex:none;display:flex;flex-direction:column;justify-content:center}
+.mesh2-history-ring small{font-size:12px;z-index:1}
+.fmhc-ap-donut{width:124px;height:124px;display:grid;place-items:center;border-radius:50%;margin:12px auto;position:relative}
+.fmhc-ap-donut:before{content:"";position:absolute;inset:22%;border-radius:50%;background:var(--surface)}
+.fmhc-ap-donut strong{z-index:1}
+.fmhc-criterion{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:6px 0}
+.fmhc-criterion progress{grid-column:1/-1;width:100%;height:8px;accent-color:var(--warn)}
+.fmhc-period-card{display:grid;gap:5px;border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0}
+.mesh2-period-modal{width:min(800px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
+.mesh2-history-event{position:relative;border-left:3px solid #b5c8dc;margin-left:10px}
+.mesh2-history-event summary{padding:10px}
+.mesh2-history-timeline{min-height:34px}
+.mesh2-range-controls{flex-wrap:wrap}
+.mesh2-compact-client .mesh2-network-action-tip{grid-row:1;align-self:center}
+.mesh2-network-tools{display:flex;align-items:center;gap:8px;padding:8px;flex-wrap:wrap}
+.mesh2-network-tools .mesh2-network-search{flex:1 1 190px}
+.mesh2-network-search>span:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.fmhc-filter{flex:0 0 auto;min-width:0;position:relative}
+.fmhc-filter summary{cursor:pointer;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--blue)}
+.fmhc-filter[open]{flex:1 1 150px}
+.fmhc-filter label{margin:5px 0}
+.fmhc-filter-chips{display:flex;gap:6px;flex-wrap:wrap;padding-top:4px}
+.fmhc-filter-chips:empty{display:none}
+.fmhc-empty-action{display:block;width:40px;height:40px}
+.mesh2-network-actions{align-items:center}
+.fmhc-device-picker{display:grid;gap:5px;max-height:36dvh;overflow-y:auto;overscroll-behavior:contain}
+.fmhc-picker-row{display:grid;text-align:left;gap:3px;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.fmhc-picker-row small{font-weight:400;color:var(--muted)}
+.fmhc-picker-row[aria-pressed=true]{border-color:var(--blue);background:#e8f0fc}
+#watch-add-dialog .mesh2-reconnect-footer button{flex:1}
+.fmhc-settings-nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px;margin:12px 0}
+.fmhc-settings-nav button{flex:1;min-height:44px}
+.fmhc-settings-section{min-width:0}
+.fmhc-settings-section>section,.fmhc-settings-section>div,.fmhc-settings-section>details{border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+.fmhc-settings-section>div:empty{display:none}
+.fmhc-settings-section h3{margin:0 0 10px}
+.fmhc-settings-section .managed-field{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:7px 0;font-size:14px}
+.fmhc-settings-section .managed-field input,.fmhc-settings-section .managed-field select{width:min(48%,280px);min-width:0;margin:0}
+.fmhc-settings-section .managed-field input[type=number]{width:94px}
+.fmhc-settings-section .check{display:flex;align-items:center;gap:9px}
+.fmhc-settings-section .check input[type=checkbox]{appearance:none;flex:none;width:38px;height:22px;border-radius:15px;background:#a5b4c5;position:relative;border:0;margin:0;cursor:pointer}
+.fmhc-settings-section .check input[type=checkbox]:before{content:"";position:absolute;width:16px;height:16px;background:#fff;border-radius:50%;left:3px;top:3px}
+.fmhc-settings-section .check input:checked{background:var(--blue)}
+.fmhc-settings-section .check input:checked:before{left:19px}
+.fmhc-settings-section .check input:disabled{opacity:.55;cursor:not-allowed}
+.fmhc-expert-settings{border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
+.fmhc-trust-event{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:3px 8px;padding:9px 0;border-top:1px solid var(--line)}
+.fmhc-trust-event span{grid-column:2}
+.fmhc-stat-head button,.mesh2-reconnect-head button[aria-label="Schließen"]{border:0;background:transparent;min-width:44px;min-height:44px;padding:0}
+button:focus:not(:focus-visible),select:focus:not(:focus-visible),summary:focus:not(:focus-visible){outline:none}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media(min-width:1000px){header{padding-inline:max(24px,calc((100vw - 1360px)/2))}.mesh2-map-timing{min-width:260px}}
+@media(max-width:600px){
+ #mesh2-overall{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+ .mesh2-overall-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mesh2-overall-row:last-child{grid-column:1/-1}
+ .mesh2-history-modal{width:100%;max-width:100%;max-height:100dvh;margin:auto 0 0}
+ .mesh2-history-body{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+ .mesh2-period-modal{width:100%;max-width:100%;height:100dvh}
+ .mesh2-network-tools .mesh2-network-search{flex-basis:100%}
+ .fmhc-settings-section .managed-field{flex-wrap:wrap}
+ .fmhc-settings-section .managed-field input:not([type=number]),.fmhc-settings-section .managed-field select{width:100%}
+ .fmhc-settings-nav button{padding:8px;font-size:13px}
+}
+.mesh2-history-ring{display:grid;place-items:center}
+.mesh2-history-ring strong{width:96px;height:96px;padding-bottom:15px}
+.mesh2-history-ring small{position:absolute;top:61%;color:var(--muted)}
+.fmhc-empty-action{width:34px;height:34px}

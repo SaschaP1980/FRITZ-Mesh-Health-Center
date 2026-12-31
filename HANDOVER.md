@@ -83,3 +83,7 @@ Ausschließlich über INITIAL_PROMPT.md bootstrappen, Pflichtlektüre und aktuel
 - FMHC-80 v0.9.6 CP1: USB-Rohdatenpartitionen, 32-GiB-Accounting und geschützte Reconnect-Verdrängung implementiert; native Skalierung und Backup-/Rollback für Cold-Struktur offen. Keine vollständige Abnahme oder Main-Integration.
 
 - FMHC-80 v0.9.7 CP1: History V3 konsolidiert den Live-Schreibpfad und die validierte Rohdatenquelle; einmalige nicht destruktive V1-Migration, native Migration/Performance/Backup-Rollback noch zu qualifizieren. Kein Merge/Close.
+
+## FMHC-99 – v0.10.0
+
+Work-Branch: `work/FMHC-99`, [Working Issue #99](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99) mit [Rolling Ledger](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99#issuecomment-8240053973). Fachissues #94/#96. Native Abnahme und Abschluss ausstehend; Restumfang und Tests im Ledger.

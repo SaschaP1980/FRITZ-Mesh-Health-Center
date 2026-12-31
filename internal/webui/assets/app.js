@@ -133,7 +133,7 @@ function updateMapTiming(now=Date.now()){
   const phase=monitorState.phase,at=Date.parse(monitorState.next_at||'');
   if(['reconnect_queued','reconnecting'].includes(phase))next='Pausiert';
   else if(phase==='stopping')next='—';
-  else if(monitorState.reason==='history_validation_capacity')next='Warte auf Historienvalidierung …';
+  else if(monitorState.reason==='history_validation_capacity')next='Wartet · Historie';
   else if(['starting','collecting','probing'].includes(phase))next='Läuft …';
   else if(phase==='waiting'&&Number.isFinite(at)){
    next=at>now?'in '+mapTimeSpan(Math.ceil((at-now)/1000)):'Fällig';
@@ -150,6 +150,13 @@ function updateMapTiming(now=Date.now()){
  last.title=Number.isFinite(mapAcquiredAt)?new Date(mapAcquiredAt).toLocaleString('de-DE'):'Kein verifizierter Snapshot';
  upcoming.title=monitorState?.active&&monitorState.phase==='waiting'&&Number.isFinite(Date.parse(monitorState.next_at||''))?new Date(monitorState.next_at).toLocaleString('de-DE'):'';
 }
+function monitorPreferencesDirty(){
+ const v=monitorPreferences;if(v?.state!=='ready')return false;
+ return Number($('monitor-interval').value)!==v.interval_minutes||$('monitor-probe').checked!==(v.probe===true)||$('monitor-peer-reads').checked!==(v.peer_reads===true)||Number($('monitor-peer-every').value)!==(v.peer_every||1)||Number($('monitor-peer-workers').value)!==(v.peer_workers||(v.parallel_lists===false?1:2))||Number($('monitor-peer-budget').value)!==(v.peer_budget_seconds||8)||Number($('monitor-peer-ops').value)!==(v.peer_max_ops||48)||$('monitor-peer-cache').checked!==(v.service_cache!==false)
+}
+function monitorPreferencesValid(){
+ return [['monitor-interval',1,60,1],['monitor-peer-every',1,60,1],['monitor-peer-workers',1,5,1],['monitor-peer-budget',8,15,1],['monitor-peer-ops',32,96,8]].every(([id,min,max,step])=>{const n=Number($(id).value);return Number.isInteger(n)&&n>=min&&n<=max&&(n-min)%step===0})
+}
 function monitorToggle(){
  const busyUI=busy||startPending||monitorPending||stopped||!token;
  const canStart=!!monitorState&&!monitorActive()&&!running&&!busyUI&&historyCollectReady&&typeof managedActive==='function'&&managedActive()&&!credentialUnavailable();
@@ -163,7 +170,8 @@ function monitorToggle(){
  action.setAttribute('aria-label',label);action.title=label;
  updateMapTiming();
  $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).disabled=!canStart;
- $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready';
+ $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready'||!monitorPreferencesDirty()||!monitorPreferencesValid();
+ $('monitor-preferences-save').title=!canStart?'Monitoring zuerst stoppen':!monitorPreferencesValid()?'Ungültige Eingaben':!monitorPreferencesDirty()?'Keine Änderungen':'';
 }
 function renderMonitor(m){
  monitorState=m||null;
@@ -1182,12 +1190,18 @@ function renderWatchAdd(){
   for(const {r,key} of rows){const o=node('option',clientLabel(r)+' · '+clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band)+' · '+r.id.slice(-6));o.value=key;root.append(o)}
   root.value=rows.some(x=>x.key===old)?old:'';
  }
+ const list=$('watch-add-list'),search=$('watch-add-search').value.trim().toLocaleLowerCase('de');
+ const shown=rows.filter(({r})=>[clientLabel(r),clientAP(r),r.band,r.medium].some(x=>String(x||'').toLocaleLowerCase('de').includes(search)));
+ const scroll=list.scrollTop;list.replaceChildren();
+ for(const {r,key} of shown){const btn=node('button',undefined,'secondary fmhc-picker-row');btn.type='button';btn.setAttribute('aria-pressed',String(root.value===key));btn.append(node('strong',r.name||clientLabel(r)),node('small',clientAP(r)+' · '+(r.band==='unknown'?r.medium:r.band)+(rows.filter(x=>x.r.name===r.name).length>1?' · '+r.id.slice(-6):'')));btn.onclick=()=>{root.value=key;renderWatchAdd()};list.append(btn)}
+ if(!shown.length)list.append(node('p',search?'Keine Treffer':'Keine qualifizierten Endgeräte','muted'));
+ list.scrollTop=scroll;
  const locked=watchOpenLocked()||watchData?.state!=='ready';
  $('watch-add').disabled=locked;$('watch-add').title=locked?'Aufnahme derzeit nicht verfügbar; anderen Vorgang abschließen.':'Endgerät ausdrücklich für lokale Überwachung auswählen';
  $('watch-add-scan').disabled=locked||watchAddState==='loading';
  root.disabled=watchAddState!=='ready'||!rows.length;
  $('watch-add-continue').disabled=locked||watchAddState!=='ready'||!rows.some(x=>x.key===root.value);
- $('watch-add-status').textContent=watchAddState==='loading'?'Endgeräte werden aktualisiert … ggf. Abschluss des laufenden Monitoringzyklus abwarten.':watchAddState==='error'?'Endgeräteabruf fehlgeschlagen: '+(watchAddError||'Kein bestätigter aktueller Abruf.'):rows.length?rows.length+' eindeutig zugeordnete, noch nicht überwachte Endgeräte.':'Keine aktuellen zulässigen Endgeräte.';
+ $('watch-add-status').textContent=watchAddState==='loading'?'Endgeräte werden aktualisiert … ggf. Abschluss des laufenden Monitoringzyklus abwarten.':watchAddState==='error'?'Endgeräteabruf fehlgeschlagen: '+(watchAddError||'Kein bestätigter aktueller Abruf.'):rows.length?shown.length+' von '+rows.length+' eindeutig zugeordneten Endgeräten.':'Keine aktuellen zulässigen Endgeräte.';
 }
 async function refreshWatchCandidates(){
  if(watchOpenLocked()||watchData?.state!=='ready')return;
@@ -1280,7 +1294,9 @@ $('watch-remove-confirm').onclick=confirmWatchRemoval;
 $('watch-remove-cancel').onclick=closeWatchRemoval;
 $('watch-remove-x').onclick=closeWatchRemoval;
 $('watch-remove-dialog').oncancel=e=>{e.preventDefault();closeWatchRemoval()};
-$('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-dialog').showModal();return refreshWatchCandidates()};
+$('watch-add').onclick=()=>{if(watchOpenLocked()||$('watch-add').disabled)return;$('watch-add-search').value='';$('watch-add-dialog').showModal();$('watch-add-x').focus?.();if(currentWatchCandidates().length){watchAddState='ready';renderWatchAdd();return}return refreshWatchCandidates()};
+$('watch-add-search').oninput=renderWatchAdd;
+$('watch-add-x').onclick=()=>$('watch-add-dialog').close();
 $('watch-add-select').onchange=renderWatchAdd;
 $('watch-add-scan').onclick=refreshWatchCandidates;
 $('watch-add-cancel').onclick=()=>$('watch-add-dialog').close();
@@ -1661,6 +1677,7 @@ $('telemetry-json').onclick=()=>{if(lastKind==='mesh_telemetry')return download(
 $('extended-json').onclick=()=>{if(lastKind==='extended_discovery')return download('/api/export/extended','fmhc-extended-discovery.json')};
 $('peer-qualification-json').onclick=()=>{if(lastKind==='peer_qualification')return download('/api/export/peer-qualification','fmhc-peer-qualification.json')};
 
+for(const id of ['monitor-interval','monitor-probe','monitor-peer-reads','monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).oninput=monitorToggle;
 function renderMonitorPreferences(v){
  const old=monitorPreferences;monitorPreferences=v||null;
  if(v?.state==='ready'&&v.revision!==old?.revision){

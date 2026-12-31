@@ -1,5 +1,11 @@
 ## v0.9.17 CP1 – FMHC-80 final 0.9.x patch candidate
 
+## v0.10.0 CP1 – Entwicklungskandidat (#99)
+
+- UI: lokale Uplink-Statusableitung, schematische Startup-Topologie, Segmentumschalter, Overall- und Historienlayout, kompakte Gerätesuche und Einzelauswahl.
+- Einstellungen: Kategorien Allgemein, Sicherheit und System, kompakte Monitoring-Eingaben, gefilterte Vertrauenshistorie.
+- Native Abnahme ausstehend; Restpunkte und technische Qualifikation siehe #99.
+
 - Fix Soll editor visual viewport positioning and lock background scrolling; preserve draft/save and native zoom behavior.
 - Mesh overall outlined status badge, compact heading, continuous 2px topology border and grouped status details.
 - Full-width startup preview, compact directional technical matrix, integrated connection group headings.

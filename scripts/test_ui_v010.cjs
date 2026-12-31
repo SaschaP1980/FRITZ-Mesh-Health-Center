@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('internal/webui/assets/index.html','utf8');
+const js=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8');
+const app=fs.readFileSync('internal/webui/assets/app.js','utf8');
+const managed=fs.readFileSync('internal/webui/assets/managed.js','utf8');
+assert.ok(html.includes('id="settings-categories"'),'categorized settings navigation');
+for(const id of ['general','security','system'])assert.ok(html.includes('id="settings-'+id+'"'));
+assert.ok(html.includes('id="mesh2-layout-segments"'));
+assert.ok(html.includes('id="watch-add-search"'));
+assert.ok(html.includes('id="mesh2-network-filter"'));
+assert.ok(js.includes('localInfrastructureTag('));
+assert.ok(js.includes('fmhcPreviewGeometry('));
+assert.ok(managed.includes('renderTrustHistory('));
+assert.ok(app.includes('monitorPreferencesDirty('));
+console.log('FMHC-99 UI contracts PASS');

@@ -1105,3 +1105,5 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
  console.log('FMHC_MANAGED_UI_STATE=PASS (synthetic DOM, no real browser)');
  console.log('FMHC_ONBOARDING_UI_STATE=PASS (synthetic DOM, no real browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+require("./test_ui_v010.cjs");

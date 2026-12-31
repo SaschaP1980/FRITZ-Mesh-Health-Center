@@ -33,6 +33,16 @@ function meshRunTargetLabels(run,diagnostics){
 }
 function meshEdits(){return meshView.devices.map(d=>({id:d.id,name:d.name,endpoint:d.endpoint,fingerprint:d.fingerprint,mode:d.mode,trust:false}))}
 function meshEditBody(devices=meshEdits()){return {confirmed:true,revision:meshView.revision,devices,probe:meshView.probe,source_id:meshView.source_id||'',medium:meshView.medium||'unknown'}}
+let settingsCategory='general',settingsDraftChecks=[];
+function settingsCanLeave(){
+ const dirty=(typeof monitorPreferencesDirty==='function'&&monitorPreferencesDirty())||settingsDraftChecks.some(check=>check())||['current','new','repeat'].some(id=>$('admin-password-'+id).value);
+ return !dirty||confirm('Es gibt ungespeicherte Einstellungen. Navigation fortsetzen?');
+}
+function settingsCategorySelect(key){
+ if(key!==settingsCategory&&!settingsCanLeave())return;
+ settingsCategory=key;
+ for(const k of ['general','security','system']){$('settings-'+k).hidden=k!==key;$('settings-nav-'+k).setAttribute('aria-pressed',String(k===key))}
+}
 function meshNav(tab){
  meshTab=tab;
  for(const key of ['dashboard','inventory','diagnostics','settings']){
@@ -45,7 +55,7 @@ function meshNav(tab){
  document.body.classList.toggle('show-diagnostics',tab==='diagnostics');
 }
 function managedToggle(locked){
- for(const id of ['managed-cards','managed-device-editor','managed-credential-editor','managed-measurement-editor','managed-setup','managed-cert-result']){
+ for(const id of ['managed-cards','managed-device-editor','managed-credential-editor','managed-measurement-editor','managed-trust-editor','managed-local-editor','managed-setup','managed-cert-result']){
   for(const n of $(id).querySelectorAll('button,input,select'))n.disabled=locked;
  }
  for(const id of ['managed-add','managed-certs','managed-discover','managed-telemetry','managed-extended','managed-peer-qualification'])$(id).disabled=locked||!managedActive();
@@ -85,7 +95,7 @@ async function meshEnable(mode,endpoint=''){
 function meshRender(){
  const ready=managedActive(),setup=$('managed-setup'),cards=$('managed-cards');
  setup.replaceChildren();cards.replaceChildren();
- $('managed-device-editor').replaceChildren();$('managed-credential-editor').replaceChildren();$('managed-measurement-editor').replaceChildren();$('managed-cert-result').replaceChildren();
+ $('managed-device-editor').replaceChildren();$('managed-credential-editor').replaceChildren();$('managed-measurement-editor').replaceChildren();$('managed-trust-editor').replaceChildren();$('managed-trust-history').replaceChildren();$('managed-local-editor').replaceChildren();settingsDraftChecks=[];$('managed-cert-result').replaceChildren();
  if(!ready){
   if(meshView.state==='legacy'){
    setup.append(node('p',meshView.legacy_count+' Geräte in einer vorhandenen geschützten Einrichtung gefunden. Keine erneute Discovery oder Eingabe gespeicherter Zugangsdaten erforderlich.','muted'),meshButton('Vorhandene Einrichtung übernehmen',()=>meshEnable('legacy'),false));
@@ -174,10 +184,23 @@ function meshRenderSettings(){
  const medium=meshSelect('Anbindung',[['unknown','Unbekannt'],['LAN','LAN-Kabel'],['WLAN','WLAN']],meshView.medium||'unknown');
  const probe=node('input');probe.type='checkbox';probe.checked=meshView.probe;const l=node('label',undefined,'check');l.append(probe,node('span','Begrenzte ICMP-Messungen bei Discovery'));
  const policy=meshSelect('Zertifikatsvertrauen',[['manual','Manuelle unabhängige Bestätigung (Standard)'],['automatic','Automatische Annahme neuer und geänderter Zertifikate']],meshView.trust_policy||'manual');
- el.append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
- const events=meshView.trust_events||[];
- if(events.length){const names={policy_automatic:'Automatik aktiviert',policy_manual:'Manuell aktiviert',manual_confirmed:'Unabhängig bestätigt',automatic_accepted:'Automatisch angenommen',automatic_changed:'Automatisch geändert',manual_required:'Erneute Bestätigung erforderlich'};el.append(node('h3','Lokale Vertrauenshistorie'));for(const e of events.slice().reverse()){const d=meshView.devices.find(x=>x.id===e.device_id);el.append(node('p',new Date(e.at).toLocaleString('de-DE')+' · '+(d?meshLabel(d,meshView.devices.indexOf(d))+' · ':'')+(names[e.action]||e.action),'managed-note'))}}
- $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false),node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
+ $('managed-trust-editor').append(node('h3','Zertifikatsvertrauen'),policy.l,node('p','Automatische Annahme ist keine unabhängig bestätigte Geräteidentität. HTTPS und der Fingerabdruck-Abgleich bleiben aktiv.','hint'),meshButton('Vertrauenspolitik speichern',()=>meshSetTrust(policy.input.value),false));
+ renderTrustHistory(meshView.trust_events||[]);
+ settingsDraftChecks=[()=>!!password.input.value||username.input.value!==(meshView.common_username||''),()=>host.input.value!==(meshView.source_id||'')||medium.input.value!==(meshView.medium||'unknown')||probe.checked!==meshView.probe,()=>policy.input.value!==(meshView.trust_policy||'manual')];
+
+ $('managed-measurement-editor').append(node('h3','Messkonfiguration'),host.l,medium.l,l,meshButton('Messkonfiguration übernehmen',async()=>{const req=meshEditBody();req.source_id=host.input.value;req.medium=medium.input.value;req.probe=probe.checked;await meshSave(req)},false));$('managed-local-editor').append(node('h3','Lokale Einrichtung entfernen'),node('p','Entfernt nur das V2-Profil. Ein früheres V1-Profil bleibt als Rückfallmöglichkeit erhalten.','muted'),meshButton('Gespeichertes V2-Mesh entfernen',meshForget))
+}
+function renderTrustHistory(events){
+ const root=$('managed-trust-history'),details=node('details'),head=node('summary','Vertrauenshistorie'),body=node('div',undefined,'body');details.append(head,body);root.append(details);
+ const device=meshSelect('Gerät',[['','Alle Geräte'],...meshView.devices.map((d,i)=>[d.id,meshLabel(d,i)])],'');
+ const date=meshField('Datum','','date'),list=node('div'),more=meshButton('Weitere Ereignisse',()=>{limit+=30;draw()});
+ body.append(device.l,date.l,list,more);let limit=30;
+ const names={policy_automatic:'Automatik aktiviert',policy_manual:'Manuell aktiviert',manual_confirmed:'Unabhängig bestätigt',automatic_accepted:'Automatisch angenommen',automatic_changed:'Automatisch geändert',manual_required:'Erneute Bestätigung erforderlich'};
+ function draw(){list.replaceChildren();let lastDay='';const selected=events.slice().reverse().filter(e=>(!device.input.value||device.input.value===e.device_id)&&(!date.input.value||new Date(e.at).toLocaleDateString('sv-SE')===date.input.value));
+  for(const e of selected.slice(0,limit)){const t=new Date(e.at),day=t.toLocaleDateString('de-DE'),d=meshView.devices.find(x=>x.id===e.device_id);if(day!==lastDay){list.append(node('h4',day));lastDay=day}const row=node('div',undefined,'fmhc-trust-event');row.append(node('small',t.toLocaleTimeString('de-DE')),node('strong',d?meshLabel(d,meshView.devices.indexOf(d)):e.device_id?'Historisches Gerät':'Vertrauenspolitik'),node('span',names[e.action]||e.action));list.append(row)}
+  if(!selected.length)list.append(node('p','Keine passenden Ereignisse.','muted'));more.hidden=selected.length<=limit
+ }
+ device.input.onchange=date.input.onchange=()=>{limit=30;draw()};draw();
 }
 async function meshForget(){
  if(meshBusy()||!managedActive()||!confirm('V2-Einrichtung einschließlich gespeicherter Kennwörter und Pins lokal entfernen? Ein früheres V1-Profil bleibt unverändert. FRITZ!-Geräte werden nicht verändert.'))return;
@@ -270,7 +293,8 @@ function managedResult(result){
  // Keep Dashboard as default when the browser is reopened; explicit runs navigate.
 }
 async function initManaged(){
- for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>{meshNav(tab);if(tab==='dashboard')dashboard2.backMesh()};
+ for(const k of ['general','security','system'])$('settings-nav-'+k).onclick=()=>settingsCategorySelect(k);
+ for(const tab of ['dashboard','inventory','diagnostics','settings'])$('nav-'+tab).onclick=()=>{if(meshTab==='settings'&&tab!=='settings'&&!settingsCanLeave())return;meshNav(tab);if(tab==='dashboard')dashboard2.backMesh()};
  $('managed-discover').onclick=()=>meshRun('discovery');
  $('managed-telemetry').onclick=()=>meshRun('telemetry');
  $('managed-extended').onclick=()=>meshRun('extended');

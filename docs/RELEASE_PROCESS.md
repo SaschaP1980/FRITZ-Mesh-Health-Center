@@ -46,3 +46,7 @@ Vor erfolgreicher Meldung tatsächlichen Publikationsstand, finalen main, für a
 Technische Qualifikation und Issue-spezifische Nutzer-/Native-/Geräteabnahme getrennt führen. Ein technisch qualifiziertes Testpaket kann vor der nativen Abnahme übergeben werden; erforderliche native Abnahme muss aber vor dem PR-Merge nach main vorliegen. Issue bis zur verifizierten Integration, Branch-Bereinigung und Main-CI PASS offen lassen. N/A nur mit fachlicher Begründung. Ein PR-Merge ist kein Release. Dies erlaubt keinesfalls produktive FRITZ!-Recovery vor der dafür erforderlichen gesonderten Freigabe und Sicherheitsqualifikation. Kein reales Reboot allein zur Build-Verifikation.
 
 Fehler nach Publikation klassifizieren (Produkt, Pipeline, externe Infrastruktur, Umgebung/Toollimitation), tatsächlichen Zustand direkt lesen und nur den fehlenden/fehlerhaften Schritt korrigieren. Keine blind neuen Releases/Tags oder unkontrollierten Retry-Schleifen. Genaue Evidenz in Rolling Comment oder dauerhafter Release-Historie. Abschlussformat siehe BUILD_DEPLOYMENT_REPORTING.
+
+## Dauerhaftes Versionsarchiv (Owner-Auftrag 31.12.2026)
+
+Nach bestätigter technischer Qualifikation die unveränderten inneren Portable-ZIPs beider Plattformen mit SHA-256 und exakter Source-SHA-Zuordnung unter `versions/v<Version>/CP<Checkpoint>/` im Repository ablegen. Keine Überschreibung, keine Kundendaten, keine zusätzliche Tag-/Release-Freigabe. Die Archivierung ändert die native Abnahme und Merge-Gates nicht.
