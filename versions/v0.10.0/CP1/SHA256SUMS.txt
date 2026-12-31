@@ -1,0 +1,2 @@
+29e5253ddb54db59afe3821fcbe7c9fd569840bb33b0c0d60739e49042feb056  fritz-mesh-health-center-v0.10.0-openwrt-mips-softfloat.zip
+4ac504043ac5a28cb4a2635749d19b6487bce39e4a7245b64407a8ba2c083ae3  fritz-mesh-health-center-v0.10.0-windows-x64.zip
