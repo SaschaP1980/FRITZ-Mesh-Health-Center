@@ -76,3 +76,6 @@ fmhc.ini
 lan-v1/
 admin-state.json
 fmhc-ca.crt
+
+# FMHC signing key material (never commit)
+signing-seed.txt

@@ -71,6 +71,7 @@ type Server struct {
 	serviceRestart     bool
 	restartInProgress  bool
 	mutationGate       sync.RWMutex
+	updateCheckMu      sync.Mutex
 	done               chan struct{}
 	profile            *profileStore
 	observing          bool
@@ -360,7 +361,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				firewall = "manual_not_verified"
 				lanURLs = LANURLs(s.lanPort)
 			}
-			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart}})
+			writeJSON(w, map[string]any{"token": csrf, "credential_provider": info, "build_version": s.buildVersion, "source_commit": s.buildCommit, "server_mode": map[string]any{"localhost_only": s.lanPort == "", "bind": bind, "url": "http://" + r.Host + "/", "firewall": firewall, "https": false, "lan_urls": lanURLs, "service_restart": s.serviceRestart, "update_supported": s.updateSupported()}})
 			return
 		}
 	}
@@ -594,6 +595,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
+	case "GET /api/update/check":
+		s.updateCheckRequest(w, r)
 	case "POST /api/service/restart":
 		s.serviceRestartRequest(w, r)
 	case "POST /api/shutdown":

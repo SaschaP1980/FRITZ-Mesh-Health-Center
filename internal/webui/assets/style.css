@@ -679,7 +679,7 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .mesh2-history-section .mesh2-range-controls button,.mesh2-history-section .mesh2-range-controls select{min-height:40px;padding:5px 8px;max-width:100%;font-size:12px}
 .mesh2-history-section .mesh2-note{margin:5px 0;font-size:12px}
 .mesh2-history-method{margin:5px 0;padding:4px 8px}
-.mesh2-history-overview{display:grid;grid-template-columns:80px minmax(0,1fr);gap:10px;padding:8px}
+.mesh2-history-overview{display:grid;grid-template-columns:126px minmax(0,1fr);gap:16px;padding:12px;align-items:center}
 .mesh2-history-ring{height:80px;width:80px}
 .mesh2-history-ring strong{height:60px;width:60px;font-size:14px}
 .mesh2-history-counts,.fmhc-duration-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0}
@@ -693,7 +693,7 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .mesh2-history-legend [data-state=alert]:before{background:#ba4447}
 .mesh2-history-legend [data-state=gap]:before{background:repeating-linear-gradient(45deg,#e4e9ef,#e4e9ef 4px,#cbd3dd 4px,#cbd3dd 6px)}
 .mesh2-history-timeline{margin:7px 0 3px;overflow:hidden}
-.mesh2-quality-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mesh2-quality-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .mesh2-quality-grid section{min-width:0;padding:8px;background:#f2f6fa;border-radius:8px}
 .mesh2-quality-grid h4{margin:0 0 8px}
 .mesh2-rssi-range,.mesh2-ap-share{display:grid;gap:3px;margin:10px 0;overflow-wrap:anywhere}
@@ -701,12 +701,12 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .mesh2-rssi-track span{position:absolute;height:100%;min-width:3px;border-radius:5px;background:var(--blue)}
 .mesh2-ap-share progress{width:100%}
 .mesh2-history-event{margin:4px 0;padding:0}
-.mesh2-history-event summary{display:grid;grid-template-columns:90px minmax(0,1fr) auto 14px;align-items:center;gap:8px;padding:8px;min-height:44px}
-.mesh2-history-event summary::after{content:'›';font-size:20px;color:var(--blue)}
-.mesh2-history-event[open] summary::after{transform:rotate(90deg)}
-.mesh2-history-event summary small{color:var(--muted)}
+.mesh2-history-event>summary{display:grid;grid-template-columns:90px minmax(0,1fr) auto 14px;align-items:center;gap:8px;padding:8px;min-height:44px}
+.mesh2-history-event>summary::after{content:'›';font-size:20px;color:var(--blue)}
+.mesh2-history-event[open]>summary::after{transform:rotate(90deg)}
+.mesh2-history-event>summary small{color:var(--muted)}
 .mesh2-history-day{margin:10px 0 3px;color:var(--blue)}
-#monitor-statistics{max-width:min(94vw,560px);width:max-content}
+#monitor-statistics{position:fixed;inset:0;margin:auto;position-anchor:auto;position-area:none;width:min(1400px,95vw);max-width:95vw;max-height:90dvh;height:max-content}
 .fmhc-duration-grid{grid-template-columns:repeat(4,minmax(0,1fr));font-size:12px}
 .mesh2-network-group-toggle{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:0;margin:0;padding:8px 12px;background:#eaf0f7;color:var(--blue);text-align:left}
 .mesh2-network-group-count{margin-left:auto;background:#dfe7ef;color:var(--muted);font-size:12px;padding:2px 7px;border-radius:10px}
@@ -717,11 +717,11 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
  .mesh2-overall-counts{grid-template-columns:1fr}
  .mesh2-overall-device{display:flex;flex-direction:column;gap:3px}
  .mesh2-quality-grid{grid-template-columns:1fr}
- .mesh2-history-event summary{grid-template-columns:1fr auto 14px;gap:3px 6px}
- .mesh2-history-event summary span{grid-column:1;grid-row:1;color:var(--muted);font-size:12px}
- .mesh2-history-event summary strong{grid-column:1;grid-row:2}
- .mesh2-history-event summary small{grid-column:2;grid-row:1/3}
- .mesh2-history-event summary::after{grid-column:3;grid-row:1/3}
+ .mesh2-history-event>summary{grid-template-columns:1fr auto 14px;gap:3px 6px}
+ .mesh2-history-event>summary span{grid-column:1;grid-row:1;color:var(--muted);font-size:12px}
+ .mesh2-history-event>summary strong{grid-column:1;grid-row:2}
+ .mesh2-history-event>summary small{grid-column:2;grid-row:1/3}
+ .mesh2-history-event>summary::after{grid-column:3;grid-row:1/3}
  .fmhc-duration-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 .mesh2-heading-status h2{min-width:0}
@@ -747,7 +747,7 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 #mesh2-overall .fmhc-stat-head{flex:0 0 auto;min-width:0}
 #mesh2-overall-content{flex:0 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .mesh2-overall-counts{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
-.mesh2-overall-row{display:flex;flex-direction:column;text-align:center;justify-content:center;min-width:0;gap:4px;color:var(--mesh-color,var(--text));background:var(--mesh-bg,#f2f6fa);padding:10px 5px}
+.mesh2-overall-row{display:grid;grid-template-rows:24px 28px minmax(32px,auto);justify-items:center;align-items:center;text-align:center;min-width:0;gap:4px;color:var(--mesh-color,var(--text));background:var(--mesh-bg,#f2f6fa);padding:10px 5px}
 .mesh2-overall-row strong{font-size:23px;line-height:1.2}
 .mesh2-overall-row small{font-size:12px;line-height:1.3;overflow-wrap:normal;hyphens:auto}
 .fmhc-status-circle{display:grid;place-items:center;border:1.5px solid currentColor;width:23px;height:23px;border-radius:50%;font-weight:700}
@@ -767,7 +767,7 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .fmhc-period-card{display:grid;gap:5px;border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0}
 .mesh2-period-modal{width:min(800px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
 .mesh2-history-event{position:relative;border-left:3px solid #b5c8dc;margin-left:10px}
-.mesh2-history-event summary{padding:10px}
+.mesh2-history-event>summary{padding:10px}
 .mesh2-history-timeline{min-height:34px}
 .mesh2-range-controls{flex-wrap:wrap}
 .mesh2-compact-client .mesh2-network-action-tip{grid-row:1;align-self:center}
@@ -776,7 +776,7 @@ body:not(.show-diagnostics) #diagnostic-mesh,body:not(.show-diagnostics) #run-pa
 .mesh2-network-search>span:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .fmhc-filter{flex:0 0 auto;min-width:0;position:relative}
 .fmhc-filter summary{cursor:pointer;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--blue)}
-.fmhc-filter[open]{flex:1 1 150px}
+.fmhc-filter[open]{flex:0 0 auto}
 .fmhc-filter label{margin:5px 0}
 .fmhc-filter-chips{display:flex;gap:6px;flex-wrap:wrap;padding-top:4px}
 .fmhc-filter-chips:empty{display:none}
@@ -821,7 +821,63 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
  .fmhc-settings-section .managed-field input:not([type=number]),.fmhc-settings-section .managed-field select{width:100%}
  .fmhc-settings-nav button{padding:8px;font-size:13px}
 }
-.mesh2-history-ring{display:grid;place-items:center}
+.mesh2-history-ring{position:relative;display:grid;place-items:center}
 .mesh2-history-ring strong{width:96px;height:96px;padding-bottom:15px}
 .mesh2-history-ring small{position:absolute;top:61%;color:var(--muted)}
 .fmhc-empty-action{width:34px;height:34px}
+
+/* FMHC-99 v0.10.1 – stable shared dialog and toolbar geometry. */
+.mesh2-overview-tools .mesh2-zoom button{height:44px;min-height:44px}
+.mesh2-overview-tools .fmhc-segments button{height:44px;min-height:44px}
+#mesh2-legend-toggle{height:46px}
+.mesh2-overall-row svg{display:block;width:23px;height:23px}
+.mesh2-history-overview>div{min-width:0;overflow-wrap:anywhere}
+.mesh2-history-modal{width:min(1120px,calc(100vw - 32px));height:auto;max-height:90dvh}
+.mesh2-history-event details>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:normal;overflow-wrap:normal;word-break:normal;min-height:44px}
+.mesh2-history-event details>summary::after{flex:none;position:static}
+.mesh2-rssi-axis{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mesh2-rssi-axis span{white-space:nowrap}
+.mesh2-ap-table{width:100%;font-size:12px}
+.mesh2-ap-table td,.mesh2-ap-table th{text-align:left;padding:5px;overflow-wrap:anywhere}
+.fmhc-stat-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fmhc-stat-grid>div{min-width:0;overflow-wrap:anywhere}
+.fmhc-stat-resources{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fmhc-stat-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.fmhc-stat-details>details{min-width:0;margin:0!important}
+.fmhc-stat-comparison{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.fmhc-stat-comparison>h4{grid-column:1/-1;margin:4px 0}
+.fmhc-stat-comparison>details{min-width:0;margin:0!important}
+#monitor-statistics-data{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.fmhc-stat-head{flex:0 0 auto}
+.fmhc-resource-meter{min-width:0}
+.fmhc-resource-meter progress{accent-color:var(--blue)}
+.fmhc-filter-overlay{position:absolute;z-index:20;right:0;top:calc(100% + 6px);width:min(310px,calc(100vw - 32px));padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 26px #162c4730}
+.fmhc-filter-overlay label{display:grid;gap:5px}
+.fmhc-filter-overlay select{width:100%;min-width:0}
+.fmhc-filter-overlay h3{margin:0 0 6px;font-size:15px}
+.fmhc-filter-overlay button{width:100%;margin-top:8px}
+.fmhc-filter summary{box-sizing:border-box;min-height:44px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.fmhc-filter summary::after{content:'›';margin-left:auto;transform:rotate(90deg)}
+.fmhc-filter[open]>summary::after{transform:rotate(-90deg)}
+.mesh2-svg[data-layout=horizontal] .mesh2-pair .mesh2-edge-label{stroke:var(--mesh-color);stroke-width:2}
+#settings-system .fmhc-storage-card{border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0;background:var(--surface)}
+.fmhc-storage-card h3{margin-top:0}
+#settings-security .password-row{position:relative;display:block}
+#settings-security .password-row input{width:100%;padding-right:52px}
+#settings-security .password-row button{position:absolute;right:3px;top:50%;transform:translateY(-50%);border:0;background:transparent;min-width:44px;min-height:44px;padding:7px;display:grid;place-items:center}
+#settings-security .password-row button svg{width:20px;height:20px}
+@media(max-width:800px){
+ .fmhc-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fmhc-stat-resources,.fmhc-stat-details,.fmhc-stat-comparison{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+ #monitor-statistics{width:95vw;max-height:90dvh;padding:10px}
+ .mesh2-history-modal{width:100%;max-height:100dvh}
+ .mesh2-history-overview{grid-template-columns:126px minmax(0,1fr)}
+ .mesh2-network-tools{position:relative}
+ .fmhc-filter{position:static}
+ .fmhc-filter-overlay{top:100%;left:0;right:auto;width:100%}
+}
+@media(max-width:380px){.mesh2-history-overview{grid-template-columns:1fr;justify-items:center;text-align:center}}
+
+.fmhc-overall-matrix{grid-column:1;width:100%;table-layout:fixed;font-size:12px;border-collapse:collapse}.fmhc-overall-matrix th,.fmhc-overall-matrix td{padding:5px;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}

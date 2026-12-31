@@ -44,6 +44,8 @@ jobs:
       - name: Onboarding UI state contract (synthetic DOM)
         if: always()
         run: node scripts/test_onboarding_ui.cjs
+      - name: FMHC-99 UI regression contracts
+        run: node scripts/test_ui_v010.cjs
       - name: Browser API authentication transport contract
         if: always()
         run: node scripts/test_api_auth.cjs

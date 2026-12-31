@@ -1,0 +1,43 @@
+name: FMHC signed update catalog
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Native-qualified archived version (without v)'
+        required: true
+      native_accepted:
+        description: 'Explicit native acceptance and publication approval'
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && inputs.native_accepted
+    runs-on: ubuntu-latest
+    environment: fmhc-update-signing
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Prepare exact archived manifest
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCHIVE_COMMIT: ${{ github.sha }}
+        run: |
+          python3 scripts/prepare_update_manifest.py "$VERSION" "$ARCHIVE_COMMIT" "$RUNNER_TEMP/unsigned.json"
+      - name: Sign on the protected publishing runner
+        env:
+          FMHC_UPDATE_SIGNING_SEED: ${{ secrets.FMHC_UPDATE_SIGNING_SEED }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          go run ./cmd/fmhc-update-sign -manifest "$RUNNER_TEMP/unsigned.json" -package "versions/v$VERSION/fritz-mesh-health-center-v$VERSION-openwrt-mips-softfloat.zip" -out "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fmhc-signed-catalog-${{ inputs.version }}
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error

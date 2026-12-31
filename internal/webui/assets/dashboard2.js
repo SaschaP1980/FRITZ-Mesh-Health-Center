@@ -790,7 +790,7 @@ function createDashboard2(ui){
  function clientFindings(e){
   const configured=[{key:'band_match',title:'Frequenzband',expected:arr(e.profile.bands).join(' / '),actual:e.observation?clientBand(e):'Unbekannt'},{key:'ap_match',title:'Access Point',expected:e.profile.preferred_ap?dname(e.profile.preferred_ap):'',actual:e.ap?dname(e.ap):'Unbekannt'}].filter(x=>x.expected);
   const items=configured.map(x=>({...x,tag:clientCheck(e,x.key)})),ok=items.filter(x=>x.tag[0]==='ok').length,notChecked=items.filter(x=>x.tag[0]==='unknown').length;
-  return {coverage:items.length?ok+' von '+items.length+' Anforderungen erfüllt · '+(items.length-ok-notChecked)+' Abweichung(en) · '+notChecked+' nicht prüfbar':'Keine individuellen Einschränkungen.',issues:items.filter(x=>x.tag[0]!=='ok').map(x=>({text:x.title+': Ist '+x.actual+' / Soll '+x.expected,reason:x.tag[1],state:x.tag[0]}))}
+  return {coverage:items.length?ok+' von '+items.length+' Anforderungen erfüllt · '+(items.length-ok-notChecked)+' Abweichung(en) · '+notChecked+' nicht prüfbar':'Keine individuellen Einschränkungen.',issues:items.filter(x=>x.tag[0]!=='ok').map(x=>({text:x.title+': Ist '+x.actual+' / Soll '+x.expected,reason:x.tag[1],state:x.tag[0],title:x.title,expected:x.expected,actual:x.actual}))}
  }
  function qualifiedClientDuration(e,key,state){
   if(!['requirement_deviation','preference_deviation'].includes(state))return null;
@@ -1234,14 +1234,17 @@ function createDashboard2(ui){
     const rated=counts.match+counts.deviation,total=counts.online+counts.offline+counts.unknown;
     if(kind==='watch'){
      const chart=element('div',undefined,'mesh2-quality-grid'),ranges=element('section'),distribution=element('section');ranges.append(element('h4','Empfangssignal · RSSI'));distribution.append(element('h4','AP-Beobachtungen'));
-     const values=[...aps],fmt=n=>n.toLocaleString('de-DE');
+     const values=[...aps],fmt=n=>n.toLocaleString('de-DE'),palette=['#245ba7','#4390be','#78a9c5','#a8c6df','#758ca4'],colors=new Map([...apCounts.keys()].map((id,i)=>[id,palette[i%palette.length]])),apColor=id=>id?colors.get(id)||palette[0]:'#a4aeb9';
      if(values.length){const weak=values.reduce((a,b)=>a[1].min<=b[1].min?a:b),strong=values.reduce((a,b)=>a[1].max>=b[1].max?a:b);ranges.append(element('p','Stärkstes: '+fmt(strong[1].max)+' dBm · '+dname(strong[0])),element('p','Schwächstes: '+fmt(weak[1].min)+' dBm · '+dname(weak[0])));
-      const lo=Math.min(...values.map(([,a])=>a.min)),hi=Math.max(...values.map(([,a])=>a.max)),span=Math.max(1,hi-lo);
-      for(const [id,a] of values){const row=element('div',undefined,'mesh2-rssi-range'),track=element('div',undefined,'mesh2-rssi-track'),bar=element('span');bar.style.left=100*(a.min-lo)/span+'%';bar.style.width=100*(a.max-a.min)/span+'%';bar.style.minWidth='3px';track.append(bar);row.append(element('strong',dname(id)),element('small',fmt(a.min)+' bis '+fmt(a.max)+' dBm · '+fmt(a.n)+' Messungen'),track);ranges.append(row)}
-      ranges.append(element('small',fmt(lo)+' dBm bis '+fmt(hi)+' dBm · gemeinsame Skala, kein zeitlicher Verlauf'));
+      const lo=Math.min(-100,...values.map(([,a])=>a.min)),hi=Math.max(-30,...values.map(([,a])=>a.max)),span=hi-lo;
+      ranges.append(element('p','Spannweite: '+fmt(strong[1].max-weak[1].min)+' dB · '+fmt(values.reduce((n,[,a])=>n+a.n,0))+' RSSI-Messungen'));
+      for(const [id,a] of values){const row=element('div',undefined,'mesh2-rssi-range'),track=element('div',undefined,'mesh2-rssi-track'),bar=element('span');bar.style.left=100*(a.min-lo)/span+'%';bar.style.width=100*(a.max-a.min)/span+'%';bar.style.minWidth='3px';bar.style.background=apColor(id);track.append(bar);row.append(element('strong',dname(id)),element('small',fmt(a.min)+' bis '+fmt(a.max)+' dBm · '+fmt(a.n)+' Messungen'),track);ranges.append(row)}
+      const axis=element('div',undefined,'mesh2-rssi-axis');for(let i=0;i<5;i++)axis.append(element('span',fmt(Math.round(lo+span*i/4))));ranges.append(axis,element('small','dBm · schwächer → stärker · gemeinsame Skala, kein zeitlicher Verlauf'));
      }else ranges.append(element('p','Keine belegten RSSI-Messwerte.','mesh2-note'));
-     const known=[...apCounts.values()].reduce((a,b)=>a+b,0);const donut=element('div',undefined,'fmhc-ap-donut');if(total){const palette=['#245ba7','#4390be','#78a9c5','#a8c6df','#758ca4'];let a=0;const segments=[...apCounts,['',Math.max(0,total-known)]].filter(([,n])=>n).map(([id,n],i)=>{const start=a;a+=100*n/total;return palette[i%palette.length]+' '+start+'% '+a+'%'});donut.style.background='conic-gradient('+segments.join(',')+')';donut.append(element('strong',fmt(total)));distribution.append(donut)}for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const row=element('div',undefined,'mesh2-ap-share'),bar=element('progress');bar.max=total||1;bar.value=n;row.append(element('strong',id?dname(id):'AP unbekannt'),element('span',fmt(n)+' / '+fmt(total)+' · '+fmt(Math.round(n/total*1000)/10)+' %'),bar);distribution.append(row)}
+     const known=[...apCounts.values()].reduce((a,b)=>a+b,0);const donut=element('div',undefined,'fmhc-ap-donut');if(total){let a=0;const segments=[...apCounts,['',Math.max(0,total-known)]].filter(([,n])=>n).map(([id,n],i)=>{const start=a;a+=100*n/total;return apColor(id)+' '+start+'% '+a+'%'});donut.style.background='conic-gradient('+segments.join(',')+')';donut.append(element('strong',fmt(total)));distribution.append(donut)}for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const row=element('div',undefined,'mesh2-ap-share'),bar=element('progress');bar.max=total||1;bar.value=n;bar.style.accentColor=apColor(id);row.append(element('strong',id?dname(id):'AP unbekannt'),element('span',fmt(n)+' / '+fmt(total)+' · '+fmt(Math.round(n/total*1000)/10)+' %'),bar);distribution.append(row)}
      if(!total)distribution.append(element('p','Keine zuordenbaren Stichproben.','mesh2-note'));distribution.append(element('small','Stichprobenanteile, keine zeitgewichtete Verteilung.'));chart.append(ranges,distribution);section.append(chart);
+     if(total){const compare=element('table',undefined,'mesh2-ap-table'),header=element('tr');for(const h of ['Access Point','RSSI Min / Max','Messungen','Anteil'])header.append(element('th',h));compare.append(header);
+      for(const [id,n] of [...apCounts,['',Math.max(0,total-known)]]){if(!n)continue;const a=aps.get(id),row=element('tr'),name=element('td',id?dname(id):'AP unbekannt');name.style.borderLeft='4px solid '+apColor(id);row.append(name,element('td',a?fmt(a.min)+' / '+fmt(a.max)+' dBm':'—'),element('td',a?fmt(a.n):'—'),element('td',fmt(n)+' · '+fmt(Math.round(n/total*1000)/10)+' %'));compare.append(row)}section.append(compare)}
      if(inside.length!==observations.length)section.append(element('p','Randperioden ausgeschlossen: '+(observations.length-inside.length),'mesh2-note'));root.append(section);return;
     }
     const rate=rated?Math.round(counts.match/rated*1000)/10:null;
@@ -1795,7 +1798,7 @@ function createDashboard2(ui){
  function drawNetwork(){
   const root=get('mesh2-network-rows');if(!root)return;
   const n=context?.network,search=(get('mesh2-network-search')?.value||'').trim().toLocaleLowerCase('de'),medium=get('mesh2-network-medium')?.value||'',watch=get('mesh2-network-watch')?.value||'',reverse=get('mesh2-network-sort')?.value==='desc';
-  const reset=get('mesh2-network-reset');if(reset){reset.disabled=!search&&!medium&&!watch&&!reverse;reset.hidden=reset.disabled}get('mesh2-network-filter-count').textContent=medium||watch?String(Number(!!medium)+Number(!!watch)):'';get('mesh2-network-sort-label').textContent=reverse?'Name Z–A':'Name A–Z';const chips=get('mesh2-network-chips');chips.replaceChildren();for(const [id,value,label] of [['medium',medium,medium],['watch',watch,watch==='yes'?'Überwacht':'Nicht überwacht']])if(value){const chip=element('button',label+' ×','secondary');chip.onclick=()=>{get('mesh2-network-'+id).value='';drawNetwork()};chips.append(chip)}
+  const reset=get('mesh2-network-reset');if(reset){reset.disabled=!search&&!medium&&!watch&&!reverse;reset.hidden=false}get('mesh2-network-filter-count').textContent=medium||watch?String(Number(!!medium)+Number(!!watch)):'';get('mesh2-network-sort-label').textContent=reverse?'Name Z–A':'Name A–Z';const chips=get('mesh2-network-chips');chips.replaceChildren();for(const [id,value,label] of [['medium',medium,medium],['watch',watch,watch==='yes'?'Überwacht':'Nicht überwacht']])if(value){const chip=element('button',label+' ×','secondary');chip.onclick=()=>{get('mesh2-network-'+id).value='';drawNetwork()};chips.append(chip)}
   const matches=(...names)=>!search||names.some(name=>String(name||'').toLocaleLowerCase('de').includes(search));
   const order=(a,b)=>(reverse?-1:1)*a.localeCompare(b,'de',{numeric:true,sensitivity:'base'});
   const toggle=(set,id)=>{if(set.has(id))set.delete(id);else{if(set.size>=512)set.clear();set.add(id)}drawNetwork()};
@@ -1864,23 +1867,26 @@ function createDashboard2(ui){
   const f=n?.followup;if(f?.reconnect?.stage&&!all.some(x=>x.id===f.identity.client_id)){const e={id:f.identity.client_id,profile:{master_id:f.identity.master_id,client_id:f.identity.client_id,name:f.name},network:true};root.append(element('h3','Letzte Reconnect-Aktion: '+(f.name||'Endgerät')),reconnectResultCard(e,f.reconnect))}
   if(active&&!reconnectModal)Array.from(root.querySelectorAll('button,span,a')).find(x=>x.getAttribute?.('data-network-focus')===active)?.focus({preventScroll:true});
  }
+ function fmhcStatusMark(state){
+  const mark=svg('svg',{viewBox:'0 0 24 24',width:23,height:23,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
+  mark.append(svg('circle',{cx:12,cy:12,r:9.5}),svg('path',{d:({ok:'m7 12 3 3 7-7',watch:'M12 11v5m0-8h.01',alert:'m8 8 8 8m0-8-8 8',none:'M8 12h8',unknown:'M9 9a3 3 0 1 1 4 3c-1 .6-1 1-1 2m0 3h.01',historical:'M8 8v8m8-8v8m-8-4h8'})[state]}));return mark;
+ }
  function drawOverall(ls,valid){
   const trigger=get('mesh2-overall-trigger'),box=get('mesh2-overall-content'),graph=get('mesh2-overview');
   if(!trigger||!box||!graph)return;
   const items=[],seen=new Set();
-  for(const l of ls){if(seen.has(l.id))continue;seen.add(l.id);const ev=assess(l);items.push({name:linkName(l)+' · '+bandLabel(l),state:ev.observation[0],reasons:ev.orphaned?[ev.why]:ev.checks.filter(x=>x.expected!=null&&(!ev.eligible||x.status!=='ok')).map(describeCheck)})}
-  for(const e of clientEntries()){const required=arr(e.profile.bands).length||e.profile.preferred_ap,tag=required?clientTag(e):tags.none;items.push({name:clientName(e),state:tag[0],reasons:required?clientFindings(e).issues.map(x=>x.text+' · '+x.reason):[]})}
+  for(const l of ls){if(seen.has(l.id))continue;seen.add(l.id);const ev=assess(l);items.push({name:linkName(l)+' · '+bandLabel(l),state:ev.observation[0],reasons:ev.orphaned?[ev.why]:[ev.why],checks:ev.orphaned?[]:ev.checks.filter(x=>x.expected!=null&&(!ev.eligible||x.status!=='ok')).map(x=>({title:x.title,expected:(x.unit==='Mbit/s'?'≥ ':'')+x.expected+' '+x.unit,actual:x.actual==null?'Unbekannt':x.actual+' '+x.unit}))})}
+  for(const e of clientEntries()){const required=arr(e.profile.bands).length||e.profile.preferred_ap,tag=required?clientTag(e):tags.none;const issues=required?clientFindings(e).issues:[];items.push({name:clientName(e),state:tag[0],reasons:issues.map(x=>x.reason),checks:issues.map(x=>({title:x.title,expected:x.expected,actual:x.actual}))})}
   const current=valid&&mapIsCurrent(),state=fmhcOverallState(items.map(x=>x.state),current),label=state==='historical'?'Historisch / pausiert':tags[state][1];
-  const mark=svg('svg',{viewBox:'0 0 24 24',width:23,height:23,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
-  mark.append(svg('circle',{cx:12,cy:12,r:9.5}),svg('path',{d:({ok:'m7 12 3 3 7-7',watch:'M12 11v5m0-8h.01',alert:'m8 8 8 8m0-8-8 8',none:'M8 12h8',unknown:'M9 9a3 3 0 1 1 4 3c-1 .6-1 1-1 2m0 3h.01',historical:'M8 8v8m8-8v8m-8-4h8'})[state]}));trigger.replaceChildren(mark);
+  trigger.replaceChildren(fmhcStatusMark(state));
   trigger.setAttribute('data-state',state);trigger.setAttribute('aria-label','Mesh-Gesamtstatus: '+label+' – Details');graph.setAttribute('data-overall',state);box.setAttribute('data-state',state);
   const oldScroll=box.scrollTop;box.replaceChildren(element('strong',label,'mesh2-overall-title'),element('p','Zählbasis: Infrastrukturverbindungen (je Link und Band) und überwachte Endgeräte.','mesh2-note'));
   if(!current)box.append(element('p','Keine aktuelle Gesamtbewertung. Letzter bekannter Stand, keine Live-Aussage.','mesh2-note'));
   else{
    const counts=element('div',undefined,'mesh2-overall-counts');box.append(counts);
-   for(const key of ['alert','watch','unknown','ok','none']){const group=items.filter(x=>x.state===key);const row=element('div',undefined,'mesh2-overall-row');row.setAttribute('data-state',key);row.append(element('span',({alert:'×',watch:'!',unknown:'?',ok:'✓',none:'—'})[key],'fmhc-status-circle'),element('strong',String(group.length)),element('small',tags[key][1]));counts.append(row);
+   for(const key of ['alert','watch','unknown','ok','none']){const group=items.filter(x=>x.state===key);const row=element('div',undefined,'mesh2-overall-row');row.setAttribute('data-state',key);row.append(fmhcStatusMark(key),element('strong',String(group.length)),element('small',tags[key][1]));counts.append(row);
     if(group.length&&['alert','watch','unknown'].includes(key)){const section=element('section',undefined,'mesh2-overall-group');section.append(element('h4',tags[key][1]+' · '+group.length));
-     for(const x of group){const card=element('div',undefined,'mesh2-overall-device');card.append(element('strong',x.name));for(const reason of x.reasons)card.append(element('span',reason));if(!x.reasons.length)card.append(element('span','Keine weiteren belegten Details'));section.append(card)}box.append(section)}}
+     for(const x of group){const card=element('div',undefined,'mesh2-overall-device');card.append(element('strong',x.name));if(x.checks?.length){const matrix=element('table',undefined,'fmhc-overall-matrix'),header=element('tr');for(const col of ['Eigenschaft','Soll','Ist'])header.append(element('th',col));matrix.append(header);for(const c of x.checks){const row=element('tr');for(const value of [c.title,c.expected,c.actual])row.append(element('td',value));matrix.append(row)}card.append(matrix)}for(const reason of [...new Set(x.reasons)])card.append(element('span',reason));if(!x.reasons.length&&!x.checks?.length)card.append(element('span','Keine weiteren belegten Details'));section.append(card)}box.append(section)}}
   }if(Number.isFinite(oldScroll))box.scrollTop=oldScroll;
  }
  function draw(force=false){
@@ -2266,7 +2272,17 @@ function createDashboard2(ui){
  get('mesh2-show-clients').checked=true;
  get('mesh2-show-clients').onchange=()=>{showClients=get('mesh2-show-clients').checked;if(!showClients){if(mapExpanded?.startsWith('client|'))mapExpanded=null;}draw(true)};
  const networkReset=get('mesh2-network-reset');if(networkReset)networkReset.onclick=()=>{for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch'])get(id).value='';get('mesh2-network-sort').value='asc';drawNetwork()};
- for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch','mesh2-network-sort']){const el=get(id);if(el){el.oninput=drawNetwork;el.onchange=drawNetwork}}
+ const filterMenu=get('mesh2-network-filter'),sortMenu=get('mesh2-network-sort-menu'),filterReset=get('mesh2-network-filter-reset');
+ if(filterReset)filterReset.onclick=()=>{get('mesh2-network-medium').value='';get('mesh2-network-watch').value='';drawNetwork()};
+ if(filterMenu&&sortMenu){
+  filterMenu.ontoggle=()=>{if(filterMenu.open)sortMenu.open=false};
+  sortMenu.ontoggle=()=>{if(sortMenu.open)filterMenu.open=false};
+  if(typeof document.addEventListener==='function'){
+   document.addEventListener('click',e=>{for(const menu of [filterMenu,sortMenu])if(menu.open&&!menu.contains(e.target))menu.open=false});
+   document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const menu of [filterMenu,sortMenu])if(menu.open){menu.open=false;menu.querySelector('summary')?.focus();e.preventDefault();break}}});
+  }
+ }
+ for(const id of ['mesh2-network-search','mesh2-network-medium','mesh2-network-watch','mesh2-network-sort']){const el=get(id);if(el){el.oninput=drawNetwork;el.onchange=()=>{drawNetwork();if(id==='mesh2-network-sort'&&sortMenu){sortMenu.open=false;sortMenu.querySelector('summary')?.focus()}}}}
  if(browser?.addEventListener){browser.addEventListener('popstate',restoreRoute);browser.addEventListener('hashchange',()=>{if(routeFor(selection)!==browser.location.hash)restoreRoute()});selection=parseRoute(browser.location.hash);syncView()}
  return {render,collector,setWatch,setTargets,setContext,renderEditor,evidence,diagnosticEvidence,batch,backMesh,focusControl:key=>{const target=focusTargets.get(key);if(!target||target.closest?.('[hidden]'))return false;target.focus?.({preventScroll:true});return true},refreshActions:()=>draw()};
 }

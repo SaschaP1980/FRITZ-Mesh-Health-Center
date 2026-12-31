@@ -40,7 +40,8 @@ function renderAdminPassword(mode){
  for(const [name,field] of [['current',current],['new',next],['repeat',repeat]]){
   field.oninput=()=>{const valid=validate();feedback.textContent=valid?'': 'Neues Passwort: nicht leer, muss sich unterscheiden und mit der Bestätigung übereinstimmen.'};
   const toggle=$('admin-toggle-'+name);
-  toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Verbergen':'Anzeigen';toggle.setAttribute('aria-pressed',String(show))};
+  const editEye=show=>{toggle.textContent='';toggle.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen');toggle.setAttribute('title',show?'Passwort verbergen':'Passwort anzeigen');toggle.setAttribute('aria-pressed',String(show));const eye=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))eye.setAttribute(k,v);const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',show?'M3 3l18 18 M10 10a3 3 0 0 0 4 4 M7 7C4 9 2 12 2 12s4 7 10 7c2 0 4-1 5-2 M11 5h1c6 0 10 7 10 7s-1 2-3 4':'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z');eye.append(path);toggle.append(eye)};
+  editEye(false);toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';editEye(show)};
  }
  $('admin-password-relogin').onclick=()=>location.replace('/');
  $('auth-logout').onclick=async()=>{const b=$('auth-logout');if(b.disabled)return;b.disabled=true;if(!await fmhcConfirm('Abmelden?','Möchtest du dich vom FRITZ!Mesh Health Center abmelden?','Das Monitoring läuft im Hintergrund weiter.','Abmelden')){b.disabled=false;return}try{await request('/api/logout','POST');location.replace('/')}catch(e){b.disabled=false;feedback.textContent=e.message}};
@@ -68,6 +69,29 @@ function renderServerMode(mode){
  if(!mode||!panel||!status||!url||!copy||!feedback)return;
  panel.hidden=false;
  renderAdminPassword(mode);
+ const updatePanel=$('software-update'),updateCheck=$('update-check');
+ if(updatePanel&&updateCheck){
+  updatePanel.hidden=mode.update_supported!==true;
+  $('update-installed').textContent=dashboardBuild?.version||'—';
+  $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
+  updateCheck.onclick=async()=>{
+   if(updateCheck.disabled)return;updateCheck.disabled=true;
+   const status=$('update-status');status.textContent='Signierten Updatekatalog prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
+   try{
+    const v=await(await request('/api/update/check')).json();
+    $('update-last-check').textContent='Letzte Prüfung: '+new Date(v.checked_at).toLocaleString('de-DE');
+    if(v.state==='unavailable'){
+     status.textContent=v.reason==='update_trust_anchor_missing'?'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.':'Updateprüfung nicht möglich: '+v.reason;
+    }else{
+     $('update-available').textContent=v.version;
+     $('update-size').textContent=Number.isFinite(v.size)?(v.size/1048576).toFixed(2)+' MiB':'';
+     $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
+     status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Installation noch nicht freigegeben.';
+    }
+   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=false}
+  };
+ }
+
  const restart=$('service-restart'),restartStatus=$('service-restart-status'),restartControls=$('service-restart-controls');
  if(restart&&restartStatus&&restartControls){
   restartControls.hidden=mode.service_restart!==true;
@@ -190,12 +214,14 @@ function renderMonitor(m){
    const fields=(root,rows)=>{for(const [k,v] of rows){const row=node('div',undefined,'fmhc-stat-row');row.append(node('span',k),node('strong',v??'Nicht verfügbar'));root.append(row)}};
 
    const ratio=(n,d)=>Number.isFinite(n)&&Number.isFinite(d)&&d>0?100*n/d:null;
-   const meter=(root,label,value,display=percent(value))=>{const row=node('div',undefined,'fmhc-resource-meter');row.append(node('span',label),node('strong',display));if(Number.isFinite(value)&&value>=0){const bar=node('progress');bar.max=100;bar.value=Math.min(100,value);bar.setAttribute('aria-label',label);row.append(bar)}root.append(row)};
+   const meter=(root,label,value,display=percent(value))=>{const row=node('div',undefined,'fmhc-resource-meter');row.append(node('span',label),node('strong',display));if(Number.isFinite(value)&&value>=0){const bar=node('progress');bar.max=Math.max(100,value);bar.value=value;bar.setAttribute('aria-label',label);row.append(bar)}root.append(row)};
    const ramRatio=ratio(r?.system_mem_available_kib,r?.system_mem_total_kib),cacheRatio=ratio(m.cache_hits,m.cache_hits+m.cache_misses);
-   meter(stats,'System-CPU',r?.system_cpu_percent);
-   meter(stats,'RAM verfügbar',ramRatio,mib(r?.system_mem_available_kib)+(ramRatio==null?'':' · '+percent(ramRatio)));
-   meter(stats,'Cache-Trefferquote',cacheRatio);
-   const section=(id,title,rows=[])=>{const d=node('details');d.dataset.section=id;d.open=opened.has(id);const summary=node('summary',title);d.append(summary);fields(d,rows);stats.append(d);return d};
+   const meters=node('div',undefined,'fmhc-stat-resources');stats.append(meters);
+   meter(meters,'System-CPU',r?.system_cpu_percent);
+   meter(meters,'RAM verfügbar',ramRatio,mib(r?.system_mem_available_kib)+(ramRatio==null?'':' · '+percent(ramRatio)));
+   meter(meters,'Cache-Trefferquote',cacheRatio);
+   const detailsGrid=node('div',undefined,'fmhc-stat-details');stats.append(detailsGrid);let sectionParent=detailsGrid;
+   const section=(id,title,rows=[])=>{const d=node('details');d.dataset.section=id;d.open=opened.has(id);const summary=node('summary',title);d.append(summary);fields(d,rows);sectionParent.append(d);return d};
    const peerSection=section('peer','Peer-Abfragen und Budget · '+(a?a.succeeded+'/'+a.started+' · '+seconds(a.elapsed_ms):'—'));
    fields(peerSection,[['Operationen erfolgreich / gestartet',a?a.succeeded+'/'+a.started:'—'],['Budgetstatus',m.last_budget_stop==='none'?'Kein Budgetabbruch':m.last_budget_stop]]);
    meter(peerSection,'Operationslimit (gestartet)',ratio(a?.started,a?.operation_limit),a?a.started+' / '+a.operation_limit:'Nicht verfügbar');
@@ -217,8 +243,10 @@ function renderMonitor(m){
     if(valid){const bar=node('div',undefined,'fmhc-cycle-bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',values.map(([k,v])=>k+' '+seconds(v)).join(', '));values.forEach(([k,v],i)=>{if(!v)return;const segment=node('span');segment.setAttribute('data-phase',String(i));segment.style.flexGrow=String(v);segment.title=k+' '+seconds(v);bar.append(segment)});d.append(bar)}
     values.forEach(([k,v],i)=>{const row=node('div',undefined,'fmhc-stat-row'),name=node('span'),dot=node('i',undefined,'fmhc-phase-dot');dot.setAttribute('data-phase',String(i));name.append(dot,node('span',k));row.append(name,node('strong',seconds(v)+(valid?' · '+percent(ratio(v,c.duration_ms)):'')));d.append(row);if(i===4&&first!=null){const sub=node('div',undefined,'fmhc-stat-row fmhc-stat-sub');sub.append(node('span','Erster Health-Durchlauf (Teilmenge)'),node('strong',seconds(first)));d.append(sub)}})
    };
+   const comparison=node('div',undefined,'fmhc-stat-comparison');comparison.append(node('h4','Zyklusdetails'));detailsGrid.append(comparison);sectionParent=comparison;
    cycle('startup','Startzyklus',m.startup_cycle,m.first_health_ms);cycle('slow','Langsamster regulärer Zyklus',slow);
    const durationGrid=(root,values,note)=>{const grid=node('div',undefined,'fmhc-duration-grid');['Durchschnitt','Minimum','Maximum','P95'].forEach((label,i)=>{const item=node('div');item.append(node('small',label),node('strong',seconds(values[i])));grid.append(item)});root.append(grid,node('small',note+' · P95: 95 % der berücksichtigten Laufzeiten liegen höchstens bei diesem Wert (begrenztes jüngstes Fenster).'))};
+   const durations=node('div',undefined,'fmhc-stat-comparison');durations.append(node('h4','Zyklusstatistik'));detailsGrid.append(durations);sectionParent=durations;
    durationGrid(section('regular','Reguläre Zyklen · '+(regular?.count??'—')),[regular?.mean_ms,regular?.min_ms,regular?.max_ms,regular?.p95_ms],'Ohne Startzyklus');
    durationGrid(section('all','Alle Zyklen · '+cycles),[Number.isFinite(m.completed_duration_ms)?m.completed_duration_ms/cycles:null,m.min_duration_ms,m.max_duration_ms,m.recent_p95_ms],'Inklusive Startzyklus');
 
@@ -1819,15 +1847,16 @@ $('history2-archive-build').onclick=async()=>{
 function history2PolicyRender(v){
  history2Policy=v;
  const text=x=>x.days+' Tage / '+x.records+' Läufe / '+(x.bytes/1048576).toFixed(2)+' MiB';
- $('history2-policy-days').value=String(v.next.days);$('history2-policy-records').value=String(v.next.records);$('history2-policy-bytes').value=String(v.next.bytes);
- $('history2-policy-status').textContent='Aktiv: '+text(v.active)+' · Beim nächsten Start: '+text(v.next)+(v.restart_required?' · Neustart erforderlich.':' · Keine ausstehende Änderung.');
+ $('history2-policy-days').value=String(v.next.days);$('history2-policy-records').value=String(v.next.records);const storageMiB=v.next.bytes/1048576;const legacy=!Number.isSafeInteger(storageMiB)||storageMiB<1||storageMiB>128;$('history2-policy-bytes').value=legacy?'':String(storageMiB);
+ $('history2-policy-status').textContent='Aktiv: '+text(v.active)+' · Beim nächsten Start: '+text(v.next)+(v.restart_required?' · Neustart erforderlich.':' · Keine ausstehende Änderung.')+(legacy?' · Bisheriger Speicherwert: '+v.next.bytes+' Bytes. Bitte bei Änderung explizit einen ganzzahligen MiB-Wert wählen; nichts wurde umgerechnet oder gespeichert.':'');
 }
 async function history2PolicyAction(save){
  if((save?$('history2-policy-save'):$('history2-policy-load')).disabled)return;
  let body;
  if(save){
-  const limits={days:Number($('history2-policy-days').value),records:Number($('history2-policy-records').value),bytes:Number($('history2-policy-bytes').value)};
-  if(!Object.values(limits).every(Number.isSafeInteger)||limits.days<1||limits.days>30||limits.records<1||limits.records>10000||limits.bytes<262144||limits.bytes>134217728){$('history2-policy-status').textContent='Ungültige Aufbewahrungsgrenzen. Bitte korrigieren.';return}
+  const storageMiB=Number($('history2-policy-bytes').value);
+  const limits={days:Number($('history2-policy-days').value),records:Number($('history2-policy-records').value),bytes:storageMiB*1048576};
+  if(!Object.values(limits).every(Number.isSafeInteger)||limits.days<1||limits.days>30||limits.records<1||limits.records>10000||!Number.isSafeInteger(storageMiB)||storageMiB<1||storageMiB>128){$('history2-policy-status').textContent='Ungültige Aufbewahrungsgrenzen. Bitte korrigieren.';return}
   if(!confirm('Diese Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
   body={confirmed:true,revision:history2Policy.revision,limits};
  }

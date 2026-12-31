@@ -36,6 +36,7 @@ Vor Analyse, Planung, Backlog-Erfassung, Issue-Triage oder Implementierung:
 | 3 | [ROADMAP.md](../ROADMAP.md) | Phasen und nächste Planung |
 | 3 | [CHANGELOG.md](../CHANGELOG.md) | Versions-/Änderungshistorie |
 | 3 | [versions/README.md](../versions/README.md) | Dauerhaftes Versionsarchiv |
+| 3 | [docs/archive/README-before-v0.9.17-refresh.md](archive/README-before-v0.9.17-refresh.md) | Historischer README-Archivstand, nur bei historischem Vergleich |
 
 Den Katalog bei jeder Markdown-Dateiänderung (Hinzufügen, Verschieben, Löschen, Zweckänderung) im selben Commit pflegen. Nicht jede historische Detailseite muss in jedem Chat gelesen werden; Tier 1 und auftragsrelevante Tier-2-Verträge hingegen schon.
 

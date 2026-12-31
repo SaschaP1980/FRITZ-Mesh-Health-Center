@@ -1,5 +1,16 @@
-## v0.9.17 CP1 – FMHC-80 final 0.9.x patch candidate
+## v0.10.1 CP1 – development checkpoint (2026-12-31)
 
+- FMHC-94: wider monitoring statistics, independent donut layout, RSSI reference
+  scale, shared SVG status symbols, stable filter overlay and toolbar spacing.
+- FMHC-96: directly visible storage limits, integer MiB input and API validation;
+  legacy values remain unchanged unless explicitly replaced. Administrator password
+  visibility control integrated into the fields.
+- FMHC-100 A: Ed25519 signed, bounded OpenWrt update metadata verification;
+  manual authenticated update check and guarded publishing workflow. A real trust
+  anchor, independent install/rollback helper, download/staging and native safety
+  qualification remain outstanding. No automatic installation or stable release.
+
+## v0.9.17 CP1 – FMHC-80 final 0.9.x patch candidate
 ## v0.10.0 CP1 – Entwicklungskandidat (#99)
 
 - UI: lokale Uplink-Statusableitung, schematische Startup-Topologie, Segmentumschalter, Overall- und Historienlayout, kompakte Gerätesuche und Einzelauswahl.

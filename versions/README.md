@@ -27,3 +27,30 @@ $env:FMHC_UUID = '<USB-UUID>'
 ```
 
 Standardpfade: `C:\FMHC-Deployment`, `/mnt/meshmonitor`, `$env:USERPROFILE\.ssh\fmhc_deployment`. Alternativ Parameter `-Base`, `-Target`, `-Mount`, `-Uuid`, `-Key`. Ein optionaler `FMHC_GITHUB_TOKEN` mit minimalen Leserechten erhöht das REST-API-Kontingent; niemals im Skript hinterlegen. Das alte `scripts/Install-FMHC.ps1` bleibt als lokaler Legacy-Helper erhalten. Kein Selbstupdate des ausgeführten Skripts, keine automatische Datenrücksicherung und keine offizielle Release-Freigabe durch den Download.
+
+## Geschützter OpenWrt-Updatekanal (FMHC-100 A)
+Der Update-Check verwendet ausschließlich den fest vorgegebenen Katalog
+`versions/update-channel/openwrt.json` und seine Ed25519-Signatur
+`openwrt.json.sig` auf main. Er ist getrennt von der PS-Deployment-Suche
+nach CI-Kandidaten. Noch nicht qualifizierte Work-Branch-ZIPs werden niemals
+durch diese Signierpipeline zum stabilen Update befördert.
+
+Einmalige Schlüsselprovisionierung durch den Owner: auf einem vertrauenswürdigen
+Rechner `go run ./cmd/fmhc-update-sign -generate-key <neues-privates-verzeichnis>`
+aufrufen. Nur `public-key.txt` nach `internal/update/public-key.txt` übernehmen.
+`signing-seed.txt` ausschließlich als Environment-Secret
+`FMHC_UPDATE_SIGNING_SEED` im geschützten GitHub-Environment
+`fmhc-update-signing` hinterlegen, nie ins Git, Chat oder auf den Router.
+Das Environment muss main als einzigen Deployment-Branch zulassen und einen
+Owner-Freigabeschritt vor Signierung verlangen. Schlüsselrotation und Widerruf
+müssen vor Aktivierung des Releasekanals gesondert geregelt werden.
+
+Workflow `update-sign.yml` ist manuell und setzt die bestätigte native Abnahme,
+das exakte archivierte Paket und den im Build verankerten öffentlichen Schlüssel
+voraus. Er liefert signierte Metadaten zur kontrollierten Veröffentlichung,
+keinen automatisch aktiven Updatepointer. Ein fehlender Schlüssel, abgelaufene
+Metadaten oder eine ungültige Signatur blockieren den Kanal. Das Installation-
+und Rollback-Gate von #64 ist noch nicht implementiert/qualifiziert; der Check
+ist ausschließlich lesend. Der Manifestwert data_schema=1 entspricht der
+Version des neuen Kompatibilitätsvertrags, nicht einem Nachweis einer
+kompatiblen History-/Konfigurationsmigration.

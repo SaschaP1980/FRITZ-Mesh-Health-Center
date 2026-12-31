@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -117,6 +118,12 @@ func TestHistoryPolicyAPIStagedAndProtected(t *testing.T) {
 		t.Fatal("stop failed")
 	}
 	waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
+	for _, bytes := range []int{262144, 1048577, 134217729} {
+		invalid := fmt.Sprintf(`{"confirmed":true,"revision":"default","limits":{"days":7,"records":10,"bytes":%d}}`, bytes)
+		if got := monitorPost(s, path, invalid).Code; got != 400 {
+			t.Fatalf("invalid MiB storage value %d accepted: %d", bytes, got)
+		}
+	}
 	w = monitorPost(s, path, body)
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &view) != nil || !view.RestartRequired || view.Next.Records != 10 ||
 		h2.Status().Limits != history.DefaultLimits() || monitorPost(s, path, body).Code != 409 {

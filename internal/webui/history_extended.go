@@ -103,6 +103,10 @@ func (s *Server) historyPolicyRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "history_policy_confirmation_required", 400)
 		return
 	}
+	if r.Method == "POST" && (req.Limits.Bytes < 1<<20 || req.Limits.Bytes > 128<<20 || req.Limits.Bytes%(1<<20) != 0) {
+		http.Error(w, "history_policy_storage_requires_integer_mib", http.StatusBadRequest)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	store := s.historyExtended
