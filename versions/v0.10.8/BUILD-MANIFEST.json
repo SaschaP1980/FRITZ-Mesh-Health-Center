@@ -1,0 +1,27 @@
+{
+  "version": "0.10.8",
+  "checkpoint": 1,
+  "source_commit": "32881aa015a93a45d20713d90719ca5ee487dde1",
+  "ci_run_id": 53217659400,
+  "ci_run_number": 513,
+  "ci_status": "success (3/3)",
+  "native_acceptance": "pending",
+  "status": "technically qualified development candidate; native acceptance pending; not an official release",
+  "release_notes": "StorageBudget-Fix für Update-Staging; kompakte Anmeldung am iPhone; klare Updatezustände und tatsächliche Branch-Quellen im Verlauf.",
+  "products": [
+    {
+      "target": "openwrt-mips-softfloat",
+      "size": 4467113,
+      "sha256": "f7969a5b4f63b9700ccdf5a44c1d5ef16fed9fcd5a3039d1a8ced3cc1a4ca190",
+      "artifact_id": 18431799520,
+      "file": "fritz-mesh-health-center-v0.10.8-openwrt-mips-softfloat.zip"
+    },
+    {
+      "target": "windows-x64",
+      "size": 4653130,
+      "sha256": "5da26478a5b57e493bc4d72f043c712d1e7c28776a12a8765a1df73ea46b92fd",
+      "artifact_id": 18432082812,
+      "file": "fritz-mesh-health-center-v0.10.8-windows-x64.zip"
+    }
+  ]
+}
