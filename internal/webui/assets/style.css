@@ -1078,3 +1078,4 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 }
 .fmhc-update-event{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
 @media(max-width:600px){.fmhc-update-event{grid-template-columns:1fr 1fr}.fmhc-update-event>span{grid-column:1/-1}}
+.mesh2-history-modal[data-history-state=initial],.mesh2-history-modal[data-history-state=loading]{height:fit-content;min-height:0}
