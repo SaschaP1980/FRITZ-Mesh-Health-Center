@@ -89,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -c 'import pathlib,zipfile,sys; p=next(pathlib.Path(sys.argv[1]).glob("*-openwrt-mips-softfloat.zip")); zipfile.ZipFile(p).extract("fmhc",sys.argv[2])' "$RUNNER_TEMP/fmhc-dist" "$RUNNER_TEMP/abi-check"
-          FMHC_TEST_MIPS_ELF="$RUNNER_TEMP/abi-check/fmhc" go test ./internal/update -run '^TestOpenWrtELFRejectsNonExecutable$' -count=1
+          FMHC_TEST_MIPS_ELF="$RUNNER_TEMP/abi-check/fmhc" go test ./internal/update -run '^(TestOpenWrtELFRejectsNonExecutable|TestPreparedRealMIPS)$' -count=1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fmhc-${{ matrix.target }}-${{ github.sha }}

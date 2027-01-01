@@ -2,6 +2,7 @@ package webui
 
 import (
 	"net/http"
+	"os"
 	"runtime"
 	"strconv"
 	"time"
@@ -150,7 +151,85 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update_storage_unavailable", 409)
 		return
 	}
+	s.setUpdateProgress(updateProgress{Phase: "staging", Bytes: m.Size, Total: m.Size})
+	p, err := s.updateStorage.prepareUpdate(f, m, update.BuildIdentity{Version: s.buildVersion, Checkpoint: cp, SourceCommit: s.buildCommit})
+	if err != nil {
+		http.Error(w, "update_staging_failed", 409)
+		return
+	}
 	complete = true
-	s.setUpdateProgress(updateProgress{Phase: "verified", Bytes: m.Size, Total: m.Size})
-	writeJSON(w, map[string]any{"state": "package_verified", "version": m.Version, "checkpoint": m.Checkpoint, "archive_commit": m.ArchiveCommit, "size": m.Size, "install_available": false})
+	s.setUpdateProgress(updateProgress{Phase: "prepared", Bytes: m.Size, Total: m.Size})
+	writeJSON(w, map[string]any{"state": "package_prepared", "job_id": p.Transaction.JobID, "version": m.Version, "checkpoint": m.Checkpoint, "archive_commit": m.ArchiveCommit, "size": m.Size, "install_available": s.updateStorage.updateInstallAvailable(p.Transaction.JobID)})
+}
+
+// Status is read from the durable journal, even after browser/service restart.
+func (s *Server) updateStatusRequest(w http.ResponseWriter) {
+	if !s.updateSupported() || s.updateStorage == nil {
+		http.Error(w, "update_unsupported_platform", 409)
+		return
+	}
+	t, e := s.updateStorage.updateStatus()
+	if os.IsNotExist(e) {
+		writeJSON(w, map[string]any{"phase": "idle", "install_available": false})
+		return
+	}
+	if e != nil {
+		http.Error(w, "update_status_unavailable", 409)
+		return
+	}
+	writeJSON(w, map[string]any{"phase": t.Phase, "job_id": t.JobID, "version": t.Target.Version, "checkpoint": t.Target.Checkpoint, "install_available": s.updateStorage.updateInstallAvailable(t.JobID), "archive_available": t.Recovery() == update.RecoverNoMutation})
+}
+func (s *Server) updateInstallRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool   `json:"confirmed"`
+		JobID     string `json:"job_id"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed || req.JobID == "" {
+		http.Error(w, "update_confirmation_required", 400)
+		return
+	}
+	if !s.updateSupported() || s.updateStorage == nil {
+		http.Error(w, "update_unsupported_platform", 409)
+		return
+	}
+	s.mu.Lock()
+	blocked := s.restartInProgress || s.stopping || s.state.Running || s.observing || s.monitor.status.Active || s.historyPageBusy || s.historyStartupPhase != "" || !s.historyReadyLocked() || s.reconnectPending != nil || s.reconnectActive != nil
+	if !blocked {
+		s.restartInProgress = true
+	}
+	s.mu.Unlock()
+	if blocked {
+		http.Error(w, "update_requires_idle_service", 409)
+		return
+	}
+	cmd, e := s.updateStorage.launchUpdate(req.JobID)
+	if e != nil {
+		s.mu.Lock()
+		s.restartInProgress = false
+		s.mu.Unlock()
+		http.Error(w, e.Error(), 409)
+		return
+	}
+	go func() { _ = cmd.Wait(); s.mu.Lock(); s.restartInProgress = false; s.mu.Unlock() }()
+	writeJSON(w, map[string]any{"state": "helper_started", "job_id": req.JobID})
+}
+
+func (s *Server) updateArchiveRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool   `json:"confirmed"`
+		JobID     string `json:"job_id"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed || req.JobID == "" {
+		http.Error(w, "update_confirmation_required", 400)
+		return
+	}
+	if !s.updateSupported() || s.updateStorage == nil {
+		http.Error(w, "update_unsupported_platform", 409)
+		return
+	}
+	if e := s.updateStorage.archiveUpdate(req.JobID); e != nil {
+		http.Error(w, "update_job_not_archivable", 409)
+		return
+	}
+	writeJSON(w, map[string]any{"phase": "idle"})
 }

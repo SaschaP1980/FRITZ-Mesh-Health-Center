@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+Aktualisierung 01.01.2027: #99 / 0.10.4 Entwicklung: USB-Stagingjob, Status, Bestätigung und separater Installationshelper sowie Boot-Recovery-Gate im Quellcode verbunden. Native Freigabe und tatsächlicher Dienstwechsel nicht bestätigt. Kein finaler Versionsarchiv-Eintrag.
+
 Aktualisierung 31.12.2026: v0.10.4 Entwicklungskandidat, #99 Monitoring-Statistik und Signal-/Donut-Korrekturen, #96 revisionsgebundene Einstellungen, #100 A Paketprüfungsfortschritt; weiterhin keine Installationsfreigabe.
 
 Vorherige Aktualisierung 31.12.2026: v0.10.3 Teilstand für #94/#60 auf dem bestehenden #99 Work-Path; #96-Rest-Audit, #100/#64 Architektur- und native Budget-/Lifecycle-Gates weiterhin offen. Installationsfunktion bleibt gesperrt. Kein vollständiger Scope-Abschluss. Vorheriger Stand: Aktiver Work-Path [FMHC-99](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99), v0.10.2, Teil A des Updaters [#100](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/100). Branch-Katalogprüfung, öffentlicher Schlüssel, Build-Checkpoint und geschützter Signierworkflow implementiert; Paketprüfung ohne Installation ergänzt; CI und native Abnahme ausstehend. Signierworkflow erst nach kontrollierter Integration in main produktiv nutzbar. Kein privater Schlüssel im Repository; Schlüsselbereitstellung, echte Signierung, Veröffentlichung und unabhängige Installation/Recovery-Gates stehen aus. Siehe [Release Process](docs/RELEASE_PROCESS.md).

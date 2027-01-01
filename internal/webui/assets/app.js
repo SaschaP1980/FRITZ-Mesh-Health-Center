@@ -77,7 +77,7 @@ function renderServerMode(mode){
   updatePanel.hidden=mode.update_supported!==true;
   $('update-installed').textContent=(dashboardBuild?.version||'—')+(Number(dashboardBuild?.checkpoint)>0?' CP'+dashboardBuild.checkpoint:'');
   $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
-  const channel=$('update-channel'),branch=$('update-branch'),verify=$('update-verify');let candidate=null;
+  const channel=$('update-channel'),branch=$('update-branch'),verify=$('update-verify'),install=$('update-install'),archive=$('update-archive');let candidate=null,job=null;
   const resetUpdate=()=>{ candidate=null;verify.disabled=true; $('update-branch-field').hidden=channel.value!=='development'; $('update-available').textContent='Noch nicht geprüft'; $('update-size').textContent=''; $('update-notes').hidden=true; $('update-status').textContent='Quelle noch nicht geprüft.'; $('update-last-check').textContent='Letzte Prüfung: —'; };
   channel.onchange=resetUpdate;branch.oninput=resetUpdate;
   updateCheck.onclick=async()=>{
@@ -95,14 +95,14 @@ function renderServerMode(mode){
      $('update-available').textContent=v.version+' CP'+v.checkpoint;
      $('update-size').textContent=Number.isFinite(v.size)?(v.size/1048576).toFixed(2)+' MiB':'';
      $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
-     candidate=v.verify_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit}:null;verify.disabled=!candidate;
-     status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Paket kann bei gestopptem Monitoring geprüft werden. Installation noch nicht freigegeben.';
+     candidate=v.verify_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit}:null;verify.disabled=!candidate||!!job;
+     status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Paket kann bei gestopptem Monitoring geprüft werden. Installation erfordert einen vorbereiteten Build.';
     }
    }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=channel.disabled=branch.disabled=false}
   };
   verify.onclick=async()=>{
-   if(verify.disabled||!candidate)return;const selected=candidate;
-   if(!await fmhcConfirm('Updatepaket prüfen?','Das signierte Paket wird auf dem USB-Datenträger heruntergeladen und vollständig geprüft.','Monitoring muss gestoppt sein. Keine Installation oder Änderung der Anwendung.','Paket prüfen'))return;
+   if(verify.disabled||!candidate||job)return;const selected=candidate;
+   if(!await fmhcConfirm('Updatepaket prüfen?','Das signierte Paket wird auf dem USB-Datenträger heruntergeladen, vollständig geprüft und für die Installation vorbereitet.','Monitoring muss gestoppt sein. Keine Installation oder Änderung der Anwendung.','Paket prüfen'))return;
    if(candidate!==selected||verify.disabled)return;
    verify.disabled=updateCheck.disabled=channel.disabled=branch.disabled=true;
    const status=$('update-status'),progress=$('update-progress'),progressText=$('update-progress-text');status.textContent='Paket herunterladen und verifizieren …';
@@ -110,13 +110,26 @@ function renderServerMode(mode){
    const refreshProgress=async()=>{if(!pending)return;try{const p=await(await request('/api/update/progress','GET',undefined,'',AbortSignal.timeout(2500))).json();if(!pending)return;
     if(p.phase==='checking'){progress.removeAttribute('value');progressText.textContent='Signierten Katalog erneut prüfen …'}
     else if(p.phase==='downloading'&&Number.isSafeInteger(p.bytes)&&Number.isSafeInteger(p.total)&&p.total>0&&p.bytes>=0&&p.bytes<=p.total){progress.max=p.total;progress.value=p.bytes;progressText.textContent=(p.bytes/1048576).toFixed(2)+' / '+(p.total/1048576).toFixed(2)+' MiB heruntergeladen'}
+    else if(p.phase==='staging'){progress.removeAttribute('value');progressText.textContent='Geprüftes Paket wird auf dem USB-Datenträger vorbereitet …'}
     else if(p.phase==='verifying'){progress.removeAttribute('value');progressText.textContent='Paketinhalt und Build-Identität werden geprüft …'}
    }catch{}finally{if(pending)timer=setTimeout(refreshProgress,1000)}};
    timer=setTimeout(refreshProgress,250);
-   try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();status.textContent=v.state==='package_verified'?'Paket vollständig geprüft. Prüfdaten wurden entfernt; Installation noch nicht freigegeben.':'Paketprüfung nicht bestätigt.'}
-   catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message}
-   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate;updateCheck.disabled=channel.disabled=branch.disabled=false}
+   try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();if(v.state!=='package_prepared')throw Error('Paket nicht vorbereitet.');await refreshJob()}
+   catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message;await refreshJob(true)}
+   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=false}
   };
+  const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
+  const refreshJob=async(silent=false)=>{try{const v=await(await request('/api/update/status')).json();job=v.phase==='idle'?null:v;install.disabled=!job||!v.install_available;archive.hidden=!job||!v.archive_available;verify.disabled=!candidate||!!job;if(job){$('update-available').textContent=v.version+' CP'+v.checkpoint;$('update-status').textContent=(phases[v.phase]||'Updatezustand unbekannt.')+(v.phase==='awaiting-confirmation'&&!v.install_available?' Native Freigabe fehlt.':'')}}catch(e){install.disabled=true;if(!silent)$('update-status').textContent='Updatezustand nicht verfügbar: '+e.message}};
+  install.onclick=async()=>{if(install.disabled||!job)return;const id=job.job_id;if(!await fmhcConfirm('FMHC aktualisieren?','Der Dienst wird beendet, die vorbereitete Version installiert und danach neu gestartet.','Die Oberfläche ist währenddessen nicht erreichbar. Bei einem fehlgeschlagenen Start wird die vorherige Version wiederhergestellt.','Aktualisieren',true))return;if(!job||job.job_id!==id)return;install.disabled=archive.disabled=verify.disabled=updateCheck.disabled=true;
+   try{await request('/api/update/install','POST',{confirmed:true,job_id:id});$('update-status').textContent='Installationshelfer gestartet. Warte auf den Dienst …'}catch(e){$('update-status').textContent='Anforderung nicht bestätigt. Bitte Status prüfen; nicht erneut starten. '+e.message}
+   // The old HTTP connection can disappear before its response. Never replay
+   // the mutation; observe the service and durable job instead.
+   let unavailable=false;for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,Math.min(15000,2000+i*500)));try{const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3500)});if(response.status===401||response.status===403||unavailable&&response.ok){location.replace('/');return}if(response.ok){await refreshJob();if(job&&['committed','rolled-back','recovery-required','failed'].includes(job.phase))break}}catch{unavailable=true}}
+   archive.disabled=updateCheck.disabled=false;await refreshJob();
+  };
+  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;resetUpdate();await refreshJob()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
+  if(mode.update_supported===true)refreshJob(true);
+
  }
 
  const restart=$('service-restart'),restartStatus=$('service-restart-status'),restartControls=$('service-restart-controls');

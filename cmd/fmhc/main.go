@@ -31,6 +31,8 @@ func main() {
 	openwrtCredentials := flag.Bool("openwrt-credentials", false, "Use /etc/fmhc key and separate external data directory (Linux root only)")
 	serviceMount := flag.String("openwrt-service-mount", "", "OpenWrt service: verified external mount root")
 	serviceDevice := flag.String("openwrt-service-device", "", "OpenWrt service: verified block device")
+	updateHelper := flag.String("openwrt-update-helper", "", "Internal independent OpenWrt update helper")
+	updateUUID := flag.String("openwrt-update-uuid", "", "Internal OpenWrt update USB identity")
 	serviceCheck := flag.Bool("openwrt-service-check", false, "Validate verified mount and configuration without starting or writing data")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive loopback smoke test")
 	initLAN := flag.Bool("init-lan", false, "Offline: initialize administrator password")
@@ -40,6 +42,29 @@ func main() {
 	restore := flag.String("history-restore", "", "Offline: restore from a verified history backup")
 	restoreTo := flag.String("history-restore-to", "", "New absolute directory for isolated restored history")
 	flag.Parse()
+	if *updateHelper != "" {
+		valid := flag.NArg() == 0
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "openwrt-update-helper", "openwrt-update-uuid", "openwrt-service-mount", "openwrt-service-device":
+			default:
+				valid = false
+			}
+		})
+		if !valid || *serviceMount == "" || *serviceDevice == "" || *updateUUID == "" {
+			fmt.Fprintln(os.Stderr, "update_helper_flags_invalid")
+			os.Exit(1)
+		}
+		if err := webui.RunOpenWrtUpdateHelper(*updateHelper, *serviceMount, *serviceDevice, *updateUUID); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *updateUUID != "" {
+		fmt.Fprintln(os.Stderr, "update_helper_flags_invalid")
+		os.Exit(1)
+	}
 	maintenance := false
 	passwordGiven := false
 	flag.Visit(func(f *flag.Flag) {

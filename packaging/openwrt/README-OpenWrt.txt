@@ -72,3 +72,18 @@ verifizieren. Integriertes Cold-/V3-Backup/Restore weiterhin nicht qualifiziert.
 Nach Start FMHC_HISTORY_V3=ready, source=history-v2 legacy_v1=ignored und
 historische Auswertung prüfen. Native Abnahme vor Produktion, kein Downgrade
 in-place ohne qualifizierte Rücksicherung.
+
+In-App-Update (Entwicklungsstand 0.10.4)
+-------------------------------------
+Das signierte Paket wird bei gestopptem Monitoring auf dem USB-Datenträger
+vorbereitet. Eine zweite ausdrückliche Bestätigung startet einen unabhängigen
+Installationshelper. Er stoppt FMHC, wechselt den UCI-Release-Slot und startet
+FMHC erneut; die bestehende Konfiguration wird kopiert, gemeinsame Daten werden
+nicht absichtlich migriert. Der alte Slot bleibt erhalten. Der Launcher muss
+vorher über das normale Deploymentscript installiert worden sein.
+Die Installation bleibt ohne native Freigabe für das exakte Buildpaar gesperrt.
+Die Qualifikationsdatei /etc/fmhc/update-qualification.json darf erst nach
+nativer Kompatibilitäts- und Ressourcenqualifikation durch den Eigentümer
+erstellt werden. Kein automatischer Installationslauf, keine ungeprüfte
+Freigabe. Unterbrochene bestätigte Transaktionen werden beim Dienststart
+erkannt; bei unklarer Sicherheit bleibt der Dienst gesperrt.

@@ -11,7 +11,7 @@ func TestUpdateHTTPBoundary(t *testing.T) {
 	s, _ := authFixture(t)
 	defer s.Stop()
 	c, token := loginFixture(t, s, samplePassword)
-	for _, path := range []string{"/api/update/check", "/api/update/verify"} {
+	for _, path := range []string{"/api/update/check", "/api/update/verify", "/api/update/install", "/api/update/archive"} {
 		body := `{"branch":"work/FMHC-99"}`
 		if w := authRequest(s, "POST", path, body, nil, ""); w.Code != 401 {
 			t.Fatalf("anonymous %s: %d", path, w.Code)
@@ -55,5 +55,25 @@ func TestUpdateProgressAuthenticated(t *testing.T) {
 	var got updateProgress
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Phase != "downloading" || got.Bytes != 5 || got.Total != 9 {
 		t.Fatalf("progress response: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpdateInstallExplicitConfirmation(t *testing.T) {
+	s, _ := authFixture(t)
+	defer s.Stop()
+	c, token := loginFixture(t, s, samplePassword)
+	for _, path := range []string{"/api/update/install", "/api/update/archive"} {
+		if w := authRequest(s, "POST", path, `{"confirmed":false,"job_id":"fake"}`, c, token); w.Code != 400 {
+			t.Fatalf("unconfirmed %s: %d", path, w.Code)
+		}
+		if w := authRequest(s, "POST", path, `{"confirmed":true,"job_id":"fake","command":"reboot"}`, c, token); w.Code != 400 {
+			t.Fatalf("arbitrary command %s: %d", path, w.Code)
+		}
+		if w := authRequest(s, "POST", path, `{"confirmed":true,"job_id":"fake"}`, c, token); w.Code != 409 {
+			t.Fatalf("unsupported platform %s: %d", path, w.Code)
+		}
+	}
+	if w := authRequest(s, "GET", "/api/update/status", "", nil, ""); w.Code != 401 {
+		t.Fatal(w.Code)
 	}
 }

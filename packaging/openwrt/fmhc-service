@@ -36,6 +36,16 @@ done
 # Ensure the binary, config and data exist on the intended filesystem.
 dir="$mount/$release"
 data="$mount/fmhc-data"
+if [ "$check_only" != "--check" ]; then
+# A previous interrupted confirmed update must be resolved before normal
+# service startup. The independent helper is a hard link on the verified USB.
+helper="$data/.fmhc-update/fmhc-update"
+if [ -e "$helper" ] || [ -L "$helper" ]; then
+    [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x "$helper" ] || exit 1
+    "$helper" --openwrt-update-helper boot-check --openwrt-service-mount "$mount" \
+        --openwrt-service-device "$device" --openwrt-update-uuid "$uuid" || exit 1
+fi
+fi
 [ "$(readlink -f "$dir")" = "$dir" ] && [ "$(readlink -f "$data")" = "$data" ] &&
 [ -d "$data" ] && [ -x "$dir/fmhc" ] && [ ! -L "$dir/fmhc" ] &&
 [ -f "$dir/fmhc.ini" ] && [ ! -L "$dir/fmhc.ini" ] || {

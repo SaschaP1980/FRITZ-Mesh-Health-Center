@@ -81,3 +81,7 @@ assert.match(js,/historyDisclosure\('Technische Perioden/);
 assert.match(js,/historyIcon\('download'\),element\('span','Reconnect-Diagnose exportieren'\)/);
 assert.match(html,/id="server-mode" class="fmhc-settings-fact"/);
 console.log('FMHC-94/96 detail and settings contracts PASS');
+
+assert.match(app,/request\('\/api\/update\/install','POST',\{confirmed:true,job_id:id\}\)/);
+assert.match(app,/request\('\/api\/update\/status'\)/);
+assert.match(app,/package_prepared/);

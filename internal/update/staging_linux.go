@@ -49,7 +49,7 @@ func StagePackage(f *os.File, m Manifest, parent, job string, maxExtract uint64,
 		return errors.New("update_stage_parent_untrusted")
 	}
 	var fs syscall.Statfs_t
-	if e = syscall.Fstatfs(int(d.Fd()), &fs); e != nil || fs.Bsize <= 0 || uint64(fs.Bavail) < (total+uint64(fs.Bsize)-1)/uint64(fs.Bsize) || uint64(fs.Ffree) < uint64(len(z.File)+4) {
+	if e = syscall.Fstatfs(int(d.Fd()), &fs); e != nil || fs.Bsize <= 0 || uint64(fs.Bavail) < (total+(16<<20)+uint64(fs.Bsize)-1)/uint64(fs.Bsize) || uint64(fs.Ffree) < uint64(len(z.File)+4) {
 		return errors.New("update_stage_capacity_insufficient")
 	}
 	anchored := fmt.Sprintf("/proc/self/fd/%d", d.Fd())
