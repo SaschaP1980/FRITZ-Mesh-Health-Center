@@ -1,0 +1,27 @@
+{
+  "version": "0.10.7",
+  "checkpoint": 1,
+  "source_commit": "f272ec86df2c499de44d082b1f8fbeaf6769f1fa",
+  "ci_run_id": 53197706855,
+  "ci_run_number": 510,
+  "ci_status": "success (3/3)",
+  "native_acceptance": "pending",
+  "status": "technically qualified development candidate; native acceptance pending; not an official release",
+  "release_notes": "Einfacher OpenWrt-Web-Updater: Branch-Auswahl, eine Bestätigung, SHA-256, automatischer Dienstwechsel und Fortschritt.",
+  "products": [
+    {
+      "target": "openwrt-mips-softfloat",
+      "size": 4462065,
+      "sha256": "2515aff8391a3b627a31e84c5dc3797298edcc3349e87a5b25bfd1dee3c6c1fa",
+      "artifact_id": 18425236628,
+      "file": "fritz-mesh-health-center-v0.10.7-openwrt-mips-softfloat.zip"
+    },
+    {
+      "target": "windows-x64",
+      "size": 4650322,
+      "sha256": "0dab0671d1716a905c70e7df0600cb349cd3155de01fd4ecfe63263e9274bcf1",
+      "artifact_id": 18425336736,
+      "file": "fritz-mesh-health-center-v0.10.7-windows-x64.zip"
+    }
+  ]
+}
