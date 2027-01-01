@@ -173,11 +173,11 @@ func openRollupProgress(ctx context.Context, dir string, progress func(int, int)
 			continue
 		}
 		id := strings.TrimSuffix(file.Name(), archiveSuffix)
-		if !validRunID.MatchString(id) || file.Name() != id+archiveSuffix {
+		if !validLowerHex(id, 32) || file.Name() != id+archiveSuffix {
 			a.block("history_archive_corrupt")
 			return a
 		}
-		c, digest, size, err := decoder.read(filepath.Join(dir, file.Name()), id)
+		c, digest, size, err := decoder.readInfo(filepath.Join(dir, file.Name()), id, info)
 		if err != nil || a.index(c, digest, size) != nil {
 			a.block("history_archive_corrupt_or_limit")
 			return a
@@ -257,10 +257,19 @@ func (d *rollupDecoder) close() {
 }
 
 func (d *rollupDecoder) read(path, id string) (rollupChunk, string, int64, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return rollupChunk{}, "", 0, errors.New("history_archive_corrupt")
+	}
+	return d.readInfo(path, id, info)
+}
+
+// Reuse the directory scan's metadata, but independently match the actual
+// opened descriptor before decoding. No cache or integrity check is bypassed.
+func (d *rollupDecoder) readInfo(path, id string, info os.FileInfo) (rollupChunk, string, int64, error) {
 	var c rollupChunk
 	bad := errors.New("history_archive_corrupt")
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > archiveMaxFile {
+	if info == nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > archiveMaxFile {
 		return c, "", 0, bad
 	}
 	f, err := openRecordFile(path)

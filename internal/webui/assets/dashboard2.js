@@ -1234,6 +1234,7 @@ function createDashboard2(ui){
   }catch(e){if(!ctl.signal.aborted){v.message='Abruf unterbrochen: '+e.message;v.loaded=v.rows.length>0}}
   finally{v.busy=false;if(historyLive(v)&&v.controller===ctl)refreshHistory(v)}
  }
+ function fmhcHistoryTicks(from,to,wide){if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from)return [];const count=wide?5:3;return Array.from({length:count},(_,i)=>from+(to-from)*i/(count-1))}
  function fmhcHistoryShare(n,total){return total>0?Math.max(0,Math.min(100,100*n/total)):0}
  function fmhcRSSIAxis(values){const lo=Math.floor(Math.min(-100,...values)/10)*10,hi=Math.ceil(Math.max(-30,...values)/10)*10;return Array.from({length:(hi-lo)/10+1},(_,i)=>lo+i*10)}
  function historyIcon(kind){
@@ -1317,7 +1318,7 @@ function createDashboard2(ui){
       const kpis=element('div',undefined,'fmhc-detail-kpis');for(const [k,v] of [['Messungen',g.samples],['Technische Perioden',g.rows.length],['RX-Spannweite',signal.length?Math.min(...signal.map(x=>x.signal_min))+' bis '+Math.max(...signal.map(x=>x.signal_max))+' dBm':'—']]){const kpi=element('div',undefined,'mesh2-fact');kpi.append(element('small',k),element('strong',String(v)));kpis.append(kpi)}body.append(kpis);
       facts(body,[['Verbindung',status(r.connectivity)],['AP Ist',r.ap_id?dname(r.ap_id):'Unbekannt'],['AP Soll',r.expected_ap?dname(r.expected_ap):'—'],['AP Bewertung',label(r.ap_match)],['Band Ist',r.band||'Unbekannt'],['Band Soll',arr(r.expected_bands).join(' / ')||'—'],['Band Bewertung',label(r.band_match)]]);
       if(g.rows.length>1)body.append(element('p','Mehrere technische Perioden; mögliche Messunterbrechungen bleiben getrennt.','mesh2-note'));
-      const technical=historyDisclosure('Technische Perioden ('+g.rows.length+')','clipboard');
+      const technical=historyDisclosure('Technische Perioden ('+g.rows.length+')','clipboard');technical.detail.open=true;
       for(const row of g.rows){const d=element('article',undefined,'fmhc-period-card');d.append(element('strong',dateText(row.first)+' – '+dateText(row.last)),element('span',row.samples+(row.samples===1?' Messung':' Messungen')));if(signal.includes(row)){const min=row.signal_min,max=row.signal_max,track=element('div',undefined,'mesh2-rssi-track fmhc-period-track'),fill=element('span');fill.style.left=100*(min-lo)/span+'%';fill.style.width=100*(max-min)/span+'%';fill.style.minWidth='3px';fill.style.background='#4582ba';track.setAttribute('aria-label',min+' bis '+max+' dBm');track.append(fill);d.append(element('small',min+' … '+max+' dBm'),track);const axis=element('div',undefined,'mesh2-rssi-axis');for(const tick of ticks)axis.append(element('span',String(tick)));d.append(axis)}else d.append(element('small','Keine belegten RSSI-Messwerte.'));d.append(element('p','Sollrevision '+(row.scope?.revision||'unbekannt'),'mesh2-note'));technical.body.append(d)}body.append(technical.detail);
      }detail.append(body);section.append(detail);if(typeof detail.showModal==='function')detail.showModal();else detail.open=true;close.focus?.();
     }
@@ -1325,13 +1326,13 @@ function createDashboard2(ui){
     let cursor=from;
     for(const g of groups)for(const r of g.rows){const a=Date.parse(r.first),b=Date.parse(r.last);if(a>cursor)segment(cursor,a,'gap',null);segment(a,b,state(r),g);cursor=Math.max(cursor,b)}
     if(cursor<to)segment(cursor,to,'gap',null);
-    const axis=element('div',undefined,'mesh2-history-axis');for(const t of [from,from+duration/2,to])axis.append(element('span',new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));const timeline=element('section',undefined,'fmhc-analysis-card');timeline.append(element('h4','Verbindungsverlauf'),bar,axis,legend);section.append(timeline);
+    const axis=element('div',undefined,'mesh2-history-axis');for(const t of fmhcHistoryTicks(from,to,true))axis.append(element('span',new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));const timeline=element('section',undefined,'fmhc-analysis-card');timeline.append(element('h4','Verbindungsverlauf'),bar,axis,legend);section.append(timeline);
    }else if(kind==='reconnect'){
     const evidence=v.evidence||{};
     section.append(element('p',v.rows.length+' gespeicherte Vorgänge im gewählten Zeitraum. Filter bezieht sich auf den Beginn des Vorgangs: '+dateText(v.from)+' bis '+dateText(v.to)+'.','mesh2-note'));
     if(evidence.segment_scan_complete===false)section.append(element('p','Das geschützte Archiv konnte nicht vollständig durchsucht werden.','mesh2-note'));
     if(!v.rows.length){section.append(element('p','Keine gespeicherten Reconnects oder Diagnosen in diesem Zeitraum. Wähle bei Bedarf einen längeren Zeitraum.','mesh2-note'));
-     if(evidence.retained_first)section.append(element('p','Bekannter gespeicherter Bereich: '+dateText(evidence.retained_first)+' bis '+dateText(evidence.retained_last)+'.','mesh2-note'))}
+     if(evidence.retained_first)section.append(element('p','Bekannter gespeicherter Bereich: '+dateText(evidence.retained_first)+' bis '+dateText(evidence.retained_last)+'.','mesh2-note'));const next=historyWindows[historyWindows.findIndex(x=>x[0]===v.window)+1];if(next)section.append(button('Längeren Zeitraum wählen',()=>{select.value=next[0];select.onchange()},'history-longer'))}
     const counts=element('div',undefined,'mesh2-history-counts'),diagnoses=v.rows.filter(r=>r.state==='diagnostic_ready'||r.detail?.diagnose_only===true).length,verified=v.rows.filter(r=>r.verified&&r.state!=='diagnostic_ready'&&r.detail?.diagnose_only!==true).length;
     for(const [name,count,icon] of [['Diagnosen',diagnoses,'clipboard'],['Verifizierte Reconnects',verified,'refresh'],['Weitere Vorgänge',Math.max(0,v.rows.length-diagnoses-verified),'history']]){const item=element('div');item.append(historyIcon(icon),element('small',name),element('strong',String(count)));counts.append(item)}section.append(counts);
     let lastDay='';

@@ -1,6 +1,6 @@
 # Handover – FRITZ!Mesh Health Center
 
-Aktualisierung 01.01.2027: #99 / 0.10.4 Entwicklung: USB-Stagingjob, Status, Bestätigung und separater Installationshelper sowie Boot-Recovery-Gate im Quellcode verbunden. Native Freigabe und tatsächlicher Dienstwechsel nicht bestätigt. Kein finaler Versionsarchiv-Eintrag.
+Aktualisierung 01.01.2027: #99 / 0.10.4 Entwicklung: USB-Stagingjob, Status, Bestätigung und separater Installationshelper sowie Boot-Recovery-Gate im Quellcode verbunden. Native Freigabe und tatsächlicher Dienstwechsel nicht bestätigt. Einstellungsüberschriften, Zeitachse, Scan-Metadaten und Wiederaufnahme der Installationsstatusanzeige nach Seitenreload ergänzt. Versionsarchiv für technisch geprüfte Kandidaten getrennt von nativer Freigabe und Katalogsignierung.
 
 Aktualisierung 31.12.2026: v0.10.4 Entwicklungskandidat, #99 Monitoring-Statistik und Signal-/Donut-Korrekturen, #96 revisionsgebundene Einstellungen, #100 A Paketprüfungsfortschritt; weiterhin keine Installationsfreigabe.
 

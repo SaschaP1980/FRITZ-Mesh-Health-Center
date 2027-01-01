@@ -262,3 +262,26 @@ func TestArchiveOversizeDoesNotPoisonStore(t *testing.T) {
 		t.Fatalf("smaller retry failed: %v", err)
 	}
 }
+
+func TestRollupScanMetadataRejectsReplacedFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "record")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, []byte("replaced"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var d rollupDecoder
+	defer d.close()
+	if _, _, _, err = d.readInfo(path, "", info); err == nil {
+		t.Fatal("replaced scan entry accepted")
+	}
+}

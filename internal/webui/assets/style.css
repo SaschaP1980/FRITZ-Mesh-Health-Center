@@ -1005,3 +1005,20 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 .fmhc-settings-metric{display:grid;gap:4px;min-width:0}
 .fmhc-settings-metric small{color:var(--muted)}
 .fmhc-settings-metric strong{overflow-wrap:anywhere}
+
+/* Shared settings section/accordion geometry; no network assets. */
+.fmhc-settings-heading,.fmhc-settings-nav button{display:flex;align-items:center;gap:8px;min-width:0}
+.fmhc-settings-heading svg,.fmhc-settings-nav button svg{flex:none;color:var(--blue)}
+.fmhc-settings-nav button{justify-content:center}
+.fmhc-settings-section summary.fmhc-settings-heading{list-style:none;min-height:44px;cursor:pointer}
+.fmhc-settings-section summary.fmhc-settings-heading::-webkit-details-marker{display:none}
+.fmhc-settings-section summary.fmhc-settings-heading::after{content:'';margin-left:auto;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);flex:none}
+.fmhc-settings-section details[open]>summary.fmhc-settings-heading::after{transform:rotate(135deg)}
+.fmhc-settings-section .password-row{width:min(48%,280px);min-width:0;display:flex}
+.fmhc-settings-section .password-row input{width:100%;flex:1}
+.fmhc-settings-section .fmhc-danger-action{color:#a52a32;border-color:#deb5b8}
+#update-install-progress{width:100%;height:12px;accent-color:var(--blue)}
+#update-install-progress[hidden],#update-install-progress-text:empty{display:none!important}
+@media(max-width:600px){.fmhc-settings-section .password-row{width:100%}.fmhc-settings-nav button{gap:4px}.fmhc-settings-nav button svg{width:16px;height:16px}}
+
+@media(max-width:600px){.mesh2-history-axis>span:nth-child(even){display:none}}

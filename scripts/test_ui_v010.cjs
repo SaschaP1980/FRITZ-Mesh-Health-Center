@@ -85,3 +85,17 @@ console.log('FMHC-94/96 detail and settings contracts PASS');
 assert.match(app,/request\('\/api\/update\/install','POST',\{confirmed:true,job_id:id\}\)/);
 assert.match(app,/request\('\/api\/update\/status'\)/);
 assert.match(app,/package_prepared/);
+
+// Persistent update status represents phases, not fictitious percentages.
+const updateView=vm.runInNewContext(app.slice(app.indexOf('function updateJobView'),app.indexOf('function rememberUpdateJob'))+';updateJobView');
+for(const [i,p] of ['stopping','switching','starting','pending-verification'].entries()){assert.equal(updateView(p).step,i+1);assert.equal(updateView(p).active,true);assert.equal(updateView(p).terminal,false)}
+assert.equal(updateView('rolling-back').step,null);assert.equal(updateView('rolling-back').active,true);
+assert.equal(updateView('committed').step,4);assert.equal(updateView('committed').terminal,true);
+for(const p of ['failed','rolled-back','recovery-required']){assert.equal(updateView(p).terminal,true);assert.equal(updateView(p).step,null)}
+assert.equal(updateView('awaiting-confirmation').active,false);
+assert.match(app,/rememberUpdateJob\(id\)/);assert.match(managed,/rememberedUpdateJob\(\).*meshNav\('settings'\)/);
+assert.match(html,/id="update-install-progress" hidden/);
+assert.match(managed,/settingsHeading\('Standard-Zugangsdaten','key'\)/);
+const tick=vm.runInNewContext(js.slice(js.indexOf('function fmhcHistoryTicks'),js.indexOf('function fmhcHistoryShare'))+';fmhcHistoryTicks');
+assert.deepEqual(Array.from(tick(0,100,true)),[0,25,50,75,100]);assert.deepEqual(Array.from(tick(0,100,false)),[0,50,100]);assert.equal(tick(100,0,true).length,0);
+console.log('FMHC-99 final settings, timeline and update phase contracts PASS');

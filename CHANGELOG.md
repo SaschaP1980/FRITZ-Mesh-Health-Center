@@ -1,4 +1,4 @@
-## v0.10.4 – Entwicklungscheckpoint (2026-12-31)
+## v0.10.4 – Entwicklungskandidat (2027-01-01)
 
 - #94/#99: RSSI-Zonen in Achsenrichtung, eigene Signalqualitäts-Spalte mit konservativem Symbol, zentrierter AP-Donut mit geometrischer Textanpassung, Status-Kriterien und Verlauf in separaten Karten, kompakte Aktionsspalte und Monitoring-Statistik mit gruppierten Kennzahlen, Budget- und Ressourcenbalken sowie Phasenvergleich.
 - #96: Einstellungen behalten Entwürfe während gleichbleibender Profilrevision, Aliaslisten werden aktualisiert; Speicheraktionen sind an gültige Änderungen gebunden. Bei externer Revisionsänderung wird der Entwurf ausdrücklich verworfen.
@@ -7,7 +7,8 @@
 - #60: Startup-Finalisierungszeit getrennt von Archivvalidierung messen; exakte ASCII-Prüfung der Archiv-IDs statt regulärer Ausdrücke, zusätzlich Dateideskriptor-/Identitätsprüfung. Keine Integritätsprüfung entfernt. Isolierter amd64-Benchmark 672,7 vs. 50,55 ns/ID; kein OpenWrt-Startzeitnachweis.
 - #100/#64: persistentes USB-Journal mit exklusiver Sperre und fsync, begrenzte hashgeprüfte Extraktion in neues privates Staging, Rollback-Orchestrierung mit Fehlergrenzentests, konkreter UCI/procd-Adapter (simulierter Befehlsvertrag), tatsächliche MIPS-ABI-Prüfung sowie prozessgebundene Startup-Readiness. Kein aktivierter unabhängiger Helper oder realer Dienstwechsel; UI-Installation bleibt gesperrt.
 - #100/#64: dauerhaft vorbereiteter, nicht ausführbarer USB-Job mit erneuter Hash-/ELF-Prüfung, separater authentifizierter Installationsbestätigung, persistentem Status und expliziter Archivierung. Ein unabhängiger, per eigener Prozesssession gestarteter Helper nutzt die vorhandene UCI-/procd-Steuerung: Dienst stoppen, neuen Slot auswählen, Dienst starten, exakte Startbereitschaft prüfen bzw. zurückrollen. Startschutz im Service-Launcher gegen unterbrochene Transaktionen. Native Freigabe ist an das exakte Vorgänger-/Ziel-Buildpaar, Paketdigest und qualifizierte Ressourcen-/Startzeitgrenzen gebunden; keine automatische Freigabe.
-- **Noch kein vollständiger Scope:** vollständiger #94/#96 Soll/Ist-Audit und UI-Abnahme, tatsächliche OpenWrt-Lifecycle-/Recovery- und Schemaqualifikation einschließlich RAM/IO-Messung, echte GitHub-Katalogsignierung und Geräteabnahme verbleiben offen. Kein finales Release oder signierter Katalog vor den Gates.
+- #94/#96: einheitliche Einstellungsüberschriften mit Symbolen, sichtbare technische Perioden, responsive Zeitachse und Zeitraum-Erweiterung bei leerem Reconnect-Verlauf. #60: Wiederverwendung der Scan-Dateimetadaten mit Identitäts-/Größenprüfung des geöffneten Deskriptors; Regressionstest für ausgetauschte Datei. #100: Installationsfortschritt aus persistiertem Jobstatus, Wiederaufnahme der Statusanzeige nach Browser-Neuladen, keine Wiederholung der Installationsanfrage.
+- **Abnahmegrenzen:** native UI-, Performance-, Lifecycle-/Recovery- und Schemaqualifikation sowie echte Katalogsignierung bleiben offen. Versionsarchiv für technische CI-Kandidaten getrennt von signiertem Updatekanal und Installationsfreigabe.
 
 ## v0.10.3 – Entwicklungskandidat, Teilstand (2026-12-31)
 

@@ -67,6 +67,15 @@ function renderAdminPassword(mode){
 function settingsFacts(root,rows){
  root.replaceChildren();for(const [label,value] of rows){const item=node('div',undefined,'fmhc-settings-metric');item.append(node('small',label),node('strong',value==null?'—':String(value)));root.append(item)}
 }
+// A transaction is authoritative only through its durable server job, never
+// an HTTP success or a stored browser marker.
+function updateJobView(phase){
+ const stages=['stopping','switching','starting','pending-verification'];
+ const terminal=['committed','rolled-back','recovery-required','failed'].includes(phase);
+ return {terminal,active:stages.includes(phase)||phase==='rolling-back',step:stages.includes(phase)?stages.indexOf(phase)+1:phase==='committed'?4:null};
+}
+function rememberUpdateJob(id){try{if(id)sessionStorage.setItem('fmhc-update-job',id);else sessionStorage.removeItem('fmhc-update-job')}catch{}}
+function rememberedUpdateJob(){try{return sessionStorage.getItem('fmhc-update-job')||''}catch{return ''}}
 function renderServerMode(mode){
  const panel=document.getElementById('server-settings'),status=document.getElementById('server-mode'),url=document.getElementById('server-url'),copy=document.getElementById('server-url-copy'),feedback=document.getElementById('server-copy-status');
  if(!mode||!panel||!status||!url||!copy||!feedback)return;
@@ -116,19 +125,31 @@ function renderServerMode(mode){
    timer=setTimeout(refreshProgress,250);
    try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();if(v.state!=='package_prepared')throw Error('Paket nicht vorbereitet.');await refreshJob()}
    catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message;await refreshJob(true)}
-   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=false}
+   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=!!job}
   };
   const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
-  const refreshJob=async(silent=false)=>{try{const v=await(await request('/api/update/status')).json();job=v.phase==='idle'?null:v;install.disabled=!job||!v.install_available;archive.hidden=!job||!v.archive_available;verify.disabled=!candidate||!!job;if(job){$('update-available').textContent=v.version+' CP'+v.checkpoint;$('update-status').textContent=(phases[v.phase]||'Updatezustand unbekannt.')+(v.phase==='awaiting-confirmation'&&!v.install_available?' Native Freigabe fehlt.':'')}}catch(e){install.disabled=true;if(!silent)$('update-status').textContent='Updatezustand nicht verfügbar: '+e.message}};
-  install.onclick=async()=>{if(install.disabled||!job)return;const id=job.job_id;if(!await fmhcConfirm('FMHC aktualisieren?','Der Dienst wird beendet, die vorbereitete Version installiert und danach neu gestartet.','Die Oberfläche ist währenddessen nicht erreichbar. Bei einem fehlgeschlagenen Start wird die vorherige Version wiederhergestellt.','Aktualisieren',true))return;if(!job||job.job_id!==id)return;install.disabled=archive.disabled=verify.disabled=updateCheck.disabled=true;
+  const refreshJob=async(silent=false)=>{try{
+   const v=await(await request('/api/update/status')).json();job=v.phase==='idle'?null:v;const view=updateJobView(v.phase);
+   install.disabled=!job||!v.install_available||view.active;archive.hidden=!job||!v.archive_available;verify.disabled=!candidate||!!job;
+   updateCheck.disabled=channel.disabled=branch.disabled=!!job;
+   const progress=$('update-install-progress'),label=$('update-install-progress-text');progress.hidden=!view.active&&v.phase!=='committed';label.textContent='';
+   if(view.active||v.phase==='committed'){if(view.step===null)progress.removeAttribute('value');else{progress.max=4;progress.value=view.step}label.textContent=view.step===null?'Wiederherstellung läuft':('Phase '+view.step+' von 4')}
+   if(job){$('update-available').textContent=v.version+' CP'+v.checkpoint;$('update-status').textContent=(phases[v.phase]||'Updatezustand unbekannt.')+(v.phase==='awaiting-confirmation'&&!v.install_available?' Native Freigabe fehlt.':'')}
+   // Keep the tab-local job marker until the user explicitly archives it.
+   return v;
+  }catch(e){install.disabled=true;if(!silent)$('update-status').textContent='Updatezustand nicht verfügbar: '+e.message;return null}};
+  let resumeTimer,resumeFailures=0;
+  const observeJob=async()=>{clearTimeout(resumeTimer);const v=await refreshJob(true);resumeFailures=v?0:resumeFailures+1;if(v&&updateJobView(v.phase).active||!v&&rememberedUpdateJob()&&resumeFailures<15)resumeTimer=setTimeout(observeJob,2000)};
+
+  install.onclick=async()=>{if(install.disabled||!job)return;const id=job.job_id;if(!await fmhcConfirm('FMHC aktualisieren?','Der Dienst wird beendet, die vorbereitete Version installiert und danach neu gestartet.','Die Oberfläche ist währenddessen nicht erreichbar. Bei einem fehlgeschlagenen Start wird die vorherige Version wiederhergestellt.','Aktualisieren',true))return;if(!job||job.job_id!==id)return;install.disabled=archive.disabled=verify.disabled=updateCheck.disabled=true;rememberUpdateJob(id);
    try{await request('/api/update/install','POST',{confirmed:true,job_id:id});$('update-status').textContent='Installationshelfer gestartet. Warte auf den Dienst …'}catch(e){$('update-status').textContent='Anforderung nicht bestätigt. Bitte Status prüfen; nicht erneut starten. '+e.message}
    // The old HTTP connection can disappear before its response. Never replay
    // the mutation; observe the service and durable job instead.
    let unavailable=false;for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,Math.min(15000,2000+i*500)));try{const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3500)});if(response.status===401||response.status===403||unavailable&&response.ok){location.replace('/');return}if(response.ok){await refreshJob();if(job&&['committed','rolled-back','recovery-required','failed'].includes(job.phase))break}}catch{unavailable=true}}
-   archive.disabled=updateCheck.disabled=false;await refreshJob();
+   archive.disabled=false;await observeJob();
   };
-  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;resetUpdate();await refreshJob()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
-  if(mode.update_supported===true)refreshJob(true);
+  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;rememberUpdateJob('');resetUpdate();await refreshJob()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
+  if(mode.update_supported===true)observeJob();
 
  }
 
