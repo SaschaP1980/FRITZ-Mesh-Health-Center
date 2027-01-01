@@ -1,0 +1,98 @@
+name: FMHC CI
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify pinned Go
+        shell: bash
+        run: |
+          go version
+          test "$(go env GOVERSION)" = go1.27.5
+      - name: Format and static analysis
+        shell: bash
+        run: |
+          set -e
+          changed="$(gofmt -l .)"
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            gofmt -d .
+            exit 1
+          fi
+      - name: Static analysis
+        if: always()
+        run: go vet ./...
+      - name: Unit and contract tests
+        if: always()
+        run: go test -count=1 -v ./...
+      - name: Onboarding UI state contract (synthetic DOM)
+        if: always()
+        run: node scripts/test_onboarding_ui.cjs
+      - name: FMHC-99 UI regression contracts
+        run: node scripts/test_ui_v010.cjs
+      - name: Browser API authentication transport contract
+        if: always()
+        run: node scripts/test_api_auth.cjs
+      - name: FMHC startup and HTTP session (real Chromium)
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/fmhc-browser" ./cmd/fmhc
+          python3 scripts/test_auth_pty.py "$RUNNER_TEMP/fmhc-browser"
+          python3 scripts/test_service_sigterm.py "$RUNNER_TEMP/fmhc-browser"
+          node --experimental-websocket scripts/lan_browser.cjs "$RUNNER_TEMP/fmhc-browser"
+      - name: Dashboard layout contract (real Chromium)
+        run: python3 scripts/dashboard_layout.py
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-x64, openwrt-mips-softfloat]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Packaging contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Deterministic clean builds and packaging
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python3 scripts/package.py "$RUNNER_TEMP/fmhc-dist" "$TARGET"
+          cd "$RUNNER_TEMP/fmhc-dist"
+          sha256sum -c SHA256SUMS.txt
+      - name: Validate actual OpenWrt executable ABI
+        if: matrix.target == 'openwrt-mips-softfloat'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import pathlib,zipfile,sys; p=next(pathlib.Path(sys.argv[1]).glob("*-openwrt-mips-softfloat.zip")); zipfile.ZipFile(p).extract("fmhc",sys.argv[2])' "$RUNNER_TEMP/fmhc-dist" "$RUNNER_TEMP/abi-check"
+          FMHC_TEST_MIPS_ELF="$RUNNER_TEMP/abi-check/fmhc" go test ./internal/update -run '^(TestOpenWrtELFRejectsNonExecutable|TestPreparedRealMIPS)$' -count=1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fmhc-${{ matrix.target }}-${{ github.sha }}
+          path: ${{ runner.temp }}/fmhc-dist/*-${{ matrix.target }}.zip
+          if-no-files-found: error
+          retention-days: 14
