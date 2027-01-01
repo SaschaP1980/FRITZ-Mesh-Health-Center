@@ -1,0 +1,27 @@
+{
+  "version": "0.10.5",
+  "checkpoint": 1,
+  "source_commit": "570518797cc47db5cca5d0bcd8f97b55341a97db",
+  "ci_run_id": 53147210483,
+  "ci_run_number": 497,
+  "ci_status": "success (3/3)",
+  "native_acceptance": "pending",
+  "status": "technically qualified development candidate; full scope audit and native OpenWrt acceptance pending; not official release or signed update",
+  "release_notes": "Kompakte Historien-Dialoge, serverseitige Monitoring-Sitzungsdauer, Einstellungen und geschützter Updateverlauf. Native Freigabe und Katalogsignierung offen.",
+  "products": [
+    {
+      "target": "openwrt-mips-softfloat",
+      "size": 4445284,
+      "sha256": "9da17d1f00cf1a77ea7cb3ebb664df15fe4f467b3511980f1bbdcdc0eef7e740",
+      "artifact_id": 18404668842,
+      "file": "fritz-mesh-health-center-v0.10.5-openwrt-mips-softfloat.zip"
+    },
+    {
+      "target": "windows-x64",
+      "size": 4646741,
+      "sha256": "3bb8dd384acf5540c7cf006e789358acee21d33cd6e66be1049eb180f76f55d7",
+      "artifact_id": 18405540280,
+      "file": "fritz-mesh-health-center-v0.10.5-windows-x64.zip"
+    }
+  ]
+}

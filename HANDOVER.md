@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+Aktualisierung 01.01.2027: aktiver Work-Path [FMHC-99](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99), v0.10.5 technisch qualifizierter Entwicklungskandidat. Source `570518797cc47db5cca5d0bcd8f97b55341a97db`, [CI 497](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/actions/runs/53147210483) 3/3 PASS, Archiv unter `versions/v0.10.5/`. Scope-Freeze [8282114076](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99#issuecomment-8282114076), [Soll/Ist-Zwischenstand](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99#issuecomment-8282404797). Vollständiger Rest-Audit, native OpenWrt-Abnahme einschließlich Installations-/Rollback-Gate, und tatsächliche Katalogsignierung offen. Kein offizieller Release und kein main-Merge.
+
 Aktualisierung 01.01.2027: #99 / 0.10.4 Entwicklung: USB-Stagingjob, Status, Bestätigung und separater Installationshelper sowie Boot-Recovery-Gate im Quellcode verbunden. Native Freigabe und tatsächlicher Dienstwechsel nicht bestätigt. Einstellungsüberschriften, Zeitachse, Scan-Metadaten und Wiederaufnahme der Installationsstatusanzeige nach Seitenreload ergänzt. Versionsarchiv für technisch geprüfte Kandidaten getrennt von nativer Freigabe und Katalogsignierung.
 
 Aktualisierung 31.12.2026: v0.10.4 Entwicklungskandidat, #99 Monitoring-Statistik und Signal-/Donut-Korrekturen, #96 revisionsgebundene Einstellungen, #100 A Paketprüfungsfortschritt; weiterhin keine Installationsfreigabe.

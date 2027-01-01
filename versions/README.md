@@ -29,28 +29,33 @@ $env:FMHC_UUID = '<USB-UUID>'
 Standardpfade: `C:\FMHC-Deployment`, `/mnt/meshmonitor`, `$env:USERPROFILE\.ssh\fmhc_deployment`. Alternativ Parameter `-Base`, `-Target`, `-Mount`, `-Uuid`, `-Key`. Ein optionaler `FMHC_GITHUB_TOKEN` mit minimalen Leserechten erhöht das REST-API-Kontingent; niemals im Skript hinterlegen. Das alte `scripts/Install-FMHC.ps1` bleibt als lokaler Legacy-Helper erhalten. Kein Selbstupdate des ausgeführten Skripts, keine automatische Datenrücksicherung und keine offizielle Release-Freigabe durch den Download.
 
 ## Geschützter OpenWrt-Updatekanal (FMHC-100 A)
-Der Update-Check verwendet ausschließlich den fest vorgegebenen Katalog
-`versions/update-channel/openwrt.json` und seine Ed25519-Signatur
-`openwrt.json.sig` auf main. Er ist getrennt von der PS-Deployment-Suche
-nach CI-Kandidaten. Noch nicht qualifizierte Work-Branch-ZIPs werden niemals
-durch diese Signierpipeline zum stabilen Update befördert.
+Der Update-Check verwendet ausschließlich Ed25519-verifizierte Kataloge auf main:
+`versions/update-channel/openwrt.json` für den stabilen Kanal und
+`versions/update-channel/development/<SHA-256 des Branchnamens>/openwrt.json`
+für einen explizit gewählten Entwicklungsbranch, jeweils mit separater
+`.sig`-Datei. Das Paket wird anhand des signierten exakten Archive-Commits
+bezogen. Die Kataloge sind getrennt von der PS-Deployment-Suche nach
+CI-Kandidaten. Ein CI-Archiv allein macht einen Build nicht im App-Updater verfügbar.
 
 Einmalige Schlüsselprovisionierung durch den Owner: auf einem vertrauenswürdigen
 Rechner `go run ./cmd/fmhc-update-sign -generate-key <neues-privates-verzeichnis>`
 aufrufen. Nur `public-key.txt` nach `internal/update/public-key.txt` übernehmen.
 `signing-seed.txt` ausschließlich als Environment-Secret
 `FMHC_UPDATE_SIGNING_SEED` im geschützten GitHub-Environment
-`fmhc-update-signing` hinterlegen, nie ins Git, Chat oder auf den Router.
+`fmhc-signing` hinterlegen, nie ins Git, Chat oder auf den Router.
 Das Environment muss main als einzigen Deployment-Branch zulassen und einen
-Owner-Freigabeschritt vor Signierung verlangen. Schlüsselrotation und Widerruf
-müssen vor Aktivierung des Releasekanals gesondert geregelt werden.
+Owner-Freigabeschritt vor Signierung verlangen.
 
-Workflow `update-sign.yml` ist manuell und setzt die bestätigte native Abnahme,
-das exakte archivierte Paket und den im Build verankerten öffentlichen Schlüssel
-voraus. Er liefert signierte Metadaten zur kontrollierten Veröffentlichung,
-keinen automatisch aktiven Updatepointer. Ein fehlender Schlüssel, abgelaufene
-Metadaten oder eine ungültige Signatur blockieren den Kanal. Das Installation-
-und Rollback-Gate von #64 ist noch nicht implementiert/qualifiziert; der Check
-ist ausschließlich lesend. Der Manifestwert data_schema=1 entspricht der
-Version des neuen Kompatibilitätsvertrags, nicht einem Nachweis einer
-kompatiblen History-/Konfigurationsmigration.
+Workflow `update-sign.yml` läuft manuell ausschließlich mit vertrauenswürdigem
+Code auf main. Er prüft Original-CI, exakten Archive-Commit und Artefaktbytes.
+Für den stabilen Kanal ist native Abnahme verpflichtend; Entwicklungsmetadaten
+dürfen nach ausdrücklicher Freigabe mit ausstehender nativer Abnahme signiert
+werden. Der Workflow liefert signierte Metadaten zur kontrollierten Publikation,
+keinen automatisch aktiven Updatepointer. Eine fehlende oder ungültige Signatur,
+ein fehlender Katalog oder abgelaufene Metadaten blockieren den Kanal.
+
+OpenWrt: Das geprüfte Paket kann auf dem verifizierten USB-Datenträger vorbereitet
+werden. Der unabhängige Helper führt nach expliziter Bestätigung und qualifiziertem
+Build den Stop/Switch/Start/Readiness-/Rollback-Ablauf aus; native Qualifikation
+und tatsächliche Katalogsignierung sind gesonderte Gates. Keine automatische
+Installation. Schlüsselrotation und Widerruf sind getrennt festzulegen.
