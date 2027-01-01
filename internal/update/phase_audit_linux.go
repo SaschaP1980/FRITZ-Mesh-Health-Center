@@ -19,7 +19,7 @@ func (j *Journal) recordPhase(t Transaction) {
 	}
 	// Each phase is visited at most once in the transaction state machine.
 	// The job lock serializes writers. Preserve the original timestamp.
-	if createPrivateJSON(j.path("phase-"+string(t.Phase)+".json"), PhaseAudit{time.Now().UTC(), t.JobID, t.Target, t.Phase}) == nil {
+	if createPrivateJSON(j.path("phase-"+string(t.Phase)+".json"), PhaseAudit{At: time.Now().UTC(), JobID: t.JobID, Build: t.Target, Phase: t.Phase}) == nil {
 		_ = j.dir.Sync()
 	}
 }
@@ -43,6 +43,14 @@ func ReadPhaseAudit(path string, guard func() error) ([]PhaseAudit, error) {
 	if err != nil {
 		return nil, err
 	}
+	branch := ""
+	if p, e := j.Prepared(); e == nil {
+		if p.Manifest.Channel == "stable" {
+			branch = "main"
+		} else if ValidRepositoryBranch(p.Manifest.Branch) {
+			branch = p.Manifest.Branch
+		}
+	}
 	out := []PhaseAudit{}
 	for _, phase := range auditPhases {
 		var a PhaseAudit
@@ -53,6 +61,7 @@ func ReadPhaseAudit(path string, guard func() error) ([]PhaseAudit, error) {
 		if err != nil || a.At.IsZero() || a.JobID != t.JobID || a.Build != t.Target || a.Phase != phase {
 			return nil, errors.New("update_phase_audit_invalid")
 		}
+		a.Branch = branch
 		out = append(out, a)
 	}
 	return out, guard()

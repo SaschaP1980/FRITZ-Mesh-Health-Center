@@ -117,10 +117,26 @@ func (c branchClient) check(ctx context.Context, installed, branch string) (Mani
 	}
 	b, e := c.read(ctx, c.api+"contents/versions?ref="+url.QueryEscape(head), 512<<10)
 	if e != nil {
+		if e.Error() == "update_channel_http_404" {
+			root, err := c.read(ctx, c.api+"contents?ref="+url.QueryEscape(head), 512<<10)
+			if err != nil {
+				return Manifest{}, err
+			}
+			var entries []struct{ Name, Type string }
+			if json.Unmarshal(root, &entries) != nil || entries == nil {
+				return Manifest{}, errors.New("update_metadata_invalid")
+			}
+			for _, entry := range entries {
+				if entry.Name == "versions" {
+					return Manifest{}, e
+				}
+			}
+			return Manifest{}, errors.New("update_no_versions")
+		}
 		return Manifest{}, e
 	}
 	var dirs []struct{ Name, Type string }
-	if json.Unmarshal(b, &dirs) != nil {
+	if json.Unmarshal(b, &dirs) != nil || dirs == nil {
 		return Manifest{}, errors.New("update_metadata_invalid")
 	}
 	latest := ""
@@ -138,55 +154,76 @@ func (c branchClient) check(ctx context.Context, installed, branch string) (Mani
 	if latest == "" {
 		return Manifest{}, errors.New("update_no_versions")
 	}
-	cmp, e := compareVersion(latest, installed)
-	if e != nil {
+	if _, e := compareVersion(latest, installed); e != nil {
 		return Manifest{}, e
-	}
-	if cmp <= 0 {
-		return Manifest{Version: latest, Branch: branch}, nil
-	}
-	base := c.raw + head + "/versions/v" + latest + "/"
-	b, e = c.read(ctx, base+"BUILD-MANIFEST.json", maxManifest)
-	if e != nil {
-		return Manifest{}, e
-	}
-	var a archiveMetadata
-	if json.Unmarshal(b, &a) != nil || a.Version != latest || a.Checkpoint < 1 || !commitPattern.MatchString(a.SourceCommit) {
-		return Manifest{}, errors.New("update_metadata_invalid")
 	}
 	name := "fritz-mesh-health-center-v" + latest + "-" + Target + ".zip"
-	m := Manifest{Schema: 1, Product: "FMHC", Channel: "development", Branch: branch, Version: latest, Checkpoint: a.Checkpoint, SourceCommit: a.SourceCommit, ArchiveCommit: head, Target: Target, DataSchema: 1, Notes: a.ReleaseNotes}
+	m := Manifest{Schema: 1, Product: "FMHC", Channel: "development", Branch: branch, Version: latest, ArchiveCommit: head, Target: Target, DataSchema: 1}
 	if branch == "main" {
 		m.Channel = "stable"
 	}
+	base := c.raw + head + "/versions/v" + latest + "/"
+	b, e = c.read(ctx, c.api+"contents/versions/v"+latest+"?ref="+url.QueryEscape(head), 512<<10)
+	if e != nil {
+		return m, e
+	}
+	var files []struct {
+		Name, Type string
+		Size       int64
+	}
+	if json.Unmarshal(b, &files) != nil || files == nil {
+		return m, errors.New("update_metadata_invalid")
+	}
+	found := map[string]int64{}
+	for _, f := range files {
+		if f.Type == "file" {
+			found[f.Name] = f.Size
+		}
+	}
+	for _, required := range []string{name, "BUILD-MANIFEST.json", "SHA256SUMS.txt"} {
+		if _, ok := found[required]; !ok {
+			return m, errors.New("update_package_incomplete")
+		}
+	}
+	b, e = c.read(ctx, base+"BUILD-MANIFEST.json", maxManifest)
+	if e != nil {
+		return m, e
+	}
+	var a archiveMetadata
+	if json.Unmarshal(b, &a) != nil || a.Version != latest || a.Checkpoint < 1 || !commitPattern.MatchString(a.SourceCommit) {
+		return m, errors.New("update_metadata_invalid")
+	}
+	m.Checkpoint = a.Checkpoint
+	m.SourceCommit = a.SourceCommit
+	m.Notes = a.ReleaseNotes
 	for _, p := range a.Products {
 		if p.Target == Target && p.File == name {
 			if m.Size != 0 {
-				return Manifest{}, errors.New("update_metadata_invalid")
+				return m, errors.New("update_metadata_invalid")
 			}
 			m.Size = p.Size
 			m.SHA256 = p.SHA256
 		}
 	}
-	if m.Size < 1 || m.Size > maxPackage || !hashPattern.MatchString(m.SHA256) || len(m.Notes) > 8192 {
-		return Manifest{}, errors.New("update_metadata_invalid")
+	if m.Size < 1 || m.Size != found[name] || m.Size > maxPackage || !hashPattern.MatchString(m.SHA256) || len(m.Notes) > 8192 {
+		return m, errors.New("update_metadata_invalid")
 	}
 	b, e = c.read(ctx, base+"SHA256SUMS.txt", maxManifest)
 	if e != nil {
-		return Manifest{}, e
+		return m, e
 	}
 	count := 0
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
 			if f[0] != m.SHA256 {
-				return Manifest{}, errors.New("update_package_digest_invalid")
+				return m, errors.New("update_package_digest_invalid")
 			}
 			count++
 		}
 	}
 	if count != 1 {
-		return Manifest{}, errors.New("update_package_digest_invalid")
+		return m, errors.New("update_package_digest_invalid")
 	}
 	return m, nil
 }
@@ -196,4 +233,29 @@ func CheckRepositoryBranch(ctx context.Context, installed, branch string) (Manif
 func IsNewer(version, installed string) bool {
 	c, e := compareVersion(version, installed)
 	return e == nil && c > 0
+}
+
+// RepositoryCheckState separates an empty branch from incomplete artifacts and transport failures.
+func RepositoryCheckState(m Manifest, installed string, err error) string {
+	if err != nil {
+		switch err.Error() {
+		case "update_no_versions":
+			return "no_packages"
+		case "update_package_incomplete", "update_package_digest_invalid", "update_metadata_invalid":
+			if m.Version != "" {
+				return "incomplete"
+			}
+		}
+		return "unavailable"
+	}
+	if IsNewer(m.Version, installed) {
+		return "available"
+	}
+	if m.Version == installed {
+		return "current"
+	}
+	return "older"
+}
+func ValidRepositoryBranch(branch string) bool {
+	return branch == "main" || validDevelopmentBranch(branch)
 }

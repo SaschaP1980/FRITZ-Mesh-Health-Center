@@ -115,3 +115,9 @@ assert.ok(html.indexOf('id="api-security-diagnostics"')>html.indexOf('id="manage
 assert.match(html,/id="update-history-more"/);
 assert.match(js,/evidence\.window_coverage/);
 assert.match(js,/mesh2-preview-name/);
+const checkViews=vm.runInNewContext(app.slice(app.indexOf('function updateCheckPresentation'),app.indexOf('function updateStateIcon'))+';({updateCheckPresentation,updateSourceLabel,updateVersionLabel})');
+for(const [state,kind] of Object.entries({current:'success',older:'neutral',no_packages:'neutral',available:'available',incomplete:'warning',unavailable:'error'}))assert.equal(checkViews.updateCheckPresentation(state).kind,kind);
+assert.equal(checkViews.updateSourceLabel({branch:'work/FMHC-99'}),'Branch: work/FMHC-99');
+assert.equal(checkViews.updateSourceLabel({channel:'development'}),'Entwicklung · Branch unbekannt');
+assert.equal(checkViews.updateVersionLabel('0.10.8',1),'0.10.8 CP1');
+console.log('FMHC-99 v0.10.8 updater state and source contracts PASS');

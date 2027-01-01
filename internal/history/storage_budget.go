@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 )
 
@@ -17,6 +18,7 @@ type StorageBudget struct {
 	root        string
 	used, limit int64
 	ready       bool
+	scanError   string
 }
 
 var budgets sync.Map
@@ -29,12 +31,37 @@ func NewStorageBudget(ctx context.Context, root string) *StorageBudget {
 		b.used = n
 		b.ready = true
 	}
+	if err != nil {
+		b.scanError = "history_storage_budget_scan"
+		switch {
+		case errors.Is(err, errStorageDepth):
+			b.scanError = errStorageDepth.Error()
+		case errors.Is(err, errStorageFile):
+			b.scanError = errStorageFile.Error()
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			b.scanError = "history_storage_budget_scan_cancelled"
+		default:
+			b.scanError = "history_storage_budget_scan_io"
+		}
+	}
 	budgets.Store(root, b)
 	return b
 }
+
+var updateJobDir = regexp.MustCompile(`^\.fmhc-update(-[a-f0-9]{32})?$`)
+var updateStageDir = regexp.MustCompile(`^stage-[a-f0-9]{32}$`)
+var errStorageDepth = errors.New("history_storage_budget_scan_depth")
+var errStorageFile = errors.New("history_storage_budget_scan_file")
+
 func storageBytes(ctx context.Context, path string, depth int) (int64, error) {
-	if depth > 8 || ctx.Err() != nil {
-		return 0, errors.New("history_storage_budget_scan")
+	return storageInventory(ctx, path, depth, 8, false)
+}
+func storageInventory(ctx context.Context, path string, depth, maxDepth int, job bool) (int64, error) {
+	if depth > maxDepth {
+		return 0, errStorageDepth
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -49,15 +76,24 @@ func storageBytes(ctx context.Context, path string, depth int) (int64, error) {
 		files, e := f.ReadDir(128)
 		for _, file := range files {
 			if file.IsDir() {
-				v, err := storageBytes(ctx, filepath.Join(path, file.Name()), depth+1)
+				nextMax := maxDepth
+				// Updater archives contain nested Go license paths. Count every byte,
+				// but keep the deeper recursion bound local to recognized staging trees.
+				if job && depth == 1 && updateStageDir.MatchString(file.Name()) {
+					nextMax = 16
+				}
+				v, err := storageInventory(ctx, filepath.Join(path, file.Name()), depth+1, nextMax, depth == 0 && updateJobDir.MatchString(file.Name()))
 				if err != nil {
 					return 0, err
 				}
 				n += v
 			} else {
 				st, err := file.Info()
-				if err != nil || !st.Mode().IsRegular() {
-					return 0, errors.New("history_storage_budget_scan")
+				if err != nil {
+					return 0, err
+				}
+				if !st.Mode().IsRegular() {
+					return 0, errStorageFile
 				}
 				n += st.Size()
 			}
@@ -102,7 +138,10 @@ func ReserveFileWrite(path string, n int64) (func(bool), error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	if !b.ready || n < 0 || b.used > b.limit-n {
+	if !b.ready {
+		return nil, errors.New(b.scanError)
+	}
+	if n < 0 || b.used > b.limit-n {
 		return nil, errors.New("history_storage_budget_limit")
 	}
 	if err := CheckStorageReserve(b.root, n); err != nil {

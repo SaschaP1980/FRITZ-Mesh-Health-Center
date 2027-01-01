@@ -152,6 +152,10 @@ func TestPhaseAuditSurvivesJournalArchive(t *testing.T) {
 	if e = j.Create(tr); e != nil {
 		t.Fatal(e)
 	}
+	// The source is recovered from the same durable prepared job after archive.
+	if e = createPrivateJSON(j.path("prepared.json"), Prepared{Transaction: tr, Manifest: Manifest{Version: target.Version, Checkpoint: target.Checkpoint, SourceCommit: target.SourceCommit, Channel: "development", Branch: "work/FMHC-99"}}); e != nil {
+		t.Fatal(e)
+	}
 	if _, e = advance(j, tr, EventStageVerified, BuildIdentity{}); e != nil {
 		t.Fatal(e)
 	}
@@ -164,7 +168,7 @@ func TestPhaseAuditSurvivesJournalArchive(t *testing.T) {
 		t.Fatal(e)
 	}
 	rows, e := ReadPhaseHistory(data, guard)
-	if e != nil || len(rows) != 7 || rows[len(rows)-1].Phase != PhaseCommitted {
+	if e != nil || len(rows) != 7 || rows[len(rows)-1].Phase != PhaseCommitted || rows[len(rows)-1].Branch != "work/FMHC-99" {
 		t.Fatalf("audit: %+v %v", rows, e)
 	}
 }

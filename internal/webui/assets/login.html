@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>FRITZ!Mesh Health Center · Anmeldung</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/login.js" defer></script>
@@ -10,12 +10,12 @@
 </head>
 <body class="signin">
 <main class="auth-main"><section class="panel auth-panel">
-<img src="/fmhc-logo.svg" width="88" height="88" alt="">
-<h1>FRITZ!Mesh Health Center</h1><p>Network Health &amp; Monitoring</p>
+<div class="auth-brand"><img src="/fmhc-logo.svg" width="88" height="88" alt="">
+<div><h1>FRITZ!Mesh Health Center</h1><p>Network Health &amp; Monitoring</p></div></div>
 <form id="login-form">
 <input class="sr-only" type="text" name="username" value="fmhc" autocomplete="username" tabindex="-1" aria-hidden="true">
 <label class="sr-only" for="login-password">Passwort</label>
-<div class="password-row"><input id="login-password" name="password" type="password" placeholder="Passwort eingeben" autocomplete="current-password" required autofocus><button id="login-toggle" type="button" class="secondary" aria-label="Passwort anzeigen" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
+<div class="password-row"><input id="login-password" name="password" type="password" placeholder="Passwort eingeben" autocomplete="current-password" required><button id="login-toggle" type="button" class="secondary" aria-label="Passwort anzeigen" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
 <button id="login-submit" type="submit">Anmelden</button>
 <p id="login-status" role="status" aria-live="polite"></p>
 </form><small>v{{version}}</small>

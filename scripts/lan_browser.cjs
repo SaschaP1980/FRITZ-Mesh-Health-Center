@@ -105,6 +105,14 @@ async function run(lan){
     return ['/api/session','/api/managed','/api/status'].every(p=>statuses.get(p)===200)&&message&&!message.includes('Lokale Einrichtung wird geladen');
    },'Authenticated UI startup');
   }
+  await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login layout');
+  for(const [width,height,mobile] of [[1280,800,false],[390,844,true],[390,340,true]]){
+   await send('Emulation.setDeviceMetricsOverride',{width,height,mobile,deviceScaleFactor:1});
+   await until(async()=>await evaluate("innerWidth==="+width+" && innerHeight==="+height),'Login viewport');
+   assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight && document.querySelector('#login-submit').getBoundingClientRect().bottom<=innerHeight"),true,'Login fits viewport '+width+'x'+height);
+   if(mobile)assert.equal(await evaluate("document.querySelector('.auth-panel').getBoundingClientRect().top<=20 && document.activeElement.id!=='login-password'"),true,'Mobile login compact, no autofocus');
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
   await login();
   assert.equal(statuses.get('/api/login'),200);
   assert.equal(await evaluate("document.cookie.includes('fmhc_session')"),false,'HttpOnly');

@@ -81,6 +81,7 @@ type Status struct {
 	ExportLimit                    int            `json:"export_limit"`
 	StorageBudgetUsed              int64          `json:"storage_budget_used,omitempty"`
 	StorageBudgetLimit             int64          `json:"storage_budget_limit,omitempty"`
+	StorageBudgetError             string         `json:"storage_budget_error,omitempty"`
 	StorageBudgetReady             *bool          `json:"storage_budget_ready,omitempty"`
 	ColdRetentionError             string         `json:"cold_retention_error,omitempty"`
 	ColdRecords                    int            `json:"cold_records,omitempty"`
@@ -507,6 +508,7 @@ func (s *Store) statusLocked() Status {
 	if s.budget != nil {
 		s.budget.mu.Lock()
 		used, limit, ready := s.budget.used, s.budget.limit, s.budget.ready
+		v.StorageBudgetError = s.budget.scanError
 		s.budget.mu.Unlock()
 		v.StorageBudgetUsed, v.StorageBudgetLimit, v.StorageBudgetReady = used, limit, &ready
 	}

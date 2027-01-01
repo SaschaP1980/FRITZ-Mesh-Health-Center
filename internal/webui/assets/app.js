@@ -75,6 +75,17 @@ function updateJobView(phase){
  return {terminal,active:stages.includes(phase)||phase==='rolling-back',step:stages.includes(phase)?stages.indexOf(phase)+1:phase==='committed'?4:null};
 }
 function updateStepIndex(phase){return ({checking:0,downloading:0,verifying:1,'monitoring-stop':2,stopping:3,switching:4,starting:5,'pending-verification':6,committed:6})[phase]??-1}
+function updateCheckPresentation(state){return ({
+ current:{title:'Software ist aktuell',kind:'success',text:'Die installierte Version ist in dieser Quelle aktuell.'},
+ older:{title:'Keine neuere Version verfügbar',kind:'neutral',text:'Diese Quelle enthält nur eine ältere Version. Kein Update erforderlich.'},
+ no_packages:{title:'Keine Updatepakete vorhanden',kind:'neutral',text:'In diesem Branch wurde noch kein Versionspaket abgelegt.'},
+ available:{title:'Update verfügbar',kind:'available',text:'Eine neuere Version kann installiert werden.'},
+ incomplete:{title:'Updatepaket unvollständig',kind:'warning',text:'Paket oder Prüfdaten fehlen oder sind ungültig. Eine Installation ist nicht möglich.'},
+ unavailable:{title:'Updateprüfung fehlgeschlagen',kind:'error',text:'Die Quelle konnte nicht zuverlässig geprüft werden. Bitte erneut versuchen.'}
+ })[state]||null}
+function updateSourceLabel(entry){return entry.branch?'Branch: '+entry.branch:entry.channel==='stable'?'Stabil · Branch unbekannt':entry.channel==='development'?'Entwicklung · Branch unbekannt':entry.channel?'Branch: '+entry.channel:'Quelle unbekannt'}
+function updateVersionLabel(version,cp){return version?version+(Number(cp)>0?' CP'+cp:''):'—'}
+function updateStateIcon(kind){const svg=dashSVG('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});svg.append(dashSVG('path',{d:({success:'M4 12l5 5L20 6',available:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',neutral:'M5 12h14',error:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9 9l6 6m0-6-6 6',warning:'M12 3 2 21h20L12 3z M12 9v5 M12 17h.01'})[kind]||'M5 12h14'}));return svg}
 function rememberUpdateJob(id){try{if(id)sessionStorage.setItem('fmhc-update-job',id);else sessionStorage.removeItem('fmhc-update-job')}catch{}}
 function rememberedUpdateJob(){try{return sessionStorage.getItem('fmhc-update-job')||''}catch{return ''}}
 function renderServerMode(mode){
@@ -89,7 +100,7 @@ function renderServerMode(mode){
   $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
   const branch=$('update-branch'),install=$('update-install');let candidate=null,job=null,busy=false;
   let auditEntries=null;
-  const resetUpdate=()=>{candidate=null;install.disabled=true;$('update-available').textContent='Noch nicht geprüft';$('update-size').textContent='';$('update-notes').hidden=true;$('update-status').textContent='Quelle noch nicht geprüft.'};
+  const resetUpdate=()=>{delete $('update-status').dataset.state;$('update-status').classList.remove('fmhc-update-state');candidate=null;install.disabled=true;$('update-available').textContent='Noch nicht geprüft';$('update-size').textContent='';$('update-notes').hidden=true;$('update-status').textContent='Quelle noch nicht geprüft.'};
   branch.onchange=resetUpdate;
   const loadBranches=async()=>{
    try{const names=await(await request('/api/update/branches')).json();if(!Array.isArray(names)||!names.length)throw Error('Keine Branches verfügbar.');
@@ -101,18 +112,18 @@ function renderServerMode(mode){
    if(busy)return;if(!branch.value){await loadBranches();if(!branch.value)return}
    const selected=branch.value;sessionStorage.setItem('fmhc-update-branch',selected);
    candidate=null;install.disabled=true;busy=true;updateCheck.disabled=branch.disabled=true;
-   const status=$('update-status');status.textContent='Updatequelle prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
+   const status=$('update-status');delete status.dataset.state;status.classList.remove('fmhc-update-state');status.textContent='Updatequelle prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
    try{
     const v=await(await request('/api/update/check','POST',{branch:selected})).json();
     $('update-last-check').textContent='Letzte Prüfung: '+new Date(v.checked_at).toLocaleString('de-DE');
-    if(v.state==='unavailable')status.textContent=updateReasonText(v.reason);
-    else{
-     $('update-available').textContent=v.version;$('update-size').textContent=v.size>0?(v.size/1048576).toFixed(2)+' MiB':'';
-     $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
-     candidate=v.install_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit,version:v.version}:null;install.disabled=!candidate;
-     status.textContent=v.state==='current'?'Keine neuere Version in diesem Branch.':'Eine neue Version ist verfügbar.';
-    }
-   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{busy=false;updateCheck.disabled=branch.disabled=false;refreshAudit()}
+    const view=updateCheckPresentation(v.state)||updateCheckPresentation('unavailable');
+    const description=node('span');description.append(node('strong',view.title),node('span',view.text,'fmhc-update-source'),node('span',updateSourceLabel({branch:selected}),'fmhc-update-source'));
+    status.classList.add('fmhc-update-state');status.dataset.state=view.kind;status.replaceChildren(updateStateIcon(view.kind),description);
+    $('update-available').textContent=updateVersionLabel(v.version,v.checkpoint);$('update-size').textContent=v.size>0?(v.size/1048576).toFixed(2)+' MiB':'';
+    $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
+    candidate=v.install_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit,version:v.version}:null;install.disabled=!candidate;
+
+   }catch(e){status.classList.add('fmhc-update-state');status.dataset.state='error';status.replaceChildren(updateStateIcon('error'),node('span','Updateprüfung fehlgeschlagen. Bitte erneut versuchen.'))}finally{busy=false;updateCheck.disabled=branch.disabled=false;refreshAudit()}
   };
   const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
   let auditLimit=10,auditEpoch=0;
@@ -123,10 +134,10 @@ function renderServerMode(mode){
    const rows=auditEntries.slice().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
    for(const entry of rows.slice(0,auditLimit)){
     const t=new Date(entry.at),day=t.toLocaleDateString('de-DE');if(day!==lastDay){out.append(node('h4',day,'fmhc-audit-day'));lastDay=day}
-    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),message=results[entry.result]||phases[entry.result]||updateReasonText(entry.result),kind=['current','prepared','committed'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error';
+    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null,message=view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'),kind=view?.kind||(['current','prepared','committed'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
     row.dataset.auditState=kind;
-    const event=node('span');event.append(credentialTrustIcon(kind==='success'),node('span',message));head.append(node('small',t.toLocaleTimeString('de-DE')),node('span',titles[entry.action]||'Updatevorgang'),event);row.append(head);
-    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',entry.channel],['Version',entry.version],['Build-ID',entry.build_id],['Technischer Status',entry.result]])if(value)body.append(node('p',label+': '+value));row.append(body);out.append(row);
+    const event=node('span');event.append(updateStateIcon(kind),node('span',message));const label=node('span');label.style.display='block';label.append(node('span',titles[entry.action]||'Updatevorgang'),node('small',updateSourceLabel(entry),'fmhc-update-source'));head.append(node('small',t.toLocaleTimeString('de-DE')),label,event);row.append(head);
+    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',updateSourceLabel(entry)],['Version',entry.version?updateVersionLabel(entry.version,entry.checkpoint):''],['Build-ID',entry.build_id],['Technischer Status',entry.reason||entry.result]])if(value)body.append(node('p',label+': '+value));row.append(body);out.append(row);
    }
    status.textContent=rows.length===1?'1 gespeichertes Ereignis.':rows.length?rows.length+' gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
    $('update-history-more').hidden=rows.length<=auditLimit;
@@ -144,7 +155,7 @@ function renderServerMode(mode){
   $('update-history-more').onclick=()=>{auditLimit+=10;drawAudit()};
   $('update-history-panel').ontoggle=()=>{if($('update-history-panel').open)refreshAudit()};
   $('update-history-export').onclick=async()=>{if(!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-  const refreshJob=async()=>{try{job=await(await request('/api/update/status')).json();if(job.phase==='idle')job=null;if(job&&['committed','rolled-back','failed','recovery-required'].includes(job.phase))$('update-status').textContent=phases[job.phase];return job}catch{return null}};
+  const refreshJob=async()=>{try{job=await(await request('/api/update/status')).json();if(job.phase==='idle')job=null;if(!busy&&!$('update-status').dataset.state&&job&&['committed','rolled-back','failed','recovery-required'].includes(job.phase))$('update-status').textContent=phases[job.phase];return job}catch{return null}};
   install.onclick=async()=>{
    if(busy||!candidate)return;const selected=candidate;
    if(!await fmhcConfirm('Software-Update bestätigen',dashboardBuild.version+' → '+selected.version+' · '+selected.branch,'Monitoring und Dienst werden kurz unterbrochen. Danach ist eine erneute Anmeldung erforderlich.','Update ausführen',true))return;
@@ -1833,7 +1844,7 @@ for(const [id,def] of Object.entries(peerSliderDefaults)){
 }
 $('monitor-peer-reset').onclick=()=>{for(const [id,def] of Object.entries(peerSliderDefaults)){if(!$(id).disabled)$(id).value=String(def)}syncPeerSliders();monitorToggle()};
 function updateReasonText(reason){
- return ({update_trust_anchor_missing:'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.',update_channel_http_404:'Für diesen Branch ist kein vollständiges Updatepaket verfügbar (HTTP 404).',update_channel_unreachable:'Updatequelle derzeit nicht erreichbar.',update_signature_invalid:'Signatur konnte nicht verifiziert werden. Keine Installation möglich.',update_branch_invalid:'Der gewählte Branchname ist ungültig.',update_package_digest_invalid:'Paketgröße oder Prüfsumme stimmt nicht.',update_candidate_changed_or_unavailable:'Der Branch hat sich geändert. Bitte erneut nach Updates suchen.',update_monitor_drain_timeout:'Monitoring konnte nicht rechtzeitig beendet werden.',update_helper_failed:'Installation fehlgeschlagen. Updateverlauf prüfen.',update_storage_unavailable:'USB-Datenträger nicht verfügbar.',update_no_versions:'In diesem Branch sind keine Versionspakete vorhanden.',update_native_memory_insufficient:'Nicht genügend Arbeitsspeicher verfügbar.'})[reason]||'Updateprüfung nicht möglich. Technischer Hinweis: '+reason;
+ return ({update_trust_anchor_missing:'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.',update_channel_http_404:'Updatequelle konnte nicht zuverlässig geprüft werden (HTTP 404).',update_channel_unreachable:'Updatequelle derzeit nicht erreichbar.',update_signature_invalid:'Signatur konnte nicht verifiziert werden. Keine Installation möglich.',update_branch_invalid:'Der gewählte Branchname ist ungültig.',update_package_digest_invalid:'Paketgröße oder Prüfsumme stimmt nicht.',update_candidate_changed_or_unavailable:'Der Branch hat sich geändert. Bitte erneut nach Updates suchen.',update_monitor_drain_timeout:'Monitoring konnte nicht rechtzeitig beendet werden.',update_helper_failed:'Installation fehlgeschlagen. Updateverlauf prüfen.',update_storage_unavailable:'USB-Datenträger nicht verfügbar.',update_package_incomplete:'Versionspaket unvollständig.',update_no_versions:'In diesem Branch sind keine Versionspakete vorhanden.',update_native_memory_insufficient:'Nicht genügend Arbeitsspeicher verfügbar.'})[reason]||'Updateprüfung nicht möglich. Technischer Hinweis: '+reason;
 }
 function renderMonitorPreferences(v){
  const old=monitorPreferences;monitorPreferences=v||null;

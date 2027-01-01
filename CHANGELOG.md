@@ -1,3 +1,9 @@
+## v0.10.8 – Entwicklungskandidat (2027-01-02)
+
+- #99 P1: Speicherinventur zählt aktive und archivierte Update-Staging-Verzeichnisse einschließlich verschachtelter Go-Lizenzen; separate begrenzte Tiefe nur für diese Struktur, Scanfehler von Budgetlimit getrennt. Keine Löschung oder Migration.
+- #99 P2/P3: Login ohne unnötige Scrollbalken, kompakter mobiler Header und Tastatur-Viewport; Updateprüfung unterscheidet sechs evidenzbasierte Zustände, prüft Paketbestand/Metadaten und zeigt nachvollziehbare tatsächliche Branch-Quellen sowie CP.
+- Native OpenWrt-/iPhone-Abnahme ausstehend; #108 separat, kein Main-Merge.
+
 ## v0.10.7 – Entwicklungskandidat (2027-01-01)
 
 - #100 A / #99: OpenWrt-Web-Updater mit automatischer GitHub-Branchliste, Versionsvergleich und einer Bestätigung für Download, SHA-256-Integritätsprüfung, Monitoring-Stopp, Dienstwechsel und erneute Anmeldung. Keine separate native Qualifikationsdatei oder Signaturpflicht für diesen Entwicklungsablauf; HTTPS und Prüfsummen aus dem ausgewählten, gepinnten Repository-Stand sind keine unabhängige Signatur.

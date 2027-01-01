@@ -62,31 +62,24 @@ func (s *Server) updateCheckRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(65 * time.Second)); err != nil {
 		http.Error(w, "update_deadline_unavailable", 409)
 		return
 	}
 	now := time.Now().UTC()
-	channel := "stable"
-	if req.Branch != "" {
-		channel = "development"
-	}
-	audit := func(result, version string) bool {
-		return r.Method == http.MethodPost && s.recordUpdateHistory(updateHistoryEntry{At: now, Action: "check", Result: result, Channel: channel, Version: version})
-	}
 	if req.Branch == "" {
 		req.Branch = "main"
 	}
-	m, err := update.CheckRepositoryBranch(r.Context(), s.buildVersion, req.Branch)
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	m, err := update.CheckRepositoryBranch(ctx, s.buildVersion, req.Branch)
+	state := update.RepositoryCheckState(m, s.buildVersion, err)
+	reason := ""
 	if err != nil {
-		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false, "audit_saved": audit(updateCheckAuditReason(err.Error()), "")})
-		return
+		reason = updateCheckAuditReason(err.Error())
 	}
-	state := "current"
-	if update.IsNewer(m.Version, s.buildVersion) {
-		state = "available"
-	}
-	writeJSON(w, map[string]any{"checked_at": now, "state": state, "version": m.Version, "branch": req.Branch, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "install_available": state == "available" && s.updateStorage != nil, "audit_saved": audit(state, m.Version)})
+	saved := r.Method == http.MethodPost && s.recordUpdateHistory(updateHistoryEntry{At: now, Action: "check", Result: state, Reason: reason, Branch: auditBranch(req.Branch), Version: m.Version, Checkpoint: m.Checkpoint})
+	writeJSON(w, map[string]any{"checked_at": now, "state": state, "reason": reason, "branch": auditBranch(req.Branch), "version": m.Version, "checkpoint": m.Checkpoint, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "install_available": state == "available" && s.updateStorage != nil, "audit_saved": saved})
 
 }
 
@@ -136,7 +129,7 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 		if complete {
 			result = "prepared"
 		}
-		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: result})
+		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: result, Branch: auditBranch(req.Branch)})
 		if !complete {
 			s.setUpdateProgress(updateProgress{Phase: "failed"})
 		}
@@ -260,12 +253,16 @@ func (s *Server) updateArchiveRequest(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 	t, statusErr := s.updateStorage.updateStatus()
+	branch := ""
+	if statusErr == nil {
+		branch = s.updateStorage.updateBranch(t)
+	}
 	if e := s.updateStorage.archiveUpdate(req.JobID); e != nil {
 		http.Error(w, "update_job_not_archivable", 409)
 		return
 	}
 	if statusErr == nil {
-		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "archive", Result: string(t.Phase), Version: t.Target.Version})
+		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "archive", Result: string(t.Phase), Version: t.Target.Version, Checkpoint: t.Target.Checkpoint, Branch: auditBranch(branch)})
 	}
 	writeJSON(w, map[string]any{"phase": "idle"})
 }
@@ -324,7 +321,7 @@ func (s *Server) updateExecuteRequest(w http.ResponseWriter, r *http.Request) {
 		defer func() { s.mu.Lock(); s.restartInProgress = false; s.mu.Unlock() }()
 		if e := s.executeRepositoryUpdate(req.Branch, req.SHA256, req.Archive); e != nil {
 			s.setUpdateProgress(updateProgress{Phase: "failed", Reason: e.Error()})
-			s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: "failed", Channel: req.Branch})
+			s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: "failed", Branch: auditBranch(req.Branch)})
 		}
 	}()
 	writeJSON(w, map[string]string{"state": "started"})

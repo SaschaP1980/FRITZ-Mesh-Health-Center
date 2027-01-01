@@ -3,22 +3,28 @@ package webui
 import (
 	"encoding/json"
 	"errors"
+	"github.com/SaschaP1980/FRITZ-Mesh-Health-Center/internal/update"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
 // Bounded local audit, separate from the authoritative installation journal.
-// No account details, paths, package URLs, raw errors or branch names are kept.
+// No account details, paths, package URLs, raw errors are kept. Only validated branch names are retained.
 type updateHistoryEntry struct {
-	At      time.Time `json:"at"`
-	Action  string    `json:"action"`
-	Result  string    `json:"result"`
-	Channel string    `json:"channel,omitempty"`
-	Version string    `json:"version,omitempty"`
-	BuildID string    `json:"build_id,omitempty"`
+	At         time.Time `json:"at"`
+	Action     string    `json:"action"`
+	Result     string    `json:"result"`
+	Channel    string    `json:"channel,omitempty"`
+	Version    string    `json:"version,omitempty"`
+	Branch     string    `json:"branch,omitempty"`
+	Reason     string    `json:"reason,omitempty"`
+	Checkpoint int       `json:"checkpoint,omitempty"`
+	BuildID    string    `json:"build_id,omitempty"`
 }
 
 const updateHistoryLimit = 32
@@ -68,9 +74,21 @@ func (s *Server) recordUpdateHistory(entry updateHistoryEntry) bool {
 	return store.writeProtected(raw) == nil
 }
 
+func auditBranch(branch string) string {
+	if update.ValidRepositoryBranch(branch) {
+		return branch
+	}
+	return ""
+}
+
 func updateCheckAuditReason(reason string) string {
+	if code, ok := strings.CutPrefix(reason, "update_channel_http_"); ok && len(code) == 3 {
+		if n, e := strconv.Atoi(code); e == nil && n >= 400 && n <= 599 && strconv.Itoa(n) == code {
+			return reason
+		}
+	}
 	switch reason {
-	case "update_channel_http_404", "update_channel_unreachable", "update_signature_invalid", "update_trust_anchor_missing", "update_branch_invalid":
+	case "update_channel_http_404", "update_channel_unreachable", "update_signature_invalid", "update_trust_anchor_missing", "update_branch_invalid", "update_no_versions", "update_package_incomplete", "update_package_digest_invalid", "update_metadata_invalid", "update_branch_not_found", "update_channel_http_403", "update_channel_http_429", "update_channel_http_500", "update_channel_http_502", "update_channel_http_503", "update_metadata_too_large_or_incomplete", "update_branch_list_invalid", "update_branch_list_too_large":
 		return reason
 	default:
 		return "update_check_failed"
@@ -92,7 +110,7 @@ func (s *Server) updateHistoryRequest(w http.ResponseWriter) {
 	phases, phaseErr := s.updateStorage.updatePhaseAudit()
 	if phaseErr == nil {
 		for _, p := range phases {
-			entries = append(entries, updateHistoryEntry{At: p.At, Action: "phase", Result: string(p.Phase), Version: p.Build.Version, BuildID: p.Build.SourceCommit})
+			entries = append(entries, updateHistoryEntry{At: p.At, Action: "phase", Result: string(p.Phase), Version: p.Build.Version, BuildID: p.Build.SourceCommit, Branch: auditBranch(p.Branch), Checkpoint: p.Build.Checkpoint})
 		}
 	} else if !os.IsNotExist(phaseErr) {
 		// Report unavailable rather than displaying an incomplete audit as exact.

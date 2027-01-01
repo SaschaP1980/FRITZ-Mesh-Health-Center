@@ -106,3 +106,22 @@ func TestSimpleUpdaterBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateHistoryPersistsSelectedBranch(t *testing.T) {
+	store := testProfile(t)
+	entries := []updateHistoryEntry{{Action: "check", Result: "current", Channel: "development"}, {Action: "check", Result: "available", Branch: auditBranch("work/FMHC-99"), Version: "0.10.8", Checkpoint: 1}, {Action: "check", Result: "no_packages", Branch: auditBranch("main"), Reason: "update_no_versions"}}
+	raw, e := json.Marshal(entries)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = store.writeProtected(raw); e != nil {
+		t.Fatal(e)
+	}
+	got, e := readUpdateHistory(store)
+	if e != nil || len(got) != 3 {
+		t.Fatal(got, e)
+	}
+	if got[0].Branch != "" || got[0].Channel != "development" || got[1].Branch != "work/FMHC-99" || got[1].Checkpoint != 1 || got[2].Branch != "main" || auditBranch("https://private.example/path?secret=secret") != "" {
+		t.Fatal(got)
+	}
+}

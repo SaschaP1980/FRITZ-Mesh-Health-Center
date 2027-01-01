@@ -138,8 +138,9 @@ func (j Transaction) Advance(event TransactionEvent, observed BuildIdentity) (Tr
 // authority for recovery and the format of journal.json is unchanged, so old
 // helpers can still roll back. Missing audit events must not imply success.
 type PhaseAudit struct {
-	At    time.Time
-	JobID string
-	Build BuildIdentity
-	Phase TransactionPhase
+	At     time.Time
+	JobID  string
+	Build  BuildIdentity
+	Phase  TransactionPhase
+	Branch string `json:"Branch,omitempty"`
 }
