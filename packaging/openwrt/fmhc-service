@@ -36,16 +36,6 @@ done
 # Ensure the binary, config and data exist on the intended filesystem.
 dir="$mount/$release"
 data="$mount/fmhc-data"
-if [ "$check_only" != "--check" ]; then
-# A previous interrupted confirmed update must be resolved before normal
-# service startup. The independent helper is a hard link on the verified USB.
-helper="$data/.fmhc-update/fmhc-update"
-if [ -e "$helper" ] || [ -L "$helper" ]; then
-    [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x "$helper" ] || exit 1
-    "$helper" --openwrt-update-helper boot-check --openwrt-service-mount "$mount" \
-        --openwrt-service-device "$device" --openwrt-update-uuid "$uuid" || exit 1
-fi
-fi
 [ "$(readlink -f "$dir")" = "$dir" ] && [ "$(readlink -f "$data")" = "$data" ] &&
 [ -d "$data" ] && [ -x "$dir/fmhc" ] && [ ! -L "$dir/fmhc" ] &&
 [ -f "$dir/fmhc.ini" ] && [ ! -L "$dir/fmhc.ini" ] || {
@@ -57,6 +47,14 @@ fi
 if [ "$check_only" = "--check" ]; then
     exec "$dir/fmhc" --no-browser --openwrt-credentials --data-dir "$data" \
         --openwrt-service-mount "$mount" --openwrt-service-device "$device" --openwrt-service-check
+fi
+# Inspect the journal using the same vetted release binary that would start
+# the service. Missing or damaged helpers must not bypass recovery checks.
+job="$data/.fmhc-update"
+if [ -e "$job" ] || [ -L "$job" ]; then
+    [ -d "$job" ] && [ ! -L "$job" ] || exit 1
+    "$dir/fmhc" --openwrt-update-helper boot-check --openwrt-service-mount "$mount" \
+        --openwrt-service-device "$device" --openwrt-update-uuid "$uuid" || exit 1
 fi
 exec "$dir/fmhc" --no-browser --openwrt-credentials --data-dir "$data" \
     --openwrt-service-mount "$mount" --openwrt-service-device "$device"

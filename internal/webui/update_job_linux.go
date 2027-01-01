@@ -320,9 +320,6 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 
 func (g *ServiceData) updateBootCheck(uuid string) error {
 	t, e := g.updateStatus()
-	if os.IsNotExist(e) {
-		return nil
-	}
 	if e != nil {
 		return e
 	}
@@ -334,8 +331,19 @@ func (g *ServiceData) updateBootCheck(uuid string) error {
 	}
 	j, e := update.OpenJournal(g.jobPath(), g.Check)
 	if e == nil {
+		p, err := j.Prepared()
 		j.Close()
+		if err != nil {
+			return err
+		}
+		old, err := update.ReleaseName(p.Transaction.Previous)
+		if err != nil {
+			return err
+		}
 		path := filepath.Join(g.jobPath(), "fmhc-update")
+		if err = verifyHelper(path, filepath.Join(g.mount, old, "fmhc")); err != nil {
+			return err
+		}
 		cmd := helperCommand(path, "recover", g.mount, g.device, uuid)
 		if e = cmd.Start(); e != nil {
 			return e
