@@ -115,3 +115,12 @@ assert.match(managed,/Geändertes Zertifikat automatisch angenommen/);
 assert.match(app,/update_channel_http_404/);
 assert.match(app,/request\('\/api\/update\/history'\)/);
 console.log('FMHC v0.10.5 settings, history and updater UI contracts PASS');
+// v0.10.6: shared history boundary evidence and accessible settings.
+assert.match(managed,/let trustPolicy=/);
+assert.ok(!managed.includes('policy.l,choices'));
+assert.match(managed,/let limit=10/);
+assert.match(css,/\.fmhc-trust-choices input\[type=radio\]/);
+assert.ok(html.indexOf('id="api-security-diagnostics"')>html.indexOf('id="managed-trust-history"'));
+assert.match(html,/id="update-history-more"/);
+assert.match(js,/evidence\.window_coverage/);
+assert.match(js,/mesh2-preview-name/);

@@ -20,6 +20,9 @@ import (
 const watchObservationLimit = 256
 const watchObservationMaxAge = 365 * 24 * time.Hour
 
+// Bound new aggregates without rewriting or invalidating legacy periods.
+const watchObservationMergeSpan = 5 * time.Minute
+
 type watchObservationPeriod struct {
 	Scope         watchHistoryScope `json:"scope"`
 	Session       string            `json:"session"`
@@ -99,7 +102,7 @@ func (b *watchObservationBook) add(p watchObservationPeriod, gap time.Duration) 
 		if old.Scope.WatchIdentity != p.Scope.WatchIdentity {
 			continue
 		}
-		if !old.Boundary && old.Scope == p.Scope && old.Session == p.Session && old.Cycle+1 == p.Cycle && p.First.After(old.Last) && p.First.Sub(old.Last) <= gap && p.Last.Sub(old.First) <= watchObservationMaxAge && old.Connectivity == p.Connectivity && old.AP == p.AP && old.Band == p.Band && old.BandMatch == p.BandMatch && old.APMatch == p.APMatch && slices.Equal(old.ExpectedBands, p.ExpectedBands) && old.ExpectedAP == p.ExpectedAP && old.BandPolicy == p.BandPolicy && old.APPolicy == p.APPolicy {
+		if !old.Boundary && old.Scope == p.Scope && old.Session == p.Session && old.Cycle+1 == p.Cycle && p.First.After(old.Last) && p.First.Sub(old.Last) <= gap && p.Last.Sub(old.First) <= watchObservationMergeSpan && old.Connectivity == p.Connectivity && old.AP == p.AP && old.Band == p.Band && old.BandMatch == p.BandMatch && old.APMatch == p.APMatch && slices.Equal(old.ExpectedBands, p.ExpectedBands) && old.ExpectedAP == p.ExpectedAP && old.BandPolicy == p.BandPolicy && old.APPolicy == p.APPolicy {
 			p.First = old.First
 			p.Samples += old.Samples
 			if old.SignalSamples > 0 {

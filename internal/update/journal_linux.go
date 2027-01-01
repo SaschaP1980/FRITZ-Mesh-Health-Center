@@ -134,5 +134,9 @@ func (j *Journal) save(t Transaction) error {
 	if e = j.dir.Sync(); e != nil {
 		return e
 	}
+	if e = j.guard(); e != nil {
+		return e
+	}
+	j.recordPhase(t)
 	return j.guard()
 }

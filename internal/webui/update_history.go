@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -17,6 +18,7 @@ type updateHistoryEntry struct {
 	Result  string    `json:"result"`
 	Channel string    `json:"channel,omitempty"`
 	Version string    `json:"version,omitempty"`
+	BuildID string    `json:"build_id,omitempty"`
 }
 
 const updateHistoryLimit = 32
@@ -87,5 +89,16 @@ func (s *Server) updateHistoryRequest(w http.ResponseWriter) {
 		http.Error(w, "update_history_unavailable", 409)
 		return
 	}
+	phases, phaseErr := s.updateStorage.updatePhaseAudit()
+	if phaseErr == nil {
+		for _, p := range phases {
+			entries = append(entries, updateHistoryEntry{At: p.At, Action: "phase", Result: string(p.Phase), Version: p.Build.Version, BuildID: p.Build.SourceCommit})
+		}
+	} else if !os.IsNotExist(phaseErr) {
+		// Report unavailable rather than displaying an incomplete audit as exact.
+		http.Error(w, "update_phase_history_unavailable", 409)
+		return
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].At.Before(entries[j].At) })
 	writeJSON(w, entries)
 }

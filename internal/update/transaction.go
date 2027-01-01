@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"regexp"
+	"time"
 )
 
 // Transaction is a platform-independent transition contract, not an installer.
@@ -131,4 +132,14 @@ func (j Transaction) Advance(event TransactionEvent, observed BuildIdentity) (Tr
 	}
 	j.Phase = next
 	return j, nil
+}
+
+// PhaseAudit is supplemental diagnostic evidence. The journal remains the
+// authority for recovery and the format of journal.json is unchanged, so old
+// helpers can still roll back. Missing audit events must not imply success.
+type PhaseAudit struct {
+	At    time.Time
+	JobID string
+	Build BuildIdentity
+	Phase TransactionPhase
 }

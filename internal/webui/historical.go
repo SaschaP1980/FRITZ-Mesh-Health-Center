@@ -53,6 +53,47 @@ type historicalWatchPeriod struct {
 	Period    watchPeriod `json:"period"`
 }
 
+// Counts are exact only for fully enclosed periods. Each distinct endpoint
+// outside the requested range excludes at least one sample; endpoints inside
+// the range prove at least one sample. No interpolation or RSSI attribution.
+type observationWindowCoverage struct {
+	ExactSamples    uint64 `json:"exact_samples"`
+	MinSamples      uint64 `json:"min_samples"`
+	MaxSamples      uint64 `json:"max_samples"`
+	BoundaryPeriods int    `json:"boundary_periods"`
+}
+
+func summarizeObservationWindow(rows []watchObservationPeriod, from, to time.Time) observationWindowCoverage {
+	var c observationWindowCoverage
+	for _, p := range rows {
+		if p.Last.Before(from) || p.First.After(to) {
+			continue
+		}
+		left, right := p.First.Before(from), p.Last.After(to)
+		if !left && !right {
+			c.ExactSamples += p.Samples
+			c.MinSamples += p.Samples
+			c.MaxSamples += p.Samples
+			continue
+		}
+		c.BoundaryPeriods++
+		outside := uint64(0)
+		if left {
+			outside++
+		}
+		if right {
+			outside++
+		}
+		if outside == 1 {
+			c.MinSamples++
+		}
+		if p.Samples >= outside {
+			c.MaxSamples += p.Samples - outside
+		}
+	}
+	return c
+}
+
 func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		Identity discovery.WatchIdentity `json:"identity"`
@@ -143,7 +184,7 @@ func (s *Server) historicalWatchRequest(w http.ResponseWriter, r *http.Request) 
 		"coverage":                     "bounded_device_observations_and_legacy_deviation_periods",
 		"raw_client_history_available": false, "deviation_state": deviationState,
 		"limit": watchHistoryMaxClosed, "observations": observations, "observation_state": observationState, "segment_scan_complete": segmentsComplete,
-		"observation_limit": watchObservationLimit, "observed_first": first, "observed_last": last})
+		"observation_limit": watchObservationLimit, "observed_first": first, "observed_last": last, "window_coverage": summarizeObservationWindow(observations, q.From, q.To)})
 }
 
 type historicalReconnectRow struct {

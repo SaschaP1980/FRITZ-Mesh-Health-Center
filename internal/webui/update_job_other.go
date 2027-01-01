@@ -24,3 +24,7 @@ func RunOpenWrtUpdateHelper(string, string, string, string) error {
 }
 
 func (*ServiceData) archiveUpdate(string) error { return errors.New("update_unsupported_platform") }
+
+func (*ServiceData) updatePhaseAudit() ([]update.PhaseAudit, error) {
+	return nil, errors.New("update_unsupported_platform")
+}

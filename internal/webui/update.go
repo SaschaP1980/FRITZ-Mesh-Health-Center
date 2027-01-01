@@ -239,6 +239,21 @@ func (s *Server) updateArchiveRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update_unsupported_platform", 409)
 		return
 	}
+	// Hold the server mutation gate while archiving. Otherwise a second tab
+	// can retire the prepared job between helper launch and journal acquisition.
+	s.mu.Lock()
+	if s.restartInProgress || s.stopping {
+		s.mu.Unlock()
+		http.Error(w, "update_job_busy", 409)
+		return
+	}
+	s.restartInProgress = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.restartInProgress = false
+		s.mu.Unlock()
+	}()
 	t, statusErr := s.updateStorage.updateStatus()
 	if e := s.updateStorage.archiveUpdate(req.JobID); e != nil {
 		http.Error(w, "update_job_not_archivable", 409)

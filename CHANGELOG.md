@@ -1,3 +1,9 @@
+## v0.10.6 – Entwicklungskandidat (2027-01-01)
+
+- #105: explizite Stichproben-Grenzen für überlappende historische Randperioden; neue Verdichtung begrenzt auf fünf Minuten, vorhandene Perioden unverändert. Native Ressourcenqualifikation offen.
+- #94/#96: Initialtopologie, Bewertungsabdeckung, kompaktere Vertrauenshistorie, Radio-Auswahl und Sicherheitsdiagnose.
+- #100: Updateereignisse kompakt gruppiert, geschützte Client-Historien in Readiness berücksichtigt, zusätzliche Archivierungssperre während Dienstwechsel. Signed Catalog, native Installations-/Rollback-Abnahme und vollständiger Scope-Audit bleiben separate offene Gates.
+
 ## v0.10.5 – Entwicklungskandidat (2027-01-01)
 
 - Mesh-Gesamtstatus und kompakte historische Dialoge; serverseitiger Monitoring-Sitzungsbeginn und -dauer.

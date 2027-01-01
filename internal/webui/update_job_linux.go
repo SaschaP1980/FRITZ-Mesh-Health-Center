@@ -371,3 +371,7 @@ func (g *ServiceData) updateBootCheck(uuid string) error {
 func (g *ServiceData) archiveUpdate(id string) error {
 	return update.ArchivePrepared(g.Path(), id, g.Check)
 }
+
+func (g *ServiceData) updatePhaseAudit() ([]update.PhaseAudit, error) {
+	return update.ReadPhaseHistory(g.Path(), g.Check)
+}

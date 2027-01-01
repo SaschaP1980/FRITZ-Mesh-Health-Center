@@ -134,3 +134,37 @@ func TestInstallerRecoveryAndJournalGuard(t *testing.T) {
 		t.Fatal("corruption accepted")
 	}
 }
+
+func TestPhaseAuditSurvivesJournalArchive(t *testing.T) {
+	old := BuildIdentity{"0.10.5", 1, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	target := BuildIdentity{"0.10.6", 1, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+	tr, _ := NewTransaction("0123456789abcdef0123456789abcdef", old, target)
+	data := t.TempDir()
+	path := filepath.Join(data, JobDirectory)
+	if e := os.Mkdir(path, 0700); e != nil {
+		t.Fatal(e)
+	}
+	guard := func() error { return nil }
+	j, e := OpenJournal(path, guard)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = j.Create(tr); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = advance(j, tr, EventStageVerified, BuildIdentity{}); e != nil {
+		t.Fatal(e)
+	}
+	service := &fakeDeployment{active: old}
+	if _, e = Install(j, service); e != nil {
+		t.Fatal(e)
+	}
+	j.Close()
+	if e = ArchivePrepared(data, tr.JobID, guard); e != nil {
+		t.Fatal(e)
+	}
+	rows, e := ReadPhaseHistory(data, guard)
+	if e != nil || len(rows) != 7 || rows[len(rows)-1].Phase != PhaseCommitted {
+		t.Fatalf("audit: %+v %v", rows, e)
+	}
+}

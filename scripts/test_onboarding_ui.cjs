@@ -602,8 +602,8 @@ assert.ok(!html.includes("noch keine Langzeithistorie"),"combined collector hint
   managedToggle(true);check(measurementSave.disabled&&credentialSave.disabled&&trustSave.disabled,'#96 locks dominate all save gates');
   managedToggle(false);check(!measurementSave.disabled&&credentialSave.disabled,'#96 unlock retains dirty semantics');
   mediumSetting.value=meshView.medium||'unknown';mediumSetting.onchange();
-  const trustPolicy=trust.querySelectorAll('select')[0];trustPolicy.value=trustPolicy.value==='automatic'?'manual':'automatic';trustPolicy.onchange();check(!trustSave.disabled,'#96 changed trust policy');
-  trustPolicy.value=meshView.trust_policy||'manual';trustPolicy.onchange();check(trustSave.disabled,'#96 reverting trust disables save');
+  const trustRadios=trust.querySelectorAll('input').filter(x=>x.type==='radio');check(trustRadios.length===2&&!trust.querySelectorAll('select').length,'#96 single radio group');const trustPolicy=trustRadios.find(x=>!x.checked);trustPolicy.checked=true;trustPolicy.onchange();check(!trustSave.disabled,'#96 changed trust policy');
+  const originalTrust=trustRadios.find(x=>x.value===(meshView.trust_policy||'manual'));originalTrust.checked=true;originalTrust.onchange();check(trustSave.disabled,'#96 reverting trust disables save');
   meshMsg('Lokale Einrichtung wird geladen …');meshRender();check($('managed-message').textContent==='','CP14 no routine ready banner');
   meshMsg('Geschützte Einrichtung nicht verfügbar.');meshRender();check($('managed-message').textContent==='Geschützte Einrichtung nicht verfügbar.','CP14 routine render preserves warning');meshMsg('');
   const observation={model:'FRITZ!Box 5690 Pro',firmware:'8.51',role:'master',observed_at:'2026-12-12T12:00:00Z',run_id:lat,parent_evidence:'mesh_master',uplink:'unknown'};

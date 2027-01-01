@@ -61,3 +61,43 @@ func TestWatchObservationsPersistentBoundaries(t *testing.T) {
 		t.Fatal("opt-out retained data")
 	}
 }
+
+func TestObservationWindowBounds(t *testing.T) {
+	from := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	rows := []watchObservationPeriod{
+		{First: from.Add(-time.Hour), Last: from.Add(time.Hour), Samples: 839, SignalSamples: 839},
+		{First: from.Add(2 * time.Hour), Last: from.Add(3 * time.Hour), Samples: 142, SignalSamples: 142},
+		{First: from.Add(-time.Hour), Last: to.Add(time.Hour), Samples: 2},
+	}
+	got := summarizeObservationWindow(rows, from, to)
+	if got.ExactSamples != 142 || got.BoundaryPeriods != 2 || got.MinSamples != 143 || got.MaxSamples != 980 {
+		t.Fatalf("boundary evidence: %+v", got)
+	}
+	got = summarizeObservationWindow([]watchObservationPeriod{{First: from, Last: to, Samples: 2}}, from, to)
+	if got.MinSamples != 2 || got.MaxSamples != 2 || got.BoundaryPeriods != 0 {
+		t.Fatalf("inclusive boundary: %+v", got)
+	}
+}
+
+func TestNewObservationPeriodsBoundedWithoutLegacyRewrite(t *testing.T) {
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	b := watchObservationBook{Version: 1}
+	p := watchObservationPeriod{Session: strings.Repeat("a", 32), Connectivity: "online", BandMatch: "match", APMatch: "match", Samples: 1}
+	for i := 0; i < 1440; i++ {
+		p.Cycle = i + 1
+		p.First = start.Add(time.Duration(i) * time.Minute)
+		p.Last = p.First
+		b.add(p, 3*time.Minute)
+	}
+	var samples uint64
+	for _, row := range b.Rows {
+		if row.Last.Sub(row.First) > watchObservationMergeSpan {
+			t.Fatal("unbounded new aggregate")
+		}
+		samples += row.Samples
+	}
+	if samples != 1440 || len(b.Rows) != 240 {
+		t.Fatalf("compaction lost samples: %d / %d", samples, len(b.Rows))
+	}
+}

@@ -130,18 +130,33 @@ function renderServerMode(mode){
    finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=!!job;refreshAudit()}
   };
   const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
+  let auditLimit=10,auditEpoch=0;
+  const drawAudit=()=>{
+   if(!auditEntries)return;
+   const out=$('update-history-events'),status=$('update-history-status');out.replaceChildren();let lastDay='';
+   const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen',phase:'Installationsphase'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen'};
+   const rows=auditEntries.slice().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+   for(const entry of rows.slice(0,auditLimit)){
+    const t=new Date(entry.at),day=t.toLocaleDateString('de-DE');if(day!==lastDay){out.append(node('h4',day,'fmhc-audit-day'));lastDay=day}
+    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),message=results[entry.result]||phases[entry.result]||updateReasonText(entry.result),kind=['current','prepared','committed'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error';
+    row.dataset.auditState=kind;
+    const event=node('span');event.append(credentialTrustIcon(kind==='success'),node('span',message));head.append(node('small',t.toLocaleTimeString('de-DE')),node('span',titles[entry.action]||'Updatevorgang'),event);row.append(head);
+    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',entry.channel],['Version',entry.version],['Build-ID',entry.build_id],['Technischer Status',entry.result]])if(value)body.append(node('p',label+': '+value));row.append(body);out.append(row);
+   }
+   status.textContent=rows.length===1?'1 gespeichertes Ereignis.':rows.length?rows.length+' gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
+   $('update-history-more').hidden=rows.length<=auditLimit;
+  };
   const refreshAudit=async()=>{
-   const out=$('update-history-events'),status=$('update-history-status');$('update-history-export').disabled=true;
+   const epoch=++auditEpoch,status=$('update-history-status');
    try{
-    const rows=await(await request('/api/update/history')).json();if(!Array.isArray(rows))throw Error('invalid history');
-    auditEntries=rows;out.replaceChildren();const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen'};
-    for(const entry of rows.slice().reverse()){const row=node('div',undefined,'fmhc-update-event');row.append(node('small',new Date(entry.at).toLocaleString('de-DE')),node('strong',titles[entry.action]||'Updatevorgang'),node('span',results[entry.result]||phases[entry.result]||updateReasonText(entry.result)));out.append(row)}
-    status.textContent=rows.length?'Letzte '+rows.length+' lokal gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
+    const rows=await(await request('/api/update/history')).json();if(!Array.isArray(rows))throw Error('invalid history');if(epoch!==auditEpoch)return;
+    auditEntries=rows;drawAudit();$('update-history-refresh').hidden=true;
     const last=rows.slice().reverse().find(e=>e.action==='check');if(last&&$('update-last-check').textContent==='Letzte Prüfung: —')$('update-last-check').textContent='Letzte Prüfung: '+new Date(last.at).toLocaleString('de-DE');
     $('update-history-export').disabled=false;
-   }catch(e){auditEntries=null;status.textContent='Updateverlauf derzeit nicht verfügbar.'}
+   }catch(e){if(epoch!==auditEpoch)return;status.textContent='Updateverlauf derzeit nicht verfügbar.';$('update-history-refresh').hidden=false}
   };
   $('update-history-refresh').onclick=refreshAudit;
+  $('update-history-more').onclick=()=>{auditLimit+=10;drawAudit()};
   $('update-history-panel').ontoggle=()=>{if($('update-history-panel').open)refreshAudit()};
   $('update-history-export').onclick=async()=>{if(!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   const refreshJob=async(silent=false)=>{try{
@@ -155,7 +170,7 @@ function renderServerMode(mode){
    return v;
   }catch(e){install.disabled=true;if(!silent)$('update-status').textContent='Updatezustand nicht verfügbar: '+e.message;return null}};
   let resumeTimer,resumeFailures=0;
-  const observeJob=async()=>{clearTimeout(resumeTimer);const v=await refreshJob(true);resumeFailures=v?0:resumeFailures+1;if(v&&updateJobView(v.phase).active||!v&&rememberedUpdateJob()&&resumeFailures<15)resumeTimer=setTimeout(observeJob,2000)};
+  const observeJob=async()=>{clearTimeout(resumeTimer);const v=await refreshJob(true);resumeFailures=v?0:resumeFailures+1;if(v&&$('update-history-panel').open)refreshAudit();if(v&&updateJobView(v.phase).active||!v&&rememberedUpdateJob()&&resumeFailures<15)resumeTimer=setTimeout(observeJob,2000)};
 
   install.onclick=async()=>{if(install.disabled||!job)return;const id=job.job_id;if(!await fmhcConfirm('FMHC aktualisieren?','Der Dienst wird beendet, die vorbereitete Version installiert und danach neu gestartet.','Die Oberfläche ist währenddessen nicht erreichbar. Bei einem fehlgeschlagenen Start wird die vorherige Version wiederhergestellt.','Aktualisieren',true))return;if(!job||job.job_id!==id)return;install.disabled=archive.disabled=verify.disabled=updateCheck.disabled=true;rememberUpdateJob(id);
    try{await request('/api/update/install','POST',{confirmed:true,job_id:id});$('update-status').textContent='Installationshelfer gestartet. Warte auf den Dienst …'}catch(e){$('update-status').textContent='Anforderung nicht bestätigt. Bitte Status prüfen; nicht erneut starten. '+e.message}
