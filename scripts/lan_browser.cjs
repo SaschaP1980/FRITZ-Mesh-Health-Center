@@ -105,11 +105,12 @@ async function run(lan){
     return ['/api/session','/api/managed','/api/status'].every(p=>statuses.get(p)===200)&&message&&!message.includes('Lokale Einrichtung wird geladen');
    },'Authenticated UI startup');
   }
-  await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login layout');
+  await until(async()=>await evaluate("document.readyState==='complete' && !!document.getElementById('login-password')"),'Login layout');
   for(const [width,height,mobile] of [[1280,800,false],[390,844,true],[390,340,true]]){
    await send('Emulation.setDeviceMetricsOverride',{width,height,mobile,deviceScaleFactor:1});
    await until(async()=>await evaluate("innerWidth==="+width+" && innerHeight==="+height),'Login viewport');
-   assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight && document.querySelector('#login-submit').getBoundingClientRect().bottom<=innerHeight"),true,'Login fits viewport '+width+'x'+height);
+   const fits="document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight && document.querySelector('#login-submit').getBoundingClientRect().bottom<=innerHeight";
+   try{await until(async()=>await evaluate(fits),'Login fits viewport '+width+'x'+height,3000)}catch(e){const metrics=await evaluate("JSON.stringify({w:innerWidth,h:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight,main:document.querySelector('main').getBoundingClientRect().toJSON(),panel:document.querySelector('.auth-panel').getBoundingClientRect().toJSON(),submit:document.querySelector('#login-submit').getBoundingClientRect().toJSON(),visual:visualViewport.height,layout:getComputedStyle(document.querySelector('main')).minHeight})");throw Error(e.message+' '+metrics)}
    if(mobile)assert.equal(await evaluate("document.querySelector('.auth-panel').getBoundingClientRect().top<=20 && document.activeElement.id!=='login-password'"),true,'Mobile login compact, no autofocus');
   }
   await send('Emulation.clearDeviceMetricsOverride');

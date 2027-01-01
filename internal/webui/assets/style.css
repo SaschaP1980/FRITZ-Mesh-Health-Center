@@ -1120,10 +1120,10 @@ button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px soli
 
 /* v0.10.8: login is centered only when space permits; never clip overflow. */
 body.signin{margin:0;padding:0;min-height:0}
-.signin main.auth-main{display:grid;min-height:100vh;min-height:var(--login-height,100dvh);height:auto;margin:0 auto;padding:16px;align-content:center;justify-items:center;box-sizing:border-box}
+.signin main.auth-main{display:grid;min-height:100vh;min-height:100dvh;height:auto;margin:0 auto;padding:16px;align-content:center;justify-items:center;box-sizing:border-box}
 .signin .auth-brand img{display:block;margin:auto}
 @media(max-width:600px),(max-height:480px){
- .signin main.auth-main{align-content:start;padding:12px}
+ .signin main.auth-main{min-height:var(--login-height,100dvh);align-content:start;padding:12px}
  .signin .auth-panel{padding:16px;text-align:left}
  .signin .auth-brand{display:flex;align-items:center;gap:12px}
  .signin .auth-brand img{width:48px;height:48px;flex:none;margin:0}
@@ -1140,3 +1140,6 @@ body.signin{margin:0;padding:0;min-height:0}
 .fmhc-update-state[data-state=error]{color:var(--error)}
 .fmhc-update-state[data-state=available],.fmhc-audit-event[data-audit-state=available]>summary>span:nth-child(3){color:var(--blue)}
 .fmhc-update-source{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere;font-weight:400}
+
+.signin .auth-panel{position:relative;min-width:0}
+.signin .sr-only{top:0;left:0;padding:0;margin:0;border:0;max-width:1px;max-height:1px}

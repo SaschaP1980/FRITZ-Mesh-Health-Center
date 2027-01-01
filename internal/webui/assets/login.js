@@ -2,7 +2,7 @@
 const input=document.getElementById('login-password'),toggle=document.getElementById('login-toggle'),submit=document.getElementById('login-submit'),status=document.getElementById('login-status');
 // Safari may keep the layout viewport tall while its keyboard covers the
 // visual viewport. Keep the form at the top without preventing normal scrolling.
-function fitLoginViewport(){const v=window.visualViewport;if(v&&v.scale===1)document.body.style.setProperty('--login-height',v.height+'px');else document.body.style.removeProperty('--login-height')}
+function fitLoginViewport(){const v=window.visualViewport;if(v&&v.scale===1)document.body.style.setProperty('--login-height',Math.floor(Math.min(v.height,window.innerHeight))+'px');else document.body.style.removeProperty('--login-height')}
 window.visualViewport?.addEventListener('resize',fitLoginViewport);
 window.addEventListener('resize',fitLoginViewport);fitLoginViewport();
 toggle.onclick=()=>{const show=input.type==='password';input.type=show?'text':'password';toggle.setAttribute('aria-pressed',String(show));toggle.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen')};
