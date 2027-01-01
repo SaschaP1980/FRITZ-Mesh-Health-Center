@@ -5,8 +5,8 @@
 - #100 A: bestätigte Paketprüfung zeigt tatsächlich geschriebene Bytes und separate Verifikationsphase. Authentifizierter Fortschrittsendpunkt; Installation bleibt gesperrt.
 - #94/#96: Gemeinsame historische Detail-Accordions, belegte lesende Diagnose getrennt von Ausführung, Exporticon, strukturierte Periodendetails mit gemeinsamer neutraler RSSI-Skala und Rücknavigation, strukturierte Webserver- und Monitoring-Kennwerte. Native Layoutprüfung noch offen.
 - #60: Startup-Finalisierungszeit getrennt von Archivvalidierung messen; exakte ASCII-Prüfung der Archiv-IDs statt regulärer Ausdrücke, zusätzlich Dateideskriptor-/Identitätsprüfung. Keine Integritätsprüfung entfernt. Isolierter amd64-Benchmark 672,7 vs. 50,55 ns/ID; kein OpenWrt-Startzeitnachweis.
-- #100/#64: isolierter, testbarer Transaktions-Zustandsvertrag mit expliziter Bestätigung, exakter Build-Rückmeldung und konservativer Recovery-Entscheidung an den abstrakten Fehlergrenzen. Kein persistentes Journal, kein Installer oder nativer Slotwechsel.
-- **Noch kein vollständiger Scope:** vollständiger #94/#96 Soll/Ist-Audit und UI-Abnahme, #100/#64 unabhängiger Installationshelper, transaktionaler Slotwechsel/Recovery/Readiness und native Voraussetzungen offen. Installation bleibt gesperrt. Kein Release oder signierter Katalog.
+- #100/#64: persistentes USB-Journal mit exklusiver Sperre und fsync, begrenzte hashgeprüfte Extraktion in neues privates Staging, Rollback-Orchestrierung mit Fehlergrenzentests, konkreter UCI/procd-Adapter (simulierter Befehlsvertrag), tatsächliche MIPS-ABI-Prüfung sowie prozessgebundene Startup-Readiness. Kein aktivierter unabhängiger Helper oder realer Dienstwechsel; UI-Installation bleibt gesperrt.
+- **Noch kein vollständiger Scope:** vollständiger #94/#96 Soll/Ist-Audit und UI-Abnahme, #100/#64 unabhängiger Installationshelper, authentisierte Jobübergabe, Slotpromotion, reale Lifecycle-/Recovery- und Schemaqualifikation sowie Browser-Installationsablauf offen. Installation bleibt gesperrt. Kein Release oder signierter Katalog.
 
 ## v0.10.3 – Entwicklungskandidat, Teilstand (2026-12-31)
 

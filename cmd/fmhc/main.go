@@ -342,6 +342,11 @@ func serve(noBrowser bool, override string, openwrtCredentials bool, serviceMoun
 		}
 	}
 	fmt.Println("FMHC_STARTUP=ready")
+	if ctx.Err() == nil {
+		if err := ui.PublishUpdateReadiness(); err != nil {
+			fmt.Fprintln(os.Stderr, "FMHC_UPDATE_READINESS=unconfirmed:", err)
+		}
+	}
 	select {
 	case <-ctx.Done():
 	case e := <-fail:
