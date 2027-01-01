@@ -1,0 +1,27 @@
+{
+  "version": "0.10.4",
+  "checkpoint": 1,
+  "source_commit": "abfe73410398886a7006536f9a32fe71c0719b9e",
+  "ci_run_id": 53078512921,
+  "ci_run_number": 492,
+  "ci_status": "success (3/3)",
+  "native_acceptance": "pending",
+  "status": "technically qualified development candidate; native OpenWrt lifecycle, performance and UI acceptance pending; not official release or signed update",
+  "release_notes": "Einstellungsüberschriften, historischer Verlauf, Monitoring-Statistik, History-Startvalidierung und unabhängiger OpenWrt-Installationshelper mit Statusfortsetzung. Native Freigabe offen.",
+  "products": [
+    {
+      "target": "openwrt-mips-softfloat",
+      "size": 4437484,
+      "sha256": "7188e6b6b1fb033fbed0b9064be764f1310b7583c7d070887c09bbf2832e64b0",
+      "artifact_id": 18376413327,
+      "file": "fritz-mesh-health-center-v0.10.4-openwrt-mips-softfloat.zip"
+    },
+    {
+      "target": "windows-x64",
+      "size": 4639721,
+      "sha256": "2afac30b9cf1c109c0049799c83e38b5b158590c17c8829a52d874ea221961aa",
+      "artifact_id": 18377261586,
+      "file": "fritz-mesh-health-center-v0.10.4-windows-x64.zip"
+    }
+  ]
+}
