@@ -385,7 +385,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// shutdown flag is visible. Shared locks preserve existing concurrency
 	// between normal requests.
 	if r.Method == "POST" {
-		if r.URL.Path == "/api/service/restart" || r.URL.Path == "/api/update/verify" || r.URL.Path == "/api/update/install" || r.URL.Path == "/api/update/archive" {
+		if r.URL.Path == "/api/service/restart" || r.URL.Path == "/api/update/execute" || r.URL.Path == "/api/update/verify" || r.URL.Path == "/api/update/install" || r.URL.Path == "/api/update/archive" {
 			if !s.mutationGate.TryLock() {
 				http.Error(w, "restart_busy", 409)
 				return
@@ -610,6 +610,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cancel()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"cancel_requested": true})
+	case "GET /api/update/branches":
+		s.updateBranchesRequest(w, r)
+	case "POST /api/update/execute":
+		s.updateExecuteRequest(w, r)
 	case "GET /api/update/check", "POST /api/update/check":
 		s.updateCheckRequest(w, r)
 	case "GET /api/update/progress":

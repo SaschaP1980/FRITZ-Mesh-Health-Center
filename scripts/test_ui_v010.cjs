@@ -25,10 +25,10 @@ assert.ok(!html.includes('<details><summary>Grenzen des Speicherindex / der Rohd
 assert.ok(app.includes('bytes:storageMiB*1048576'),'convert exact MiB into bytes');
 assert.ok(html.includes('class="fmhc-filter-overlay"'),'non-reflowing filter overlay');
 console.log('FMHC-99 v0.10.1 UI regression contracts PASS');
-assert.ok(html.includes('id="update-channel"')&&html.includes('id="update-branch"'),'explicit branch selection');
+assert.ok(html.includes('<select id="update-branch"')&&!html.includes('id="update-channel"'),'automatic branch selection');
 assert.ok(app.includes("request('/api/update/check','POST',{branch:selected})"),'branch sent in authenticated JSON, not forbidden query');
 assert.ok(html.includes('id="update-install" type="button" disabled'),'installation remains gated');
-assert.match(css,/#update-branch-field\[hidden\]\{display:none!important\}/);
+assert.match(app,/request\('\/api\/update\/branches'\)/);
 console.log('FMHC-100 branch update UI contracts PASS');
 // v0.10.2: executable model contracts plus source wiring assertions.
 const model=vm.runInNewContext(js.slice(js.indexOf('function fmhcHistoryShare'),js.indexOf('function historyIcon'))+';({fmhcHistoryShare,fmhcRSSIAxis})');
@@ -68,11 +68,9 @@ assert.match(css,/\.fmhc-stat-resources\{[^}]*grid-template-columns:repeat\(2,mi
 assert.ok(!app.includes("meter(meters,'Cache-Trefferquote'"));
 console.log('FMHC-99 v0.10.4 signal and monitoring contracts PASS');
 
-assert.ok(html.includes('id="update-progress" hidden')&&html.includes('id="update-progress-text" role="status"'));
-assert.match(app,/request\('\/api\/update\/progress','GET'/);
-assert.match(app,/p\.bytes<=p\.total/);
-assert.match(app,/pending=false;clearTimeout\(timer\);progress.hidden=true/);
-console.log('FMHC-100 bounded verification progress UI contracts PASS');
+assert.match(app,/fmhc-update-steps/);
+assert.match(app,/fetch\('\/api\/update\/progress'/);
+assert.ok(!html.includes('id="update-verify"')&&!html.includes('id="update-archive"'));
 // Final historical detail contracts: local icons and explicit diagnosis semantics.
 assert.match(js,/function historyDisclosure\(label,icon\)/);
 assert.match(js,/historyDisclosure\('Vollständige Prüfspur/);
@@ -82,19 +80,12 @@ assert.match(js,/historyIcon\('download'\),element\('span','Reconnect-Diagnose e
 assert.match(html,/id="server-mode" class="fmhc-settings-fact"/);
 console.log('FMHC-94/96 detail and settings contracts PASS');
 
-assert.match(app,/request\('\/api\/update\/install','POST',\{confirmed:true,job_id:id\}\)/);
+assert.match(app,/request\('\/api\/update\/execute','POST',\{confirmed:true,\.\.\.payload\}\)/);
 assert.match(app,/request\('\/api\/update\/status'\)/);
-assert.match(app,/package_prepared/);
-
-// Persistent update status represents phases, not fictitious percentages.
-const updateView=vm.runInNewContext(app.slice(app.indexOf('function updateJobView'),app.indexOf('function rememberUpdateJob'))+';updateJobView');
-for(const [i,p] of ['stopping','switching','starting','pending-verification'].entries()){assert.equal(updateView(p).step,i+1);assert.equal(updateView(p).active,true);assert.equal(updateView(p).terminal,false)}
-assert.equal(updateView('rolling-back').step,null);assert.equal(updateView('rolling-back').active,true);
-assert.equal(updateView('committed').step,4);assert.equal(updateView('committed').terminal,true);
-for(const p of ['failed','rolled-back','recovery-required']){assert.equal(updateView(p).terminal,true);assert.equal(updateView(p).step,null)}
-assert.equal(updateView('awaiting-confirmation').active,false);
-assert.match(app,/rememberUpdateJob\(id\)/);assert.match(managed,/rememberedUpdateJob\(\).*meshNav\('settings'\)/);
-assert.match(html,/id="update-install-progress" hidden/);
+const updateStep=vm.runInNewContext(app.slice(app.indexOf('function updateStepIndex'),app.indexOf('function rememberUpdateJob'))+';updateStepIndex');
+for(const [i,p] of ['downloading','verifying','monitoring-stop','stopping','switching','starting','pending-verification'].entries())assert.equal(updateStep(p),i);
+assert.equal(updateStep('rolling-back'),-1);
+assert.match(app,/Dienst vorübergehend nicht erreichbar/);
 assert.match(managed,/settingsHeading\('Standard-Zugangsdaten','key'\)/);
 const tick=vm.runInNewContext(js.slice(js.indexOf('function fmhcHistoryTicks'),js.indexOf('function fmhcHistoryShare'))+';fmhcHistoryTicks');
 assert.deepEqual(Array.from(tick(0,100,true)),[0,25,50,75,100]);assert.deepEqual(Array.from(tick(0,100,false)),[0,50,100]);assert.equal(tick(100,0,true).length,0);

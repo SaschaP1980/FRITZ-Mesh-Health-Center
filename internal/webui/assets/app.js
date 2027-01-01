@@ -74,6 +74,7 @@ function updateJobView(phase){
  const terminal=['committed','rolled-back','recovery-required','failed'].includes(phase);
  return {terminal,active:stages.includes(phase)||phase==='rolling-back',step:stages.includes(phase)?stages.indexOf(phase)+1:phase==='committed'?4:null};
 }
+function updateStepIndex(phase){return ({checking:0,downloading:0,verifying:1,'monitoring-stop':2,stopping:3,switching:4,starting:5,'pending-verification':6,committed:6})[phase]??-1}
 function rememberUpdateJob(id){try{if(id)sessionStorage.setItem('fmhc-update-job',id);else sessionStorage.removeItem('fmhc-update-job')}catch{}}
 function rememberedUpdateJob(){try{return sessionStorage.getItem('fmhc-update-job')||''}catch{return ''}}
 function renderServerMode(mode){
@@ -86,48 +87,32 @@ function renderServerMode(mode){
   updatePanel.hidden=mode.update_supported!==true;
   $('update-installed').textContent=(dashboardBuild?.version||'—')+(Number(dashboardBuild?.checkpoint)>0?' CP'+dashboardBuild.checkpoint:'');
   $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
-  const channel=$('update-channel'),branch=$('update-branch'),verify=$('update-verify'),install=$('update-install'),archive=$('update-archive');let candidate=null,job=null;
+  const branch=$('update-branch'),install=$('update-install');let candidate=null,job=null,busy=false;
   let auditEntries=null;
-  const resetUpdate=()=>{ candidate=null;verify.disabled=true; $('update-branch-field').hidden=channel.value!=='development'; $('update-available').textContent='Noch nicht geprüft'; $('update-size').textContent=''; $('update-notes').hidden=true; $('update-status').textContent='Quelle noch nicht geprüft.'; $('update-last-check').textContent='Letzte Prüfung: —'; };
-  channel.onchange=resetUpdate;branch.oninput=resetUpdate;
+  const resetUpdate=()=>{candidate=null;install.disabled=true;$('update-available').textContent='Noch nicht geprüft';$('update-size').textContent='';$('update-notes').hidden=true;$('update-status').textContent='Quelle noch nicht geprüft.'};
+  branch.onchange=resetUpdate;
+  const loadBranches=async()=>{
+   try{const names=await(await request('/api/update/branches')).json();if(!Array.isArray(names)||!names.length)throw Error('Keine Branches verfügbar.');
+    const saved=job?.branch||sessionStorage.getItem('fmhc-update-branch');branch.replaceChildren(...names.map(name=>{const o=node('option',name);o.value=name;return o}));
+    branch.value=names.includes(saved)?saved:names.includes('main')?'main':names[0];branch.disabled=updateCheck.disabled=false;resetUpdate();
+   }catch(e){$('update-status').textContent='Branches konnten nicht geladen werden. Erneut auf Updates prüfen.';updateCheck.disabled=false}
+  };
   updateCheck.onclick=async()=>{
-   if(updateCheck.disabled)return;
-   const selected=channel.value==='development'?branch.value.trim():'';
-   if(channel.value==='development'&&!selected){$('update-status').textContent='Bitte einen Branchnamen eingeben.';return;}
-   candidate=null;verify.disabled=true;updateCheck.disabled=channel.disabled=branch.disabled=true;
-   const status=$('update-status');status.textContent='Signierten Updatekatalog prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
+   if(busy)return;if(!branch.value){await loadBranches();if(!branch.value)return}
+   const selected=branch.value;sessionStorage.setItem('fmhc-update-branch',selected);
+   candidate=null;install.disabled=true;busy=true;updateCheck.disabled=branch.disabled=true;
+   const status=$('update-status');status.textContent='Updatequelle prüfen …';$('update-available').textContent='—';$('update-size').textContent='';$('update-notes').hidden=true;
    try{
     const v=await(await request('/api/update/check','POST',{branch:selected})).json();
     $('update-last-check').textContent='Letzte Prüfung: '+new Date(v.checked_at).toLocaleString('de-DE');
-    if(v.state==='unavailable'){
-     status.textContent=updateReasonText(v.reason);
-    }else{
-     $('update-available').textContent=v.version+' CP'+v.checkpoint;
-     $('update-size').textContent=Number.isFinite(v.size)?(v.size/1048576).toFixed(2)+' MiB':'';
+    if(v.state==='unavailable')status.textContent=updateReasonText(v.reason);
+    else{
+     $('update-available').textContent=v.version;$('update-size').textContent=v.size>0?(v.size/1048576).toFixed(2)+' MiB':'';
      $('update-notes-text').textContent=v.notes||'';$('update-notes').hidden=!v.notes;
-     candidate=v.verify_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit}:null;verify.disabled=!candidate||!!job;
-     status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Paket kann bei gestopptem Monitoring geprüft werden. Installation erfordert einen vorbereiteten Build.';
+     candidate=v.install_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit,version:v.version}:null;install.disabled=!candidate;
+     status.textContent=v.state==='current'?'Keine neuere Version in diesem Branch.':'Eine neue Version ist verfügbar.';
     }
-   if(v.audit_saved===false)status.textContent+=' · Prüfergebnis konnte nicht im lokalen Verlauf gespeichert werden.';
-   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=channel.disabled=branch.disabled=false;refreshAudit()}
-  };
-  verify.onclick=async()=>{
-   if(verify.disabled||!candidate||job)return;const selected=candidate;
-   if(!await fmhcConfirm('Updatepaket prüfen?','Das signierte Paket wird auf dem USB-Datenträger heruntergeladen, vollständig geprüft und für die Installation vorbereitet.','Monitoring muss gestoppt sein. Keine Installation oder Änderung der Anwendung.','Paket prüfen'))return;
-   if(candidate!==selected||verify.disabled)return;
-   verify.disabled=updateCheck.disabled=channel.disabled=branch.disabled=true;
-   const status=$('update-status'),progress=$('update-progress'),progressText=$('update-progress-text');status.textContent='Paket herunterladen und verifizieren …';
-   progress.hidden=false;progress.removeAttribute('value');progressText.textContent='Signierten Katalog erneut prüfen …';let pending=true,timer;
-   const refreshProgress=async()=>{if(!pending)return;try{const p=await(await request('/api/update/progress','GET',undefined,'',AbortSignal.timeout(2500))).json();if(!pending)return;
-    if(p.phase==='checking'){progress.removeAttribute('value');progressText.textContent='Signierten Katalog erneut prüfen …'}
-    else if(p.phase==='downloading'&&Number.isSafeInteger(p.bytes)&&Number.isSafeInteger(p.total)&&p.total>0&&p.bytes>=0&&p.bytes<=p.total){progress.max=p.total;progress.value=p.bytes;progressText.textContent=(p.bytes/1048576).toFixed(2)+' / '+(p.total/1048576).toFixed(2)+' MiB heruntergeladen'}
-    else if(p.phase==='staging'){progress.removeAttribute('value');progressText.textContent='Geprüftes Paket wird auf dem USB-Datenträger vorbereitet …'}
-    else if(p.phase==='verifying'){progress.removeAttribute('value');progressText.textContent='Paketinhalt und Build-Identität werden geprüft …'}
-   }catch{}finally{if(pending)timer=setTimeout(refreshProgress,1000)}};
-   timer=setTimeout(refreshProgress,250);
-   try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();if(v.state!=='package_prepared')throw Error('Paket nicht vorbereitet.');await refreshJob()}
-   catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message;await refreshJob(true)}
-   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=!!job;refreshAudit()}
+   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{busy=false;updateCheck.disabled=branch.disabled=false;refreshAudit()}
   };
   const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
   let auditLimit=10,auditEpoch=0;
@@ -159,28 +144,39 @@ function renderServerMode(mode){
   $('update-history-more').onclick=()=>{auditLimit+=10;drawAudit()};
   $('update-history-panel').ontoggle=()=>{if($('update-history-panel').open)refreshAudit()};
   $('update-history-export').onclick=async()=>{if(!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-  const refreshJob=async(silent=false)=>{try{
-   const v=await(await request('/api/update/status')).json();job=v.phase==='idle'?null:v;const view=updateJobView(v.phase);
-   install.disabled=!job||!v.install_available||view.active;archive.hidden=!job||!v.archive_available;verify.disabled=!candidate||!!job;
-   updateCheck.disabled=channel.disabled=branch.disabled=!!job;
-   const progress=$('update-install-progress'),label=$('update-install-progress-text');progress.hidden=!view.active&&v.phase!=='committed';label.textContent='';
-   if(view.active||v.phase==='committed'){if(view.step===null)progress.removeAttribute('value');else{progress.max=4;progress.value=view.step}label.textContent=view.step===null?'Wiederherstellung läuft':('Phase '+view.step+' von 4')}
-   if(job){$('update-available').textContent=v.version+' CP'+v.checkpoint;$('update-status').textContent=(phases[v.phase]||'Updatezustand unbekannt.')+(v.phase==='awaiting-confirmation'&&!v.install_available?' Native Freigabe fehlt.':'')}
-   // Keep the tab-local job marker until the user explicitly archives it.
-   return v;
-  }catch(e){install.disabled=true;if(!silent)$('update-status').textContent='Updatezustand nicht verfügbar: '+e.message;return null}};
-  let resumeTimer,resumeFailures=0;
-  const observeJob=async()=>{clearTimeout(resumeTimer);const v=await refreshJob(true);resumeFailures=v?0:resumeFailures+1;if(v&&$('update-history-panel').open)refreshAudit();if(v&&updateJobView(v.phase).active||!v&&rememberedUpdateJob()&&resumeFailures<15)resumeTimer=setTimeout(observeJob,2000)};
+  const refreshJob=async()=>{try{job=await(await request('/api/update/status')).json();if(job.phase==='idle')job=null;if(job&&['committed','rolled-back','failed','recovery-required'].includes(job.phase))$('update-status').textContent=phases[job.phase];return job}catch{return null}};
+  install.onclick=async()=>{
+   if(busy||!candidate)return;const selected=candidate;
+   if(!await fmhcConfirm('Software-Update bestätigen',dashboardBuild.version+' → '+selected.version+' · '+selected.branch,'Monitoring und Dienst werden kurz unterbrochen. Danach ist eine erneute Anmeldung erforderlich.','Update ausführen',true))return;
+   if(candidate!==selected||busy)return;
+   busy=true;install.disabled=branch.disabled=updateCheck.disabled=true;
+   const dialog=node('dialog',undefined,'mesh2-reconnect-modal fmhc-confirm'),head=node('div',undefined,'mesh2-reconnect-head'),body=node('div',undefined,'mesh2-reconnect-body'),footer=node('div',undefined,'mesh2-reconnect-footer'),close=node('button','Schließen','secondary');
+   head.append(node('h3','Software-Update'));body.append(node('p',dashboardBuild.version+' → '+selected.version+' · '+selected.branch));
+   const labels=['Paket herunterladen','Integrität prüfen','Monitoring beenden','Dienst herunterfahren','Neue Version installieren','Dienst starten','Weboberfläche wieder verbinden'];
+   const list=node('ol',undefined,'fmhc-update-steps'),rows=labels.map(label=>{const x=node('li',label);list.append(x);return x});
+   const feedback=node('p','Update wird vorbereitet …','muted');feedback.setAttribute('role','status');body.append(list,feedback);close.disabled=true;footer.append(close);dialog.append(head,body,footer);document.body.append(dialog);dialog.showModal();dialog.oncancel=e=>e.preventDefault();
+   const finish=message=>{feedback.textContent=message;close.disabled=false;close.onclick=()=>{rememberUpdateJob('');dialog.close();dialog.remove();busy=false;branch.disabled=updateCheck.disabled=false;resetUpdate();refreshJob();refreshAudit()}};
+   const show=(phase)=>{const index=updateStepIndex(phase);if(index<0)return;rows.forEach((row,i)=>row.dataset.state=i<index?'done':i===index?'active':'pending');feedback.textContent=labels[index]+' …'};
+   rememberUpdateJob(selected.version);
+   const {version,...payload}=selected;
+   try{await request('/api/update/execute','POST',{confirmed:true,...payload})}catch(e){finish('Update konnte nicht gestartet werden: '+e.message);return}
+   
+   for(let i=0;i<600;i++){
+    await new Promise(r=>setTimeout(r,1500));
+    try{
+     const response=await fetch('/api/update/progress',{headers:{'X-FMHC-Token':token},cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(2500)});
+     if(response.status===401||response.status===403){location.replace('/');return}
+     if(!response.ok)throw Error('offline');
+     const p=await response.json();
 
-  install.onclick=async()=>{if(install.disabled||!job)return;const id=job.job_id;if(!await fmhcConfirm('FMHC aktualisieren?','Der Dienst wird beendet, die vorbereitete Version installiert und danach neu gestartet.','Die Oberfläche ist währenddessen nicht erreichbar. Bei einem fehlgeschlagenen Start wird die vorherige Version wiederhergestellt.','Aktualisieren',true))return;if(!job||job.job_id!==id)return;install.disabled=archive.disabled=verify.disabled=updateCheck.disabled=true;rememberUpdateJob(id);
-   try{await request('/api/update/install','POST',{confirmed:true,job_id:id});$('update-status').textContent='Installationshelfer gestartet. Warte auf den Dienst …'}catch(e){$('update-status').textContent='Anforderung nicht bestätigt. Bitte Status prüfen; nicht erneut starten. '+e.message}
-   // The old HTTP connection can disappear before its response. Never replay
-   // the mutation; observe the service and durable job instead.
-   let unavailable=false;for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,Math.min(15000,2000+i*500)));try{const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3500)});if(response.status===401||response.status===403||unavailable&&response.ok){location.replace('/');return}if(response.ok){await refreshJob();if(job&&['committed','rolled-back','recovery-required','failed'].includes(job.phase))break}}catch{unavailable=true}}
-   archive.disabled=false;await observeJob();
+     if(p.phase==='failed'){finish('Update fehlgeschlagen: '+updateReasonText(p.reason));return}
+     show(p.phase);
+     if(p.phase==='stopping'){const t=await refreshJob();if(t&&t.version===selected.version){show(t.phase);if(['failed','rolled-back','recovery-required'].includes(t.phase)){finish(phases[t.phase]);return}}}
+    }catch{feedback.textContent='Dienst vorübergehend nicht erreichbar. Warte auf Wiederverbindung …';rows.forEach(row=>{if(row.dataset.state==='active')row.dataset.state='pending'})}
+   }
+   finish('Der Dienst konnte noch nicht erreicht werden. Bitte Status prüfen; das Update nicht erneut ausführen.');
   };
-  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;rememberUpdateJob('');resetUpdate();await refreshJob();refreshAudit()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
-  if(mode.update_supported===true){observeJob();refreshAudit()}
+  if(mode.update_supported===true){refreshJob().then(()=>loadBranches()).then(()=>{if(job){$('update-status').textContent=phases[job.phase]||'Updatezustand unbekannt.';if(job.branch&&Array.from(branch.options).some(o=>o.value===job.branch))branch.value=job.branch}});refreshAudit();const resume=async()=>{if(busy)return;const t=await refreshJob();if(t&&updateJobView(t.phase).active)setTimeout(resume,2000);else if(t&&updateJobView(t.phase).terminal)rememberUpdateJob('')};setTimeout(resume,2000)}
 
  }
 
@@ -1837,7 +1833,7 @@ for(const [id,def] of Object.entries(peerSliderDefaults)){
 }
 $('monitor-peer-reset').onclick=()=>{for(const [id,def] of Object.entries(peerSliderDefaults)){if(!$(id).disabled)$(id).value=String(def)}syncPeerSliders();monitorToggle()};
 function updateReasonText(reason){
- return ({update_trust_anchor_missing:'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.',update_channel_http_404:'Für diesen Kanal wurde noch kein signierter Updatekatalog veröffentlicht (HTTP 404).',update_channel_unreachable:'Updatequelle derzeit nicht erreichbar.',update_signature_invalid:'Signatur konnte nicht verifiziert werden. Keine Installation möglich.',update_branch_invalid:'Der gewählte Branchname ist ungültig.'})[reason]||'Updateprüfung nicht möglich. Technischer Hinweis: '+reason;
+ return ({update_trust_anchor_missing:'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.',update_channel_http_404:'Für diesen Branch ist kein vollständiges Updatepaket verfügbar (HTTP 404).',update_channel_unreachable:'Updatequelle derzeit nicht erreichbar.',update_signature_invalid:'Signatur konnte nicht verifiziert werden. Keine Installation möglich.',update_branch_invalid:'Der gewählte Branchname ist ungültig.',update_package_digest_invalid:'Paketgröße oder Prüfsumme stimmt nicht.',update_candidate_changed_or_unavailable:'Der Branch hat sich geändert. Bitte erneut nach Updates suchen.',update_monitor_drain_timeout:'Monitoring konnte nicht rechtzeitig beendet werden.',update_helper_failed:'Installation fehlgeschlagen. Updateverlauf prüfen.',update_storage_unavailable:'USB-Datenträger nicht verfügbar.',update_no_versions:'In diesem Branch sind keine Versionspakete vorhanden.',update_native_memory_insufficient:'Nicht genügend Arbeitsspeicher verfügbar.'})[reason]||'Updateprüfung nicht möglich. Technischer Hinweis: '+reason;
 }
 function renderMonitorPreferences(v){
  const old=monitorPreferences;monitorPreferences=v||null;

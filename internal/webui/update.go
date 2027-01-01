@@ -1,6 +1,8 @@
 package webui
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"os"
 	"runtime"
@@ -12,9 +14,10 @@ import (
 
 // Update progress is transient verification status, not an installation journal.
 type updateProgress struct {
-	Phase string `json:"phase"`
-	Bytes int64  `json:"bytes"`
-	Total int64  `json:"total"`
+	Phase  string `json:"phase"`
+	Bytes  int64  `json:"bytes"`
+	Total  int64  `json:"total"`
+	Reason string `json:"reason,omitempty"`
 }
 
 func (s *Server) setUpdateProgress(p updateProgress) {
@@ -71,18 +74,20 @@ func (s *Server) updateCheckRequest(w http.ResponseWriter, r *http.Request) {
 	audit := func(result, version string) bool {
 		return r.Method == http.MethodPost && s.recordUpdateHistory(updateHistoryEntry{At: now, Action: "check", Result: result, Channel: channel, Version: version})
 	}
-	m, err := update.CheckBranch(r.Context(), s.buildVersion, req.Branch, now)
+	if req.Branch == "" {
+		req.Branch = "main"
+	}
+	m, err := update.CheckRepositoryBranch(r.Context(), s.buildVersion, req.Branch)
 	if err != nil {
 		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false, "audit_saved": audit(updateCheckAuditReason(err.Error()), "")})
 		return
 	}
-	cp, _ := strconv.Atoi(s.buildCheckpoint)
-	state, err := update.AssessBuild(m, s.buildVersion, cp, s.buildCommit)
-	if err != nil {
-		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false, "audit_saved": audit(updateCheckAuditReason(err.Error()), "")})
-		return
+	state := "current"
+	if update.IsNewer(m.Version, s.buildVersion) {
+		state = "available"
 	}
-	writeJSON(w, map[string]any{"checked_at": now, "state": state, "version": m.Version, "checkpoint": m.Checkpoint, "branch": m.Branch, "channel": m.Channel, "source_commit": m.SourceCommit, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "verify_available": state == "available" && s.updateStorage != nil, "install_available": false, "audit_saved": audit(state, m.Version)})
+	writeJSON(w, map[string]any{"checked_at": now, "state": state, "version": m.Version, "branch": req.Branch, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "install_available": state == "available" && s.updateStorage != nil, "audit_saved": audit(state, m.Version)})
+
 }
 
 // updateVerifyRequest re-fetches and re-verifies the selected catalog; the
@@ -189,7 +194,7 @@ func (s *Server) updateStatusRequest(w http.ResponseWriter) {
 		http.Error(w, "update_status_unavailable", 409)
 		return
 	}
-	writeJSON(w, map[string]any{"phase": t.Phase, "job_id": t.JobID, "version": t.Target.Version, "checkpoint": t.Target.Checkpoint, "install_available": s.updateStorage.updateInstallAvailable(t.JobID), "archive_available": t.Recovery() == update.RecoverNoMutation})
+	writeJSON(w, map[string]any{"phase": t.Phase, "job_id": t.JobID, "version": t.Target.Version, "checkpoint": t.Target.Checkpoint, "branch": s.updateStorage.updateBranch(t), "install_available": s.updateStorage.updateInstallAvailable(t.JobID), "archive_available": t.Recovery() == update.RecoverNoMutation})
 }
 func (s *Server) updateInstallRequest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -263,4 +268,134 @@ func (s *Server) updateArchiveRequest(w http.ResponseWriter, r *http.Request) {
 		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "archive", Result: string(t.Phase), Version: t.Target.Version})
 	}
 	writeJSON(w, map[string]any{"phase": "idle"})
+}
+
+func (s *Server) updateBranchesRequest(w http.ResponseWriter, r *http.Request) {
+	if !s.updateSupported() {
+		http.Error(w, "update_unsupported_platform", 409)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	branches, e := update.ListBranches(ctx)
+	if e != nil {
+		http.Error(w, e.Error(), 502)
+		return
+	}
+	writeJSON(w, branches)
+}
+
+// One confirmation admits one background job. Browser disconnection never
+// cancels or repeats a service mutation.
+func (s *Server) updateExecuteRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirmed bool   `json:"confirmed"`
+		Branch    string `json:"branch"`
+		SHA256    string `json:"sha256"`
+		Archive   string `json:"archive_commit"`
+	}
+	if decode(w, r, &req) != nil || !req.Confirmed || req.Branch == "" || req.SHA256 == "" || req.Archive == "" {
+		http.Error(w, "update_confirmation_required", 400)
+		return
+	}
+	if !s.updateSupported() || s.updateStorage == nil {
+		http.Error(w, "update_unsupported_platform", 409)
+		return
+	}
+	if !s.updateCheckMu.TryLock() {
+		http.Error(w, "update_check_busy", 409)
+		return
+	}
+	s.mu.Lock()
+	blocked := s.stopping || s.restartInProgress || s.historyStartupPhase != "" || !s.historyReadyLocked() || s.reconnectPending != nil || s.reconnectActive != nil
+	if !blocked {
+		s.restartInProgress = true
+	}
+	s.mu.Unlock()
+	if blocked {
+		s.updateCheckMu.Unlock()
+		http.Error(w, "update_requires_ready_service", 409)
+		return
+	}
+	s.setUpdateProgress(updateProgress{Phase: "checking"})
+	go func() {
+		defer s.updateCheckMu.Unlock()
+		defer func() { s.mu.Lock(); s.restartInProgress = false; s.mu.Unlock() }()
+		if e := s.executeRepositoryUpdate(req.Branch, req.SHA256, req.Archive); e != nil {
+			s.setUpdateProgress(updateProgress{Phase: "failed", Reason: e.Error()})
+			s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: "failed", Channel: req.Branch})
+		}
+	}()
+	writeJSON(w, map[string]string{"state": "started"})
+}
+
+func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	g := s.updateStorage
+	if e := g.Check(); e != nil {
+		return errors.New("update_storage_unavailable")
+	}
+	m, e := update.CheckRepositoryBranch(ctx, s.buildVersion, branch)
+	if e != nil {
+		return e
+	}
+	if !update.IsNewer(m.Version, s.buildVersion) || m.SHA256 != digest || m.ArchiveCommit != archive {
+		return errors.New("update_candidate_changed_or_unavailable")
+	}
+	// A completed or never-confirmed older job does not require user archival.
+	if t, e := g.updateStatus(); e == nil {
+		if t.Recovery() != update.RecoverNoMutation {
+			return errors.New("update_job_busy")
+		}
+		if e = g.archiveUpdate(t.JobID); e != nil {
+			return e
+		}
+	} else if !os.IsNotExist(e) {
+		return e
+	}
+	f, e := g.OpenUpdateScratch(m.Size)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	m, e = update.DownloadRepositoryPackage(ctx, f, m, func(phase string, n, total int64) {
+		s.setUpdateProgress(updateProgress{Phase: phase, Bytes: n, Total: total})
+	})
+	if e != nil {
+		return e
+	}
+	s.setUpdateProgress(updateProgress{Phase: "verifying"})
+	cp, _ := strconv.Atoi(s.buildCheckpoint)
+	p, e := g.prepareUpdate(f, m, update.BuildIdentity{Version: s.buildVersion, Checkpoint: cp, SourceCommit: s.buildCommit})
+	if e != nil {
+		return e
+	}
+	s.setUpdateProgress(updateProgress{Phase: "monitoring-stop"})
+	s.mu.Lock()
+	s.monitorStopLocked("software_update")
+	s.mu.Unlock()
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		s.mu.Lock()
+		drained := !s.monitor.status.Active && !s.state.Running && !s.observing && !s.historyPageBusy && s.reconnectPending == nil && s.reconnectActive == nil
+		s.mu.Unlock()
+		if drained {
+			break
+		}
+		if time.Now().After(deadline) {
+			return errors.New("update_monitor_drain_timeout")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	s.setUpdateProgress(updateProgress{Phase: "stopping"})
+	cmd, e := g.launchUpdate(p.Transaction.JobID)
+	if e != nil {
+		return e
+	}
+	if e = cmd.Wait(); e != nil {
+		return errors.New("update_helper_failed")
+	}
+	return nil
 }

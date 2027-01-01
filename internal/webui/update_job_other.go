@@ -28,3 +28,5 @@ func (*ServiceData) archiveUpdate(string) error { return errors.New("update_unsu
 func (*ServiceData) updatePhaseAudit() ([]update.PhaseAudit, error) {
 	return nil, errors.New("update_unsupported_platform")
 }
+
+func (*ServiceData) updateBranch(update.Transaction) string { return "" }

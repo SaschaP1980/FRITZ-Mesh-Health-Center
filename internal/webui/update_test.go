@@ -21,7 +21,7 @@ func TestUpdateHTTPBoundary(t *testing.T) {
 	if w := authRequest(s, "GET", "/api/update/history", "", nil, ""); w.Code != 401 {
 		t.Fatalf("anonymous update history: %d", w.Code)
 	}
-	for _, path := range []string{"/api/update/check", "/api/update/verify", "/api/update/install", "/api/update/archive"} {
+	for _, path := range []string{"/api/update/check", "/api/update/execute", "/api/update/verify", "/api/update/install", "/api/update/archive"} {
 		body := `{"branch":"work/FMHC-99"}`
 		if w := authRequest(s, "POST", path, body, nil, ""); w.Code != 401 {
 			t.Fatalf("anonymous %s: %d", path, w.Code)
@@ -85,5 +85,24 @@ func TestUpdateInstallExplicitConfirmation(t *testing.T) {
 	}
 	if w := authRequest(s, "GET", "/api/update/status", "", nil, ""); w.Code != 401 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestSimpleUpdaterBoundary(t *testing.T) {
+	s, _ := authFixture(t)
+	defer s.Stop()
+	c, token := loginFixture(t, s, samplePassword)
+	if w := authRequest(s, "GET", "/api/update/branches", "", nil, ""); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	for _, body := range []string{`{"confirmed":false}`, `{"confirmed":true,"branch":"main","sha256":"x","archive_commit":"x","url":"https://example.test"}`} {
+		if w := authRequest(s, "POST", "/api/update/execute", body, c, token); w.Code != 400 {
+			t.Fatal(w.Code)
+		}
+	}
+	if runtime.GOARCH != "mips" {
+		if w := authRequest(s, "POST", "/api/update/execute", `{"confirmed":true,"branch":"main","sha256":"x","archive_commit":"x"}`, c, token); w.Code != 409 {
+			t.Fatal(w.Code)
+		}
 	}
 }

@@ -1,3 +1,9 @@
+## v0.10.7 – Entwicklungskandidat (2027-01-01)
+
+- #100 A / #99: OpenWrt-Web-Updater mit automatischer GitHub-Branchliste, Versionsvergleich und einer Bestätigung für Download, SHA-256-Integritätsprüfung, Monitoring-Stopp, Dienstwechsel und erneute Anmeldung. Keine separate native Qualifikationsdatei oder Signaturpflicht für diesen Entwicklungsablauf; HTTPS und Prüfsummen aus dem ausgewählten, gepinnten Repository-Stand sind keine unabhängige Signatur.
+- Bestehendes USB-Staging, Journal, Helper, kontrollierter UCI/procd-Wechsel und Readiness/Rollback bleiben erhalten. Fortschritt aus tatsächlichen Phasen; bei Dienstausfall neutral auf Wiederverbindung warten. Kein automatischer Backup-Schritt.
+- Native Abnahme: v0.10.7 zunächst per bestehendem Deployment bereitstellen, dann Web-Update auf einen neueren Build testen. Kein Main-Merge und keine offizielle Release-Freigabe.
+
 ## v0.10.6 – Entwicklungskandidat (2027-01-01)
 
 - #105: explizite Stichproben-Grenzen für überlappende historische Randperioden; neue Verdichtung begrenzt auf fünf Minuten, vorhandene Perioden unverändert. Native Ressourcenqualifikation offen.

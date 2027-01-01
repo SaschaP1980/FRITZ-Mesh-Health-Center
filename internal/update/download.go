@@ -92,3 +92,23 @@ func downloadPackageProgress(ctx context.Context, client *http.Client, f *os.Fil
 	}
 	return nil
 }
+
+// DownloadRepositoryPackage verifies the pinned archive digest and derives the
+// per-file hashes from that exact archive for the existing staging contract.
+func DownloadRepositoryPackage(ctx context.Context, f *os.File, m Manifest, progress func(string, int64, int64)) (Manifest, error) {
+	client := &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("update_redirect_blocked") }}
+	if !commitPattern.MatchString(m.ArchiveCommit) || !versionPattern.MatchString(m.Version) || !hashPattern.MatchString(m.SHA256) {
+		return m, errors.New("update_metadata_invalid")
+	}
+	progress("downloading", 0, m.Size)
+	if e := downloadPackageProgress(ctx, client, f, m, func(n int64) { progress("downloading", n, m.Size) }); e != nil {
+		return m, e
+	}
+	progress("verifying", m.Size, m.Size)
+	files, e := InspectPackageFile(f, m)
+	if e != nil {
+		return m, e
+	}
+	m.Files = files
+	return m, nil
+}

@@ -37,8 +37,7 @@ func (g *ServiceData) updateInstallAvailable(id string) bool {
 	if e != nil || p.Transaction.JobID != id || p.Transaction.Phase != update.PhaseAwaitingConfirmation {
 		return false
 	}
-	_, e = update.CheckQualification(update.QualificationPath, p)
-	return e == nil
+	return true
 }
 func nativeCommand(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -114,11 +113,7 @@ func (g *ServiceData) launchUpdate(id string) (*exec.Cmd, error) {
 	if e != nil || p.Transaction.JobID != id || p.Transaction.Phase != update.PhaseAwaitingConfirmation {
 		return nil, errors.New("update_job_not_prepared")
 	}
-	q, e := update.CheckQualification(update.QualificationPath, p)
-	if e != nil {
-		return nil, e
-	}
-	if e = availableMemory(q.MinAvailableKiB); e != nil {
+	if e = availableMemory(8192); e != nil {
 		return nil, e
 	}
 	uuid, e := g.updateUUID()
@@ -246,13 +241,9 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 			return errors.New("update_helper_identity_mismatch")
 		}
 	}
-	q, e := update.CheckQualification(update.QualificationPath, p)
-	if e != nil {
-		return e
-	}
 	readiness := func(b update.BuildIdentity) error {
 		n, _ := update.ReleaseName(b)
-		until := time.Now().Add(time.Duration(q.StartupSeconds) * time.Second)
+		until := time.Now().Add(10 * time.Minute)
 		for time.Now().Before(until) {
 			if e := g.Check(); e != nil {
 				return e
@@ -275,21 +266,11 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 	if p.Transaction.Phase != update.PhaseAwaitingConfirmation {
 		return errors.New("update_job_not_prepared")
 	}
-	if e = availableMemory(q.MinAvailableKiB); e != nil {
+	if e = availableMemory(8192); e != nil {
 		return e
 	}
 	if e = verifyUpdateLauncher(oldExe); e != nil {
 		return e
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	branch := p.Manifest.Branch
-	if p.Manifest.Channel == "stable" {
-		branch = ""
-	}
-	m, e := update.CheckBranch(ctx, p.Transaction.Previous.Version, branch, time.Now().UTC())
-	if e != nil || !p.Matches(m) {
-		return errors.New("update_candidate_changed_or_unavailable")
 	}
 	if e = update.VerifyReadiness(g.Path(), oldExe, p.Transaction.Previous, g.Check); e != nil {
 		return e
@@ -374,4 +355,8 @@ func (g *ServiceData) archiveUpdate(id string) error {
 
 func (g *ServiceData) updatePhaseAudit() ([]update.PhaseAudit, error) {
 	return update.ReadPhaseHistory(g.Path(), g.Check)
+}
+
+func (g *ServiceData) updateBranch(t update.Transaction) string {
+	return update.ReadPreparedBranch(g.Path(), t, g.Check)
 }

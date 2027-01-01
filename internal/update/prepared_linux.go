@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -293,4 +294,25 @@ func (j *Journal) FailPreparation() error {
 	}
 	_, e = advance(j, t, EventFailure, BuildIdentity{})
 	return e
+}
+
+// ReadPreparedBranch reads the source without contending with the helper's
+// journal lock. The caller supplies the observed transaction identity.
+func ReadPreparedBranch(data string, t Transaction, guard func() error) string {
+	if guard() == nil {
+		d, e := openPrivateDir(filepath.Join(data, JobDirectory))
+		if e != nil {
+			return ""
+		}
+		defer d.Close()
+		var p Prepared
+		path := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", d.Fd()), "prepared.json")
+		if readPrivateJSON(path, &p, 128<<10) == nil && p.Transaction.JobID == t.JobID && p.Transaction.Target == t.Target && guard() == nil {
+			if p.Manifest.Channel == "stable" {
+				return "main"
+			}
+			return p.Manifest.Branch
+		}
+	}
+	return ""
 }

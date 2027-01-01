@@ -28,7 +28,11 @@ $env:FMHC_UUID = '<USB-UUID>'
 
 Standardpfade: `C:\FMHC-Deployment`, `/mnt/meshmonitor`, `$env:USERPROFILE\.ssh\fmhc_deployment`. Alternativ Parameter `-Base`, `-Target`, `-Mount`, `-Uuid`, `-Key`. Ein optionaler `FMHC_GITHUB_TOKEN` mit minimalen Leserechten erhöht das REST-API-Kontingent; niemals im Skript hinterlegen. Das alte `scripts/Install-FMHC.ps1` bleibt als lokaler Legacy-Helper erhalten. Kein Selbstupdate des ausgeführten Skripts, keine automatische Datenrücksicherung und keine offizielle Release-Freigabe durch den Download.
 
-## Geschützter OpenWrt-Updatekanal (FMHC-100 A)
+## Einfacher OpenWrt-Entwicklungsupdater ab v0.10.7 (FMHC-100 A)
+
+Unter Einstellungen → System → Software-Updates den gewünschten GitHub-Branch auswählen, auf Updates prüfen und das Update bestätigen. Die Branchliste stammt aus der GitHub-API. Neuere archivierte Versionen unter `versions/vX.Y.Z/` werden anhand des gepinnten Branch-Commits, BUILD-MANIFEST.json und SHA256SUMS.txt geprüft. Keine Signierung oder zusätzliche native Freigabedatei für diesen Entwicklungsablauf. HTTPS und SHA-256 prüfen Integrität gegenüber der gewählten Quelle, nicht unabhängig deren Urheberschaft. Keine automatische Installation oder Backup-Erstellung. Die erste v0.10.7-Installation erfolgt per bisherigem Deployment; der native Web-Update-Test benötigt eine neuere Version. Bei Dienstunterbrechung wird auf die erneute Anmeldung gewartet.
+
+## Geschützter OpenWrt-Updatekanal (bisheriger Ablauf, bis v0.10.6)
 Der Update-Check verwendet ausschließlich Ed25519-verifizierte Kataloge auf main:
 `versions/update-channel/openwrt.json` für den stabilen Kanal und
 `versions/update-channel/development/<SHA-256 des Branchnamens>/openwrt.json`
