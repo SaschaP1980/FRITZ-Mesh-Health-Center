@@ -64,18 +64,25 @@ func (s *Server) updateCheckRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	channel := "stable"
+	if req.Branch != "" {
+		channel = "development"
+	}
+	audit := func(result, version string) bool {
+		return r.Method == http.MethodPost && s.recordUpdateHistory(updateHistoryEntry{At: now, Action: "check", Result: result, Channel: channel, Version: version})
+	}
 	m, err := update.CheckBranch(r.Context(), s.buildVersion, req.Branch, now)
 	if err != nil {
-		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false})
+		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false, "audit_saved": audit(updateCheckAuditReason(err.Error()), "")})
 		return
 	}
 	cp, _ := strconv.Atoi(s.buildCheckpoint)
 	state, err := update.AssessBuild(m, s.buildVersion, cp, s.buildCommit)
 	if err != nil {
-		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false})
+		writeJSON(w, map[string]any{"checked_at": now, "state": "unavailable", "reason": err.Error(), "install_available": false, "audit_saved": audit(updateCheckAuditReason(err.Error()), "")})
 		return
 	}
-	writeJSON(w, map[string]any{"checked_at": now, "state": state, "version": m.Version, "checkpoint": m.Checkpoint, "branch": m.Branch, "channel": m.Channel, "source_commit": m.SourceCommit, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "verify_available": state == "available" && s.updateStorage != nil, "install_available": false})
+	writeJSON(w, map[string]any{"checked_at": now, "state": state, "version": m.Version, "checkpoint": m.Checkpoint, "branch": m.Branch, "channel": m.Channel, "source_commit": m.SourceCommit, "size": m.Size, "notes": m.Notes, "package_sha256": m.SHA256, "archive_commit": m.ArchiveCommit, "verify_available": state == "available" && s.updateStorage != nil, "install_available": false, "audit_saved": audit(state, m.Version)})
 }
 
 // updateVerifyRequest re-fetches and re-verifies the selected catalog; the
@@ -120,6 +127,11 @@ func (s *Server) updateVerifyRequest(w http.ResponseWriter, r *http.Request) {
 	s.setUpdateProgress(updateProgress{Phase: "checking"})
 	complete := false
 	defer func() {
+		result := "failed"
+		if complete {
+			result = "prepared"
+		}
+		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: result})
 		if !complete {
 			s.setUpdateProgress(updateProgress{Phase: "failed"})
 		}
@@ -227,9 +239,13 @@ func (s *Server) updateArchiveRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update_unsupported_platform", 409)
 		return
 	}
+	t, statusErr := s.updateStorage.updateStatus()
 	if e := s.updateStorage.archiveUpdate(req.JobID); e != nil {
 		http.Error(w, "update_job_not_archivable", 409)
 		return
+	}
+	if statusErr == nil {
+		s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "archive", Result: string(t.Phase), Version: t.Target.Version})
 	}
 	writeJSON(w, map[string]any{"phase": "idle"})
 }

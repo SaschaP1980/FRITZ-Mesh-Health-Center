@@ -17,6 +17,9 @@ import (
 // interval. The browser only observes it. Startup creates a fresh session.
 type monitorStatus struct {
 	Active               bool                    `json:"active"`
+	SessionStartedAt     *time.Time              `json:"session_started_at,omitempty"`
+	SessionStoppedAt     *time.Time              `json:"session_stopped_at,omitempty"`
+	SessionDurationMS    *int64                  `json:"session_duration_ms,omitempty"`
 	SessionID            string                  `json:"session_id,omitempty"`
 	ProfileRevision      string                  `json:"profile_revision,omitempty"`
 	Phase                string                  `json:"phase"`
@@ -129,6 +132,16 @@ func validMonitorStart(req monitorStart) bool {
 
 func (s *Server) monitorViewLocked() monitorStatus {
 	v := s.monitor.status
+	if v.SessionStartedAt != nil {
+		end := time.Now().UTC()
+		if v.SessionStoppedAt != nil {
+			end = *v.SessionStoppedAt
+		}
+		if v.Active || v.SessionStoppedAt != nil {
+			ms := max(int64(0), end.Sub(*v.SessionStartedAt).Milliseconds())
+			v.SessionDurationMS = &ms
+		}
+	}
 	if v.Phase == "" {
 		v.Phase = "stopped"
 	}
@@ -275,8 +288,9 @@ func (s *Server) startMonitorLocked(req monitorStart, id string, interval time.D
 	req.PeerMaxOps = normalizePeerMaxOps(req.PeerMaxOps)
 	ctx, cancel := context.WithCancel(s.lifecycleContext())
 	done := make(chan struct{})
+	started := time.Now().UTC()
 	s.monitor = monitorSession{
-		status: monitorStatus{Active: true, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: req.ParallelLists, ServiceCache: req.ServiceCache, PeerWorkers: req.PeerWorkers, PeerBudgetSec: req.PeerBudgetSec, PeerMaxOps: req.PeerMaxOps},
+		status: monitorStatus{Active: true, SessionStartedAt: &started, SessionID: id, ProfileRevision: req.Revision, Phase: "starting", IntervalSeconds: req.IntervalSeconds, ProbeEnabled: req.Probe, PeerReadsEnabled: req.PeerReads, PeerEvery: max(1, req.PeerEvery), ParallelLists: req.ParallelLists, ServiceCache: req.ServiceCache, PeerWorkers: req.PeerWorkers, PeerBudgetSec: req.PeerBudgetSec, PeerMaxOps: req.PeerMaxOps},
 		cancel: cancel,
 		done:   done,
 		wake:   make(chan struct{}, 1),
@@ -305,6 +319,8 @@ func (s *Server) monitorLoop(ctx context.Context, req monitorStart, interval tim
 		defer s.mu.Unlock()
 		v := &s.monitor.status
 		v.Active, v.NextAt = false, nil
+		stopped := time.Now().UTC()
+		v.SessionStoppedAt = &stopped
 		if v.Phase != "blocked" {
 			v.Phase = "stopped"
 		}

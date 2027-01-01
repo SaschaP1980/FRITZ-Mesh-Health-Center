@@ -1,3 +1,11 @@
+## v0.10.5 – Entwicklungskandidat (2027-01-01)
+
+- Mesh-Gesamtstatus und kompakte historische Dialoge; serverseitiger Monitoring-Sitzungsbeginn und -dauer.
+- Einstellungen: getrennte Status-/Parameterbereiche, diskrete Experten-Slider, verständliche Vertrauens- und Speichergrenzen, Mesh-Rücksetzung im Mesh-Management.
+- OpenWrt-Updater: verständliche Katalogfehler und geschützter, begrenzter Updateprüfungs-/Vorgangsverlauf; bestehende Installations- und Signaturgates bleiben bestehen.
+- Technische CI, native OpenWrt-Abnahme und signierte Katalogpublikation sind getrennte Gates. Der signierte Katalog bleibt bis zum freigegebenen Workflow und Signaturlauf unveröffentlicht.
+
+
 ## v0.10.4 – Entwicklungskandidat (2027-01-01)
 
 - #94/#99: RSSI-Zonen in Achsenrichtung, eigene Signalqualitäts-Spalte mit konservativem Symbol, zentrierter AP-Donut mit geometrischer Textanpassung, Status-Kriterien und Verlauf in separaten Karten, kompakte Aktionsspalte und Monitoring-Statistik mit gruppierten Kennzahlen, Budget- und Ressourcenbalken sowie Phasenvergleich.

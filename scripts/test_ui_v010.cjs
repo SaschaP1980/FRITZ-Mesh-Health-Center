@@ -99,3 +99,19 @@ assert.match(managed,/settingsHeading\('Standard-Zugangsdaten','key'\)/);
 const tick=vm.runInNewContext(js.slice(js.indexOf('function fmhcHistoryTicks'),js.indexOf('function fmhcHistoryShare'))+';fmhcHistoryTicks');
 assert.deepEqual(Array.from(tick(0,100,true)),[0,25,50,75,100]);assert.deepEqual(Array.from(tick(0,100,false)),[0,50,100]);assert.equal(tick(100,0,true).length,0);
 console.log('FMHC-99 final settings, timeline and update phase contracts PASS');
+assert.match(html,/id="monitor-session-timing"/);
+assert.match(app,/m\?\.session_started_at/);
+assert.match(app,/m\?\.session_duration_ms/);
+for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops']){
+ assert.match(html,new RegExp('id="'+id+'" type="range"'));
+ assert.ok(html.includes('id="'+id+'-reset"'));
+}
+assert.ok(html.indexOf('id="managed-local-editor"')<html.indexOf('id="managed-settings"'),'reset in mesh management');
+assert.equal((html.match(/id="managed-local-editor"/g)||[]).length,1);
+assert.match(js,/Noch kein Aktionsverlauf geladen/);
+assert.match(js,/Noch keine Auswertung gestartet/);
+assert.match(js,/next\.window=select\.value;refreshHistory\(next\)/);
+assert.match(managed,/Geändertes Zertifikat automatisch angenommen/);
+assert.match(app,/update_channel_http_404/);
+assert.match(app,/request\('\/api\/update\/history'\)/);
+console.log('FMHC v0.10.5 settings, history and updater UI contracts PASS');

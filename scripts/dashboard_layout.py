@@ -120,7 +120,7 @@ async function checkCP11(){
  const detailRect=get('mesh2-detail').getBoundingClientRect();
  get('mesh2-detail').querySelector('[data-mesh-focus="history-open-reconnect"]')?.click();
  const modal=()=>document.querySelector('.mesh2-history-modal');
- const noAuto=historyQueries.length===0&&modal()?.open===true;
+ const initial=modal()?.getBoundingClientRect();const picker=modal()?.querySelector('select');if(picker){picker.value='6h';picker.dispatchEvent(new Event('change'))}const noAuto=historyQueries.length===0&&modal()?.open===true&&initial.height<400&&modal()?.textContent.includes('Noch kein Aktionsverlauf geladen');
  modal()?.querySelector('[data-mesh-focus="history-start-reconnect"]')?.click();await Promise.resolve();await Promise.resolve();
  const returnHidden=hiddenBeforeOpen&&noAuto&&modal()?.textContent.includes('Historischer Sicherheitsnachweis noch unvollständig')&&modal()?.querySelectorAll('.mesh2-history-event').length===1&&modal()?.textContent.includes('Reconnect-Diagnose exportieren')&&ui.evidence().client_overlay.rows[0].reconnect.stage==='uncertain';
  const duringRect=get('mesh2-detail').getBoundingClientRect();

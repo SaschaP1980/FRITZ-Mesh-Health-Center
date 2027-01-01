@@ -72,6 +72,7 @@ type Server struct {
 	restartInProgress  bool
 	mutationGate       sync.RWMutex
 	updateCheckMu      sync.Mutex
+	updateHistoryMu    sync.Mutex
 	updateProgressMu   sync.Mutex
 	updateProgress     updateProgress
 	updateStorage      *ServiceData
@@ -613,6 +614,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.updateCheckRequest(w, r)
 	case "GET /api/update/progress":
 		s.updateProgressRequest(w)
+	case "GET /api/update/history":
+		s.updateHistoryRequest(w)
 	case "GET /api/update/status":
 		s.updateStatusRequest(w)
 	case "POST /api/update/archive":

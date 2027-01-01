@@ -7,10 +7,20 @@ import (
 	"testing"
 )
 
+func TestUpdateCheckAuditRedaction(t *testing.T) {
+	if updateCheckAuditReason("update_channel_http_404") != "update_channel_http_404" ||
+		updateCheckAuditReason("https://private.example/path?secret=secret") != "update_check_failed" {
+		t.Fatal("update audit did not redact arbitrary details")
+	}
+}
+
 func TestUpdateHTTPBoundary(t *testing.T) {
 	s, _ := authFixture(t)
 	defer s.Stop()
 	c, token := loginFixture(t, s, samplePassword)
+	if w := authRequest(s, "GET", "/api/update/history", "", nil, ""); w.Code != 401 {
+		t.Fatalf("anonymous update history: %d", w.Code)
+	}
 	for _, path := range []string{"/api/update/check", "/api/update/verify", "/api/update/install", "/api/update/archive"} {
 		body := `{"branch":"work/FMHC-99"}`
 		if w := authRequest(s, "POST", path, body, nil, ""); w.Code != 401 {

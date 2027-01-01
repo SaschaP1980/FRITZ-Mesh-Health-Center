@@ -87,6 +87,7 @@ function renderServerMode(mode){
   $('update-installed').textContent=(dashboardBuild?.version||'—')+(Number(dashboardBuild?.checkpoint)>0?' CP'+dashboardBuild.checkpoint:'');
   $('update-build').textContent=dashboardBuild?.source_commit?.slice(0,12)||'—';
   const channel=$('update-channel'),branch=$('update-branch'),verify=$('update-verify'),install=$('update-install'),archive=$('update-archive');let candidate=null,job=null;
+  let auditEntries=null;
   const resetUpdate=()=>{ candidate=null;verify.disabled=true; $('update-branch-field').hidden=channel.value!=='development'; $('update-available').textContent='Noch nicht geprüft'; $('update-size').textContent=''; $('update-notes').hidden=true; $('update-status').textContent='Quelle noch nicht geprüft.'; $('update-last-check').textContent='Letzte Prüfung: —'; };
   channel.onchange=resetUpdate;branch.oninput=resetUpdate;
   updateCheck.onclick=async()=>{
@@ -99,7 +100,7 @@ function renderServerMode(mode){
     const v=await(await request('/api/update/check','POST',{branch:selected})).json();
     $('update-last-check').textContent='Letzte Prüfung: '+new Date(v.checked_at).toLocaleString('de-DE');
     if(v.state==='unavailable'){
-     status.textContent=v.reason==='update_trust_anchor_missing'?'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.':'Updateprüfung nicht möglich: '+v.reason;
+     status.textContent=updateReasonText(v.reason);
     }else{
      $('update-available').textContent=v.version+' CP'+v.checkpoint;
      $('update-size').textContent=Number.isFinite(v.size)?(v.size/1048576).toFixed(2)+' MiB':'';
@@ -107,7 +108,8 @@ function renderServerMode(mode){
      candidate=v.verify_available&&v.state==='available'?{branch:selected,sha256:v.package_sha256,archive_commit:v.archive_commit}:null;verify.disabled=!candidate||!!job;
      status.textContent=v.state==='current'?'Installierte Version ist aktuell.':'Signatur gültig. Paket kann bei gestopptem Monitoring geprüft werden. Installation erfordert einen vorbereiteten Build.';
     }
-   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=channel.disabled=branch.disabled=false}
+   if(v.audit_saved===false)status.textContent+=' · Prüfergebnis konnte nicht im lokalen Verlauf gespeichert werden.';
+   }catch(e){status.textContent='Updateprüfung fehlgeschlagen: '+e.message}finally{updateCheck.disabled=channel.disabled=branch.disabled=false;refreshAudit()}
   };
   verify.onclick=async()=>{
    if(verify.disabled||!candidate||job)return;const selected=candidate;
@@ -125,9 +127,23 @@ function renderServerMode(mode){
    timer=setTimeout(refreshProgress,250);
    try{const v=await(await request('/api/update/verify','POST',{confirmed:true,...selected})).json();if(v.state!=='package_prepared')throw Error('Paket nicht vorbereitet.');await refreshJob()}
    catch(e){status.textContent='Paketprüfung fehlgeschlagen: '+e.message;await refreshJob(true)}
-   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=!!job}
+   finally{pending=false;clearTimeout(timer);progress.hidden=true;progressText.textContent='';verify.disabled=!candidate||!!job;updateCheck.disabled=channel.disabled=branch.disabled=!!job;refreshAudit()}
   };
   const phases={'awaiting-confirmation':'Paket geprüft und vorbereitet.','staging':'Vorbereitung noch nicht abgeschlossen.','stopping':'FMHC-Dienst wird beendet.','switching':'Programmversion wird gewechselt.','starting':'FMHC-Dienst startet.','pending-verification':'Start und Daten werden geprüft.','committed':'Update erfolgreich installiert.','rolling-back':'Vorherige Version wird wiederhergestellt.','rolled-back':'Vorherige Version wiederhergestellt.','recovery-required':'Wiederherstellung erfordert eine manuelle Prüfung.','failed':'Update fehlgeschlagen.'};
+  const refreshAudit=async()=>{
+   const out=$('update-history-events'),status=$('update-history-status');$('update-history-export').disabled=true;
+   try{
+    const rows=await(await request('/api/update/history')).json();if(!Array.isArray(rows))throw Error('invalid history');
+    auditEntries=rows;out.replaceChildren();const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen'};
+    for(const entry of rows.slice().reverse()){const row=node('div',undefined,'fmhc-update-event');row.append(node('small',new Date(entry.at).toLocaleString('de-DE')),node('strong',titles[entry.action]||'Updatevorgang'),node('span',results[entry.result]||phases[entry.result]||updateReasonText(entry.result)));out.append(row)}
+    status.textContent=rows.length?'Letzte '+rows.length+' lokal gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
+    const last=rows.slice().reverse().find(e=>e.action==='check');if(last&&$('update-last-check').textContent==='Letzte Prüfung: —')$('update-last-check').textContent='Letzte Prüfung: '+new Date(last.at).toLocaleString('de-DE');
+    $('update-history-export').disabled=false;
+   }catch(e){auditEntries=null;status.textContent='Updateverlauf derzeit nicht verfügbar.'}
+  };
+  $('update-history-refresh').onclick=refreshAudit;
+  $('update-history-panel').ontoggle=()=>{if($('update-history-panel').open)refreshAudit()};
+  $('update-history-export').onclick=async()=>{if(!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   const refreshJob=async(silent=false)=>{try{
    const v=await(await request('/api/update/status')).json();job=v.phase==='idle'?null:v;const view=updateJobView(v.phase);
    install.disabled=!job||!v.install_available||view.active;archive.hidden=!job||!v.archive_available;verify.disabled=!candidate||!!job;
@@ -148,8 +164,8 @@ function renderServerMode(mode){
    let unavailable=false;for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,Math.min(15000,2000+i*500)));try{const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3500)});if(response.status===401||response.status===403||unavailable&&response.ok){location.replace('/');return}if(response.ok){await refreshJob();if(job&&['committed','rolled-back','recovery-required','failed'].includes(job.phase))break}}catch{unavailable=true}}
    archive.disabled=false;await observeJob();
   };
-  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;rememberUpdateJob('');resetUpdate();await refreshJob()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
-  if(mode.update_supported===true)observeJob();
+  archive.onclick=async()=>{if(!job||archive.disabled)return;const id=job.job_id;if(!await fmhcConfirm('Updatevorgang abschließen?','Der Vorgang wird archiviert. Danach kann ein anderes Update vorbereitet werden.','Die installierte Version bleibt unverändert.','Abschließen'))return;archive.disabled=true;try{await request('/api/update/archive','POST',{confirmed:true,job_id:id});job=null;rememberUpdateJob('');resetUpdate();await refreshJob();refreshAudit()}catch(e){$('update-status').textContent='Archivierung fehlgeschlagen: '+e.message}finally{archive.disabled=false}};
+  if(mode.update_supported===true){observeJob();refreshAudit()}
 
  }
 
@@ -178,9 +194,11 @@ function renderServerMode(mode){
   };
  }
  settingsFacts(status,[['Netzwerkzugriff',mode.localhost_only===true?'Nur lokal':mode.localhost_only===false?'LAN':'—'],['Protokoll',mode.https===true?'HTTPS':mode.https===false?'HTTP':'—'],['Authentifizierung',mode.localhost_only===false?'Administratorpasswort':mode.localhost_only===true?'Lokaler Zugriff':'—'],['Serverbindung',mode.bind],['Firewall',mode.firewall==='not_needed'?'Nicht erforderlich':mode.firewall==='manual_not_verified'?'Manuell · nicht geprüft':'Nicht bestätigt']]);
- const addresses=[...new Set([...(mode.lan_urls||[]),mode.url])];
+ const addresses=[...new Set([...(mode.lan_urls||[]),mode.url].filter(v=>typeof v==='string'&&v.trim()))];
+ url.replaceChildren();const single=$('server-url-single');single.hidden=addresses.length>1;single.textContent=addresses[0]||'Keine Zugriffsadresse verfügbar';url.hidden=addresses.length<=1;copy.disabled=!addresses.length;
  for(const address of addresses){const option=document.createElement('option');option.value=address;option.textContent=address;url.appendChild(option)}
- copy.onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('copy');await navigator.clipboard.writeText(url.value);feedback.textContent='Adresse kopiert.'}catch(e){feedback.textContent=url.value}};
+ if(addresses.length===1)url.value=addresses[0];
+ copy.onclick=async()=>{if(!addresses.length)return;try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('copy');await navigator.clipboard.writeText(url.value);feedback.textContent='Adresse kopiert.'}catch(e){feedback.textContent=url.value}};
 }
 function renderBuildVersion(version){
  const el=$('build-version');
@@ -255,6 +273,8 @@ function monitorToggle(){
  action.setAttribute('aria-label',label);action.title=label;
  updateMapTiming();
  $('monitor-interval').disabled=!canStart;$('monitor-probe').disabled=!canStart;$('monitor-peer-reads').disabled=!canStart;for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).disabled=!canStart;
+ for(const id of ['monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops'])$(id+'-reset').disabled=!canStart;
+ $('monitor-peer-reset').disabled=!canStart;
  $('monitor-preferences-save').disabled=!canStart||monitorPreferencesPending||monitorPreferences?.state!=='ready'||!monitorPreferencesDirty()||!monitorPreferencesValid();
  $('monitor-preferences-save').title=!canStart?'Monitoring zuerst stoppen':!monitorPreferencesValid()?'Ungültige Eingaben':!monitorPreferencesDirty()?'Keine Änderungen':'';
 }
@@ -266,6 +286,11 @@ function renderMonitor(m){
  $('monitor-status').textContent=m?(phase[m.phase]||'Unbekannt')+(m.reason?' · '+(reasons[m.reason]||m.reason):'')+(m.last_error_class?' · '+m.last_error_class:''):'Monitoringstatus nicht verfügbar.';
  settingsFacts($('monitor-diagnosis-kpis'),[['Zyklen',m?.cycles],['Verfügbar',m?.available],['Datenlücken',m?.unavailable]]);
  settingsFacts($('monitor-times'),m&&m.session_id?[['Intervall',(m.interval_seconds/60)+' Min.'],['Letzter Start',fmt(m.last_started_at)],['Letztes Ende',fmt(m.last_finished_at)],['Nächster Abruf',fmt(m.next_at)],['Dauer',m.last_finished_at?(m.last_duration_ms/1000).toFixed(2)+' s':'—']]:[]);
+ const session=$('monitor-session-timing');if(session){
+ const start=Date.parse(m?.session_started_at);
+ const span=Number.isFinite(m?.session_duration_ms)?Math.max(0,Math.floor(m.session_duration_ms/1000)):null;
+ session.textContent=Number.isFinite(start)?'Seit '+new Date(start).toLocaleString('de-DE')+' · '+(span===null?'Dauer unbekannt':Math.floor(span/3600)+' h '+Math.floor(span%3600/60)+' min '+span%60+' s'):'Sitzungsbeginn unbekannt';
+ }
  const stats=$('monitor-statistics-data');if(stats){
   const seconds=n=>Number.isFinite(n)?(n/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' s':'Nicht verfügbar',mib=n=>Number.isFinite(n)?(n/1024).toLocaleString('de-DE',{maximumFractionDigits:1})+' MiB':'Nicht verfügbar',percent=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'Nicht verfügbar';
   const cycles=m?.completed_cycles||0,peer=m?.last_peer,a=peer?.audit,r=m?.resources,slow=m?.slowest_regular_cycle,regular=m?.regular_duration;
@@ -321,7 +346,7 @@ function renderMonitor(m){
  }}
  const p=m?.last_probe;
  $('monitor-probe-status').textContent=p?'Letzte ICMP-Prüfung · Inventarposition '+p.target_position+' · '+fmt(p.at)+' · '+p.status+' · '+p.received+'/'+p.sent+' Antworten'+(p.mean_rtt_ms!=null?' · Ø '+p.mean_rtt_ms.toFixed(2)+' ms':'')+(p.loss_percent!=null?' · '+p.loss_percent.toFixed(1)+' % Verlust':'')+' · Pfad/Identität nicht verifiziert':m?.probe_enabled?'Noch kein ergänzender ICMP-Nachweis.':'Ergänzende ICMP-Prüfung deaktiviert.';
- $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+[m.peer_blocked_stage,m.peer_blocked_reason,m.peer_blocked_device_id].filter(Boolean).join(' · ')+')':''):m?.peer_reads_enabled?'Peer-Abfragen: alle '+(m.peer_every||1)+' Zyklen · '+(m.peer_read_state==='cadence_skip'?'Kadenzpause':(m.peer_read_state||'noch kein Ergebnis'))+' · '+(m.peer_queries||0)+' Peer-Queries / '+(m.peer_operations||0)+' Operationen.':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
+ $('monitor-peer-status').textContent=m?.peer_reads_blocked?'Zusätzliche Peer-Abfragen für diese Sitzung ausgesetzt. Master-Monitoring läuft unabhängig weiter.'+(m.peer_blocked_reason?' ('+[m.peer_blocked_stage,m.peer_blocked_reason,m.peer_blocked_device_id].filter(Boolean).join(' · ')+')':''):m?.peer_reads_enabled?'Peer-Abfragen: alle '+(m.peer_every||1)+' Zyklen · '+(m.peer_read_state==='cadence_skip'?'Kadenzpause':(m.peer_read_state==='complete'?'Abfrage abgeschlossen':m.peer_read_state==='partial'?'Teilweise abgeschlossen':m.peer_read_state||'noch kein Ergebnis'))+' · '+(m.peer_queries||0)+' Peer-Queries / '+(m.peer_operations||0)+' Operationen.':'Zusätzliche Peer-Breitenabfragen deaktiviert.';
  monitorToggle();
 }
 let credentialProvider=null;
@@ -1782,6 +1807,23 @@ $('extended-json').onclick=()=>{if(lastKind==='extended_discovery')return downlo
 $('peer-qualification-json').onclick=()=>{if(lastKind==='peer_qualification')return download('/api/export/peer-qualification','fmhc-peer-qualification.json')};
 
 for(const id of ['monitor-interval','monitor-probe','monitor-peer-reads','monitor-peer-every','monitor-peer-workers','monitor-peer-budget','monitor-peer-ops','monitor-peer-cache'])$(id).oninput=monitorToggle;
+const peerSliderDefaults={'monitor-peer-every':1,'monitor-peer-workers':2,'monitor-peer-budget':8,'monitor-peer-ops':48};
+function syncPeerSliders(){
+ for(const [id,def] of Object.entries(peerSliderDefaults)){
+  const input=$(id),n=Number(input.value),output=$(id+'-value'),help=$(id+'-help');
+  if(!output||!help)continue;
+  output.textContent=n+(id==='monitor-peer-budget'?' s':'');
+  help.textContent=id==='monitor-peer-workers'?(n===1?'Sequenzielle Abfragen':n+' parallele Abfragen'):id==='monitor-peer-every'?'Zusatzabfrage alle '+n+' Zyklen':id==='monitor-peer-budget'?'Maximale Zusatzzeit pro Zyklus':'Maximal '+n+' Zusatzoperationen pro Zyklus';
+ }
+}
+for(const [id,def] of Object.entries(peerSliderDefaults)){
+ const input=$(id);input.addEventListener('input',syncPeerSliders);
+ const reset=$(id+'-reset');if(reset)reset.onclick=()=>{if(input.disabled)return;input.value=String(def);syncPeerSliders();monitorToggle()};
+}
+$('monitor-peer-reset').onclick=()=>{for(const [id,def] of Object.entries(peerSliderDefaults)){if(!$(id).disabled)$(id).value=String(def)}syncPeerSliders();monitorToggle()};
+function updateReasonText(reason){
+ return ({update_trust_anchor_missing:'Updatekanal noch nicht eingerichtet. Der öffentliche Prüfschlüssel fehlt.',update_channel_http_404:'Für diesen Kanal wurde noch kein signierter Updatekatalog veröffentlicht (HTTP 404).',update_channel_unreachable:'Updatequelle derzeit nicht erreichbar.',update_signature_invalid:'Signatur konnte nicht verifiziert werden. Keine Installation möglich.',update_branch_invalid:'Der gewählte Branchname ist ungültig.'})[reason]||'Updateprüfung nicht möglich. Technischer Hinweis: '+reason;
+}
 function renderMonitorPreferences(v){
  const old=monitorPreferences;monitorPreferences=v||null;
  if(v?.state==='ready'&&v.revision!==old?.revision){
@@ -1789,6 +1831,7 @@ function renderMonitorPreferences(v){
   $('monitor-probe').checked=v.probe===true;$('monitor-peer-reads').checked=v.peer_reads===true;
   $('monitor-peer-every').value=String(v.peer_every||1);$('monitor-peer-workers').value=String(v.peer_workers||(v.parallel_lists===false?1:2));$('monitor-peer-budget').value=String(v.peer_budget_seconds||8);$('monitor-peer-ops').value=String(v.peer_max_ops||48);$('monitor-peer-cache').checked=v.service_cache!==false;
  }
+ syncPeerSliders();
  $('monitor-preferences-status').textContent=v?.state==='ready'?'Lokale Monitoring-Einstellungen geladen. Änderungen ausdrücklich speichern.':v?.state==='blocked'?'Gespeicherte Einstellungen nicht lesbar; kein automatischer Ersatz.':'Geschützter Einstellungsspeicher nicht verfügbar.';
  monitorToggle();
 }
@@ -1849,9 +1892,10 @@ function history2Toggle(locked=running||busy||startPending||monitorPending||stop
  $('history2-query').disabled=busyRange||!available||!history2Catalog.some(m=>history2Key(m)===$('history2-series').value);
  $('history2-export').disabled=busyRange||!history2Result;
  const policyLocked=busyRange||!history2Ready||!history2ArchiveReady;
- $('history2-policy-load').disabled=policyLocked;
- for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes'])$(id).disabled=policyLocked||!history2Policy;
+ $('history2-policy-load').disabled=history2Pending||stopped||!token||!history2Ready||!history2ArchiveReady;
+ for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes']){$(id).disabled=policyLocked||!history2Policy;$(id+'-slider').disabled=$(id).disabled;}
  $('history2-policy-save').disabled=policyLocked||!history2PolicyDirty()||!history2PolicyLimits();
+ if(typeof meshTab!=='undefined'&&meshTab==='settings'&&settingsCategory==='system')history2PolicyOnEntry();
 }
 function renderHistory2Storage(v){
  history2Long=!!v?.hot_limits;history2Ready=v?.state==='ready';history2ArchiveReady=history2Ready&&v?.archive?.state==='ready';
@@ -1932,8 +1976,10 @@ function history2PolicyDirty(){
 }
 function history2PolicyRender(v){
  history2Policy=v;
+ $('history2-policy-load').hidden=true;
  const text=x=>x.days+' Tage / '+x.records+' Läufe / '+(Number.isSafeInteger(x.bytes/1048576)?(x.bytes/1048576)+' MiB':x.bytes+' Bytes');
  $('history2-policy-days').value=String(v.next.days);$('history2-policy-records').value=String(v.next.records);const storageMiB=v.next.bytes/1048576;const legacy=!Number.isSafeInteger(storageMiB)||storageMiB<1||storageMiB>128;$('history2-policy-bytes').value=legacy?'':String(storageMiB);
+ syncStorageSliders();
  $('history2-policy-status').textContent='Aktiv: '+text(v.active)+' · Beim nächsten Start: '+text(v.next)+(v.restart_required?' · Neustart erforderlich.':' · Keine ausstehende Änderung.')+(legacy?' · Bisheriger Speicherwert: '+v.next.bytes+' Bytes. Bitte bei Änderung explizit einen ganzzahligen MiB-Wert wählen; nichts wurde umgerechnet oder gespeichert.':'');
 }
 async function history2PolicyAction(save){
@@ -1947,12 +1993,21 @@ async function history2PolicyAction(save){
   if(!confirm('Diese Aufbewahrung erst beim nächsten Start anwenden? Kleinere Grenzen können dann Rohdaten nach verifizierter Archivierung entfernen. Vorher sichern.'))return;
   body={confirmed:true,revision:history2Policy.revision,limits};
  }
- history2Pending=true;setBusy(true);const at=epoch;
+ history2Pending=true;if(save)setBusy(true);else history2Toggle();const at=epoch;
  try{const v=await(await request('/api/history/policy',save?'POST':'GET',body)).json();if(at===epoch&&!stopped)history2PolicyRender(v)}
- catch(e){if(at===epoch&&!stopped){history2Policy=null;$('history2-policy-status').textContent='Aufbewahrung nicht verfügbar oder geändert. Neu laden und prüfen: '+e.message}}
- finally{history2Pending=false;setBusy(false)}
+ catch(e){if(at===epoch&&!stopped){$('history2-policy-load').hidden=false;$('history2-policy-status').textContent='Speichergrenzen konnten nicht geladen oder gespeichert werden. Bitte erneut versuchen: '+e.message}}
+ finally{history2Pending=false;if(save)setBusy(false);else history2Toggle()}
 }
-for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes'])$(id).oninput=()=>history2Toggle();
+function syncStorageSliders(){
+ for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes']){
+  const n=$(id),r=$(id+'-slider');r.value=n.value||r.max;r.setAttribute('aria-valuetext',n.value||'Altwert: explizite Auswahl erforderlich');
+ }
+}
+function history2PolicyOnEntry(){if(!history2Policy&&!history2Pending&&!$('history2-policy-load').disabled&&$('history2-policy-load').hidden!==false)history2PolicyAction(false)}
+for(const id of ['history2-policy-days','history2-policy-records','history2-policy-bytes']){
+ $(id).oninput=()=>{syncStorageSliders();history2Toggle()};
+ $(id+'-slider').oninput=()=>{$(id).value=$(id+'-slider').value;syncStorageSliders();history2Toggle()};
+}
 $('history2-policy-load').onclick=()=>history2PolicyAction(false);$('history2-policy-save').onclick=()=>history2PolicyAction(true);
 $('history2-kind').onchange=history2Reset;$('history2-window').onchange=history2Reset;
 $('history2-series').onchange=()=>{history2Result=null;$('history2-buckets').replaceChildren();$('history2-points').replaceChildren();$('history2-status').textContent='Auswertung für diese Messreihe laden.';history2Toggle()};

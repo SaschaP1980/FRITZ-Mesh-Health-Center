@@ -111,7 +111,7 @@ func TestHistoryPolicyAPIStagedAndProtected(t *testing.T) {
 	s.startMonitorLocked(monitorStart{Confirmed: true, Revision: p.Revision, IntervalSeconds: 60}, strings.Repeat("a", 32), time.Hour)
 	s.mu.Unlock()
 	v := waitMonitor(t, s, func(v monitorStatus) bool { return v.Cycles == 1 && v.Phase == "waiting" })
-	if monitorPost(s, path, body).Code != 409 || monitorRequestFixture(s, "GET", path, "", s.token, origin, "").Code != 409 {
+	if monitorPost(s, path, body).Code != 409 || monitorRequestFixture(s, "GET", path, "", s.token, origin, "").Code != 200 {
 		t.Fatal("active monitoring allowed policy change")
 	}
 	if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+v.SessionID+`"}`).Code != 200 {

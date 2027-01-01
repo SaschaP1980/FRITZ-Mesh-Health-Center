@@ -19,7 +19,7 @@ for(const label of ['✓ Im Soll','! Sollabweichung','× Anforderungsabweichung'
 const source=fs.readFileSync('internal/webui/assets/dashboard2.js','utf8')+'\n'+fs.readFileSync('internal/webui/assets/app.js','utf8');
 class Element {
  constructor(tag){this.tagName=tag;this.textContent='';this.children=[];this.handlers={};this.checked=false;this.disabled=false;this._value='';this.parent=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,v)=>{const on=v===undefined?!this.classes.has(x):v;if(on)this.classes.add(x);else this.classes.delete(x);return on}}}
- append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}}
+ append(...nodes){for(const n of nodes){if(n.parent)n.remove();n.parent=this;this.children.push(n)}}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];if(this.tagName==='select')this._value='0';this.append(...nodes)}
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}}
  get value(){return this._value}
@@ -183,7 +183,7 @@ $('history2-policy-bytes').value='65';history2Toggle();check(!$('history2-policy
 $('history2-policy-bytes').value='65.5';history2Toggle();check($('history2-policy-save').disabled,'fractional MiB blocked');
 $('history2-policy-bytes').value='64';history2Toggle();check($('history2-policy-save').disabled&&!history2PolicyDirty(),'reverted retention disabled');
 history2Toggle(true);
-check($('history2-policy-save').disabled&&$('history2-policy-load').disabled,'policy locked when busy');
+check($('history2-policy-save').disabled&&!$('history2-policy-load').disabled,'policy write locked, read available while monitoring');
 history2Policy=null;history2Toggle();
 renderHistory2Storage({state:'blocked',records:2,bytes:1024,pruned_this_process:0,archive:{state:'ready',files:1,runs:2,bytes:512,max_files:1,max_runs:100000,max_bytes:134217728,error:'history_archive_limit'}});
 check($('history2-archive-status').textContent.includes('Archivgrenze erreicht'),'archive cap warning visible');

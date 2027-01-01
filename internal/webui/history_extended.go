@@ -110,7 +110,7 @@ func (s *Server) historyPolicyRequest(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	store := s.historyExtended
-	if store == nil || s.state.Running || s.monitor.status.Active || s.stopping || s.observing {
+	if store == nil || s.stopping || (r.Method == "POST" && (s.state.Running || s.monitor.status.Active || s.observing)) {
 		http.Error(w, "history_policy_unavailable_or_busy", 409)
 		return
 	}

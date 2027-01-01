@@ -133,7 +133,7 @@ func TestMonitorHTTPExclusiveCancellation(t *testing.T) {
 		t.Fatal("first cycle was not immediate")
 	}
 	v := monitorView(s)
-	if !v.Active || v.Phase != "collecting" || !managedIDValid(v.LastRunID) {
+	if !v.Active || v.Phase != "collecting" || !managedIDValid(v.LastRunID) || v.SessionStartedAt == nil || v.SessionStoppedAt != nil {
 		t.Fatal("missing active session")
 	}
 	if s.start(legacyFixture(), strings.Repeat("f", 32)) || monitorPost(s, path, body).Code != 409 ||
@@ -160,14 +160,17 @@ func TestMonitorHTTPExclusiveCancellation(t *testing.T) {
 	}
 	release <- struct{}{}
 	v = waitMonitor(t, s, func(v monitorStatus) bool { return !v.Active })
-	if v.Cycles != 1 || v.Unavailable != 1 || v.Phase != "stopped" || h.Status().Records != 1 || v.NextAt != nil {
+	if v.Cycles != 1 || v.Unavailable != 1 || v.Phase != "stopped" || h.Status().Records != 1 || v.NextAt != nil || v.SessionStartedAt == nil || v.SessionStoppedAt == nil || v.SessionStoppedAt.Before(*v.SessionStartedAt) || v.SessionDurationMS == nil {
 		t.Fatalf("cancelled gap not stored: %+v", v)
+	}
+	if frozen := monitorView(s); frozen.SessionDurationMS == nil || *frozen.SessionDurationMS != *v.SessionDurationMS {
+		t.Fatal("stopped session duration changed")
 	}
 	if monitorPost(s, path, body).Code != 200 {
 		t.Fatal("restart after stop failed")
 	}
 	second := monitorView(s)
-	if second.SessionID == v.SessionID || monitorPost(s, "/api/monitor/stop", stop).Code != 409 {
+	if second.SessionID == v.SessionID || second.SessionStartedAt == nil || !second.SessionStartedAt.After(*v.SessionStartedAt) || second.SessionStoppedAt != nil || monitorPost(s, "/api/monitor/stop", stop).Code != 409 {
 		t.Fatal("session generation reused or stale stop accepted")
 	}
 	if monitorPost(s, "/api/monitor/stop", `{"session_id":"`+second.SessionID+`"}`).Code != 200 {
