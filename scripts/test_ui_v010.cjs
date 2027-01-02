@@ -128,3 +128,29 @@ assert(app.includes("Dienst antwortet wieder. Bitte anmelden, um das tatsächlic
 assert(app.includes("if(!await refreshAudit()||!auditEntries)return"));
 assert(app.includes("['Exitcode',entry.exit_code]"));
 console.log('FMHC-99 v0.10.9 update audit contracts PASS');
+
+// v0.10.10: lossless grouping by explicit job, no inferred terminal result.
+const audit=vm.runInNewContext(app.slice(app.indexOf('function updateAuditGroups'),app.indexOf('function updateStateIcon'))+';({updateAuditGroups,updateAuditGroupState,updateAuditCommon})');
+const event=(n,job_id,action,result,extra={})=>({at:new Date(n*1000).toISOString(),job_id,action,result,version:'0.10.10',...extra});
+const raw=[event(4,'a','phase','rolled-back'),event(1,'a','service-stop','succeeded'),event(2,'b','service-start','succeeded'),event(3,'a','check','available'),event(5,'','verify','failed'),event(6,'a','rollback-start','succeeded',{exit_code:0}),event(7,'c','phase','committed'),event(8,undefined,'verify','prepared')];
+const original=JSON.stringify(raw),groups=audit.updateAuditGroups(raw);
+assert.equal(groups.length,6);
+assert.equal(groups.flatMap(g=>g.entries).length,raw.length);
+assert.equal(JSON.stringify(raw),original);
+const a=groups.find(g=>g.job&&g.entries[0].job_id==='a');
+assert.deepEqual(Array.from(a.entries,e=>e.action),['service-stop','phase','rollback-start']);
+assert.equal(audit.updateAuditGroupState(a.entries).kind,'warning');
+assert.equal(audit.updateAuditGroupState(groups.find(g=>g.job&&g.entries[0].job_id==='b').entries).kind,'neutral');
+assert.equal(audit.updateAuditGroupState(groups.find(g=>g.job&&g.entries[0].job_id==='c').entries).kind,'success');
+assert.equal(audit.updateAuditCommon(a.entries).version,'0.10.10');
+assert.equal(groups.filter(g=>!g.job).length,3);
+assert.ok(app.includes('JSON.stringify({entries:auditEntries,job:'));
+const compact=js.slice(js.indexOf('function compactTopology'),js.indexOf('function widthEvidenceText'));
+const unassigned=vm.runInNewContext('(entries,byID,tree,element,client)=>{'+compact.slice(compact.indexOf('const unassigned='),compact.indexOf('map.replaceChildren'))+'}');
+for(const count of [0,1,3]){
+ const entries=[{ap:'mapped'},...Array.from({length:count},(_,i)=>({id:i,ap:'missing'}))],rendered=[];
+ unassigned(entries,new Map([['mapped',true]]),{append:x=>rendered.push(x)},(_tag,text)=>text,(_root,e)=>rendered.push(e.id));
+ assert.equal(rendered.filter(x=>x==='Ohne belegte Zuordnung').length,count?1:0);
+ assert.equal(rendered.length,count+(count?1:0));
+}
+console.log('FMHC-99 v0.10.10 grouped audit and topology regression contracts PASS');

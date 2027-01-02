@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -243,6 +242,9 @@ func allowedBrowserOrigin(r *http.Request, origin string) bool {
 	if origin != "null" || r.Method != "POST" {
 		return false
 	}
+	if r.URL.Path == "/login" {
+		return r.Header.Get("Sec-Fetch-Site") == "same-origin"
+	}
 	if r.URL.Path == "/api/login" {
 		return r.Header.Get("X-FMHC-Login") == "1" && r.Header.Get("Content-Type") == "application/json"
 	}
@@ -276,6 +278,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.asset(w, "fmhc-logo.svg", "image/svg+xml")
 			return
 		}
+		if r.Method == "POST" && r.URL.Path == "/login" {
+			s.loginFormRequest(w, r)
+			return
+		}
 		if r.Method == "POST" && r.URL.Path == "/api/login" {
 			s.loginRequest(w, r)
 			return
@@ -293,7 +299,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id, sessionCSRF, reason := s.auth.session(r)
 		if reason != "" {
 			if r.Method == "GET" && r.URL.Path == "/" {
-				s.asset(w, "login.html", "text/html; charset=utf-8")
+				s.loginPage(w, r, 200, "", 0)
 				return
 			}
 			s.securityDeny(w, r, 401, reason)
@@ -754,9 +760,6 @@ func (s *Server) asset(w http.ResponseWriter, name, ct string) {
 	if e != nil {
 		http.Error(w, "Asset fehlt", 500)
 		return
-	}
-	if name == "login.html" {
-		b = []byte(strings.Replace(string(b), "{{version}}", html.EscapeString(s.buildVersion), 1))
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Write(b)

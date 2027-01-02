@@ -85,6 +85,26 @@ function updateCheckPresentation(state){return ({
  })[state]||null}
 function updateSourceLabel(entry){return entry.branch?'Branch: '+entry.branch:entry.channel==='stable'?'Stabil · Branch unbekannt':entry.channel==='development'?'Entwicklung · Branch unbekannt':entry.channel?'Branch: '+entry.channel:'Quelle unbekannt'}
 function updateVersionLabel(version,cp){return version?version+(Number(cp)>0?' CP'+cp:''):'—'}
+// Group only explicit installation job IDs; checks and missing IDs stay separate.
+function updateAuditGroups(entries){
+ const groups=[],byJob=new Map();
+ for(const entry of entries.slice().sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))){
+  const id=entry.action!=='check'&&typeof entry.job_id==='string'&&entry.job_id.trim()?entry.job_id:null;
+  if(!id){groups.push({entries:[entry],job:false});continue}
+  let group=byJob.get(id);if(!group){group={entries:[],job:true};byJob.set(id,group);groups.push(group)}
+  group.entries.push(entry);
+ }
+ return groups.sort((a,b)=>Date.parse(b.entries.at(-1).at)-Date.parse(a.entries.at(-1).at));
+}
+function updateAuditGroupState(entries){
+ const phase=entries.slice().reverse().find(e=>e.action==='phase')?.result;
+ const kind=phase==='committed'?'success':['rolled-back','recovery-required','rolling-back'].includes(phase)?'warning':phase==='failed'?'error':'neutral';
+ return {phase,kind};
+}
+function updateAuditCommon(entries){
+ const keys=['branch','channel','version','checkpoint','build_id','job_id'];
+ return Object.fromEntries(keys.filter(k=>entries.every(e=>e[k]===entries[0][k])).map(k=>[k,entries[0][k]]));
+}
 function updateStateIcon(kind){const svg=dashSVG('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});svg.append(dashSVG('path',{d:({success:'M4 12l5 5L20 6',available:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',neutral:'M5 12h14',error:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9 9l6 6m0-6-6 6',warning:'M12 3 2 21h20L12 3z M12 9v5 M12 17h.01'})[kind]||'M5 12h14'}));return svg}
 function rememberUpdateJob(id){try{if(id)sessionStorage.setItem('fmhc-update-job',id);else sessionStorage.removeItem('fmhc-update-job')}catch{}}
 function rememberedUpdateJob(){try{return sessionStorage.getItem('fmhc-update-job')||''}catch{return ''}}
@@ -131,15 +151,38 @@ function renderServerMode(mode){
    if(!auditEntries)return;
    const out=$('update-history-events'),status=$('update-history-status');out.replaceChildren();let lastDay='';
    const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen',phase:'Installationsphase','repository-check':'Quelle prüfen','archive-previous':'Vorherigen Vorgang archivieren','download-verify':'Download und SHA-256-Prüfung','package-staging':'Paket vorbereiten','monitoring-stop':'Monitoring beenden','helper-launch':'Updatehelfer starten','helper-exit':'Updatehelfer beendet','helper-preflight':'Updatehelfer prüfen','release-promote':'Version bereitstellen','service-stop':'Dienst stoppen','release-switch':'Version wechseln','service-start':'Dienst starten',readiness:'Neue Version prüfen','rollback-stop':'Rollback: Dienst stoppen','rollback-select':'Rollback: alte Version wählen','rollback-start':'Rollback: Dienst starten','rollback-readiness':'Rollback: alte Version prüfen'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen',started:'Gestartet',succeeded:'Erfolgreich'};
-   const rows=auditEntries.slice().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-   for(const entry of rows.slice(0,auditLimit)){
+   const rows=updateAuditGroups(auditEntries);
+   const fields=entry=>[['Branch',entry.branch],['Kanal',entry.channel],['Version',entry.version],['Checkpoint',entry.checkpoint],['Build-ID',entry.build_id],['Vorgang',entry.job_id],['Dauer',entry.duration_ms!=null?entry.duration_ms+' ms':''],['Exitcode',entry.exit_code],['Technischer Status',entry.result],['Grund',entry.reason]];
+   const facts=(body,values)=>{for(const [label,value] of values)if(value!==null&&value!==undefined&&value!=='')body.append(node('p',label+': '+value))};
+   for(const group of rows.slice(0,auditLimit)){
+    const entries=group.entries,entry=entries.at(-1);
     const t=new Date(entry.at),day=t.toLocaleDateString('de-DE');if(day!==lastDay){out.append(node('h4',day,'fmhc-audit-day'));lastDay=day}
-    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null,message=view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'),kind=view?.kind||(['current','prepared','committed','succeeded'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['started','available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
+    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null;
+    const state=group.job?updateAuditGroupState(entries):null,common=group.job?updateAuditCommon(entries):{};
+    const message=group.job?(phases[state.phase]||'Gesamtergebnis nicht belegt'):(view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'));
+    const kind=state?.kind||view?.kind||(['current','prepared','committed','succeeded'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['started','available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
     row.dataset.auditState=kind;
-    const event=node('span');event.append(updateStateIcon(kind),node('span',message));const label=node('span');label.style.display='block';label.append(node('span',titles[entry.action]||'Updatevorgang'),node('small',updateSourceLabel(entry),'fmhc-update-source'));head.append(node('small',t.toLocaleTimeString('de-DE')),label,event);row.append(head);
-    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',updateSourceLabel(entry)],['Version',entry.version?updateVersionLabel(entry.version,entry.checkpoint):''],['Build-ID',entry.build_id],['Vorgang',entry.job_id],['Dauer',entry.duration_ms!=null?entry.duration_ms+' ms':''],['Exitcode',entry.exit_code],['Technischer Status',entry.reason||entry.result]])if(value!==null&&value!==undefined&&value!=='')body.append(node('p',label+': '+value));row.append(body);out.append(row);
+    const event=node('span');event.append(updateStateIcon(kind),node('span',message));const label=node('span');label.style.display='block';
+    if(group.job){
+     const first=new Date(entries[0].at),elapsed=t-first,versions=[...new Set(entries.filter(e=>e.version).map(e=>updateVersionLabel(e.version,e.checkpoint)))],sources=[...new Set(entries.filter(e=>e.branch||e.channel).map(updateSourceLabel))];
+     label.append(node('span','Update · '+(versions.join(' / ')||'—')),node('small',(sources.join(' / ')||'Quelle unbekannt')+' · '+entries.length+' Ereignisse','fmhc-update-source'));
+     label.append(node('small',first.toLocaleString('de-DE')+' – '+t.toLocaleString('de-DE')+(Number.isFinite(elapsed)&&elapsed>=0?' · '+Math.round(elapsed/1000)+' s beobachtet':''),'fmhc-update-source'));
+    }else label.append(node('span',titles[entry.action]||'Updatevorgang'),node('small',updateSourceLabel(entry),'fmhc-update-source'));
+    head.append(node('small',t.toLocaleTimeString('de-DE')),label,event);row.append(head);
+    const body=node('div',undefined,'body');
+    if(group.job){
+     facts(body,fields(common));
+     for(const step of entries){
+      const detail=node('section',undefined,'fmhc-update-audit-step');
+      detail.append(node('strong',new Date(step.at).toLocaleString('de-DE')+' · '+(titles[step.action]||step.action)));
+      detail.append(node('small',step.at+' · '+step.action,'fmhc-update-source'));
+      const own={...step};for(const k of Object.keys(common))delete own[k];
+      facts(detail,fields(own));body.append(detail);
+     }
+    }else facts(body,fields(entry));
+    row.append(body);out.append(row);
    }
-   status.textContent=rows.length===1?'1 gespeichertes Ereignis.':rows.length?rows.length+' gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
+   status.textContent=auditEntries.length?rows.length+' Einträge · '+auditEntries.length+' gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
    $('update-history-more').hidden=rows.length<=auditLimit;
   };
   const refreshAudit=async()=>{

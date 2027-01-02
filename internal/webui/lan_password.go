@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,13 +10,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -287,26 +291,96 @@ func (s *Server) loginRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid_login_request", 400)
 		return
 	}
+	s.authenticate(w, r, req.Password, false)
+}
+
+const loginCSRFCookie = "fmhc_login_csrf"
+
+// A signed double-submit token binds the form to a browser cookie without
+// sharing the authenticated API token or keeping unbounded pre-login state.
+func (s *Server) loginCSRF(nonce string) string {
+	m := hmac.New(sha256.New, []byte(s.token))
+	m.Write([]byte("login-form-v1:" + nonce))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request, status int, message string, retry int) {
+	nonce := ""
+	if c, err := r.Cookie(loginCSRFCookie); err == nil && len(c.Value) == 64 {
+		if _, err := hex.DecodeString(c.Value); err == nil {
+			nonce = c.Value
+		}
+	}
+	if nonce == "" {
+		var err error
+		nonce, err = randomToken()
+		if err != nil {
+			http.Error(w, "login_random_unavailable", 500)
+			return
+		}
+	}
+	b, err := assets.ReadFile("assets/login.html")
+	if err != nil {
+		http.Error(w, "Asset fehlt", 500)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: loginCSRFCookie, Value: nonce, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 1800})
+	w.Header().Set("Content-Security-Policy", strings.Replace(w.Header().Get("Content-Security-Policy"), "form-action 'none'", "form-action 'self'", 1))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	replacer := strings.NewReplacer("{{version}}", html.EscapeString(s.buildVersion), "{{csrf}}", s.loginCSRF(nonce), "{{retry}}", strconv.Itoa(retry), "{{message}}", html.EscapeString(message))
+	w.Write([]byte(replacer.Replace(string(b))))
+}
+
+func (s *Server) loginFormRequest(w http.ResponseWriter, r *http.Request) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	r.Body = http.MaxBytesReader(w, r.Body, 192<<10)
+	if err != nil || media != "application/x-www-form-urlencoded" || r.ParseForm() != nil || len(r.PostForm) != 3 || len(r.PostForm["csrf"]) != 1 || len(r.PostForm["username"]) != 1 || len(r.PostForm["password"]) != 1 || r.PostForm.Get("username") != "fmhc" || len(r.PostForm.Get("password")) > 64<<10 {
+		http.Error(w, "invalid_login_request", 400)
+		return
+	}
+	c, err := r.Cookie(loginCSRFCookie)
+	if err != nil || len(c.Value) != 64 || subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(s.loginCSRF(c.Value))) != 1 {
+		s.securityDeny(w, r, 403, "CSRF_TOKEN_INVALID")
+		return
+	}
+	s.authenticate(w, r, r.PostForm.Get("password"), true)
+}
+
+func (s *Server) loginFailure(w http.ResponseWriter, r *http.Request, native bool, status int, reason string, retry int) {
+	w.Header().Set("Retry-After", strconv.Itoa(retry))
+	if !native {
+		s.securityDeny(w, r, status, reason)
+		return
+	}
+	s.securityDenialHeaders(w, r, status, reason)
+	message := "Anmeldung vorübergehend gesperrt."
+	if status == 401 {
+		message = "Passwort ungültig."
+	}
+	s.loginPage(w, r, status, message+" Erneuter Versuch in "+strconv.Itoa(retry)+" s.", retry)
+}
+
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, password string, native bool) {
 	a := s.auth
 	ip := sourceIP(r)
 	if !a.kdf.TryLock() {
-		s.rateLimited(w, r, max(1, a.retryRemaining(sourceIP(r), time.Now())))
+		s.loginFailure(w, r, native, 429, "AUTH_RATE_LIMITED", max(1, a.retryRemaining(ip, time.Now())))
 		return
 	}
 	defer a.kdf.Unlock()
 	// Slow MIPS hosts may need more than the ordinary HTTP write deadline.
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
 	if wait := a.retryRemaining(ip, time.Now()); wait > 0 {
-		s.rateLimited(w, r, wait)
+		s.loginFailure(w, r, native, 429, "AUTH_RATE_LIMITED", wait)
 		return
 	}
 	if !a.reserveAttempt(ip, time.Now()) {
-		s.rateLimited(w, r, 300)
+		s.loginFailure(w, r, native, 429, "AUTH_RATE_LIMITED", 300)
 		return
 	}
-	if !a.state.matches(req.Password) {
-		w.Header().Set("Retry-After", strconv.Itoa(a.failed(ip)))
-		s.securityDeny(w, r, 401, "INVALID_CREDENTIALS")
+	if !a.state.matches(password) {
+		s.loginFailure(w, r, native, 401, "INVALID_CREDENTIALS", a.failed(ip))
 		return
 	}
 	a.clearAttempts(ip)
@@ -327,6 +401,11 @@ func (s *Server) loginRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	a.sessions[id] = csrf
 	setSessionCookie(w, id)
+	if native {
+		http.SetCookie(w, &http.Cookie{Name: loginCSRFCookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
 	writeJSON(w, map[string]bool{"authenticated": true})
 }
 

@@ -85,6 +85,7 @@ async function run(lan){
    const m=JSON.parse(event.data);
    if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p){if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result)};return}
    const p=m.params;
+   if(m.method==='Network.requestWillBeSent'&&p.redirectResponse?.url===base+'/login')statuses.set('/login',p.redirectResponse.status);
    if(m.method==='Network.responseReceived'&&p.response.url.startsWith(base+'/api/')){
     const name=new URL(p.response.url).pathname;
     statuses.set(name,p.response.status);
@@ -97,8 +98,11 @@ async function run(lan){
   async function login(){
    await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login page');
    assert.equal(await evaluate("document.querySelector('input[name=username][autocomplete=username]')?.value"),"fmhc");
-   assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input').length===2 && document.getElementById('login-password').name==='password' && document.getElementById('login-password').autocomplete==='current-password' && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
-   await evaluate("document.getElementById('login-password').value="+JSON.stringify(password)+";document.getElementById('login-submit').click();true");
+   assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input:not([type=hidden])').length===2 && document.querySelector('#login-form input[name=csrf][type=hidden]').value.length===64 && document.getElementById('login-form').method==='post' && new URL(document.getElementById('login-form').action).pathname==='/login' && document.getElementById('login-password').name==='password' && document.getElementById('login-password').autocomplete==='current-password' && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
+   await evaluate("document.getElementById('login-password').focus();true");
+   await send('Input.insertText',{text:password});
+   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
    await until(async()=>{
     const message=await evaluate("document.getElementById('managed-message')?.textContent||''");
     if(message?.includes('Sitzung konnte nicht initialisiert werden'))throw Error(message);
@@ -115,7 +119,7 @@ async function run(lan){
   }
   await send('Emulation.clearDeviceMetricsOverride');
   await login();
-  assert.equal(statuses.get('/api/login'),200);
+  assert.equal(statuses.get('/login'),303);
   assert.equal(await evaluate("document.cookie.includes('fmhc_session')"),false,'HttpOnly');
   console.log('FMHC_BROWSER_'+(lan?'LAN_HTTP_SESSION':'LOCALHOST_HTTP_SESSION')+'=PASS');
   // Same browser reload retains the session; no certificate/Basic Auth dialog.

@@ -1,3 +1,9 @@
+## v0.10.10 – Entwicklungskandidat (2027-01-02)
+
+- #99: Einmalige Beschriftung der nicht zugeordneten Endgeräte in der Kompakt-Topologie.
+- #99/#100: Updateereignisse nach expliziter Job-ID verdichtet; einzelne Prüfungen und nicht zuordenbare Ereignisse bleiben separat, Rohdatenexport unverändert.
+- #99: Native HTML-Formularanmeldung mit CSRF-Schutz, unveränderten Sitzungs-/Rate-Limits und bestehendem JSON-API. Reale Passwortmanager-Abnahme (Chrome, Bitwarden) auf OpenWrt ausstehend.
+
 ## v0.10.9 – Entwicklungskandidat (2027-01-02)
 
 - #99/#100: Dienststopp bis zu 30 Sekunden nachprüfen; nur eindeutige Prozessabwesenheit erlaubt Versionswechsel. Fehlercode und ggf. Exitcode bleiben auch bei Rollback erhalten.

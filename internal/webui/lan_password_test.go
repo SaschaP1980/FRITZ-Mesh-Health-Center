@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,5 +264,81 @@ func TestBrowserOriginCompatibility(t *testing.T) {
 	raw, _ := json.Marshal(s.security.snapshot())
 	if strings.Contains(string(raw), "synthetic-secret") || !strings.Contains(string(raw), `"origin_category":"null"`) || !strings.Contains(string(raw), `"fetch_site_category":"cross-site"`) {
 		t.Fatal("header diagnosis category/redaction")
+	}
+}
+
+func TestNativeLoginForm(t *testing.T) {
+	s, _ := authFixture(t)
+	page := authRequest(s, "GET", "/", "", nil, "")
+	if page.Code != 200 || !strings.Contains(page.Header().Get("Content-Security-Policy"), "form-action 'self'") || !strings.Contains(page.Body.String(), "method=\"post\" action=\"/login\"") {
+		t.Fatal("native form or CSP missing")
+	}
+	cookies := page.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != loginCSRFCookie || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+		t.Fatal("pre-login cookie contract")
+	}
+	c := cookies[0]
+	token := s.loginCSRF(c.Value)
+	if !strings.Contains(page.Body.String(), "value=\""+token+"\"") || strings.Contains(page.Body.String(), s.token) {
+		t.Fatal("form token missing or server secret exposed")
+	}
+	post := func(password, csrf, origin, site string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		form := url.Values{"username": {"fmhc"}, "password": {password}, "csrf": {csrf}}
+		r := httptest.NewRequest("POST", "http://localhost:8080/login", strings.NewReader(form.Encode()))
+		r.RemoteAddr = "127.0.0.1:12345"
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Sec-Fetch-Site", site)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	for _, tc := range []struct {
+		token, origin, site string
+		cookie              *http.Cookie
+	}{
+		{"wrong", "http://localhost:8080", "same-origin", c},
+		{token, "http://foreign.test", "cross-site", c},
+		{token, "http://localhost:8080", "same-site", c},
+		{token, "null", "", c},
+		{token, "http://localhost:8080", "same-origin", nil},
+	} {
+		if w := post(samplePassword, tc.token, tc.origin, tc.site, tc.cookie); w.Code != 403 {
+			t.Fatalf("invalid form accepted: %d", w.Code)
+		}
+	}
+	w := post("wrong", token, "http://localhost:8080", "same-origin", c)
+	if w.Code != 401 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), "Passwort ungültig") {
+		t.Fatal("native login failure contract")
+	}
+	if w := post(samplePassword, token, "http://localhost:8080", "same-origin", c); w.Code != 429 {
+		t.Fatal("native rate limit bypassed")
+	}
+	if w := authRequest(s, "POST", "/api/login", `{"password":"`+samplePassword+`"}`, nil, ""); w.Code != 429 {
+		t.Fatal("JSON route bypasses native rate limit")
+	}
+	a := s.auth.attempts["127.0.0.1"]
+	a.until = time.Now().Add(-time.Second)
+	s.auth.attempts["127.0.0.1"] = a
+	w = post(samplePassword, token, "http://localhost:8080", "same-origin", c)
+	if w.Code != 303 || w.Header().Get("Location") != "/" || strings.Contains(w.Body.String(), samplePassword) {
+		t.Fatal("native redirect contract")
+	}
+	var session *http.Cookie
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			session = cookie
+		}
+	}
+	if session == nil || !session.HttpOnly || session.SameSite != http.SameSiteStrictMode {
+		t.Fatal("native session cookie missing")
+	}
+	dash := authRequest(s, "GET", "/", "", session, "")
+	if dash.Code != 200 || !strings.Contains(dash.Header().Get("Content-Security-Policy"), "form-action 'none'") {
+		t.Fatal("native session or dashboard CSP")
 	}
 }

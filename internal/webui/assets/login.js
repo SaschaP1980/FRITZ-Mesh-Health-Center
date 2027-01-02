@@ -18,20 +18,13 @@ function wait(seconds){
  }
  tick();countdown=setInterval(tick,200);
 }
-document.getElementById('login-form').onsubmit=async event=>{
- event.preventDefault();
- if(pending||Date.now()<deadline)return;
- pending=true;submit.disabled=true;
- try{
-  const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json','X-FMHC-Login':'1'},body:JSON.stringify({password:input.value}),credentials:'same-origin',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store'});
-  if(response.ok){location.replace('/');return}
-  input.value='';
-  if(response.status===401||response.status===429){
-   const seconds=Number(response.headers.get('Retry-After'))||1;
-   wait(seconds);
-   return;
-  }
-  status.textContent='Anmeldung nicht möglich (HTTP '+response.status+').';
- }catch{input.value='';status.textContent='Server nicht erreichbar. Erneut versuchen.'}
- finally{pending=false;if(Date.now()>=deadline)submit.disabled=false}
+const retry=Number(status.dataset.retry)||0;if(retry>0)wait(retry);
+document.getElementById('login-form').onsubmit=event=>{
+ if(pending||Date.now()<deadline){event.preventDefault();return}
+ pending=true;
+ // Preserve a password input for the browser's credential submission heuristic.
+ input.type='password';
+ submit.disabled=true;
 };
+// A restored page must permit a fresh login after logout/back navigation.
+window.addEventListener('pageshow',event=>{if(event.persisted){pending=false;if(Date.now()>=deadline)submit.disabled=false}});

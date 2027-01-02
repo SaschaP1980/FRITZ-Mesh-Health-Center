@@ -106,7 +106,7 @@ func safeEndpoint(path string) string {
 		return path
 	case "/api/inspect-certificate":
 		return path
-	case "/api/login":
+	case "/api/login", "/login":
 		return path
 	case "/api/logout":
 		return path
@@ -216,7 +216,7 @@ func fetchSiteCategory(r *http.Request) string {
 	}
 }
 
-func (s *Server) securityDeny(w http.ResponseWriter, r *http.Request, status int, reason string) {
+func (s *Server) securityDenialHeaders(w http.ResponseWriter, r *http.Request, status int, reason string) {
 	id, _ := randomToken()
 	browser, os := clientFamily(r.UserAgent())
 	method := r.Method
@@ -226,5 +226,9 @@ func (s *Server) securityDeny(w http.ResponseWriter, r *http.Request, status int
 	s.security.add(securityEvent{Time: time.Now().UTC(), RequestID: id, Method: method, Endpoint: safeEndpoint(r.URL.Path), SourceIP: sourceIP(r), Browser: browser, OS: os, Status: status, Reason: reason, Origin: originCategory(r), FetchSite: fetchSiteCategory(r)})
 	w.Header().Set("X-FMHC-Request-ID", id)
 	w.Header().Set("X-FMHC-Reason", reason)
+}
+
+func (s *Server) securityDeny(w http.ResponseWriter, r *http.Request, status int, reason string) {
+	s.securityDenialHeaders(w, r, status, reason)
 	http.Error(w, reason, status)
 }
