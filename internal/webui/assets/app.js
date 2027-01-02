@@ -159,13 +159,13 @@ function renderServerMode(mode){
     const t=new Date(entry.at),day=t.toLocaleDateString('de-DE');if(day!==lastDay){out.append(node('h4',day,'fmhc-audit-day'));lastDay=day}
     const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null;
     const state=group.job?updateAuditGroupState(entries):null,common=group.job?updateAuditCommon(entries):{};
-    const message=group.job?(phases[state.phase]||'Gesamtergebnis nicht belegt'):(view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'));
+    const message=group.job?(state.phase?(updateJobView(state.phase).terminal?phases[state.phase]||state.phase:'Letzte belegte Phase: '+(phases[state.phase]||state.phase)):'Gesamtergebnis nicht belegt'):(view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'));
     const kind=state?.kind||view?.kind||(['current','prepared','committed','succeeded'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['started','available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
     row.dataset.auditState=kind;
     const event=node('span');event.append(updateStateIcon(kind),node('span',message));const label=node('span');label.style.display='block';
     if(group.job){
      const first=new Date(entries[0].at),elapsed=t-first,versions=[...new Set(entries.filter(e=>e.version).map(e=>updateVersionLabel(e.version,e.checkpoint)))],sources=[...new Set(entries.filter(e=>e.branch||e.channel).map(updateSourceLabel))];
-     label.append(node('span','Update · '+(versions.join(' / ')||'—')),node('small',(sources.join(' / ')||'Quelle unbekannt')+' · '+entries.length+' Ereignisse','fmhc-update-source'));
+     label.append(node('span','Update · '+(versions.join(' / ')||'—')),node('small',(sources.join(' / ')||'Quelle unbekannt')+' · '+entries.filter(e=>e.action==='phase').length+' Phasen · '+entries.length+' Ereignisse','fmhc-update-source'));
      label.append(node('small',first.toLocaleString('de-DE')+' – '+t.toLocaleString('de-DE')+(Number.isFinite(elapsed)&&elapsed>=0?' · '+Math.round(elapsed/1000)+' s beobachtet':''),'fmhc-update-source'));
     }else label.append(node('span',titles[entry.action]||'Updatevorgang'),node('small',updateSourceLabel(entry),'fmhc-update-source'));
     head.append(node('small',t.toLocaleTimeString('de-DE')),label,event);row.append(head);
