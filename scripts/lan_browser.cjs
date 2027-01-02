@@ -86,7 +86,7 @@ async function run(lan){
    if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p){if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result)};return}
    const p=m.params;
    if(m.method==='Network.requestWillBeSent'&&p.redirectResponse?.url===base+'/login')statuses.set('/login',p.redirectResponse.status);
-   if(m.method==='Network.responseReceived'&&p.response.url.startsWith(base+'/api/')){
+   if(m.method==='Network.responseReceived'&&(p.response.url.startsWith(base+'/api/')||p.response.url===base+'/login')){
     const name=new URL(p.response.url).pathname;
     statuses.set(name,p.response.status);
    }
@@ -96,18 +96,20 @@ async function run(lan){
   await send('Page.navigate',{url:base+'/'});
   const evaluate=async expression=>(await send('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
   async function login(){
-   await until(async()=>await evaluate("!!document.getElementById('login-password')"),'Login page');
+   await until(async()=>await evaluate("document.readyState==='complete' && !!document.getElementById('login-password')"),'Login page');
    assert.equal(await evaluate("document.querySelector('input[name=username][autocomplete=username]')?.value"),"fmhc");
    assert.equal(await evaluate("!!document.querySelector('.signin img') && document.querySelectorAll('#login-form input:not([type=hidden])').length===2 && document.querySelector('#login-form input[name=csrf][type=hidden]').value.length===64 && document.getElementById('login-form').method==='post' && new URL(document.getElementById('login-form').action).pathname==='/login' && document.getElementById('login-password').name==='password' && document.getElementById('login-password').autocomplete==='current-password' && document.getElementById('login-password').placeholder==='Passwort eingeben'"),true);
    await evaluate("document.getElementById('login-password').focus();true");
    await send('Input.insertText',{text:password});
-   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-   await until(async()=>{
+   assert.equal(await evaluate("document.getElementById('login-password').value.length"),password.length,'real browser password input');
+   const point=await evaluate("(()=>{const b=document.getElementById('login-submit');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
+   await send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+   try{await until(async()=>{
     const message=await evaluate("document.getElementById('managed-message')?.textContent||''");
     if(message?.includes('Sitzung konnte nicht initialisiert werden'))throw Error(message);
     return ['/api/session','/api/managed','/api/status'].every(p=>statuses.get(p)===200)&&message&&!message.includes('Lokale Einrichtung wird geladen');
-   },'Authenticated UI startup');
+   },'Authenticated UI startup')}catch(e){const diagnostic=await evaluate("({path:location.pathname,loginStatus:document.getElementById('login-status')?.textContent||'',submitDisabled:document.getElementById('login-submit')?.disabled,ready:document.readyState})");throw Error(e.message+' '+JSON.stringify({diagnostic,statuses:[...statuses]}))}
   }
   await until(async()=>await evaluate("document.readyState==='complete' && !!document.getElementById('login-password')"),'Login layout');
   for(const [width,height,mobile] of [[1280,800,false],[390,844,true],[390,340,true]]){
