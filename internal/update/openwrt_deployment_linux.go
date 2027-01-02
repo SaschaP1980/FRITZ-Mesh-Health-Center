@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,12 +19,13 @@ import (
 // requires independently qualified slots and readiness/mount checks. This
 // adapter must run outside the stopped FMHC procd instance.
 type OpenWrtDeployment struct {
-	mount, uuid      string
-	previous, target BuildIdentity
-	guard            func() error
-	readiness        func(BuildIdentity) error
-	command          func(time.Duration, string, ...string) (string, error)
-	stopped          bool
+	mount, uuid               string
+	previous, target          BuildIdentity
+	guard                     func() error
+	readiness                 func(BuildIdentity) error
+	command                   func(time.Duration, string, ...string) (string, error)
+	stopped                   bool
+	stopTimeout, stopInterval time.Duration
 }
 
 func releaseName(b BuildIdentity) string {
@@ -42,7 +44,7 @@ func newOpenWrtDeployment(mount, uuid string, previous, target BuildIdentity, gu
 	if !previous.valid() || !target.valid() || previous == target || guard == nil || readiness == nil || command == nil || !strings.HasPrefix(mount, "/mnt/") || filepath.Clean(mount) != mount || uuid == "" || strings.ContainsAny(mount+uuid, "\r\n\x00") {
 		return nil, errors.New("update_native_config_invalid")
 	}
-	return &OpenWrtDeployment{mount: mount, uuid: uuid, previous: previous, target: target, guard: guard, readiness: readiness, command: command}, nil
+	return &OpenWrtDeployment{mount: mount, uuid: uuid, previous: previous, target: target, guard: guard, readiness: readiness, command: command, stopTimeout: 30 * time.Second, stopInterval: 200 * time.Millisecond}, nil
 }
 func runOpenWrtCommand(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -87,21 +89,38 @@ func (d *OpenWrtDeployment) Stop() error {
 		return e
 	}
 	if _, e := d.run(40*time.Second, "/etc/init.d/fmhc", "stop"); e != nil {
-		return e
+		return operationError("update_stop_command_failed", e)
 	}
-	// pidof exit 1 is the only accepted no-process observation. A missing
-	// command, timeout or other error is NOT evidence the old service stopped.
-	if e := d.guard(); e != nil {
-		return e
+	// procd may return before the process has actually exited.
+	deadline := time.Now().Add(d.stopTimeout)
+	for {
+		if e := d.guard(); e != nil {
+			return e
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return errors.New("update_service_stop_timeout")
+		}
+		out, e := d.command(min(5*time.Second, remaining), "/bin/pidof", "fmhc")
+		if err := d.guard(); err != nil {
+			return err
+		}
+		var status interface{ ExitCode() int }
+		if out == "" && errors.As(e, &status) && status.ExitCode() == 1 {
+			break
+		}
+		if e != nil || strings.TrimSpace(out) == "" {
+			return operationError("update_service_stop_probe_failed", e)
+		}
+		for _, field := range strings.Fields(out) {
+			pid, err := strconv.Atoi(field)
+			if err != nil || pid <= 0 {
+				return errors.New("update_service_stop_probe_invalid")
+			}
+		}
+		time.Sleep(min(d.stopInterval, max(0, time.Until(deadline))))
 	}
-	out, e := d.command(5*time.Second, "/bin/pidof", "fmhc")
-	var status interface{ ExitCode() int }
-	if out != "" || !errors.As(e, &status) || status.ExitCode() != 1 {
-		return errors.New("update_service_stop_unconfirmed")
-	}
-	if e = d.guard(); e != nil {
-		return e
-	}
+
 	d.stopped = true
 	return nil
 }

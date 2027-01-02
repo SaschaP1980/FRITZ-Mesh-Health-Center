@@ -130,14 +130,14 @@ function renderServerMode(mode){
   const drawAudit=()=>{
    if(!auditEntries)return;
    const out=$('update-history-events'),status=$('update-history-status');out.replaceChildren();let lastDay='';
-   const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen',phase:'Installationsphase'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen'};
+   const titles={check:'Updateprüfung',verify:'Paketprüfung',archive:'Vorgang abgeschlossen',phase:'Installationsphase','repository-check':'Quelle prüfen','archive-previous':'Vorherigen Vorgang archivieren','download-verify':'Download und SHA-256-Prüfung','package-staging':'Paket vorbereiten','monitoring-stop':'Monitoring beenden','helper-launch':'Updatehelfer starten','helper-exit':'Updatehelfer beendet','helper-preflight':'Updatehelfer prüfen','release-promote':'Version bereitstellen','service-stop':'Dienst stoppen','release-switch':'Version wechseln','service-start':'Dienst starten',readiness:'Neue Version prüfen','rollback-stop':'Rollback: Dienst stoppen','rollback-select':'Rollback: alte Version wählen','rollback-start':'Rollback: Dienst starten','rollback-readiness':'Rollback: alte Version prüfen'},results={current:'Aktuell',available:'Update verfügbar',prepared:'Paket vorbereitet',failed:'Fehlgeschlagen',started:'Gestartet',succeeded:'Erfolgreich'};
    const rows=auditEntries.slice().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
    for(const entry of rows.slice(0,auditLimit)){
     const t=new Date(entry.at),day=t.toLocaleDateString('de-DE');if(day!==lastDay){out.append(node('h4',day,'fmhc-audit-day'));lastDay=day}
-    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null,message=view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'),kind=view?.kind||(['current','prepared','committed'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
+    const row=node('details',undefined,'fmhc-audit-event fmhc-update-event'),head=node('summary'),view=entry.action==='check'?updateCheckPresentation(entry.result):null,message=view?.title||results[entry.result]||phases[entry.result]||(entry.action==='check'?'Updateprüfung fehlgeschlagen':'Updatevorgang – Details prüfen'),kind=view?.kind||(['current','prepared','committed','succeeded'].includes(entry.result)?'success':['rolled-back','recovery-required','rolling-back'].includes(entry.result)?'warning':['started','available','staging','awaiting-confirmation','stopping','switching','starting','pending-verification'].includes(entry.result)?'neutral':'error');
     row.dataset.auditState=kind;
     const event=node('span');event.append(updateStateIcon(kind),node('span',message));const label=node('span');label.style.display='block';label.append(node('span',titles[entry.action]||'Updatevorgang'),node('small',updateSourceLabel(entry),'fmhc-update-source'));head.append(node('small',t.toLocaleTimeString('de-DE')),label,event);row.append(head);
-    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',updateSourceLabel(entry)],['Version',entry.version?updateVersionLabel(entry.version,entry.checkpoint):''],['Build-ID',entry.build_id],['Technischer Status',entry.reason||entry.result]])if(value)body.append(node('p',label+': '+value));row.append(body);out.append(row);
+    const body=node('div',undefined,'body');for(const [label,value] of [['Quelle',updateSourceLabel(entry)],['Version',entry.version?updateVersionLabel(entry.version,entry.checkpoint):''],['Build-ID',entry.build_id],['Vorgang',entry.job_id],['Dauer',entry.duration_ms!=null?entry.duration_ms+' ms':''],['Exitcode',entry.exit_code],['Technischer Status',entry.reason||entry.result]])if(value!==null&&value!==undefined&&value!=='')body.append(node('p',label+': '+value));row.append(body);out.append(row);
    }
    status.textContent=rows.length===1?'1 gespeichertes Ereignis.':rows.length?rows.length+' gespeicherte Ereignisse.':'Noch keine gespeicherten Updateereignisse.';
    $('update-history-more').hidden=rows.length<=auditLimit;
@@ -148,13 +148,13 @@ function renderServerMode(mode){
     const rows=await(await request('/api/update/history')).json();if(!Array.isArray(rows))throw Error('invalid history');if(epoch!==auditEpoch)return;
     auditEntries=rows;drawAudit();$('update-history-refresh').hidden=true;
     const last=rows.slice().reverse().find(e=>e.action==='check');if(last&&$('update-last-check').textContent==='Letzte Prüfung: —')$('update-last-check').textContent='Letzte Prüfung: '+new Date(last.at).toLocaleString('de-DE');
-    $('update-history-export').disabled=false;
-   }catch(e){if(epoch!==auditEpoch)return;status.textContent='Updateverlauf derzeit nicht verfügbar.';$('update-history-refresh').hidden=false}
+    $('update-history-export').disabled=false;return true;
+   }catch(e){if(epoch!==auditEpoch)return;status.textContent='Updateverlauf derzeit nicht verfügbar.';$('update-history-refresh').hidden=false;$('update-history-export').disabled=true;auditEntries=null;return false}
   };
   $('update-history-refresh').onclick=refreshAudit;
   $('update-history-more').onclick=()=>{auditLimit+=10;drawAudit()};
   $('update-history-panel').ontoggle=()=>{if($('update-history-panel').open)refreshAudit()};
-  $('update-history-export').onclick=async()=>{if(!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  $('update-history-export').onclick=async()=>{try{const current=await(await request('/api/update/status')).json();job=current.phase==='idle'?null:current}catch{$('update-history-status').textContent='Aktueller Updatezustand nicht verfügbar.';return}if(!await refreshAudit()||!auditEntries)return;const url=URL.createObjectURL(new Blob([JSON.stringify({entries:auditEntries,job:job?{phase:job.phase,version:job.version,checkpoint:job.checkpoint}:null},null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='fmhc-update-diagnose.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   const refreshJob=async()=>{try{job=await(await request('/api/update/status')).json();if(job.phase==='idle')job=null;if(!busy&&!$('update-status').dataset.state&&job&&['committed','rolled-back','failed','recovery-required'].includes(job.phase))$('update-status').textContent=phases[job.phase];return job}catch{return null}};
   install.onclick=async()=>{
    if(busy||!candidate)return;const selected=candidate;
@@ -176,18 +176,18 @@ function renderServerMode(mode){
     await new Promise(r=>setTimeout(r,1500));
     try{
      const response=await fetch('/api/update/progress',{headers:{'X-FMHC-Token':token},cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(2500)});
-     if(response.status===401||response.status===403){location.replace('/');return}
+     if(response.status===401||response.status===403){feedback.textContent='Dienst antwortet wieder. Bitte anmelden, um das tatsächliche Updateergebnis zu prüfen.';close.textContent='Zur Anmeldung';close.disabled=false;close.onclick=()=>location.replace('/');return}
      if(!response.ok)throw Error('offline');
      const p=await response.json();
 
-     if(p.phase==='failed'){finish('Update fehlgeschlagen: '+updateReasonText(p.reason));return}
+     if(p.phase==='failed'){const t=await refreshJob();finish(t&&t.version===selected.version&&updateJobView(t.phase).terminal?phases[t.phase]:'Update fehlgeschlagen: '+updateReasonText(p.reason));return}
      show(p.phase);
-     if(p.phase==='stopping'){const t=await refreshJob();if(t&&t.version===selected.version){show(t.phase);if(['failed','rolled-back','recovery-required'].includes(t.phase)){finish(phases[t.phase]);return}}}
+     if(p.phase==='stopping'||p.phase==='idle'){const t=await refreshJob();if(t&&t.version===selected.version){show(t.phase);if(t.phase==='committed'){rememberUpdateJob('');location.replace('/');return}if(['failed','rolled-back','recovery-required'].includes(t.phase)){finish(phases[t.phase]);return}}}
     }catch{feedback.textContent='Dienst vorübergehend nicht erreichbar. Warte auf Wiederverbindung …';rows.forEach(row=>{if(row.dataset.state==='active')row.dataset.state='pending'})}
    }
    finish('Der Dienst konnte noch nicht erreicht werden. Bitte Status prüfen; das Update nicht erneut ausführen.');
   };
-  if(mode.update_supported===true){refreshJob().then(()=>loadBranches()).then(()=>{if(job){$('update-status').textContent=phases[job.phase]||'Updatezustand unbekannt.';if(job.branch&&Array.from(branch.options).some(o=>o.value===job.branch))branch.value=job.branch}});refreshAudit();const resume=async()=>{if(busy)return;const t=await refreshJob();if(t&&updateJobView(t.phase).active)setTimeout(resume,2000);else if(t&&updateJobView(t.phase).terminal)rememberUpdateJob('')};setTimeout(resume,2000)}
+  if(mode.update_supported===true){refreshJob().then(()=>loadBranches()).then(()=>{if(job){$('update-status').textContent=phases[job.phase]||'Updatezustand unbekannt.';if(job.branch&&Array.from(branch.options).some(o=>o.value===job.branch))branch.value=job.branch}});refreshAudit();const resume=async()=>{if(busy)return;const t=await refreshJob();if(t&&updateJobView(t.phase).active)setTimeout(resume,2000);else if(t&&updateJobView(t.phase).terminal){rememberUpdateJob('');refreshAudit()}};setTimeout(resume,2000)}
 
  }
 

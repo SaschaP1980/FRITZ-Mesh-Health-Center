@@ -228,6 +228,16 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 	if e != nil {
 		return e
 	}
+	step := "helper-preflight"
+	started := time.Now()
+	if e = j.RecordStep(p.Transaction, step, "started", nil, 0); e != nil && mode == "install" {
+		return e
+	}
+	defer func() {
+		if step != "" && result != nil {
+			_ = j.RecordStep(p.Transaction, step, "failed", result, time.Since(started))
+		}
+	}()
 	old, _ := update.ReleaseName(p.Transaction.Previous)
 	oldExe := filepath.Join(mount, old, "fmhc")
 	helperPath := filepath.Join(g.jobPath(), "fmhc-update")
@@ -260,6 +270,8 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 		return e
 	}
 	if mode == "recover" {
+		_ = j.RecordStep(p.Transaction, step, "succeeded", nil, time.Since(started))
+		step = ""
 		_, e = update.Recover(j, deployment)
 		return e
 	}
@@ -286,9 +298,21 @@ func RunOpenWrtUpdateHelper(mode, mount, device, uuid string) (result error) {
 	if _, e = config.Seek(0, 0); e != nil {
 		return e
 	}
+	if e = j.RecordStep(p.Transaction, step, "succeeded", nil, time.Since(started)); e != nil {
+		return e
+	}
+	step = "release-promote"
+	started = time.Now()
+	if e = j.RecordStep(p.Transaction, step, "started", nil, 0); e != nil {
+		return e
+	}
 	if e = update.Promote(j, p, mount, config); e != nil {
 		return e
 	}
+	if e = j.RecordStep(p.Transaction, step, "succeeded", nil, time.Since(started)); e != nil {
+		return e
+	}
+	step = ""
 	t, e := update.Install(j, deployment)
 	if e != nil {
 		return e

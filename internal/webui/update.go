@@ -320,14 +320,52 @@ func (s *Server) updateExecuteRequest(w http.ResponseWriter, r *http.Request) {
 		defer s.updateCheckMu.Unlock()
 		defer func() { s.mu.Lock(); s.restartInProgress = false; s.mu.Unlock() }()
 		if e := s.executeRepositoryUpdate(req.Branch, req.SHA256, req.Archive); e != nil {
-			s.setUpdateProgress(updateProgress{Phase: "failed", Reason: e.Error()})
-			s.recordUpdateHistory(updateHistoryEntry{At: time.Now().UTC(), Action: "verify", Result: "failed", Branch: auditBranch(req.Branch)})
+			s.setUpdateProgress(updateProgress{Phase: "failed", Reason: update.AuditReason(e)})
+
 		}
 	}()
 	writeJSON(w, map[string]string{"state": "started"})
 }
 
-func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
+func (s *Server) executeRepositoryUpdate(branch, digest, archive string) (result error) {
+	var entry updateHistoryEntry
+	var started time.Time
+	logStep := func(state string, cause error) bool {
+		e := entry
+		e.At = time.Now().UTC()
+		e.Result = state
+		e.Reason = update.AuditReason(cause)
+		e.ExitCode = update.AuditExitCode(cause)
+		if state != "started" {
+			e.DurationMS = time.Since(started).Milliseconds()
+		}
+		return s.recordUpdateHistory(e)
+	}
+	entry.Branch = auditBranch(branch)
+	begin := func(step string) error {
+		entry.Action = step
+		started = time.Now()
+		if !logStep("started", nil) {
+			return errors.New("update_step_audit_write_failed")
+		}
+		return nil
+	}
+	end := func() error {
+		if !logStep("succeeded", nil) {
+			return errors.New("update_step_audit_write_failed")
+		}
+		entry.Action = ""
+		return nil
+	}
+	defer func() {
+		if result != nil && entry.Action != "" {
+			logStep("failed", result)
+		}
+	}()
+	if e := begin("repository-check"); e != nil {
+		return e
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	g := s.updateStorage
@@ -341,6 +379,15 @@ func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
 	if !update.IsNewer(m.Version, s.buildVersion) || m.SHA256 != digest || m.ArchiveCommit != archive {
 		return errors.New("update_candidate_changed_or_unavailable")
 	}
+	entry.Version = m.Version
+	entry.Checkpoint = m.Checkpoint
+	entry.BuildID = m.SourceCommit
+	if e = end(); e != nil {
+		return e
+	}
+	if e = begin("archive-previous"); e != nil {
+		return e
+	}
 	// A completed or never-confirmed older job does not require user archival.
 	if t, e := g.updateStatus(); e == nil {
 		if t.Recovery() != update.RecoverNoMutation {
@@ -350,6 +397,12 @@ func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
 			return e
 		}
 	} else if !os.IsNotExist(e) {
+		return e
+	}
+	if e = end(); e != nil {
+		return e
+	}
+	if e = begin("download-verify"); e != nil {
 		return e
 	}
 	f, e := g.OpenUpdateScratch(m.Size)
@@ -363,10 +416,23 @@ func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
 	if e != nil {
 		return e
 	}
+	if e = end(); e != nil {
+		return e
+	}
+	if e = begin("package-staging"); e != nil {
+		return e
+	}
 	s.setUpdateProgress(updateProgress{Phase: "verifying"})
 	cp, _ := strconv.Atoi(s.buildCheckpoint)
 	p, e := g.prepareUpdate(f, m, update.BuildIdentity{Version: s.buildVersion, Checkpoint: cp, SourceCommit: s.buildCommit})
 	if e != nil {
+		return e
+	}
+	entry.JobID = p.Transaction.JobID
+	if e = end(); e != nil {
+		return e
+	}
+	if e = begin("monitoring-stop"); e != nil {
 		return e
 	}
 	s.setUpdateProgress(updateProgress{Phase: "monitoring-stop"})
@@ -386,13 +452,23 @@ func (s *Server) executeRepositoryUpdate(branch, digest, archive string) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	if e = end(); e != nil {
+		return e
+	}
+	if e = begin("helper-launch"); e != nil {
+		return e
+	}
 	s.setUpdateProgress(updateProgress{Phase: "stopping"})
 	cmd, e := g.launchUpdate(p.Transaction.JobID)
 	if e != nil {
 		return e
 	}
+	// The helper owns every subsequent durable step; the server will be stopped.
+	_ = end() // Helper already owns the transaction; do not interrupt it.
 	if e = cmd.Wait(); e != nil {
-		return errors.New("update_helper_failed")
+		entry.Action = "helper-exit"
+		started = time.Now()
+		return e
 	}
 	return nil
 }

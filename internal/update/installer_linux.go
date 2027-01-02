@@ -2,7 +2,10 @@
 
 package update
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Deployment is the narrow native lifecycle adapter. Implementations must verify
 // mount, prior/target slot provenance, schema compatibility and worker drain
@@ -35,6 +38,22 @@ func guarded(j *Journal, f func() error) error {
 	return j.guard()
 }
 
+// audited runs a guarded operation. An audit failure cannot prevent rollback.
+func audited(j *Journal, t Transaction, step string, op func() error, recovery bool) (error, error) {
+	started := time.Now()
+	auditErr := j.RecordStep(t, step, "started", nil, 0)
+	if auditErr != nil && !recovery {
+		return errors.New("update_step_audit_write_failed"), auditErr
+	}
+	e := guarded(j, op)
+	result := "succeeded"
+	if e != nil {
+		result = "failed"
+	}
+	auditErr = errors.Join(auditErr, j.RecordStep(t, step, result, e, time.Since(started)))
+	return e, auditErr
+}
+
 // Install persists each intent before stopping, selecting or starting. It is
 // deliberately not exposed to HTTP until the actual native adapter is qualified.
 func Install(j *Journal, d Deployment) (Transaction, error) {
@@ -47,24 +66,29 @@ func Install(j *Journal, d Deployment) (Transaction, error) {
 	}
 	t, e = advance(j, t, EventConfirm, BuildIdentity{})
 	if e != nil {
+		_ = j.RecordStep(t, "journal-confirm", "failed", e, 0)
 		return t, e
 	}
 	steps := []struct {
+		name      string
 		operation func() error
 		event     TransactionEvent
 		identity  BuildIdentity
 	}{
-		{d.Stop, EventDrained, BuildIdentity{}},
-		{func() error { return d.Select(t.Target) }, EventSwitched, BuildIdentity{}},
-		{d.Start, EventStarted, BuildIdentity{}},
-		{func() error { return d.Ready(t.Target) }, EventReady, t.Target},
+		{"service-stop", d.Stop, EventDrained, BuildIdentity{}},
+		{"release-switch", func() error { return d.Select(t.Target) }, EventSwitched, BuildIdentity{}},
+		{"service-start", d.Start, EventStarted, BuildIdentity{}},
+		{"readiness", func() error { return d.Ready(t.Target) }, EventReady, t.Target},
 	}
 	for _, s := range steps {
-		if e = guarded(j, s.operation); e != nil {
-			return rollback(j, d, t)
+		operation, audit := audited(j, t, s.name, s.operation, false)
+		if e = errors.Join(operation, audit); e != nil {
+			recovered, rollbackErr := rollback(j, d, t)
+			return recovered, errors.Join(e, rollbackErr)
 		}
 		t, e = advance(j, t, s.event, s.identity)
 		if e != nil {
+			_ = j.RecordStep(t, "journal-transition", "failed", e, 0)
 			return t, e
 		}
 	}
@@ -95,10 +119,20 @@ func rollback(j *Journal, d Deployment, t Transaction) (Transaction, error) {
 			return t, e
 		}
 	}
-	for _, op := range []func() error{d.Stop, func() error { return d.Select(t.Previous) }, d.Start, func() error { return d.Ready(t.Previous) }} {
-		if e = guarded(j, op); e != nil {
-			return advance(j, t, EventFailure, BuildIdentity{})
+	var auditErr error
+	for _, step := range []struct {
+		name string
+		op   func() error
+	}{
+		{"rollback-stop", d.Stop}, {"rollback-select", func() error { return d.Select(t.Previous) }}, {"rollback-start", d.Start}, {"rollback-readiness", func() error { return d.Ready(t.Previous) }},
+	} {
+		operation, audit := audited(j, t, step.name, step.op, true)
+		auditErr = errors.Join(auditErr, audit)
+		if operation != nil {
+			next, err := advance(j, t, EventFailure, BuildIdentity{})
+			return next, errors.Join(operation, auditErr, err)
 		}
 	}
-	return advance(j, t, EventRollbackReady, t.Previous)
+	next, err := advance(j, t, EventRollbackReady, t.Previous)
+	return next, errors.Join(auditErr, err)
 }

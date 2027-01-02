@@ -121,3 +121,10 @@ assert.equal(checkViews.updateSourceLabel({branch:'work/FMHC-99'}),'Branch: work
 assert.equal(checkViews.updateSourceLabel({channel:'development'}),'Entwicklung · Branch unbekannt');
 assert.equal(checkViews.updateVersionLabel('0.10.8',1),'0.10.8 CP1');
 console.log('FMHC-99 v0.10.8 updater state and source contracts PASS');
+
+// v0.10.9: auth loss must not masquerade as a completed update; export
+// fetches both the authoritative status and current history before saving.
+assert(app.includes("Dienst antwortet wieder. Bitte anmelden, um das tatsächliche Updateergebnis zu prüfen."));
+assert(app.includes("if(!await refreshAudit()||!auditEntries)return"));
+assert(app.includes("['Exitcode',entry.exit_code]"));
+console.log('FMHC-99 v0.10.9 update audit contracts PASS');

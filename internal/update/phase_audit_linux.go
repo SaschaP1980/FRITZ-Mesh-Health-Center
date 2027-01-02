@@ -3,10 +3,14 @@
 package update
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -22,6 +26,51 @@ func (j *Journal) recordPhase(t Transaction) {
 	if createPrivateJSON(j.path("phase-"+string(t.Phase)+".json"), PhaseAudit{At: time.Now().UTC(), JobID: t.JobID, Build: t.Target, Phase: t.Phase}) == nil {
 		_ = j.dir.Sync()
 	}
+}
+
+var stepNamePattern = regexp.MustCompile("^[a-z][a-z-]{0,40}$")
+
+// RecordStep is independent of journal.json for backwards-compatible recovery.
+// Atomic rename and fsync make completed records visible even after service stop.
+func (j *Journal) RecordStep(t Transaction, step, result string, cause error, duration time.Duration) error {
+	if !stepNamePattern.MatchString(step) || (result != "started" && result != "succeeded" && result != "failed") {
+		return errors.New("update_audit_invalid")
+	}
+	if e := j.guard(); e != nil {
+		return e
+	}
+	for n := 0; n < 64; n++ {
+		name := j.path(fmt.Sprintf("step-%02d.json", n))
+		if _, e := os.Lstat(name); e == nil {
+			continue
+		} else if !os.IsNotExist(e) {
+			return e
+		}
+		f, e := os.CreateTemp(j.path("."), ".step-")
+		if e != nil {
+			return e
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		a := PhaseAudit{At: time.Now().UTC(), JobID: t.JobID, Build: t.Target, Phase: t.Phase, Step: step, Result: result, Reason: AuditReason(cause), ExitCode: AuditExitCode(cause), DurationMS: duration.Milliseconds()}
+		if e = json.NewEncoder(f).Encode(a); e != nil {
+			return e
+		}
+		if e = f.Sync(); e != nil {
+			return e
+		}
+		if e = f.Close(); e != nil {
+			return e
+		}
+		if e = j.guard(); e != nil {
+			return e
+		}
+		if e = os.Rename(f.Name(), name); e != nil {
+			return e
+		}
+		return j.dir.Sync()
+	}
+	return errors.New("update_step_audit_limit")
 }
 
 // ReadPhaseAudit uses the same pinned journal and file trust rules. Only
@@ -64,6 +113,19 @@ func ReadPhaseAudit(path string, guard func() error) ([]PhaseAudit, error) {
 		a.Branch = branch
 		out = append(out, a)
 	}
+	for n := 0; n < 64; n++ {
+		var a PhaseAudit
+		err = readPrivateJSON(j.path(fmt.Sprintf("step-%02d.json", n)), &a, 2048)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || a.At.IsZero() || a.JobID != t.JobID || a.Build != t.Target || !stepNamePattern.MatchString(a.Step) || (a.Result != "started" && a.Result != "succeeded" && a.Result != "failed") || (a.Reason != "" && !auditCodePattern.MatchString(a.Reason)) || a.DurationMS < 0 {
+			return nil, errors.New("update_step_audit_invalid")
+		}
+		a.Branch = branch
+		out = append(out, a)
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].At.Before(out[b].At) })
 	return out, guard()
 }
 

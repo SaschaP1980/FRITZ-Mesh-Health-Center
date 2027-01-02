@@ -1,3 +1,9 @@
+## v0.10.9 – Entwicklungskandidat (2027-01-02)
+
+- #99/#100: Dienststopp bis zu 30 Sekunden nachprüfen; nur eindeutige Prozessabwesenheit erlaubt Versionswechsel. Fehlercode und ggf. Exitcode bleiben auch bei Rollback erhalten.
+- Persistenter Schritt-Audit (Start, Erfolg, Fehler, Dauer, Build und Job), einschließlich Rollback; Download-/Vorbereitungsschritte im begrenzten lokalen Verlauf. Aktueller Diagnoseexport; Authentifizierungsverlust ist kein Erfolgsnachweis.
+- Erstinstallation per bestehendem Deployment-Skript, anschließend Web-Update von v0.10.9 auf einen neueren Build nativ testen. Kein Main-Merge.
+
 ## v0.10.8 – Entwicklungskandidat (2027-01-02)
 
 - #99 P1: Speicherinventur zählt aktive und archivierte Update-Staging-Verzeichnisse einschließlich verschachtelter Go-Lizenzen; separate begrenzte Tiefe nur für diese Struktur, Scanfehler von Budgetlimit getrennt. Keine Löschung oder Migration.

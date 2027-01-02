@@ -64,8 +64,21 @@ func TestInstallerDurableRollback(t *testing.T) {
 			}
 			service := &fakeDeployment{active: old, fail: failure}
 			result, e := Install(store, service)
-			if e != nil {
+			if (failure == "") != (e == nil) {
 				t.Fatal(e)
+			}
+			rows, err := ReadPhaseAudit(dir, func() error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			failed := false
+			for _, r := range rows {
+				if r.Result == "failed" && r.Reason == "update_operation_failed" {
+					failed = true
+				}
+			}
+			if failed != (failure != "") {
+				t.Fatal(rows)
 			}
 			persisted, e := store.Load()
 			if e != nil || persisted != result {
@@ -168,7 +181,17 @@ func TestPhaseAuditSurvivesJournalArchive(t *testing.T) {
 		t.Fatal(e)
 	}
 	rows, e := ReadPhaseHistory(data, guard)
-	if e != nil || len(rows) != 7 || rows[len(rows)-1].Phase != PhaseCommitted || rows[len(rows)-1].Branch != "work/FMHC-99" {
+	if e != nil || len(rows) != 15 || rows[len(rows)-1].Phase != PhaseCommitted || rows[len(rows)-1].Branch != "work/FMHC-99" {
 		t.Fatalf("audit: %+v %v", rows, e)
+	}
+}
+
+func TestAuditReasonDoesNotExposeRawError(t *testing.T) {
+	if got := AuditReason(errors.New("secret=abc /private/path")); got != "update_operation_failed" {
+		t.Fatal(got)
+	}
+	err := operationError("update_service_stop_probe_failed", failedPID{})
+	if AuditReason(err) != "update_service_stop_probe_failed" || AuditExitCode(err) == nil || *AuditExitCode(err) != 1 {
+		t.Fatal(err)
 	}
 }

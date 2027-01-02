@@ -1,5 +1,7 @@
 # Handover – FRITZ!Mesh Health Center
 
+Aktualisierung 02.01.2027: v0.10.9 [#99 Scope](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99#issuecomment-8294666416), OpenWrt-Stoppprüfung und persistentes Schrittprotokoll. Native Erstinstallation per Deployment; Web-Updater nutzt den Helper der installierten Version. Native Prüfung auf neueren Build bleibt offen.
+
 Aktualisierung 02.01.2027: v0.10.8 eng begrenzter [#99 Scope](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/99#issuecomment-8292587213): StorageBudget-Staging-Fix, Login-Viewport, Updateprüfung und Quellenhistorie. Native Abnahme: drei gespeicherte Zyklen nach Vorbereitung/Archivierung/Neustart, iPhone-Tastatur und Web-Update von v0.10.7. #108 separat.
 
 Aktualisierung 01.01.2027: #99 / #100 A, v0.10.7 – [Owner-Scope](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/100#issuecomment-8290375304) und [Fortschritt](https://github.com/SaschaP1980/FRITZ-Mesh-Health-Center/issues/100#issuecomment-8290448142). Vereinfachter branchbasierter Web-Updater ohne externe native Freigabedatei; native Abnahme des vollständigen Updates auf einen neueren Build steht weiterhin aus. #108 History-Backup ist separat im Backlog. Kein Main-Merge.

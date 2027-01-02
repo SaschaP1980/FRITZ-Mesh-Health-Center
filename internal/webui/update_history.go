@@ -25,6 +25,9 @@ type updateHistoryEntry struct {
 	Reason     string    `json:"reason,omitempty"`
 	Checkpoint int       `json:"checkpoint,omitempty"`
 	BuildID    string    `json:"build_id,omitempty"`
+	JobID      string    `json:"job_id,omitempty"`
+	ExitCode   *int      `json:"exit_code,omitempty"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
 const updateHistoryLimit = 32
@@ -110,7 +113,11 @@ func (s *Server) updateHistoryRequest(w http.ResponseWriter) {
 	phases, phaseErr := s.updateStorage.updatePhaseAudit()
 	if phaseErr == nil {
 		for _, p := range phases {
-			entries = append(entries, updateHistoryEntry{At: p.At, Action: "phase", Result: string(p.Phase), Version: p.Build.Version, BuildID: p.Build.SourceCommit, Branch: auditBranch(p.Branch), Checkpoint: p.Build.Checkpoint})
+			action, result := "phase", string(p.Phase)
+			if p.Step != "" {
+				action, result = p.Step, p.Result
+			}
+			entries = append(entries, updateHistoryEntry{At: p.At, Action: action, Result: result, Version: p.Build.Version, BuildID: p.Build.SourceCommit, Branch: auditBranch(p.Branch), Checkpoint: p.Build.Checkpoint, JobID: p.JobID, Reason: p.Reason, ExitCode: p.ExitCode, DurationMS: p.DurationMS})
 		}
 	} else if !os.IsNotExist(phaseErr) {
 		// Report unavailable rather than displaying an incomplete audit as exact.
